@@ -13,6 +13,6 @@ Try asking “What meetings are on my calendar tomorrow?” or “Which company 
 Claude sends tool arguments to `https://api.intern.kim/v1/mcp/read-only` and receives the results. Cloudflare handles requests to the hosted endpoint. Workspace data is retrieved from the deployment configured for the member’s company. Self-hosting organizations choose and operate their own database.
 
 - Mail lookups use the connected mail provider. Any retrieved mail content is returned to the requesting client.
-- Web search and fetch send the requested query or URL to OpenRouter. Optional document classification and screenshot review can send the submitted text or images to the model provider configured for the company.
+- Web search, web page retrieval and document classification can incur model charges using the company's configured payment method. Web tools send the query or URL to OpenRouter. Document classification sends the supplied title and text to the configured model provider.
 
 See the [InternKim privacy policy](https://intern.kim/privacy), the [public API guide](https://docs.intern.kim/api) and the [plugin guide](https://docs.intern.kim/plugin). The [InternKim plugin repository](https://github.com/yeomyeonggeori/internkim-plugin) also distributes the full workspace tools for other installations.
