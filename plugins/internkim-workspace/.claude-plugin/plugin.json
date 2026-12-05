@@ -1,0 +1,12 @@
+{
+  "name": "internkim-workspace",
+  "version": "0.5.8",
+  "description": "Work with tasks, calendars, customer records, and team messages through the hosted InternKim connector.",
+  "author": {
+    "name": "Yeomyeonggeori",
+    "url": "https://intern.kim"
+  },
+  "homepage": "https://docs.intern.kim/plugin",
+  "repository": "https://github.com/yeomyeonggeori/internkim-plugin",
+  "license": "Apache-2.0"
+}
