@@ -1,0 +1,13 @@
+{
+  "name": "internkim-workspace",
+  "version": "0.5.8",
+  "description": "Look up tasks, calendars, customer records, and company metrics with read-only access to your InternKim workspace.",
+  "author": {
+    "name": "Yeomyeonggeori",
+    "url": "https://intern.kim"
+  },
+  "homepage": "https://docs.intern.kim/plugin",
+  "privacyPolicyUrl": "https://intern.kim/privacy",
+  "repository": "https://github.com/yeomyeonggeori/internkim-plugin",
+  "license": "Apache-2.0"
+}
