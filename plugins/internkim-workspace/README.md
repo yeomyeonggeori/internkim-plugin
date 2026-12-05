@@ -1,15 +1,18 @@
 # InternKim Workspace
 
-Use your InternKim company workspace from Claude. Ask for this week's work board, find a customer record, look up a meeting, or draft and send a message to a colleague. The workspace skills also cover attendance, company data, people, email, settings, scheduled tasks, and web search.
+Connect Claude to your InternKim workspace to look up the week’s tasks, find a customer contact, check a meeting or retrieve a recorded company metric. The directory edition uses InternKim’s read-only MCP endpoint. The tools return only information the signed-in member can access.
 
-Sign in through the InternKim connector with an account that belongs to a company. InternKim applies the signed-in member's permissions to each operation. Email actions also require a connected mailbox. Requests that update records, send messages or email, or change settings can affect other people in the workspace.
+## Connect
 
-## Where requests go
+Sign in to your InternKim account when prompted, check the account on the consent screen and select **Read only**. A workspace membership is required. To remove the connection, open **Settings → Developer** in InternKim and revoke the connected app.
 
-The plugin connects Claude to `https://api.intern.kim/v1/mcp`. The hosted service uses Cloudflare to handle requests and Supabase for authentication and workspace data. Creating a task or sending a team message saves it in the signed-in workspace.
+Try asking “What meetings are on my calendar tomorrow?” or “Which company metrics were recorded last quarter?” Mail lookups require a mailbox connected by the member. An empty result means no matching record was returned.
 
-- Email operations use the mail provider connected to the workspace. Sending an email delivers the message to the recipients the user selects.
-- Web search and web lookup send the search query or requested URL to OpenRouter. Use these tools for public information.
-- Uploading a company logo or seal sends only the image the user selects to the signed HTTPS storage address returned by InternKim. The workspace stores a reference to that image.
+## Data handling
 
-This bundle contains the hosted workspace workflows from the InternKim plugin. The full Claude Code package also provides the local office document, data room, calculator and weather workflows. Installation and authentication are covered in the [InternKim plugin guide](https://docs.intern.kim/plugin). The [source repository](https://github.com/yeomyeonggeori/internkim-plugin) includes the full package and its license notices.
+Claude sends tool arguments to `https://api.intern.kim/v1/mcp/read-only` and receives the results. Cloudflare handles requests to the hosted endpoint. Workspace data is retrieved from the deployment configured for the member’s company. Self-hosting organizations choose and operate their own database.
+
+- Mail lookups use the connected mail provider. Any retrieved mail content is returned to the requesting client.
+- Web search and fetch send the requested query or URL to OpenRouter. Optional document classification and screenshot review can send the submitted text or images to the model provider configured for the company.
+
+See the [InternKim privacy policy](https://intern.kim/privacy), the [public API guide](https://docs.intern.kim/api) and the [plugin guide](https://docs.intern.kim/plugin). The [InternKim plugin repository](https://github.com/yeomyeonggeori/internkim-plugin) also distributes the full workspace tools for other installations.

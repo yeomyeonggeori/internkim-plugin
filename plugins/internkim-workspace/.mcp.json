@@ -2,7 +2,7 @@
   "mcpServers": {
     "internkim": {
       "type": "http",
-      "url": "https://api.intern.kim/v1/mcp"
+      "url": "https://api.intern.kim/v1/mcp/read-only"
     }
   }
 }

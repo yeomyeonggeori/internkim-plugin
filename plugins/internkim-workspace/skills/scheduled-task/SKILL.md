@@ -1,10 +1,8 @@
 ---
 name: scheduled-task
-description: "Create, update, or cancel scheduled, recurring, and finite repeated reminders, messages, reports, and follow-up tasks when the user asks to schedule, remind, repeat, change, cancel, or stop them."
+description: "Look up reminders and recurring tasks already scheduled by the signed-in member (예약, 반복, 알림)."
 ---
 
-# Scheduled Task
+# Scheduled reminders
 
-Requires a host that can schedule agent work.
-
-A schedule is one piece of work the host carries out at a stated time or cadence: its instruction holds only what to do when it runs, and every when, how often, and until when lives in the schedule's own fields. Read what is scheduled with `schedule_list`. To change a schedule that exists, name it as it is now and update it rather than cancelling and recreating it; to stop it, cancel it. After a write, say what will run, when, and when it stops, and never say a delivery has already happened.
+Use `schedule_list` to retrieve the member’s scheduled items. Apply the requested status and follow pagination when the question covers the whole list. Report the next run and recurrence when the result supplies them.
