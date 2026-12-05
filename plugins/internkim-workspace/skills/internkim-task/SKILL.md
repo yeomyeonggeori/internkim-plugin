@@ -1,9 +1,6 @@
 ---
 name: internkim-task
-description: Add, find, update, or complete weekly work items when the user asks to add, record, request, find, change, or complete work, todos, 업무, deadlines, or task notes.
-compatibility: Requires InternKim's tool server.
-metadata:
-  kim.intern.tool-references: "task_add task_list task_board_get task_update task_delete task_vocabulary_set person_list"
+description: "Add, find, update, or complete weekly work items when the user asks to add, record, request, find, change, or complete work, todos, 업무, deadlines, or task notes."
 ---
 
 # 업무 관리

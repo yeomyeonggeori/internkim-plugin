@@ -1,9 +1,6 @@
 ---
 name: crm
-description: Keep the company's customer and partner relationships — organizations it sells to, partners with or buys from, the people it talks to there, the deals in its pipeline, and the work recorded against them. Use for 고객사, 거래처, 파트너, 연락처, 담당자, 영업, 거래, 딜, 파이프라인, 리드, 미팅 기록, 통화 기록, 수주, 실주, CSV로 고객 가져오기, customer, account, contact, deal, pipeline, sales follow-up. Colleagues are person_list's; the company's own facts and funding rounds are company-data's.
-compatibility: Requires InternKim's tool server.
-metadata:
-  kim.intern.tool-references: "crm_organization_list crm_organization_add crm_organization_update crm_organization_archive crm_contact_list crm_contact_add crm_contact_update crm_contact_archive crm_opportunity_list crm_opportunity_add crm_opportunity_update crm_opportunity_move crm_opportunity_archive crm_activity_list crm_activity_save crm_vocabulary_get crm_vocabulary_set crm_record_import company_record_list"
+description: "Keep the company's customer and partner relationships — organizations it sells to, partners with or buys from, the people it talks to there, the deals in its pipeline, and the work recorded against them. Use for 고객사, 거래처, 파트너, 연락처, 담당자, 영업, 거래, 딜, 파이프라인, 리드, 미팅 기록, 통화 기록, 수주, 실주, CSV로 고객 가져오기, customer, account, contact, deal, pipeline, sales follow-up. Colleagues are person_list's; the company's own facts and funding rounds are company-data's."
 ---
 
 # CRM

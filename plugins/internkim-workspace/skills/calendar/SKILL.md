@@ -1,9 +1,6 @@
 ---
 name: calendar
-description: Read or write the workspace calendar with calendar capability operations. Use this whenever the user asks to add, find, update, cancel, delete, or check meetings, schedules, 일정, 캘린더, 미팅, 회의, 약속, or reminders, even if they do not explicitly say "calendar."
-compatibility: Requires InternKim's tool server.
-metadata:
-  kim.intern.tool-references: "event_add event_list event_update event_delete calendar_subscription_get calendar_subscription_add calendar_subscription_delete"
+description: "Read or write the workspace calendar with calendar capability operations. Use this whenever the user asks to add, find, update, cancel, delete, or check meetings, schedules, 일정, 캘린더, 미팅, 회의, 약속, or reminders, even if they do not explicitly say \"calendar.\""
 ---
 
 # Workspace Calendar

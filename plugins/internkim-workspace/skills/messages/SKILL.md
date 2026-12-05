@@ -1,9 +1,6 @@
 ---
 name: messages
-description: Read, search, post, update, react to, and delete messages, inspect the conversation a request arrived on, and manage channels and direct conversations. Use for chat, 채팅, 메시지, 채널, 리액션, channel, thread, or team requests, and for leaving, editing, or removing a visible note in the current conversation (대화/스레드에 메모·노트 남기기, posted with message_send).
-compatibility: Requires InternKim's tool server.
-metadata:
-  kim.intern.tool-references: "message_context message_search message_send message_update message_delete message_reaction_add message_reaction_delete conversation_hide conversation_reveal conversation_mute conversation_unmute channel_list channel_add channel_join channel_leave channel_delete channel_archive channel_restore channel_member_add channel_member_delete channel_owner_add channel_owner_update"
+description: "Read, search, post, update, react to, and delete messages, inspect the conversation a request arrived on, and manage channels and direct conversations. Use for chat, 채팅, 메시지, 채널, 리액션, channel, thread, or team requests, and for leaving, editing, or removing a visible note in the current conversation (대화/스레드에 메모·노트 남기기, posted with message_send)."
 ---
 
 # Messages

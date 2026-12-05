@@ -1,9 +1,6 @@
 ---
 name: people
-description: Find colleagues and keep the company directory and organization chart — who works here, job titles, teams, who reports to whom, start and last days, administrator rights — and bring people in or out of the company. Use for 직원, 동료, 누구야, 조직도, 팀, 부서, 직책, 상급자, 입사, 퇴사, 초대, 계정 만들기, 비밀번호 초기화, 관리자 권한, 서클 채널, colleague, directory, org chart, team, onboarding, offboarding, invite, reset password. People at customers and partners are the crm skill's; who reads which data room category is the dataroom skill's.
-compatibility: Requires InternKim's tool server.
-metadata:
-  kim.intern.tool-references: "person_list person_update person_invite person_withdraw person_password_reset person_message_delete team_list team_add team_update team_delete circle_list circle_channel_add circle_channel_delete"
+description: "Find colleagues and keep the company directory and organization chart — who works here, job titles, teams, who reports to whom, start and last days, administrator rights — and bring people in or out of the company. Use for 직원, 동료, 누구야, 조직도, 팀, 부서, 직책, 상급자, 입사, 퇴사, 초대, 계정 만들기, 비밀번호 초기화, 관리자 권한, 서클 채널, colleague, directory, org chart, team, onboarding, offboarding, invite, reset password. People at customers and partners are the crm skill's; who reads which data room category is the dataroom skill's."
 ---
 
 # People

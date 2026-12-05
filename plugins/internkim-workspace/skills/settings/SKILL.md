@@ -1,9 +1,6 @@
 ---
 name: settings
-description: Read and change how the company and the agent are set up — the company's name in the app, time zone, language, currency, work locations and annual leave; what the requester is notified about; the agent's name, handle and introduction; and how the agent works with the requester, what to call them, tone, reply language and the morning briefing. Use for 설정, 시간대, 통화, 근무지, 알림 끄기, 알림 설정, 봇 이름, 에이전트 이름, 호칭, 말투, 답변 언어, 아침 브리핑, settings, time zone, notifications, agent name, persona, morning briefing. The company's legal profile is company-data's.
-compatibility: Requires InternKim's tool server.
-metadata:
-  kim.intern.tool-references: "company_settings_get company_settings_update notification_settings_get notification_settings_set persona_identity_get persona_identity_update persona_profile_get persona_profile_update"
+description: "Read and change how the company and the agent are set up — the company's name in the app, time zone, language, currency, work locations and annual leave; what the requester is notified about; the agent's name, handle and introduction; and how the agent works with the requester, what to call them, tone, reply language and the morning briefing. Use for 설정, 시간대, 통화, 근무지, 알림 끄기, 알림 설정, 봇 이름, 에이전트 이름, 호칭, 말투, 답변 언어, 아침 브리핑, settings, time zone, notifications, agent name, persona, morning briefing. The company's legal profile is company-data's."
 ---
 
 # Settings
