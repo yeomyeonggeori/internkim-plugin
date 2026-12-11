@@ -21,7 +21,7 @@ Call the typed operations directly. Their descriptors say what each one takes an
 ## Leave
 
 - Take the kind from `registeredKinds` in `leave_list`.
-- `days` counts working days only. Read `workingWeekdays` from `attendance_work_policy_get` and the span's `company_holiday_list`. When the span or the portion of a day is unclear, ask.
+- Omit `days` for whole days: the record counts the working days between them. Pass `days` only for part of one day, 0.5 for a half day. When the span or the portion of a day is unclear, ask.
 - A filed request waits for an administrator's `leave_decide`. Never say it is approved before then.
 - To change, withdraw or decide a leave, find it in `leave_list` first.
 - "Give them three more days" is `leave_balance`, then `leave_grant_set` with the total.
