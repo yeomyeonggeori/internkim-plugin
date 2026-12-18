@@ -97,8 +97,9 @@ The tests import the office skill's dependencies, so they run in the Python
 environment `office setup` prepares; `tests/run` prepares it first.
 
 A pull request that changes what an installed copy does also raises `version`
-in `plugin.json`. Clients cache a plugin under its version, so a change
-without one never reaches anyone who already installed.
+in `plugin.json` and in its copy for Claude Code, `.claude-plugin/plugin.json`,
+which the tests hold equal. Clients cache a plugin under its version, so a
+change without one never reaches anyone who already installed.
 
 ## License
 
