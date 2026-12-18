@@ -1,0 +1,28 @@
+{
+  "name": "internkim",
+  "version": "0.5.12",
+  "description": "Intern Kim's workspace tools for Claude, answered as the signed-in member of a company, with the skills that use them. Workspace tools: data room, tasks, CRM, attendance and leave, people, calendar, messages and mail.",
+  "author": {
+    "name": "Yeomyeonggeori Inc.",
+    "url": "https://intern.kim"
+  },
+  "homepage": "https://docs.intern.kim/plugin",
+  "repository": "https://github.com/yeomyeonggeori/internkim-plugin",
+  "license": "Apache-2.0",
+  "privacyPolicyUrl": "https://intern.kim/privacy",
+  "keywords": [
+    "mcp",
+    "attendance",
+    "calendar",
+    "company-data",
+    "crm",
+    "direct-message",
+    "internkim-task",
+    "mail",
+    "messages",
+    "people",
+    "scheduled-task",
+    "settings",
+    "web-search"
+  ]
+}
