@@ -18,6 +18,7 @@ REPOSITORY_PATH = Path(__file__).resolve().parents[1]
 SKILLS_PATH = REPOSITORY_PATH / "skills"
 OFFICE_SCRIPTS_PATH = SKILLS_PATH / "office" / "scripts"
 RUNTIME_SKILL_NAMES = ("office", "dataroom")
+CLAUDE_MANIFEST_PATH = REPOSITORY_PATH / ".claude-plugin" / "plugin.json"
 MARKETPLACE_PATHS = (
     REPOSITORY_PATH / ".claude-plugin" / "marketplace.json",
     REPOSITORY_PATH / ".agents" / "plugins" / "marketplace.json",
@@ -208,6 +209,18 @@ class MarketplaceCatalogTest(unittest.TestCase):
             for entry in read_json(path)["plugins"]:
                 if "description" in entry:
                     self.assertEqual(entry["description"], manifest_description, f"{path.relative_to(REPOSITORY_PATH)} description drifted")
+
+
+class ClaudeManifestTest(unittest.TestCase):
+    def test_the_claude_manifest_copies_every_portable_field(self):
+        portable_fields = {key: value for key, value in read_json(REPOSITORY_PATH / "plugin.json").items() if key != "$schema"}
+        claude_manifest = read_json(CLAUDE_MANIFEST_PATH)
+        copied_fields = {key: claude_manifest.get(key) for key in portable_fields}
+        self.assertEqual(copied_fields, portable_fields, "copy plugin.json's fields into .claude-plugin/plugin.json")
+
+    def test_the_claude_manifest_declares_the_portable_server_file(self):
+        server_file = (REPOSITORY_PATH / read_json(CLAUDE_MANIFEST_PATH)["mcpServers"]).resolve()
+        self.assertEqual(server_file, REPOSITORY_PATH / "mcp.json")
 
 
 if __name__ == "__main__":

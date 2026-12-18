@@ -1,8 +1,8 @@
 # internkim-plugin
 
 The plugin is the portable [Agent Plugins](https://agent-plugins.org) 1.0.0
-layout, `plugin.json`, `skills/` and `mcp.json`, with no client-specific
-manifest or adapter.
+layout, `plugin.json`, `skills/` and `mcp.json`. Claude Code is the one client
+that needs a manifest of its own, described under [Loading it](#loading-it).
 
 ## Skills
 
@@ -34,7 +34,7 @@ client that points at the plugin and adds nothing to it.
 | Client | How it loads the plugin |
 | --- | --- |
 | Codex | `.agents/plugins/marketplace.json` lists the repository root, and Codex reads `plugin.json`, `skills/` and `mcp.json` there natively (openai/codex#36544). |
-| Claude Code | `.claude-plugin/marketplace.json` lists the repository root with `strict: false`, naming `./skills` and `./mcp.json`, because Claude Code reads its own manifest format. |
+| Claude Code | `.claude-plugin/marketplace.json` lists the repository root, and Claude Code reads `.claude-plugin/plugin.json` there: every field of `plugin.json`, which `tests/test_skill_bundle.py` holds equal, plus the path to `mcp.json`, since Claude Code looks for `.mcp.json` by default, and the privacy policy its plugin directory asks for. |
 | Pi | Ships no MCP client. The community extensions `pi-agent-plugins` (an Agent Plugins 1.0.0 client) and `pi-mcp-adapter` load the layout: `pi install npm:pi-mcp-adapter`, `pi install npm:pi-agent-plugins`, then place a checkout under `.pi/plugins/`. |
 | [Bluecollar](https://github.com/yeomyeonggeori/bluecollar) | The ACP host passes the servers in `mcp.json` when it opens a session; the loop itself owns no tools. |
 
@@ -79,12 +79,14 @@ as the directory holding that `SKILL.md`. Nothing here names a host layout.
 
 ```bash
 skills-ref validate skills/<name>
+claude plugin validate . --strict
 tests/run
 ```
 
 Every skill passes the [Agent Skills](https://agentskills.io/specification)
-reference validator. `tests/run` prepares the office environment with
-`office setup`, runs each test file in it at once, and names the files that
+reference validator, and the Claude Code catalog and manifest pass
+`claude plugin validate` with warnings treated as errors. `tests/run` prepares
+the office environment with `office setup`, runs each test file in it at once, and names the files that
 failed; `tests/run test_doc_render` runs one. The unit tests hold the bundle to what this page
 promises: the copies of `scripts/skill_runtime.py` in `office` and `dataroom`
 stay one file, every `office` command runs a bundled script and every command

@@ -5,5 +5,8 @@ __pycache__/
 # editor swap files
 .*.sw?
 
+# macOS folder metadata
+.DS_Store
+
 # prepared by each skill's setup, never committed or bundled
 node_modules/
