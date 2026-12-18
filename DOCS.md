@@ -32,6 +32,12 @@ token, issued from the account settings of the InternKim web app, as
 remote are copies of `plugin.json` and `mcp.json`, and its description names
 only areas `plugin.json` names, which `tests/test_skill_bundle.py` holds.
 
+`.github/workflows/publish-mcp-registry.yml` publishes `server.json` whenever a
+push to `main` changes it, and on demand from the Actions tab. It signs in to
+the registry with the workflow's GitHub OIDC token, so the repository holds no
+registry secret. The registry refuses a version it already has, so a change
+that should reach it also raises `version`.
+
 ## Loading it
 
 The repository publishes itself as a marketplace, through one catalog per
