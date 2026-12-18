@@ -44,9 +44,25 @@ client that points at the plugin and adds nothing to it.
 | Pi | Ships no MCP client. The community extensions `pi-agent-plugins` (an Agent Plugins 1.0.0 client) and `pi-mcp-adapter` load the layout: `pi install npm:pi-mcp-adapter`, `pi install npm:pi-agent-plugins`, then place a checkout under `.pi/plugins/`. |
 | [Bluecollar](https://github.com/yeomyeonggeori/bluecollar) | The ACP host passes the servers in `mcp.json` when it opens a session; the loop itself owns no tools. |
 
-The Claude plugin directory lists this same plugin. Its plugin folder is the
-repository root, which holds `.claude-plugin/plugin.json` and the listing icon,
-`.claude-plugin/icon.png`.
+## Claude directory edition
+
+The Claude plugin directory accepts from an unverified publisher only
+Markdown, text, JSON, YAML and images, so it lists an edition generated from
+`main`. The directory tracks branch `claude-directory`, and nobody edits that
+branch by hand: on every push to `main`,
+`.github/workflows/claude-directory.yml` runs
+`tools/build_claude_directory.py` and force-pushes its output as one commit
+naming the `main` commit it came from.
+
+The edition holds the manifest's fields Claude Code reads, the listing icon,
+the remote server from `mcp.json`, a README written by the generator, the
+license, and each skill the directory accepts, copied byte for byte. A skill is
+left out when a file in it is another type, or its text runs an interpreter,
+names a script or holds a command outside a fenced code block, or its front
+matter is not plain `key: value` lines with double quotes around any value
+holding a colon, `#`, a bracket or a quote. The generator prints each one it
+leaves out and why, and `tests/test_claude_directory_edition.py` holds its
+output to the directory's limits.
 
 ## Setup
 
@@ -90,14 +106,16 @@ as the directory holding that `SKILL.md`. Nothing here names a host layout.
 ```bash
 skills-ref validate skills/<name>
 claude plugin validate . --strict
-claude plugin validate . --profile directory --strict
+edition=$(mktemp -d)
+python3 tools/build_claude_directory.py "$edition"
+claude plugin validate "$edition" --profile directory --strict
 tests/run
 ```
 
 Every skill passes the [Agent Skills](https://agentskills.io/specification)
 reference validator, and the Claude Code catalog and manifest pass
-`claude plugin validate` with warnings treated as errors, including the
-checks the Claude plugin directory runs. `tests/run` prepares
+`claude plugin validate` with warnings treated as errors, and the directory
+edition passes the checks the Claude plugin directory runs. `tests/run` prepares
 the office environment with `office setup`, runs each test file in it at once, and names the files that
 failed; `tests/run test_doc_render` runs one. The unit tests hold the bundle to what this page
 promises: the copies of `scripts/skill_runtime.py` in `office` and `dataroom`

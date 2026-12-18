@@ -1,0 +1,33 @@
+name: claude-directory
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: claude-directory
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - run: python3 tools/build_claude_directory.py "$RUNNER_TEMP/edition"
+      - name: Replace branch claude-directory with the edition
+        working-directory: ${{ runner.temp }}/edition
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init -q -b claude-directory
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "chore: build the Claude directory edition from ${GITHUB_SHA}"
+          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" claude-directory
