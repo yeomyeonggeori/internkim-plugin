@@ -66,7 +66,13 @@ license, and each skill the directory accepts, copied byte for byte. A skill is
 left out when a file in it is another type, or its text runs an interpreter,
 names a script or holds a command outside a fenced code block, or its front
 matter is not plain `key: value` lines with double quotes around any value
-holding a colon, `#`, a bracket or a quote. The generator prints each one it
+holding a colon, `#`, a bracket or a quote. A skill is also left out when its
+`tool-references` name a tool the edition's server does not serve. The
+generator reads which tools those are from Intern Kim's generated catalog,
+`pkg/capabilityprotocol/generated/capability-tools.json` on the `main` branch
+of `yeomyeonggeori/internkim`, keeping the tools that server lists: those not
+answered on the company's computer, with a result contract, and visible to a
+model. The generator prints each one it
 leaves out and why, and `tests/test_claude_directory_edition.py` holds its
 output to the directory's limits.
 

@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import functools
 import json
 import re
 import shutil
 import subprocess
 import sys
+import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -17,6 +19,8 @@ ICON_PATH = REPOSITORY_PATH / ".claude-plugin" / "icon.png"
 SERVER_FILE_PATH = REPOSITORY_PATH / "mcp.json"
 REGISTRY_LISTING_PATH = REPOSITORY_PATH / "server.json"
 LICENSE_PATH = REPOSITORY_PATH / "LICENSE"
+SERVED_TOOL_CATALOG_URL = "https://raw.githubusercontent.com/yeomyeonggeori/internkim/main/pkg/capabilityprotocol/generated/capability-tools.json"
+TOOL_REFERENCES_KEY = "kim.intern.tool-references"
 
 TEXT_SUFFIXES = {".md", ".txt", ".json", ".yaml", ".yml"}
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico"}
@@ -235,11 +239,40 @@ def file_refusals(path: Path, skill_path: Path) -> list[str]:
     return text_refusals(path, relative_name)
 
 
+def is_served_by_the_server(tool: dict) -> bool:
+    return tool.get("answeredBy") != "local" and "resultContract" in tool and tool.get("modelVisibility") == "visible"
+
+
+@functools.cache
+def served_tool_names() -> frozenset[str]:
+    with urllib.request.urlopen(SERVED_TOOL_CATALOG_URL, timeout=30) as response:
+        catalog = json.load(response)
+    served = frozenset(tool["name"] for tool in catalog["tools"] if is_served_by_the_server(tool))
+    if not served:
+        raise SystemExit(f"{SERVED_TOOL_CATALOG_URL} names no tool the server serves, so it is not the catalog")
+    return served
+
+
+def tool_references(text: str) -> list[str]:
+    for line in front_matter_lines(text):
+        nested = NESTED_KEY_PATTERN.match(line)
+        if nested and nested.group(1) == TOOL_REFERENCES_KEY:
+            return nested.group(2).strip('"').split()
+    return []
+
+
+def unserved_tool_refusals(text: str, served: frozenset[str]) -> list[str]:
+    unserved = [name for name in tool_references(text) if name not in served]
+    return [f"SKILL.md names {spoken_list(unserved)}, which the edition's server does not serve"] if unserved else []
+
+
 def judge_skill(skill_path: Path) -> SkillVerdict:
     files = listed_files(skill_path)
     refusals = [refusal for path in files for refusal in file_refusals(path, skill_path)]
     if skill_path / "SKILL.md" not in files:
         refusals.append("it has no SKILL.md")
+    else:
+        refusals += unserved_tool_refusals((skill_path / "SKILL.md").read_text(encoding="utf-8"), served_tool_names())
     return SkillVerdict(skill_path.name, files, tuple(refusals))
 
 
@@ -276,7 +309,7 @@ def edition_server_file() -> dict:
 
 def edition_readme(manifest: dict, admitted: list[SkillVerdict], left_out: list[SkillVerdict]) -> str:
     skill_lines = "\n".join(f"- \x60{verdict.name}\x60: {skill_summary(SKILLS_PATH / verdict.name)}" for verdict in admitted)
-    left_out_sentence = f" The full plugin there also carries {spoken_list([verdict.name for verdict in left_out])}, which this edition leaves out because they run bundled scripts." if left_out else ""
+    left_out_sentence = f" The full plugin there also carries {spoken_list([verdict.name for verdict in left_out])}, which this edition leaves out because they run bundled scripts or call tools only the Intern Kim agent has." if left_out else ""
     return f"""# Intern Kim for Claude
 
 Intern Kim is an agent that works inside a company. It keeps the tasks, the calendar, the customers, the data room and the mail. This plugin connects Claude to the company's Intern Kim tool server and adds the skills that say how those tools fit together. Every call carries your account, and your company's permissions decide what it may do.
