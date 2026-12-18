@@ -48,6 +48,24 @@ The Claude plugin directory lists this same plugin. Its plugin folder is the
 repository root, which holds `.claude-plugin/plugin.json` and the listing icon,
 `.claude-plugin/icon.png`.
 
+## Plugins Intern Kim installs
+
+`plugins/` is the directory Intern Kim installs plugins from by name. Each
+directory under it that holds a `plugin.json` is one plugin, and Intern Kim reads
+its name, `displayName`, description and version at the commit it would install;
+there is no index file. The repository's address is the default of Intern Kim's
+`--plugin-directory-repository`, and
+<https://docs.intern.kim/external-plugins#directory> describes how a directory
+is read.
+
+These plugins go the other way from the root plugin: a company's agent installs
+them, and no client installs them with this one. Neither marketplace catalog
+lists them, because what they carry under `extensions["kim.intern"]`, the OAuth
+scopes a server is granted and the skill that sets the plugin up, is read only
+by Intern Kim. `tests/test_skill_bundle.py` holds each one to the Agent Plugins
+layout, and Intern Kim's own tests, which check this repository out as
+`.dependency/internkim-plugin`, hold it to what a company's computer accepts.
+
 ## Setup
 
 A skill that bundles scripts declares its Python packages in

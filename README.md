@@ -81,6 +81,14 @@ Python 3 and [uv](https://docs.astral.sh/uv/) on `PATH`. For `office`, also
 browser. A skill that needs packages names its setup command the first time,
 and the agent runs it.
 
+## Plugins for Intern Kim
+
+This repository carries plugins in two directions. The root is the Intern Kim
+plugin, which Claude Code, Codex and other clients install. [`plugins/`](plugins)
+holds the other direction: plugins Intern Kim installs into a company's agent
+when an administrator asks for one by name, such as Google Workspace. Neither
+marketplace catalog lists them.
+
 ## Documentation
 
 How the tool server signs you in, how each client loads the plugin, and what
