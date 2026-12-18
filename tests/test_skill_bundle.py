@@ -19,6 +19,7 @@ SKILLS_PATH = REPOSITORY_PATH / "skills"
 OFFICE_SCRIPTS_PATH = SKILLS_PATH / "office" / "scripts"
 RUNTIME_SKILL_NAMES = ("office", "dataroom")
 CLAUDE_MANIFEST_PATH = REPOSITORY_PATH / ".claude-plugin" / "plugin.json"
+REGISTRY_LISTING_PATH = REPOSITORY_PATH / "server.json"
 MARKETPLACE_PATHS = (
     REPOSITORY_PATH / ".claude-plugin" / "marketplace.json",
     REPOSITORY_PATH / ".agents" / "plugins" / "marketplace.json",
@@ -221,6 +222,32 @@ class ClaudeManifestTest(unittest.TestCase):
     def test_the_claude_manifest_declares_the_portable_server_file(self):
         server_file = (REPOSITORY_PATH / read_json(CLAUDE_MANIFEST_PATH)["mcpServers"]).resolve()
         self.assertEqual(server_file, REPOSITORY_PATH / "mcp.json")
+
+
+def listed_areas(description):
+    return description.removesuffix(".").rsplit(": ", 1)[-1].split(", ")
+
+
+class RegistryListingTest(unittest.TestCase):
+    def setUp(self):
+        self.manifest = read_json(REPOSITORY_PATH / "plugin.json")
+        self.listing = read_json(REGISTRY_LISTING_PATH)
+
+    def test_the_listing_names_the_plugin_under_its_repository_owner(self):
+        owner = self.manifest["repository"].removeprefix("https://github.com/").split("/")[0]
+        self.assertEqual(self.listing["name"], f"io.github.{owner}/{self.manifest['name']}")
+
+    def test_the_listing_copies_the_manifest_version_repository_and_website(self):
+        copied = (self.listing["version"], self.listing["repository"]["url"], self.listing["websiteUrl"])
+        self.assertEqual(copied, (self.manifest["version"], self.manifest["repository"], self.manifest["author"]["url"]))
+
+    def test_the_listing_describes_only_areas_the_manifest_names(self):
+        manifest_areas = listed_areas(self.manifest["description"])
+        self.assertEqual([area for area in listed_areas(self.listing["description"]) if area not in manifest_areas], [])
+
+    def test_the_listing_remote_is_the_declared_server(self):
+        declared = [{"type": server["type"], "url": server["url"]} for server in read_json(REPOSITORY_PATH / "mcp.json")["mcpServers"].values()]
+        self.assertEqual(self.listing["remotes"], declared)
 
 
 if __name__ == "__main__":

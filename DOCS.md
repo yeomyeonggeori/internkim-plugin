@@ -26,6 +26,12 @@ A client that does not implement MCP authorization can send a personal access
 token, issued from the account settings of the InternKim web app, as
 `Authorization: Bearer ik_…`, configured in the client.
 
+`server.json` lists the same server in the
+[MCP Registry](https://registry.modelcontextprotocol.io) as
+`io.github.yeomyeonggeori/internkim`. Its version, repository, website and
+remote are copies of `plugin.json` and `mcp.json`, and its description names
+only areas `plugin.json` names, which `tests/test_skill_bundle.py` holds.
+
 ## Loading it
 
 The repository publishes itself as a marketplace, through one catalog per
