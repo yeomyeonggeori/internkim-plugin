@@ -89,6 +89,13 @@ class ClaudeDirectoryEditionTest(unittest.TestCase):
                 with self.subTest(path=path.relative_to(self.output).as_posix()):
                     self.assertEqual(path.read_bytes(), (REPOSITORY_PATH / path.relative_to(self.output)).read_bytes())
 
+    def test_every_admitted_skill_names_only_tools_the_server_serves(self):
+        served = edition.served_tool_names()
+        references = {path.parent.name: edition.tool_references(path.read_text(encoding="utf-8")) for path in (self.output / "skills").glob("*/SKILL.md")}
+        self.assertTrue(any(references.values()))
+        unserved = {name: [tool for tool in tools if tool not in served] for name, tools in references.items()}
+        self.assertEqual({name: tools for name, tools in unserved.items() if tools}, {})
+
     def test_the_readme_installs_nothing(self):
         readme = (self.output / "README.md").read_text(encoding="utf-8")
         self.assertGreaterEqual(len(readme.split()), 40)
@@ -108,6 +115,12 @@ class AdmissionRuleTest(unittest.TestCase):
     def test_a_command_outside_a_fence_is_refused_and_inside_one_is_not(self):
         self.assertEqual(len(edition.code_refusals("Upload it with \x60curl -X PUT <url>\x60.")), 1)
         self.assertEqual(edition.code_refusals("Upload it:\n\n\x60\x60\x60sh\ncurl -X PUT <url>\n\x60\x60\x60\n"), [])
+
+    def test_a_tool_the_server_does_not_serve_is_refused(self):
+        skill = "---\nname: sample\ndescription: \"A sample.\"\nmetadata:\n  kim.intern.tool-references: \"task_add agent_only_tool\"\n---\n\nBody.\n"
+        self.assertEqual(edition.tool_references(skill), ["task_add", "agent_only_tool"])
+        self.assertEqual(len(edition.unserved_tool_refusals(skill, frozenset({"task_add"}))), 1)
+        self.assertEqual(edition.unserved_tool_refusals(skill, frozenset({"task_add", "agent_only_tool"})), [])
 
     def test_an_interpreter_or_a_script_is_refused_even_inside_a_fence(self):
         refusals = edition.code_refusals("\x60\x60\x60json\n{\"command\": \"python3 <skill>/scripts/calc.py 1+1\"}\n\x60\x60\x60\n")
