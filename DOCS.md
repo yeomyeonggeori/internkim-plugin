@@ -44,6 +44,10 @@ client that points at the plugin and adds nothing to it.
 | Pi | Ships no MCP client. The community extensions `pi-agent-plugins` (an Agent Plugins 1.0.0 client) and `pi-mcp-adapter` load the layout: `pi install npm:pi-mcp-adapter`, `pi install npm:pi-agent-plugins`, then place a checkout under `.pi/plugins/`. |
 | [Bluecollar](https://github.com/yeomyeonggeori/bluecollar) | The ACP host passes the servers in `mcp.json` when it opens a session; the loop itself owns no tools. |
 
+The Claude plugin directory lists this same plugin. Its plugin folder is the
+repository root, which holds `.claude-plugin/plugin.json` and the listing icon,
+`.claude-plugin/icon.png`.
+
 ## Setup
 
 A skill that bundles scripts declares its Python packages in
@@ -86,12 +90,14 @@ as the directory holding that `SKILL.md`. Nothing here names a host layout.
 ```bash
 skills-ref validate skills/<name>
 claude plugin validate . --strict
+claude plugin validate . --profile directory --strict
 tests/run
 ```
 
 Every skill passes the [Agent Skills](https://agentskills.io/specification)
 reference validator, and the Claude Code catalog and manifest pass
-`claude plugin validate` with warnings treated as errors. `tests/run` prepares
+`claude plugin validate` with warnings treated as errors, including the
+checks the Claude plugin directory runs. `tests/run` prepares
 the office environment with `office setup`, runs each test file in it at once, and names the files that
 failed; `tests/run test_doc_render` runs one. The unit tests hold the bundle to what this page
 promises: the copies of `scripts/skill_runtime.py` in `office` and `dataroom`
