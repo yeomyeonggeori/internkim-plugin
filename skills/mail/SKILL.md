@@ -1,7 +1,7 @@
 ---
 name: mail
 description: Read, search, send, and manage email through the connected mail provider. Use for email, inbox, Gmail, 메일, 이메일, 받은편지함, or sending a message by email.
-compatibility: Requires InternKim's tool server with a connected mail account.
+compatibility: "Requires InternKim's tool server with a connected mail account."
 metadata:
   kim.intern.tool-references: "mail_connection_status mail_connection_start mail_message_list mail_message_search mail_message_read mail_message_send mail_mailbox_list mail_message_mark mail_message_move"
 ---

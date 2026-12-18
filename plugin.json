@@ -1,10 +1,10 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "internkim",
-  "version": "0.5.10",
+  "version": "0.5.11",
   "description": "Every skill from the InternKim agent, packaged to run on any Agent Plugins client, with InternKim's tool server declared for the workspace skills: office documents, calculation, weather, data room, tasks, CRM, attendance and leave, people, settings, calendar, messages and mail.",
   "author": {
-    "name": "Yeomyeonggeori",
+    "name": "Yeomyeonggeori Inc.",
     "url": "https://intern.kim"
   },
   "homepage": "https://docs.intern.kim/plugin",
