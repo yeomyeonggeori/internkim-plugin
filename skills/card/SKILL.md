@@ -17,7 +17,7 @@ Ask with `choices` when one pick from a short list answers the question. Use a c
 1. Before your first card in a conversation, read `<skill>/references/express.md`. It is the grammar and the only components the messenger draws.
 2. Write `question` as a complete sentence that stands alone, since some readers see only it.
 3. Put one A2UI Express block in `card`.
-4. Give every Button an Event named for what it does, such as `approve_expense`, and put the inputs it should send in its context.
+4. Give every Button an Event of its own, named for what it does, such as `approve_expense`, and put the inputs it should send in its context. Two buttons with one event name are refused, since the answer could not say which was pressed.
 5. Write every label in the requester's language.
 
 ## After
