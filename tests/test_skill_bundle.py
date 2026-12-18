@@ -20,6 +20,8 @@ OFFICE_SCRIPTS_PATH = SKILLS_PATH / "office" / "scripts"
 RUNTIME_SKILL_NAMES = ("office", "dataroom")
 CLAUDE_MANIFEST_PATH = REPOSITORY_PATH / ".claude-plugin" / "plugin.json"
 REGISTRY_LISTING_PATH = REPOSITORY_PATH / "server.json"
+INSTALLED_PLUGINS_PATH = REPOSITORY_PATH / "plugins"
+AGENT_PLUGINS_SCHEMA = re.compile(r"^https://agent-plugins\.org/schemas/[0-9]+\.[0-9]+\.[0-9]+/(plugin|mcp)\.schema\.json$")
 MARKETPLACE_PATHS = (
     REPOSITORY_PATH / ".claude-plugin" / "marketplace.json",
     REPOSITORY_PATH / ".agents" / "plugins" / "marketplace.json",
@@ -210,6 +212,18 @@ class MarketplaceCatalogTest(unittest.TestCase):
             for entry in read_json(path)["plugins"]:
                 if "description" in entry:
                     self.assertEqual(entry["description"], manifest_description, f"{path.relative_to(REPOSITORY_PATH)} description drifted")
+
+
+class InstalledPluginDirectoryTest(unittest.TestCase):
+    def test_every_plugin_intern_kim_installs_is_an_agent_plugins_plugin(self):
+        for plugin_path in sorted(path for path in INSTALLED_PLUGINS_PATH.iterdir() if path.is_dir()):
+            with self.subTest(plugin=plugin_path.name):
+                manifest = read_json(plugin_path / "plugin.json")
+                self.assertRegex(manifest.get("$schema", ""), AGENT_PLUGINS_SCHEMA)
+                self.assertEqual(manifest["name"], plugin_path.name)
+                server_path = plugin_path / "mcp.json"
+                if server_path.is_file():
+                    self.assertRegex(read_json(server_path).get("$schema", ""), AGENT_PLUGINS_SCHEMA)
 
 
 class ClaudeManifestTest(unittest.TestCase):
