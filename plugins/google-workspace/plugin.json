@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
   "name": "google-workspace",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "displayName": "Google Workspace",
   "description": "Google Calendar through Google's own MCP server, with a skill that walks an administrator through the Google Cloud console and one that books a meeting with a Google Meet link on the requester's calendar.",
   "license": "Apache-2.0",

@@ -12,7 +12,7 @@ The event goes on the requester's own Google Calendar, signed in as them. Attend
 
 ## Steps
 
-1. Settle the date, start and length, resolving relative dates from the runtime's temporal context. When the requester named attendees but no time, call `googlecalendar__suggest_time` with their addresses and a window, offer the first few slots, and let the requester choose. Pass local times with no offset, and set `timeZone` only when the requester named one.
+1. Settle the date, start and length, resolving relative dates from the runtime's temporal context. When the requester named attendees but no time, call `googlecalendar__suggest_time` with their addresses and a window, offer the first few slots, and let the requester choose. When they want only a link, with no time and nobody to invite, the meeting starts now and lasts an hour. Pass local times with no offset, and set `timeZone` only when the requester named one.
 2. Find each attendee's address: a colleague's from `person_list`, anyone else's from the requester. Never guess an address.
 3. Call `googlecalendar__create_event` with `summary`, `startTime`, `endTime`, `attendees` as `[{"email": "..."}]` and `addGoogleMeetUrl: true`. Leave `calendarId` unset, so the event lands on the requester's primary calendar. The call asks the requester first, because Google emails every attendee an invitation; the question names who will be invited.
 4. Share the Meet link from the result's `conferenceData.videoEntryPoint.uri`, with the time and the attendees. Add the event's `htmlLink` when the requester may want to open it.
