@@ -768,14 +768,19 @@
   function wordBoxes(target) {
     const words = [];
     const range = document.createRange();
+    let endsInsideWord = false;
     const visit = (node) => {
       if (node.nodeType !== textNodeType) return Array.from(node.childNodes).forEach(visit);
       for (const match of node.textContent.matchAll(/\S+/g)) {
         range.setStart(node, match.index);
         range.setEnd(node, match.index + match[0].length);
         const rects = Array.from(range.getClientRects());
-        if (rects.length) words.push({ width: rects.reduce((sum, rect) => sum + rect.right - rect.left, 0), top: rects[0].top });
+        const width = rects.reduce((sum, rect) => sum + rect.right - rect.left, 0);
+        if (endsInsideWord && match.index === 0 && words.length) words.at(-1).width += width;
+        else if (rects.length) words.push({ width, top: rects[0].top });
+        endsInsideWord = match.index + match[0].length === node.textContent.length;
       }
+      if (/\s$/.test(node.textContent)) endsInsideWord = false;
     };
     visit(target);
     return words;
@@ -1825,14 +1830,14 @@
     });
   }
 
-  function keepTablesWhole() {
-    document.querySelectorAll("table").forEach((table) => table.classList.remove("rows", "steps", "sides"));
+  function keepOwnShape() {
+    document.querySelectorAll(`table, ${asksSelector}`).forEach((part) => part.classList.remove("rows", "steps", "sides"));
   }
 
   function prepare() {
     if (document.body.getAttribute("data-kit-prepared")) return;
     document.body.setAttribute("data-kit-prepared", "true");
-    keepTablesWhole();
+    keepOwnShape();
     drawLogos();
     drawDrawings();
     numberSteps();

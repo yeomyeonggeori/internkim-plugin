@@ -24,6 +24,7 @@ DONUT_SLICE_MAXIMUM = 8
 CONTENT_TAGS = {"img", "figure", "svg", "table"}
 REPEATED_WORDS_MINIMUM = 4
 CHART_VALUES_MINIMUM = 3
+AXIS_START = 0.0
 NUMBER_PATTERN = re.compile(r"\d[\d,.]*")
 REPEATED_SHARE = 0.75
 COMPARABLE_LENGTH_SHARE = 0.5
@@ -37,7 +38,7 @@ CHART_MIXED_UNITS = IssueKind("CHART_MIXED_UNITS", ERROR, "one chart axis plots 
 PAGE_TITLE_UNBOUND = IssueKind("PAGE_TITLE_UNBOUND", ERROR, "the page does not hold exactly one element with data-title directly in its <section>, where the build writes and places its outline entry's title", "write the title as one empty element directly in the <section>, <h1 data-title></h1>; the build fills in the outline entry's title and sets it where every page has it")
 PAGE_DIFFERS_FROM_OUTLINE = IssueKind("PAGE_DIFFERS_FROM_OUTLINE", WARNING, "the page does not show the photo its outline entry plans", "show the photo the entry plans, or take it out of the entry")
 TEXT_REPEATED = IssueKind("TEXT_REPEATED", WARNING, "two texts of a page say the same thing in nearly the same words", "keep the one that stands better and drop the other, or let it say what the first does not: the change, the reason or what follows from it, from the outline entry")
-CHART_REPEATED = IssueKind("CHART_REPEATED", ERROR, "the title, the text or a table states every value the chart already writes on itself", "keep the one that shows the point better and take the other out; what stands beside a chart is what its values mean, such as a change, a share or a reason")
+CHART_REPEATED = IssueKind("CHART_REPEATED", ERROR, "the title, the text or a table states every value the chart or the measured drawing already writes on itself", "keep the one that shows the point better and take the other out; what stands beside a chart is what its values mean, such as a change, a share or a reason")
 CHART_ADDS_NOTHING = IssueKind("CHART_ADDS_NOTHING", ERROR, "a chart of one or two values plots only what the page already states", "take the chart out and give the entry another arrangement: the two numbers beside each other, the one the title is about large, with what made the difference; or the steps, the table or the facts behind it")
 PAGE_CHECK_ISSUE_KINDS = (SLIDE_WITHOUT_CONTENT, CHART_DATA_INVALID, CHART_NOT_FROM_FIGURES, CHART_MIXED_UNITS, PAGE_TITLE_UNBOUND, IMAGE_NOT_FOUND, FIGURE_NOT_IN_OUTLINE, CHART_REPEATED, CHART_ADDS_NOTHING, STYLE_NOT_ARRANGEMENT, PAGE_DIFFERS_FROM_OUTLINE, TEXT_REPEATED)
 
@@ -195,8 +196,9 @@ def without_spaces(text: str) -> str:
 def repeated_chart_issues(page: Page) -> list[Issue]:
     stated = values_beside_charts(page)
     plotted = [[chart_number(value) for _, values in series for value in values] for figure in page.charts() if not isinstance(series := chart_series(figure.attributes), str)]
-    doubled = [values for values in plotted if set(values) <= stated]
-    return [(CHART_REPEATED if len(values) >= CHART_VALUES_MINIMUM else CHART_ADDS_NOTHING).issue(f"{page.location}: the chart plots only {listed_values(values)}, and the page states each of them again", page.location) for values in doubled]
+    plotted += [[chart_number(position.at) for position in page.entry.drawing.positions]] if page.entry.drawing and page.entry.drawing.positions else []
+    doubled = [values for values in plotted if set(values) - {AXIS_START} <= stated]
+    return [(CHART_REPEATED if len(values) >= CHART_VALUES_MINIMUM else CHART_ADDS_NOTHING).issue(f"{page.location}: it plots {listed_values(values)}, and the page states each of them again", page.location) for values in doubled]
 
 
 def listed_values(values: list[float | None]) -> str:

@@ -6,7 +6,7 @@ import staged_deck_fixture  # noqa: F401
 from deck.deck_source import find_all, parse_source  # noqa: E402
 from deck.drawings import fitted_drawings  # noqa: E402
 from deck.outline import OutlineFigure, OutlinePage  # noqa: E402
-from deck.page_checks import Page  # noqa: E402
+from deck.page_checks import Page, repeated_chart_issues  # noqa: E402
 from deck.page_content import content_issues, repeated_content_issues  # noqa: E402
 from deck.page_figures import with_figures  # noqa: E402
 from deck.page_files import filled_section  # noqa: E402
@@ -60,7 +60,8 @@ class OrnamentTest(unittest.TestCase):
         for changed in (DRAWN.replace(">Pedal<", ">Wheel<"), DRAWN.replace("<text x=\"345\" y=\"420\">Pedal</text>", ""), ""):
             self.assertEqual(codes(BODY + changed), ["DRAWING_NOT_IN_OUTLINE"], changed)
         self.assertEqual(codes(BODY + DRAWN.replace('x="385" y="215"', 'x="20" y="40"')), ["DRAWING_LABEL_LOOSE"])
-        self.assertEqual(codes(BODY + DRAWN.replace('<circle', '<path d="M300 208L560 208"/><circle')), ["DRAWING_LABEL_STRUCK"])
+        for line in ('<path d="M300 208L560 208"/>', '<line x1="300" y1="160" x2="500" y2="260"/>', '<polyline points="300,160 500,260"/>'):
+            self.assertEqual(codes(BODY + DRAWN.replace("<circle", f"{line}<circle")), ["DRAWING_LABEL_STRUCK"], line)
 
     def test_a_line_or_a_drawing_that_stands_on_two_pages_is_refused(self):
         tag, first = '<p class="label">Raise the saddle</p>', page(BODY + DRAWN)
@@ -89,6 +90,12 @@ class DeclaredDrawingTest(unittest.TestCase):
         filled = filled_section(f"<section>{self.PLACE}</section>", replace(ENTRY, drawing=self.CROSSING))
         self.assertIn('aria-label="The crossing"', filled)
         self.assertIn("12.5 km", filled)
+
+    def test_a_line_that_reads_the_axis_out_again_is_refused(self):
+        positions = (Position("Gate", "0"), Position("Shelter", "1.1"), Position("Spring", "3.2"))
+        entry = replace(ENTRY, title="The path climbs to the spring", brief=("1.1 km to the shelter, 3.2 km to the spring", "The last stretch is the steep one"), figures=(), photos=(), drawing=OutlineDrawing("The path", positions=positions, unit="km"))
+        for line, expected in zip(entry.brief, (["CHART_REPEATED"], [])):
+            self.assertEqual([issue.kind.code for issue in repeated_chart_issues(page(f"<figure data-drawing></figure><p>{line}</p>", entry=entry))], expected, line)
 
     def test_boxes_with_words_and_points_on_a_line_are_not_drawn_by_hand(self):
         boxes = '<svg data-drawing viewBox="0 0 600 200"><rect x="0" y="50" width="200" height="80"/><rect x="400" y="50" width="200" height="80"/><path d="M200 90h200"/><text x="70" y="95">Knee</text><text x="470" y="95">Pedal</text></svg>'

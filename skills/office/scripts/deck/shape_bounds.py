@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import functools
 import re
 
 
 PATH_TOKEN = re.compile(r"[A-Za-z]|[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?")
 # SVG 2, 9.3: the numbers each path command takes
 PATH_PARAMETERS = {"M": 2, "L": 2, "T": 2, "H": 1, "V": 1, "C": 6, "S": 4, "Q": 4, "A": 7, "Z": 0}
+
+
+LINE_SHAPES = {"path", "line", "polyline", "polygon"}
 
 
 @dataclass(frozen=True)
@@ -39,18 +43,25 @@ def around(points: list[tuple[float, float]]) -> Bounds | None:
     return Bounds(min(horizontal), min(vertical), max(horizontal), max(vertical))
 
 
-def shape_bounds(name: str, attributes: dict[str, str]) -> Bounds | None:
-    def number(key: str) -> float:
-        found = PATH_TOKEN.fullmatch(attributes.get(key, "0").removesuffix("px").strip())
-        return float(found.group()) if found and not found.group().isalpha() else 0.0
+def attribute_number(attributes: dict[str, str], key: str) -> float:
+    found = PATH_TOKEN.fullmatch(attributes.get(key, "0").removesuffix("px").strip())
+    return float(found.group()) if found and not found.group().isalpha() else 0.0
 
+
+def line_points(name: str, attributes: dict[str, str]) -> list[tuple[float, float]]:
     if name == "path":
-        return around(path_points(attributes.get("d", "")))
-    if name in ("polygon", "polyline"):
-        values = [float(token) for token in PATH_TOKEN.findall(attributes.get("points", "")) if not token.isalpha()]
-        return around(list(zip(values[::2], values[1::2])))
+        return path_points(attributes.get("d", ""))
     if name == "line":
-        return around([(number("x1"), number("y1")), (number("x2"), number("y2"))])
+        return [(attribute_number(attributes, f"x{end}"), attribute_number(attributes, f"y{end}")) for end in (1, 2)]
+    values = [float(token) for token in PATH_TOKEN.findall(attributes.get("points", "")) if not token.isalpha()]
+    corners = list(zip(values[::2], values[1::2]))
+    return corners + corners[:1] if name == "polygon" else corners
+
+
+def shape_bounds(name: str, attributes: dict[str, str]) -> Bounds | None:
+    number = functools.partial(attribute_number, attributes)
+    if name in LINE_SHAPES:
+        return around(line_points(name, attributes))
     if name == "rect":
         return around([(number("x"), number("y")), (number("x") + number("width"), number("y") + number("height"))])
     across, down = (number("r"), number("r")) if name == "circle" else (number("rx"), number("ry"))

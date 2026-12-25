@@ -9,7 +9,7 @@ from core.office_result import ERROR, Issue, IssueKind
 from deck.chart_data import with_unit
 from deck.deck_source import Element, find_all, normalized_text, parse_source, visible_text
 from deck.planned_drawing import OutlineDrawing
-from deck.shape_bounds import Bounds, around, path_points, shape_bounds
+from deck.shape_bounds import LINE_SHAPES, Bounds, around, line_points, shape_bounds
 
 
 DRAWING_ATTRIBUTE = "data-drawing"
@@ -166,7 +166,7 @@ def is_struck(text: Element, drawing: Element) -> bool:
     if not box:
         return False
     core = Bounds(box.left + box.width * STRUCK_INSET, box.top + box.height * STRUCK_INSET, box.right - box.width * STRUCK_INSET, box.bottom - box.height * STRUCK_INSET)
-    return any(distance(core, point) == 0 for shape in drawn_shapes(drawing) if shape.tag not in ("rect", "circle", "ellipse") for point in outline_points(shape))
+    return any(distance(core, point) == 0 for shape in drawn_shapes(drawing) if shape.tag in LINE_SHAPES for point in outline_points(shape))
 
 
 def is_loose(text: Element, drawing: Element) -> bool:
@@ -181,7 +181,7 @@ def outline_points(shape: Element) -> list[tuple[float, float]]:
     bounds = shape_bounds(shape.tag, shape.attributes)
     if not bounds:
         return []
-    corners = path_points(shape.attributes.get("d", "")) if shape.tag == "path" else [(bounds.left, bounds.top), (bounds.right, bounds.top), (bounds.right, bounds.bottom), (bounds.left, bounds.bottom), (bounds.left, bounds.top)]
+    corners = line_points(shape.tag, shape.attributes) if shape.tag in LINE_SHAPES else [(bounds.left, bounds.top), (bounds.right, bounds.top), (bounds.right, bounds.bottom), (bounds.left, bounds.bottom), (bounds.left, bounds.top)]
     return [point for start, end in zip(corners, corners[1:]) for point in points_along(start, end)] or corners
 
 
