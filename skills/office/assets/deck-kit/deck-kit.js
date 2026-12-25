@@ -758,7 +758,7 @@
   function separateUnits() {
     document.querySelectorAll("section :not(figure *)").forEach((unit) => {
       const number = lastTextNode(unit.previousSibling);
-      if (!number || !/\d$/.test(number.textContent) || !/^\S/.test(unit.textContent)) return;
+      if (!number || !/\d$/.test(number.textContent) || !/^[^\s\d]/.test(unit.textContent)) return;
       if (fontSize(unit) > smallerUnitShare * fontSize(number.parentElement)) return;
       const lastDigit = element(lastDigitTag, "", { "letter-spacing": unitGap });
       lastDigit.textContent = number.textContent.slice(-1);
