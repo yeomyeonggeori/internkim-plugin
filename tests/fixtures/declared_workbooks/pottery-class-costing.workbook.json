@@ -2,6 +2,18 @@
  "kind": "workbook",
  "title": "도예 클래스 원가와 수강료",
  "language": "ko",
+ "scenarios": [
+  {
+   "name": "현재",
+   "set": {
+    "재료 인상.인상률": 0,
+    "가마 1회 전기료": 38000
+   }
+  },
+  {
+   "name": "인상 후"
+  }
+ ],
  "assumptions": [
   {
    "name": "가마 1회 전기료",

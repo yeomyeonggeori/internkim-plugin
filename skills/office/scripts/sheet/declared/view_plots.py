@@ -40,7 +40,9 @@ def is_periodic(view, column: Column) -> bool:
 
 def column_series(view, column: int) -> Series:
     placed = view.placed
-    return Series(placed.cells[(placed.header_row, column)] if view.is_crossed else view.measure_at(placed.header_row, column).name, cell_name(placed.header_row, column), [placed.point(row, column) for row in placed.body_rows], view.measure_at(placed.header_row, column).unit)
+    measure = view.measure_at(placed.header_row, column)
+    header = f'"{measure.name}"' if measure.column.case else cell_name(placed.header_row, column)
+    return Series(placed.cells[(placed.header_row, column)] if view.is_crossed else measure.name, header, [placed.point(row, column) for row in placed.body_rows], measure.unit)
 
 
 def row_total_point(view, row: int) -> Point:

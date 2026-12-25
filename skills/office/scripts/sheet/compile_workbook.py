@@ -14,6 +14,7 @@ from core.office_schema import require_valid
 from core.text_script import has_hangul
 from sheet.declared.assumptions import Assumptions, compiled_assumptions
 from sheet.declared.calculated_tables import Calculation
+from sheet.declared.cases import with_cases
 from sheet.declared.declared_names import DeclaredNames
 from sheet.declared.labels import refuse_code_names
 from sheet.declared.layout import Part, ViewSheet, view_sheets
@@ -26,7 +27,7 @@ from sheet.declared.plots import ChartSpot, PlacedChart, charts_beside, placed_c
 from sheet.declared.record_views import FiguresView, RecordView, shows_each_record, summary_of
 from sheet.declared.schedules import ScheduleContext
 from sheet.declared.sentences import SentenceReader, sentences_of
-from sheet.declared.source_tables import SourceTable, distinct, invalid, source_table
+from sheet.declared.source_tables import SourceTable, distinct, invalid, source_table, table_shown_by
 from sheet.declared.styles import DOCUMENT_INPUT, INPUT
 from sheet.declared.views import ViewContext
 from sheet.workbook_declaration import WORKBOOK_DECLARATION
@@ -54,7 +55,7 @@ class Entry:
 class Compiler:
     def __init__(self, declaration: dict):
         refuse_code_names(declaration)
-        self.declaration = declaration
+        self.declaration = declaration = with_cases(declaration)
         self.language = declaration.get("language") or ("ko" if has_hangul(json.dumps(declaration, ensure_ascii=False)) else "en")
         tables = [source_table(entry, f"declaration.tables[{index}]", self.language) for index, entry in enumerate(declaration.get("tables") or [])]
         documents = [declared_document(entry, f"declaration.documents[{index}]", self.language) for index, entry in enumerate(with_notes_of_the_whole(declaration))]
@@ -248,10 +249,8 @@ class Compiler:
             if found is None:
                 raise invalid(f"{location}.table: no table {entry['table']!r}; the tables are {', '.join(table.name for table in self.tables)}", f"{location}.table")
             return found
-        dimensions = [*(entry.get("rows") or []), *([entry["columns"]] if entry.get("columns") else [])]
-        measures = [*([entry["measure"]] if entry.get("measure") else []), *(entry.get("measures") or [])]
-        having_rows = [table for table in self.tables if all(table.named(name) for name in dimensions)]
-        return next((table for holds in (all, any) for table in having_rows if holds(table.named(name) for name in measures)), self.tables[0])
+        shown = table_shown_by(entry, {table.name: {column.name for column in table.columns} for table in self.tables})
+        return next(table for table in self.tables if table.name == shown)
 
 
 def with_notes_of_the_whole(declaration: dict) -> list[dict]:

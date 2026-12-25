@@ -10,7 +10,7 @@ FUSED_WORDS = re.compile(r"[A-Za-z]*[a-z][A-Z][A-Za-z]*")
 WORD_START = re.compile(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 FEWEST_FUSED_NAMES = 2
 NAMED_PARTS = ("title", "name")
-NESTED_PARTS = ("tables", "columns", "assumptions", "documents", "facts", "items", "totals", "views", "add", "schedules", "rows", "charts")
+NESTED_PARTS = ("tables", "columns", "assumptions", "documents", "facts", "items", "totals", "views", "add", "schedules", "rows", "charts", "scenarios")
 
 
 def refuse_code_names(declaration: dict) -> None:

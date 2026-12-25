@@ -57,9 +57,13 @@ def summarize_sheet(worksheet) -> dict:
         "freezePanes": str(worksheet.freeze_panes) if worksheet.freeze_panes else None,
         "autoFilter": bool(worksheet.auto_filter.ref),
         "dataRows": data_rows,
-        "isDataTable": is_one_block and non_blank_count(header_values) >= MINIMUM_TABLE_COLUMNS and data_rows >= MINIMUM_DATA_ROWS,
+        "isDataTable": is_one_block and holds_typed_records(worksheet, header_row) and non_blank_count(header_values) >= MINIMUM_TABLE_COLUMNS and data_rows >= MINIMUM_DATA_ROWS,
         "blankHeaderCount": sum(1 for value in header_values if value is None or str(value).strip() == ""),
     }
+
+
+def holds_typed_records(worksheet, header_row: int) -> bool:
+    return any(is_filled(cell.value) and not is_formula(cell.value) for row in worksheet.iter_rows(min_row=header_row + 1, min_col=worksheet.min_column + 1) for cell in row)
 
 
 def first_block(worksheet, header_row: int, hidden: set[int]) -> list:

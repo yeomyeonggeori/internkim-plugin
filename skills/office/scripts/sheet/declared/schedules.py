@@ -75,7 +75,7 @@ class ScheduleContext:
         self.location = location
         self.periods = period_labels(entry["firstPeriod"], entry["periods"], f"{location}.firstPeriod")
         self.names = tuple(line["name"] for line in entry["rows"])
-        self.lines = {line["name"]: self.line(line, f"{location}.rows[{index}]") for index, line in enumerate(entry["rows"])}
+        self.lines = {line["name"]: self.line(line, f"{location}.rows[{line.get('at', index)}]") for index, line in enumerate(entry["rows"])}
         self.require_distinct_names()
         self.values = self.computed_values()
         self.spot = spot

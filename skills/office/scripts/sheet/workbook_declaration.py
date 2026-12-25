@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from core.office_result import ERROR, IssueKind
-from core.office_schema import Boolean, CellValue, Choice, Field, ListOf, Number, Record, Text
+from core.office_schema import Boolean, CellValue, Choice, Field, ListOf, MapOf, Number, Record, Text
 from schemas.typed_values import NUMBER_TYPES
 from sheet.declared.vocabulary import CHART_OPERATIONS, COMBINATIONS, MEANINGS, PERIOD
 
@@ -108,6 +108,11 @@ DECLARED_CHART = Record("declared chart", "a chart under its view; a view with c
     Field("series", ListOf(Text(non_empty=True)), "only these measures, column members or schedule rows; needed when they are in different units"),
 ))
 
+SCENARIO = Record("scenario", "one case; every figure that depends on what it sets is written once per case, side by side", (
+    Field("name", Text(non_empty=True), "the case, such as After the rise", required=True),
+    Field("set", MapOf(CellValue(), "an assumption, or Table.Column of typed values,"), "what differs in this case; left out by the case that keeps the declared values"),
+))
+
 WORKBOOK_DECLARATION = Record("workbook declaration", "the document, or else the first view or schedule, opens the workbook and answers the request; the rest follows", (
     Field("kind", Choice(("workbook",)), "workbook", required=True),
     Field("title", Text(), "the workbook's title, at the top of its first sheet"),
@@ -115,6 +120,7 @@ WORKBOOK_DECLARATION = Record("workbook declaration", "the document, or else the
     Field("documents", ListOf(DECLARED_DOCUMENT), "a sheet to send or print; it opens the workbook"),
     Field("tables", ListOf(DECLARED_TABLE), "the records, and the lists other tables look values up in"),
     Field("assumptions", ListOf(DECLARED_ASSUMPTION), "single values a person may change: a rate, a price, a target"),
+    Field("scenarios", ListOf(SCENARIO), "two or more cases to compare, such as before and after; each formula is written once, as if there were one case. Cost (Before) is that case's figure anywhere, such as in Cost (After) - Cost (Before); in a sentence Cost alone is the last case's"),
     Field("views", ListOf(DECLARED_VIEW), "the summaries; the first holds the columns the request asks for; a document needs none"),
     Field("schedules", ListOf(DECLARED_SCHEDULE), "the forecasts, models and repayment plans"),
     Field("charts", ListOf(DECLARED_CHART), "the charts"),

@@ -20,6 +20,8 @@ def declaration_claims(declaration: dict) -> list[dict]:
         claims += table_cell_claims(table, f"tables[{table_index}]")
     for index, assumption in enumerate(listed(declaration.get("assumptions"))):
         claims += assumption_claims(assumption, f"assumptions[{index}]")
+    for index, scenario in enumerate(listed(declaration.get("scenarios"))):
+        claims += scenario_claims(scenario, f"scenarios[{index}]", listed(declaration.get("assumptions")))
     for name in MARKED_PARTS:
         for index, part in enumerate(listed(declaration.get(name))):
             for position, mark in enumerate(listed(part.get("marks"))):
@@ -66,6 +68,13 @@ def assumption_claims(assumption: dict, location: str) -> list[dict]:
     names = (str(assumption.get("name") or ""),)
     kind = assumption.get("type") or "quantity"
     return [*text_claims(kind, as_displayed(kind, assumption.get("value")), f"{location}.value", names), *text_claims("text", assumption.get("note"), f"{location}.note", names)]
+
+
+def scenario_claims(scenario: dict, location: str, assumptions: list[dict]) -> list[dict]:
+    kinds = {assumption.get("name"): assumption.get("type") or "quantity" for assumption in assumptions}
+    name = str(scenario.get("name") or "")
+    given = [claim for key, value in (scenario.get("set") or {}).items() if value != 0 for claim in text_claims(kinds.get(key, "quantity"), as_displayed(kinds.get(key, "quantity"), value), f"{location}.set.{key}", (name, key))]
+    return [*text_claims("text", name, f"{location}.name", ("case",)), *given]
 
 
 def table_cell_claims(table: dict, location: str) -> list[dict]:

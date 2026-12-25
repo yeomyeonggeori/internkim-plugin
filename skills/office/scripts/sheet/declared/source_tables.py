@@ -59,6 +59,9 @@ class Column:
     combine: str | None
     keeps_order: bool
     formula: str | None = None
+    case: str = ""
+    base: str = ""
+    at: int | None = None
     behavior: str = ADDS_UP
     expression: object = None
 
@@ -111,7 +114,8 @@ class SourceTable:
         return len(self.rows) == 1 and not (any(column.holds_numbers for column in typed) and any(column.type == "text" for column in typed))
 
     def location_of(self, name: str) -> str:
-        return f"{self.location}.{self.columns_field}[{self.index(name)}]"
+        declared_at = self.named(name).at
+        return f"{self.location}.{self.columns_field}[{self.index(name) if declared_at is None else declared_at}]"
 
     @property
     def typed_columns(self) -> list[Column]:
@@ -262,16 +266,26 @@ class SourceTable:
         return labelled_format(unit, decimals, self.language) if self.has_mixed_units(column) else number_format(unit, decimals)
 
     def header(self, column: Column) -> str:
+        name = f"{column.base} · {column.case}" if column.case else column.name
         if column.type not in NUMBER_TYPES or column.combine == COUNTED or self.has_mixed_units(column):
-            return column.name
-        return header_with_unit(column.name, column.unit, self.language)
+            return name
+        return header_with_unit(name, column.unit, self.language)
+
+
+def table_shown_by(view: dict, columns: dict[str, set[str]]) -> str | None:
+    if view.get("table"):
+        return view["table"]
+    dimensions = {*(view.get("rows") or []), *([view["columns"]] if view.get("columns") else [])}
+    measures = {*([view["measure"]] if view.get("measure") else []), *(view.get("measures") or [])}
+    having_rows = [name for name, named in columns.items() if dimensions <= named]
+    return next((name for holds in (measures.issubset, measures.intersection) for name in having_rows if holds(columns[name])), next(iter(columns), None))
 
 
 def declared_column(entry: dict) -> Column:
     column_type = entry.get("type") or (None if entry.get("formula") else "text")
     combine = entry.get("combine")
     role = entry.get("role") or (None if column_type is None else "measure" if column_type in NUMBER_TYPES or combine else "dimension")
-    return Column(entry["name"], column_type, role, declared_unit(column_type, entry.get("unit") or ""), combine, bool(entry.get("ordered")), entry.get("formula"))
+    return Column(entry["name"], column_type, role, declared_unit(column_type, entry.get("unit") or ""), combine, bool(entry.get("ordered")), entry.get("formula"), entry.get("case", ""), entry.get("base", ""), entry.get("at"))
 
 
 def typed_cell(column: Column, value: object, location: str) -> tuple[object, Unit | None]:

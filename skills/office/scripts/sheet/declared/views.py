@@ -14,7 +14,7 @@ from sheet.declared.places import Place
 from sheet.declared.placed import TOTAL_WORDS, Placed, Spot, cell_name, marked_partial, shortened_list
 from sheet.declared.sentences import Figures, SpokenView
 from sheet.declared.source_tables import Column, SourceTable, distinct, invalid
-from sheet.declared.units import DAY_FORMAT, NumberFormat, Unit, caption_unit, shared_unit
+from sheet.declared.units import DAY_FORMAT, NumberFormat, Unit, caption_unit, header_with_unit, shared_unit
 from sheet.declared.view_formulas import combined_formula, combined_text, criterion, excel_text, given_criterion
 from sheet.declared.view_marks import marks_of
 from sheet.declared.view_plots import plot_of
@@ -221,6 +221,8 @@ class ViewContext:
             placed.put(placed.header_row, label, text)
         for column, base in zip(placed.base_indexes, placed.base_columns):
             placed.put(placed.header_row, column, self.member_text(base) if self.across is not None else self.measure_label(base))
+            if self.across is None and isinstance(base, Measure) and base.column.case:
+                self.put_case_head(column, base)
         if placed.total_column:
             placed.put(placed.header_row, placed.total_column, self.total_word())
         for row, texts in zip(placed.body_rows, [[self.measure_label(measure)] for measure in self.measures] if self.is_stepped else [[self.member_text(member) for member in combination] for combination in self.combinations]):
@@ -229,6 +231,15 @@ class ViewContext:
         if placed.total_row:
             for label in placed.label_columns:
                 placed.put(placed.total_row, label, self.total_word() if label == placed.first_column else None)
+
+    def put_case_head(self, column: int, measure: Measure) -> None:
+        placed = self.placed
+        placed.put(placed.header_row, column, measure.column.case)
+        if not placed.groups or placed.groups[-1]["name"] != measure.column.base:
+            placed.groups.append({"name": measure.column.base, "first": column})
+            if placed.group_row is not None:
+                placed.put(placed.group_row, column, measure.column.base if measure.unit == self.shared_unit else header_with_unit(measure.column.base, measure.unit, self.language))
+        placed.groups[-1]["last"] = column
 
     def member_text(self, member: object) -> object:
         return BLANK_MEMBER[self.language] if member is None else member

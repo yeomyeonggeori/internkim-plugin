@@ -121,5 +121,5 @@ def compiled_assumptions(entries: list[dict], language: str, location: str, shee
     for index, entry in enumerate(entries):
         if entry["name"] in compiled:
             raise invalid(f"{location}[{index}].name: {entry['name']!r} is declared twice", f"{location}[{index}].name", "give each assumption a name of its own")
-        compiled[entry["name"]] = compiled_assumption(entry, sheet, first_row + index, f"{location}[{index}]")
+        compiled[entry["name"]] = compiled_assumption(entry, sheet, first_row + index, f"{location}[{entry.get('at', index)}]")
     return Assumptions(language, sheet, compiled)
