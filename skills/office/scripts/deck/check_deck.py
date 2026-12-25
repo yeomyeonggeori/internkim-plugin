@@ -13,6 +13,7 @@ from deck.deck_html import gate_measurements, slide_rule_issues
 from deck.deck_look import read_deck_look
 from deck.deck_preparation import prepare_deck
 from deck.deck_source import find_all, parse_source
+from deck.drawings import loose_label_issues
 from deck.draft_claims import draft_claim_issues, draft_claims
 from deck.outline import Outline, outline_issues, read_outline
 from deck.page_checks import Page, page_issues
@@ -135,7 +136,7 @@ def checked_page(directory: pathlib.Path, outline: Outline, number: int) -> tupl
     if section is None:
         return None, [PAGE_NOT_ONE_SECTION.issue(f"{path.relative_to(directory)} is not one <section>", f"page {number}")]
     page = read_page(section, number, outline)
-    return page, page_issues(page, directory) + cover_issues(page)
+    return page, page_issues(page, directory) + cover_issues(page) + loose_label_issues(page.element, page.location)
 
 
 def read_page(section: str, number: int, outline: Outline) -> Page:

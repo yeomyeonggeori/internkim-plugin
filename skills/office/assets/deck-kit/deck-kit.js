@@ -760,6 +760,7 @@
   const tightGap = 8;
   const neighbourGap = 24;
   const groupGap = 20;
+  const figureGap = 40;
   const widestRowPadding = 40;
 
   function wordBoxes(target) {
@@ -866,11 +867,12 @@
     const first = slide.querySelector(":scope > [data-title]")?.nextElementSibling;
     if (!layOut || !first || slide.getAttribute("data-type") !== "closing" || slide.matches(".kit-last-word")) return;
     await layOut(slide);
-    const reach = contentReach(slide);
-    if (reach > hungReach) return;
-    const style = getComputedStyle(slide);
-    const room = slide.getBoundingClientRect().height - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
-    first.style.setProperty("margin-top", `${(parseFloat(getComputedStyle(first).marginTop) || 0) + room * (1 - reach)}px`);
+    if (contentReach(slide) > hungReach) return;
+    const drawn = Array.from(slide.querySelectorAll(":scope > :not([data-title], aside, style, .kit-signature, .kit-logo) *, :scope > :not([data-title], aside, style, .kit-signature, .kit-logo)"));
+    const lowest = Math.max(...drawn.filter(holdsInk).map((part) => part.getBoundingClientRect().bottom + groundPadding(part)));
+    const room = innerBottom(slide) - lowest;
+    if (!(room > 0)) return;
+    first.style.setProperty("margin-top", `${(parseFloat(getComputedStyle(first).marginTop) || 0) + room}px`);
     first.setAttribute("data-kit-hung", "");
     await layOut(slide);
   }
@@ -971,12 +973,18 @@
     if (layOut) await layOut(slide);
   }
 
+  const groundSelector = ".panel, .tint, .sides > *, div.inverse";
   const sparseReach = 0.85;
   const emptyReach = 0.66;
   const largerCopy = { table: "body", body: "lead", lead: "heading" };
 
   function holdsInk(part) {
     return !part.children.length || Array.from(part.childNodes).some((node) => node.nodeType === textNodeType && node.textContent.trim());
+  }
+
+  function groundPadding(part) {
+    const ground = part.closest(groundSelector);
+    return ground && ground !== part ? parseFloat(getComputedStyle(ground).paddingBottom) || 0 : 0;
   }
 
   function contentReach(slide) {
@@ -991,6 +999,9 @@
   const largestCopy = { body: "heading", lead: "title" };
   const hungReach = 0.8;
   const stepGrowth = 1.7;
+  const looseRowShare = 0.8;
+  const sparseColumn = 0.7;
+  const besidePictureCopy = { body: "lead", lead: "heading" };
 
   function setCopySizes(slide, larger) {
     const sizes = Object.entries(larger).map(([name, taken]) => [name, lookSize(slide, taken)]);
@@ -1005,18 +1016,77 @@
     clearCopySizes(slide);
     if (!filledTypes.has(slide.getAttribute("data-type"))) return;
     if (layOut) await layOut(slide);
-    if (contentReach(slide) <= sparseReach) await tryCopySizes(slide, largerCopy, {}, 1, layOut);
+    const isLarger = contentReach(slide) <= sparseReach && await tryCopySizes(slide, largerCopy, {}, 1, layOut);
     if (slide.querySelector(".sides") && contentReach(slide) <= emptyReach) await tryCopySizes(slide, { ...largerCopy, ...largestCopy }, largerCopy, 0.92, layOut);
+    if (!isLarger) await enlargeCopyBesidePicture(slide, layOut);
+    if (!hasLooseTable(slide)) return;
+    const [copy, lines] = [isLarger ? largerCopy : {}, tableLines(slide)];
+    await tryCopySizes(slide, { ...copy, table: "lead" }, copy, 1, layOut, () => tableLines(slide) === lines);
   }
 
-  async function tryCopySizes(slide, sizes, before, fullReach, layOut) {
+  const pictureSelector = "svg.drawing, figure[data-chart], img";
+
+  function columnsBesidePicture(picture, slide) {
+    for (let part = picture; part !== slide; part = part.parentElement) {
+      const own = part.getBoundingClientRect();
+      const beside = Array.from(part.parentElement.children).filter((other) => {
+        const box = other.getBoundingClientRect();
+        return other !== part && box.right > box.left && (box.left >= own.right - 1 || box.right <= own.left + 1) && box.top < own.bottom && box.bottom > own.top;
+      });
+      if (beside.length) return beside.filter((column) => column.querySelector("p, li") && !column.querySelector(pictureSelector) && !column.matches(".kit-signature, .kit-foot"));
+    }
+    return [];
+  }
+
+  function inkBottom(part) {
+    return Math.max(0, ...[part, ...part.querySelectorAll("*")].filter(holdsInk).map((held) => held.getBoundingClientRect().bottom));
+  }
+
+  async function enlargeCopyBesidePicture(slide, layOut) {
+    if (!layOut) return;
+    const columns = new Set(Array.from(slide.querySelectorAll(pictureSelector)).filter((picture) => !picture.closest("aside, .kit-signature, .kit-logo")).flatMap((picture) => columnsBesidePicture(picture, slide)));
+    for (const column of columns) {
+      const top = column.getBoundingClientRect().top;
+      const room = innerBottom(slide) - top;
+      if (inkBottom(column) - top > room * sparseColumn) continue;
+      setCopySizes(column, besidePictureCopy);
+      column.style.setProperty("font-size", "var(--size-body)");
+      column.setAttribute("data-kit-larger", "");
+      await layOut(slide);
+      if (inkBottom(column) - top <= room && contentReach(slide) <= 1.01) continue;
+      clearLargerColumn(column);
+      await layOut(slide);
+    }
+  }
+
+  function clearLargerColumn(column) {
+    clearCopySizes(column);
+    column.style.removeProperty("font-size");
+    column.removeAttribute("data-kit-larger");
+  }
+
+  function hasLooseTable(slide) {
+    const tables = Array.from(slide.querySelectorAll("table"));
+    return tables.length === 1 && tables.every((table) => {
+      const rows = listRows(table);
+      return rows.length && roomBelow(table, slide) + listSlack(table) > rows.reduce((height, [cell]) => height + boxSize(cell).height, 0) * looseRowShare;
+    });
+  }
+
+  function tableLines(slide) {
+    const cells = Array.from(slide.querySelectorAll("td"));
+    return cells.reduce((count, cell) => count + new Set(wordBoxes(cell).map((word) => Math.round(word.top / tightGap))).size, 0);
+  }
+
+  async function tryCopySizes(slide, sizes, before, fullReach, layOut, reads = () => true) {
     clearCopySizes(slide);
     setCopySizes(slide, sizes);
     if (layOut) await layOut(slide);
-    if (contentReach(slide) <= fullReach) return;
+    if (contentReach(slide) <= fullReach && reads()) return true;
     clearCopySizes(slide);
     setCopySizes(slide, before);
     if (layOut) await layOut(slide);
+    return false;
   }
 
   function roomUnderText(list, slide) {
@@ -1089,7 +1159,12 @@
       .filter((part) => !part.contains(figure) && !figure.contains(part) && !part.closest("aside, style, .kit-foot"))
       .map((part) => part.getBoundingClientRect())
       .filter((box) => box.right > box.left && box.left > own.left + 1 && box.top < own.bottom && box.bottom > own.top);
-    return Math.min(margin, ...beside.map((box) => box.left - neighbourGap));
+    return Math.min(margin, groundEnd(figure), ...beside.map((box) => box.left - figureGap));
+  }
+
+  function groundEnd(part) {
+    const ground = part.closest(groundSelector);
+    return ground ? ground.getBoundingClientRect().right - parseFloat(getComputedStyle(ground).paddingRight) : Infinity;
   }
 
   const leastFigureStep = 1.15;
@@ -1479,6 +1554,7 @@
 
   function resetFits(slide) {
     clearCopySizes(slide);
+    slide.querySelectorAll("[data-kit-larger]").forEach(clearLargerColumn);
     slide.querySelectorAll("[data-kit-hung]").forEach((part) => part.style.removeProperty("margin-top"));
     slide.querySelectorAll(".kit-step").forEach((number) => number.style.removeProperty("font-size"));
     Array.from(slide.querySelectorAll(".rows, table")).flatMap(listRows).flat().forEach((cell) => verticalPadding.forEach(([name]) => cell.style.removeProperty(name)));

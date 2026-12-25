@@ -5,6 +5,7 @@ import pathlib
 import re
 
 from core.office_routing import PAGES_DIRECTORY_NAME
+from deck.drawings import fitted_drawings
 from deck.outline import Outline, OutlinePage
 from deck.page_figures import with_figures
 
@@ -116,7 +117,7 @@ def section_title(section: str) -> str | None:
 
 
 def filled_section(section: str, entry: OutlinePage) -> str:
-    return with_figures(titled_section(section, entry.title), entry)
+    return fitted_drawings(with_figures(titled_section(section, entry.title), entry))
 
 
 def scoped_page(section: str, number: int, entry: OutlinePage) -> tuple[str, str]:

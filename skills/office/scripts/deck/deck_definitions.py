@@ -15,6 +15,7 @@ from deck.deck_html import RENDER_GATE_SKIPPED
 from deck.composition import REPEATED_COMPOSITION
 from deck.outline import OUTLINE_ISSUE_KINDS
 from deck.page_checks import PAGE_CHECK_ISSUE_KINDS
+from deck.drawings import DRAWING_ISSUE_KINDS
 from deck.page_shapes import PAGE_SHAPE_ISSUE_KINDS
 from deck.signature import SIGNATURE_ISSUE_KINDS
 from deck.check_deck import STAGE_ISSUE_KINDS
@@ -48,6 +49,7 @@ CHECK_ISSUE_KINDS = (
     *OUTLINE_ISSUE_KINDS,
     *PAGE_CHECK_ISSUE_KINDS,
     *PAGE_SHAPE_ISSUE_KINDS,
+    *DRAWING_ISSUE_KINDS,
     *SIGNATURE_ISSUE_KINDS,
     SLIDE_COUNT_MISMATCH,
     PLACEHOLDER_LEFT,
