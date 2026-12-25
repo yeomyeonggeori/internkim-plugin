@@ -94,6 +94,20 @@ A paragraph is still free prose. It is the one place on this path where a fact t
 
 A letter is drawn on the company's stationery, the same letterhead and signer the company forms use (`scripts/paperwork/stationery.py`, `assets/paperwork/stationery.css`). The letterhead comes from the profile `company_info_get` read: logo, name, registration and representative, address and contact lines, each line left out when the profile has no value for it. The layout's `language` picks the form. A Korean letter is a 공문 (수신, 참조, 제목, the body, 붙임, 끝., then the date, the company and its representative with the seal over (인)). An English letter has the date, the recipient, the subject, the salutation, the body and `Sincerely,` above the representative's name and title. Word shows the seal beside the name, because office's own Word preview places a floating picture in line, so a seal laid over the text could not be checked there.
 
+## Designed pages
+
+A poster, a flyer or a datasheet has no schema, because its layout is the work. `office create <title>.pdf <title>.html` prints a page the agent designs in HTML, with its own CSS, through the renderer decks use. Each `<section>` in `<body>` is one page, drawn the size `@page` names.
+
+Takumi is not a browser, so three steps stand between the file and the PDF:
+
+- `render/print_styles.mjs` applies the page's rules for print and asks Takumi whether it reads each declaration. One it does not read is left out and reported as `CSS_NOT_DRAWN` with what to write instead.
+- `render/print_layout.mjs` settles what Takumi lays out differently from a browser: column widths, cell alignment, row group backgrounds, dashed borders on one side, and boxes inside a line of text.
+- `render/backdrop_pixels.mjs` draws the page without its text, and each character's contrast is measured against the pixels behind it, so a photo or a gradient is judged as it looks.
+
+The deck's geometry checks then measure the page with the thresholds under `pageRules` in `assets/design-rules.json`. They hold for paper at arm's length: 9pt for body text, 7.5pt for a caption, 5 mm of clear edge, and 96 pixels per inch for a picture. The PDF and its page images are written even when a check fails, so the agent can see what the message describes.
+
+The snapshot beside the PDF names the HTML it came from, and `office read` returns that path as `source`.
+
 ## Page balance
 
 A document is fitted to its pages by how it is drawn. The document PDF layout (`document-pdf.css`), the company form layout (`paperwork.css`) and the Word writer take their vertical spacing, type size and line height from one `Rhythm` (`scripts/balance/`). When a document's last page is filled under 30%, it is drawn again with spacing, line height and type tightened within bounds, in the smallest step that removes that page. When no step does, the document is left as drawn and `office check` reports it. A short document stays at the top of its page, as a memo or letter does. A form keeps only the last line of its final section with the signature, so a long closing section, such as a meeting's action items, breaks across the page instead of moving to the next page whole.

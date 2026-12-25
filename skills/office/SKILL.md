@@ -1,6 +1,6 @@
 ---
 name: office
-description: Create, read, edit, validate, and attach office files — Word .docx, PDF, Excel .xlsx/.csv/.tsv, slide decks (HTML, PDF, PPTX), and standardized company forms and contracts on letterhead. Use for reports, memos, letters, workbooks, formulas, decks, pitch decks, PowerPoint, Keynote, 워드, 문서, 보고서, PDF, 엑셀, 스프레드시트, 표, 발표자료, 파워포인트, 피피티, 견적서, 거래명세서, 청구서, 발주서, 품의서, 지출결의서, 회의록, 주간업무보고, 출장보고서, 재직증명서, 경력증명서, 휴가신청서, 위임장, 오퍼레터, 근로계약서, 비밀유지계약서, NDA, 업무협약서, MOU, 용역계약서, quotation, invoice, purchase order, certificate, and contract requests. Use it whenever a task makes or changes one of these files, even a one-line PDF, instead of writing the file with a script, because it sets the layout and fonts and checks the file before it is sent.
+description: Create, read, edit, validate, and attach office files — Word .docx, PDF, Excel .xlsx/.csv/.tsv, slide decks (HTML, PDF, PPTX), one-page posters and flyers, and standardized company forms and contracts on letterhead. Use for reports, memos, letters, notices, invitations, workbooks, formulas, decks, pitch decks, PowerPoint, Keynote, 워드, 문서, 보고서, PDF, 안내문, 포스터, 전단지, 초대장, 엑셀, 스프레드시트, 표, 발표자료, 파워포인트, 피피티, 견적서, 거래명세서, 청구서, 발주서, 품의서, 지출결의서, 회의록, 주간업무보고, 출장보고서, 재직증명서, 경력증명서, 휴가신청서, 위임장, 오퍼레터, 근로계약서, 비밀유지계약서, NDA, 업무협약서, MOU, 용역계약서, quotation, invoice, purchase order, certificate, and contract requests. Use it whenever a task makes or changes one of these files, even a one-line PDF, instead of writing the file with a script, because it sets the layout and fonts and checks the file before it is sent.
 compatibility: "Requires python3, uv, and bun or node 18; no browser or office suite. `scripts/office setup` prepares the Python packages, the renderer and the OCR engine once, and InternKim's host install runs it; no other command installs anything. Company forms and reading attached files need InternKim's tool server."
 metadata:
   kim.intern.delivery-check: "scripts/office delivery-check"
@@ -15,7 +15,8 @@ One command, `<skill>/scripts/office <verb> <file> [options]`, makes and checks 
 
 | Work | Command | Reference |
 | --- | --- | --- |
-| Report, weekly report, status update, memo, postmortem, letter or notice, as .docx or .pdf | `merge intl/report` or `merge intl/letter` with the given values | `references/schemas.md` |
+| Report, weekly report, status update, memo, postmortem, letter, or official notice on letterhead (공문), as .docx or .pdf | `merge intl/report` or `merge intl/letter` with the given values | `references/schemas.md` |
+| Page people look at, as PDF: announcement, poster, flyer, invitation, one-pager, datasheet, menu, programme | `create <title>.pdf <title>.html`, a page you design | `references/page.md` |
 | Other long-form document, as .docx or .pdf | `create <title>.docx <title>.md` | `references/doc.md` |
 | Change an existing .docx, .xlsx, .pptx or .pdf | `read`, then `apply` | the format's reference |
 | Read, look at or take apart an existing PDF | `read`, `render` | `references/pdf.md` |
@@ -37,11 +38,11 @@ A document the catalog has belongs to `merge <jurisdiction>/<form>` whatever for
 
 **Earlier files.** For a file from an earlier task, use its workspace copy, not a delivered attachment, and read its exact path before answering about it or changing it. Keep the same filename for every later edit.
 
-**File naming.** Documents, PDFs, and workbooks live at `~/documents/<title>.<ext>`, with any Markdown source beside them. Decks live in `artifacts/<deck-slug>/` and deliver from `artifacts/<deck-slug>/build/`. A company form is written there too, then filed in the data room under its registration.
+**File naming.** Documents, PDFs, and workbooks live at `~/documents/<title>.<ext>`, with any Markdown or HTML source beside them. Decks live in `artifacts/<deck-slug>/` and deliver from `artifacts/<deck-slug>/build/`. A company form is written there too, then filed in the data room under its registration.
 
 **Results.** Every command prints one JSON result: `status` is ok, warning, or error, and each issue carries a stable `code`, a `location`, a `suggestion` sentence, and `fix`: operations to pass as they are to `apply` on the same file once any `<value>` is filled in. `<skill>/scripts/office guide <kind>` indexes a kind of file's commands and codes, `guide <verb> <kind>` one command's fields, and `guide <verb> <kind> <operation>` one operation's.
 
-**Verify before attaching.** Run `check` on the final file and look at the pages `render` draws, except a deck whose build result names `visualReview`, as `references/deck.md` says. Pass each source name, date, total, and key label as its own `--required-text`; a value is matched whole, commas included. A file made by `merge <schema>` or from a workbook declaration needs neither: code drew its layout from your values, so read its result's `blanks` and `views` and deliver it, without `check` or `render`. Read every warning, revise real problems, then attach only the accepted final output. Say what visual uncertainty remains.
+**Verify before attaching.** Run `check` on the final file and look at the pages `render` draws, except a deck whose build result names `visualReview`, as `references/deck.md` says. Pass each source name, date, total, and key label as its own `--required-text`; a value is matched whole, commas included. A file made by `merge <schema>` or from a workbook declaration needs neither: code drew its layout from your values, so read its result's `blanks` and `views` and deliver it, without `check` or `render`. A page made from HTML was checked as it was drawn: look at the images its result names. Read every warning, revise real problems, then attach only the accepted final output. Say what visual uncertainty remains.
 
 **Fonts.** The skill ships its fonts and draws every page with them, so a page looks the same on any host; `<skill>/scripts/office guide` lists each family and its kind. A font a file names that the skill does not ship is drawn with the shipped family of its kind. A .docx or .pptx carries the shipped fonts it uses, so the recipient needs nothing installed; a workbook cannot carry fonts and keeps Office's own. Pass a font path only when the user supplies a font file.
 

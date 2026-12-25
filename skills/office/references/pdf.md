@@ -1,6 +1,6 @@
 # PDF
 
-Read, extract, merge, split, lightly edit, or create layout-critical PDFs in `~/documents`, when placement carries meaning. When it does not, write the content as Markdown and run `<skill>/scripts/office create ~/documents/<title>.pdf ~/documents/<title>.md`; the `.pdf` extension is what makes it a PDF. When the layout belongs to a company form, fill it with `office merge <jurisdiction>/<form>`. SKILL.md's rules for source truth, totals, earlier files, naming, and verification apply here.
+Read, extract, merge, split, lightly edit, or create layout-critical PDFs in `~/documents`, when placement carries meaning. When it does not, write the content as Markdown and run `<skill>/scripts/office create ~/documents/<title>.pdf ~/documents/<title>.md`; the `.pdf` extension is what makes it a PDF. When people look at the page before they read it, such as a poster or a flyer, design it in HTML as `references/page.md` says. When the layout belongs to a company form, fill it with `office merge <jurisdiction>/<form>`. SKILL.md's rules for source truth, totals, earlier files, naming, and verification apply here.
 
 ## Workflow
 
@@ -16,7 +16,7 @@ Use readable margins, wrapped text, clear headings, real tables, and consistent 
 
 ## Editing
 
-To append a section page, `office apply` an `append_section` operation. To rework a PDF's words, `<skill>/scripts/office convert <file.pdf> <file.docx>`, or `<file.pptx>` for one slide per page, and edit that. For custom layout, write the page as HTML and CSS and draw it in a task-local script run through `office python`, passing a `DocumentPdfRequest` to `render.renderer.render_document_pdf`, which draws with the shipped fonts; preserve existing pages, metadata, encryption state, and source facts unless the user requests a change.
+To append a section page, `office apply` an `append_section` operation. To rework a PDF's words, `<skill>/scripts/office convert <file.pdf> <file.docx>`, or `<file.pptx>` for one slide per page, and edit that. When `office read` names a `source`, the PDF was drawn from that HTML: edit it and run `office create` again. To add a page of your own layout, draw it as `references/page.md` says and join the two with pypdf; preserve existing pages, metadata, encryption state, and source facts unless the user requests a change.
 
 ## Final check
 
