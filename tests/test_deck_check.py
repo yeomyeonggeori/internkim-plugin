@@ -172,8 +172,9 @@ class PageCheckTest(unittest.TestCase):
 
     def test_a_page_that_says_one_thing_twice_is_warned_and_parallel_lines_are_not(self):
         twice = "<section><h1 data-title></h1><h3>Couriers scan every parcel at the gate</h3><p>Every parcel is scanned at the gate by couriers.</p></section>"
+        summed_up = "<section><h1 data-title></h1><p>Approve the new depot, two drivers and a van for the northern route from May</p><h3>Approve the new depot</h3></section>"
         parallel = "<section><h1 data-title></h1><p>Paid orders at the end of 3월</p><p>Paid orders at the end of 6월</p></section>"
-        for page, expected in ((twice, 1), (parallel, 0)):
+        for page, expected in ((twice, 1), (summed_up, 0), (parallel, 0)):
             result = self.check_page([COVER, STATEMENT, CLOSING], 2, page=page)
             self.assertEqual([issue.kind.code for issue in result.issues].count("TEXT_REPEATED"), expected, result.issues)
 

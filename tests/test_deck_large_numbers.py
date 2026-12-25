@@ -1,0 +1,43 @@
+from pathlib import Path
+import tempfile
+import unittest
+
+from pptx import Presentation
+from pptx.util import Pt
+
+from free_deck_fixture import build_pptx, write_free_deck
+from render_fixture import can_render
+
+NUMBER_STYLE = ".number { font-size: 144px; line-height: 1; } .number span { font-size: 42px; }"
+NUMBERS = '<h2>처리 현황</h2><p class="number">74<span>일</span></p><p class="number">3.5<span> 시간</span></p>'
+RING = '<h2>비중</h2><figure data-chart="donut" data-labels="동부 물류 거점, 그 밖의 거점" data-values="62, 38" data-unit="%" data-center="동부 거점 62%"><figcaption>단위: %</figcaption></figure>'
+
+
+@unittest.skipUnless(can_render(), "needs bun, or node 18 or newer")
+class LargeNumberTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        with tempfile.TemporaryDirectory() as directory:
+            deck_path = write_free_deck(Path(directory) / "numbers", [NUMBERS, RING], NUMBER_STYLE)
+            build_pptx(deck_path, "numbers")
+            presentation = Presentation(str(deck_path / "build" / "numbers.pptx"))
+            cls.paragraphs = [paragraph for slide in presentation.slides for shape in slide.shapes if shape.has_text_frame for paragraph in shape.text_frame.paragraphs]
+
+    def paragraph(self, text: str):
+        return next(paragraph for paragraph in self.paragraphs if "".join(run.text for run in paragraph.runs) == text)
+
+    def test_a_unit_set_smaller_than_its_number_stands_clear_of_the_last_digit(self):
+        runs = self.paragraph("74일").runs
+        self.assertEqual([(run.text, run.font.size) for run in runs], [("7", runs[0].font.size), ("4", runs[0].font.size), ("일", runs[2].font.size)])
+        self.assertGreater(int(runs[1]._r.rPr.get("spc", "0")), 0)
+        self.assertGreater(runs[0].font.size, runs[2].font.size)
+
+    def test_a_unit_the_writer_already_set_apart_is_left_alone(self):
+        self.assertEqual([run.text for run in self.paragraph("3.5 시간").runs], ["3.5", " 시간"])
+
+    def test_the_text_in_a_ring_is_set_small_enough_for_its_hole(self):
+        self.assertLess(self.paragraph("동부 거점 62%").runs[0].font.size, Pt(38))
+
+
+if __name__ == "__main__":
+    unittest.main()

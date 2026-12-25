@@ -367,7 +367,7 @@ class ReportMergeTest(unittest.TestCase):
             result = run_office_with_context(["merge", "intl/report", "values.json", "depots.docx"], directory, Path(directory, "context.json"))
             self.assertEqual(result["status"], "ok", result)
             rows = [[cell.text for cell in row.cells] for row in Document(str(Path(directory, "depots.docx"))).tables[-1].rows]
-        self.assertEqual(rows[-1], ["Total", "40", "2.4", ""])
+        self.assertEqual(rows[1:], [["East", "30", "2.0", "4"], ["West", "10", "3.6", "5"], ["Total", "40", "2.4", ""]])
 
     def test_an_emptied_unit_leaves_no_shell_and_an_emptied_section_keeps_one_line_to_fill(self):
         values = {"language": "ko", "title": "안내", "sections": [

@@ -27,6 +27,7 @@ CONTENT_TAGS = {"img", "figure", "svg", "table"}
 WORD_PATTERN = re.compile(r"\w+(?:[.,]\d+)*")
 REPEATED_WORDS_MINIMUM = 4
 REPEATED_SHARE = 0.75
+COMPARABLE_LENGTH_SHARE = 0.5
 
 SLIDE_WITHOUT_CONTENT = IssueKind("SLIDE_WITHOUT_CONTENT", ERROR, "a page has no visible text, image or chart", "give the page the content its outline entry names")
 CHART_DATA_INVALID = IssueKind("CHART_DATA_INVALID", ERROR, "a chart's data attributes do not parse or do not line up", "give data-labels and data-values (or data-series) the same number of plain numbers")
@@ -273,6 +274,6 @@ def repetition_warnings(page: Page) -> list[Issue]:
 
 def says_the_same(first: tuple, second: tuple) -> bool:
     shorter, longer = sorted((Counter(first), Counter(second)), key=Counter.total)
-    if any(word[0].isdigit() and word not in longer for word in shorter):
+    if shorter.total() < COMPARABLE_LENGTH_SHARE * longer.total() or any(word[0].isdigit() and word not in longer for word in shorter):
         return False
     return (shorter & longer).total() >= REPEATED_SHARE * shorter.total()

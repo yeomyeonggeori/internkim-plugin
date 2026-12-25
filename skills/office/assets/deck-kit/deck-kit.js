@@ -20,6 +20,11 @@
   const groupedNumberPattern = /^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$/;
   const twoAxisTypes = new Set(["combo", "scatter"]);
   const separateAxisRatio = 4;
+  const donutCenterWidthShare = 0.5;
+  const smallerUnitShare = 0.75;
+  const unitGap = "0.06em";
+  const lastDigitTag = "kit-last-digit";
+  const textNodeType = 3;
   const belowLabelShare = 0.12;
   const insideLabelSeries = 3;
   const insideLabelInks = ["var(--on-accent)", "var(--text)", "var(--ground)"];
@@ -730,6 +735,40 @@
     const box = target.getBoundingClientRect();
     return { width: box.right - box.left, height: box.bottom - box.top };
   }
+  function fontSize(target) {
+    return parseFloat(getComputedStyle(target).fontSize);
+  }
+
+  async function fitDonutCenters(slide, layOut) {
+    const texts = Array.from(slide.querySelectorAll(".kit-donut-center > b"));
+    if (!texts.length) return;
+    texts.forEach((text) => text.style.removeProperty("font-size"));
+    if (layOut) await layOut(slide);
+    texts.forEach((text) => {
+      const room = boxSize(text.parentElement).width * donutCenterWidthShare;
+      const width = boxSize(text).width;
+      if (width > room) text.style.setProperty("font-size", `${Math.floor((fontSize(text) * room) / width)}px`);
+    });
+    if (layOut) await layOut(slide);
+  }
+
+  function lastTextNode(node) {
+    if (!node) return null;
+    return node.nodeType === textNodeType ? node : lastTextNode(node.lastChild);
+  }
+
+  function separateUnits() {
+    document.querySelectorAll("section :not(figure *)").forEach((unit) => {
+      const number = lastTextNode(unit.previousSibling);
+      if (!number || !/\d$/.test(number.textContent) || !/^\S/.test(unit.textContent)) return;
+      if (fontSize(unit) > smallerUnitShare * fontSize(number.parentElement)) return;
+      const lastDigit = element(lastDigitTag, "", { "letter-spacing": unitGap });
+      lastDigit.textContent = number.textContent.slice(-1);
+      number.textContent = number.textContent.slice(0, -1);
+      number.parentNode.insertBefore(lastDigit, number.nextSibling);
+    });
+  }
+
   async function fitTickGutters(slide, layOut) {
     const charts = Array.from(slide.querySelectorAll(".kit-scatter, .kit-right-axis"));
     charts.forEach((chart) => chart.style.removeProperty("--tick-gutter"));
@@ -847,6 +886,7 @@
     document.body.setAttribute("data-kit-prepared", "true");
     drawIcons();
     drawLogos();
+    separateUnits();
     document.querySelectorAll("section figure[data-chart]").forEach(renderChart);
   }
 
@@ -856,6 +896,7 @@
     for (const slide of slides()) {
       await fitTickGutters(slide, layOut);
       await squareRings(slide, layOut);
+      await fitDonutCenters(slide, layOut);
     }
   }
 
