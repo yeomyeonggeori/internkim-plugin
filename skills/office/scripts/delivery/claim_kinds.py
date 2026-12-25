@@ -109,7 +109,7 @@ class Profile:
 
     def treatment_of(self, defect: str, claim: "Claim") -> str:
         treatment = self.treatments.get(defect, "")
-        return BLANK if treatment == NARROW and not is_statement(claim.text) else treatment
+        return BLANK if treatment == NARROW and (claim.is_whole or not is_statement(claim.text)) else treatment
 
 
 TODAY_PROFILE = Profile(
@@ -156,13 +156,14 @@ class Claim:
     at: str = ""
     is_free: bool = False
     is_calculated: bool = False
+    is_whole: bool = False
 
     def to_json(self) -> dict:
         return {"path": self.path, "text": self.text} | ({"at": self.at} if self.at else {})
 
     @staticmethod
     def from_json(document: dict) -> "Claim":
-        return Claim(path=str(document.get("path") or ""), text=str(document.get("text") or ""), at=str(document.get("at") or ""))
+        return Claim(path=str(document.get("path") or ""), text=str(document.get("text") or ""), at=str(document.get("at") or ""), is_whole=document.get("whole") is True)
 
 
 @dataclass(frozen=True)

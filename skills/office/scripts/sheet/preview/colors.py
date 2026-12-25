@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-import colorsys
-
 from lxml import etree
 from openpyxl.styles.colors import COLOR_INDEX
+from openpyxl.styles.fonts import DEFAULT_FONT
 
+from core.css_color import tinted
 from core.office_theme import OFFICE_THEME, THEME_SLOTS
 
 
@@ -23,6 +23,11 @@ def theme_palette(theme_bytes: bytes | None) -> tuple[str, ...]:
         element = scheme.find(f"{DRAWING_NAMESPACE}{slot}")
         colors.append(scheme_color(element) or fallback)
     return tuple(colors)
+
+
+def theme_title_family(theme_bytes: bytes | None) -> str:
+    latin = etree.fromstring(theme_bytes).find(f".//{DRAWING_NAMESPACE}majorFont/{DRAWING_NAMESPACE}latin") if theme_bytes else None
+    return latin.get("typeface") if latin is not None else DEFAULT_FONT.name
 
 
 def scheme_color(element) -> str | None:
@@ -47,11 +52,3 @@ def css_color(color, palette: tuple[str, ...]) -> str | None:
     if kind == "indexed" and color.indexed is not None and color.indexed < len(COLOR_INDEX):
         return f"#{COLOR_INDEX[color.indexed][-6:].lower()}" if color.indexed not in (64, 65) else None
     return None
-
-
-def tinted(hex_color: str, tint: float) -> str:
-    red, green, blue = (int(hex_color[index:index + 2], 16) / 255 for index in (0, 2, 4))
-    hue, lightness, saturation = colorsys.rgb_to_hls(red, green, blue)
-    lightness = lightness * (1 + tint) if tint < 0 else lightness * (1 - tint) + tint
-    red, green, blue = colorsys.hls_to_rgb(hue, max(0.0, min(1.0, lightness)), saturation)
-    return "".join(f"{round(channel * 255):02X}" for channel in (red, green, blue))

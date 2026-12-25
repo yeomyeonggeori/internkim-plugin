@@ -80,7 +80,7 @@ class Assumptions:
         entry = self.entries[name]
         if entry.is_period:
             return PERIOD_FORMATS.get(type(entry.value), TEXT_FORMAT)
-        return labelled_format(entry.unit, given_decimals(entry.unit, [entry.value]) if entry.value is not None else 0, self.language)
+        return labelled_format(entry.unit, given_decimals(entry.unit, [entry.value]) if entry.value is not None else 0, self.language).code
 
 
 def compiled_assumption(entry: dict, row: int, location: str) -> Assumption:

@@ -13,22 +13,21 @@ from render.office_preview import PageGeometry, Preview, escaped, page_section, 
 from core.units import emu_to_pixels, inches_to_pixels, millimetres_to_pixels, points_to_pixels
 from fonts.registry import OFFICE_KOREAN_FAMILY
 from fonts.preview import FontRegistry, FontRequest, css_font_family, draws_scripts_apart, script_font_family, script_runs
+from sheet.cell_room import CELL_PADDING_PIXELS, column_pixels, default_column_width, font_request, is_general, raised_row_points, row_points
 from sheet.operations.formatting import STACKED_ROTATION, rotation_degrees
 from core.office_result import Issue
 from sheet.sheet_definitions import READABLE_PRINT_POINTS, SHEET_PRINTS_SMALL, SHEET_PRINTS_WIDE
 from sheet.operations.objects import EXCEL_DEFAULT_FIT_PAGES, is_fitted_to_pages
 from sheet.operations.charts import DEFAULT_ANCHOR_GAP, anchor_cell
-from sheet.preview.colors import css_color, theme_palette
+from sheet.preview.colors import css_color, theme_palette, theme_title_family
 from sheet.preview.conditional import ConditionalStyles
 from sheet.preview.charts import VISIBLE_PIXELS, chart_html, chart_kind, chart_title, drawing_box, image_html, is_whole
 from core.page_sizes import DEFAULT_PAPER, PAPER_BY_SPREADSHEET_CODE
 
 
-DEFAULT_COLUMN_CHARACTERS = 8.43
-DEFAULT_ROW_POINTS = 15
 FIT_SEARCH_STEPS = 30
-MAXIMUM_DIGIT_PIXELS = 7
-CELL_PADDING_PIXELS = 2
+CELL_SEAT_PIXELS = 2
+GENERAL_DECIMALS = 9
 INDENT_PIXELS = 9
 GRIDLINE = "1px solid #d0d0d0"
 BORDER_STYLES = {
@@ -38,6 +37,7 @@ BORDER_STYLES = {
 }
 HORIZONTAL = {"left": "flex-start", "center": "center", "right": "flex-end", "centerContinuous": "center", "justify": "flex-start", "fill": "flex-start", "distributed": "center"}
 VERTICAL = {"top": "flex-start", "center": "center", "bottom": "flex-end", "justify": "flex-start", "distributed": "center"}
+HEADER_SIDES = ("left", "center", "right")
 HEADER_CODES = (("&P", "{page}"), ("&N", "{pages}"), ("&A", "{sheet}"), ("&F", "{file}"), ("&D", "{date}"), ("&T", ""), ("&B", ""), ("&I", ""), ("&U", ""), ("&&", "&"))
 HEADER_FORMATTING = re.compile(r'&K[0-9A-Fa-f]{6}|&"[^"]*"|&\d+|&[SXYEOHG]')
 
@@ -95,6 +95,7 @@ class SheetPreviewer:
         self.values = values
         self.file_name = file_name
         self.palette = palette
+        self.title_family = theme_title_family(workbook.loaded_theme)
         self.fonts = fonts
         self.preview = preview
         self.page_painted = False
@@ -132,16 +133,17 @@ class SheetPreviewer:
         widths = {column: column_pixels(column_settings.get(column, {}).get("width") or default_column_width(worksheet)) for column in columns}
         merges, covered = merge_maps(worksheet)
         # Excel's row AutoFit ignores merged cells (Microsoft support, "Change the column width or row height in Excel")
-        heights = {row: self.row_height(worksheet, sheet_values, row, [column for column in columns if (row, column) not in covered], widths) for row in rows}
+        heights = {row: self.row_height(worksheet, sheet_values, row, [column for column in columns if (row, column) not in covered or (row, column) in merges], widths, merges) for row in rows}
         title_rows = print_title_rows(worksheet, rows)
         return SheetFrame(worksheet, sheet_values, columns, rows, widths, heights, merges, covered, title_rows)
 
-    def row_height(self, worksheet, sheet_values, row: int, columns: list[int], widths: dict) -> float:
+    def row_height(self, worksheet, sheet_values, row: int, columns: list[int], widths: dict, merged: dict) -> float:
         dimension = worksheet.row_dimensions.get(row) if hasattr(worksheet.row_dimensions, "get") else None
         if dimension is not None and dimension.height:
             return points_to_pixels(dimension.height)
-        default = default_row_pixels(worksheet)
-        wrapped = [column for column in columns if worksheet.cell(row=row, column=column).alignment.wrap_text and sheet_values.cell(row=row, column=column).value is not None]
+        tallest = max((worksheet.cell(row=row, column=column).font.sz or DEFAULT_FONT.sz for column in columns if sheet_values.cell(row=row, column=column).value is not None), default=DEFAULT_FONT.sz)
+        default = points_to_pixels(raised_row_points(worksheet, tallest))
+        wrapped = [column for column in columns if worksheet.cell(row=row, column=column).alignment.wrap_text and (row, column) not in merged and sheet_values.cell(row=row, column=column).value is not None]
         if not wrapped:
             return default
         return max(default, *(self.wrapped_height(worksheet, sheet_values, row, column, widths[column]) for column in wrapped))
@@ -170,11 +172,12 @@ class SheetPreviewer:
     def header_footer_html(self, worksheet, geometry: PageGeometry, substitutions: dict) -> list[str]:
         parts = []
         for block, top in ((worksheet.oddHeader, geometry.header_distance), (worksheet.oddFooter, geometry.height - geometry.footer_distance - 16)):
-            pieces = [(getattr(block, side).text if getattr(block, side) is not None else None, alignment) for side, alignment in (("left", "left"), ("center", "center"), ("right", "right"))]
-            for text, alignment in pieces:
-                if text:
-                    content = escaped(header_text(text).format(**substitutions))
-                    parts.append(positioned(geometry.margin_left, top, geometry.content_width, content, {"text-align": alignment, "font-size": "12px", "font-family": css_font_family(DEFAULT_FONT.name, OFFICE_KOREAN_FAMILY), "white-space": "pre"}))
+            for side in HEADER_SIDES:
+                part = getattr(block, side)
+                if part is not None and part.text:
+                    content = escaped(header_text(part.text).format(**substitutions))
+                    font = {"font-size": pixels(points_to_pixels(part.size)) if part.size else "12px", "font-family": css_font_family(DEFAULT_FONT.name, OFFICE_KOREAN_FAMILY), "color": f"#{part.color.lower()}" if part.color else None}
+                    parts.append(positioned(geometry.margin_left, top, geometry.content_width, content, {"text-align": side, "white-space": "pre", **font}))
         return parts
 
     def grid_html(self, frame: SheetFrame, columns: list[int], rows: list[int], scale: float) -> str:
@@ -222,14 +225,15 @@ class SheetPreviewer:
         if not text.text:
             return ""
         font = cell.font
-        request = font_request(font, scale)
+        is_bold = bool(font.b or extra.get("bold"))
+        request = replace(font_request(font, scale), bold=is_bold)
         alignment = cell.alignment
         horizontal = alignment.horizontal or ("right" if text.is_number else "center" if isinstance(value, bool) else "left")
         content = stacked(text.text) if alignment.textRotation == STACKED_ROTATION else text.text
         self.fonts.use(request, content)
         wraps = bool(alignment.wrap_text)
-        if text.is_number and not wraps and self.fonts.width(request, content) > width - 2 * CELL_PADDING_PIXELS * scale:
-            content = "#" * max(1, int((width - 2 * CELL_PADDING_PIXELS * scale) // max(self.fonts.width(request, "#"), 1)))
+        if text.is_number:
+            content = self.fitted_number(cell, value, content, request, width - 2 * CELL_PADDING_PIXELS * scale)
         span = placement
         if not wraps and not text.is_number and horizontal == "left" and (row, column) not in frame.merges:
             span = {**placement, "grid-column": f"{placement['grid-column'].split(' / ')[0]} / span {spill_span(frame, row, column, columns)}"}
@@ -239,13 +243,14 @@ class SheetPreviewer:
             "justify-content": HORIZONTAL.get(horizontal, "flex-start"),
             "align-items": "center" if rotation_style(alignment.textRotation) else VERTICAL.get(alignment.vertical or "bottom", "flex-end"),
             "padding": f"0 {pixels(CELL_PADDING_PIXELS * scale)}",
+            "padding-bottom": pixels(CELL_SEAT_PIXELS * scale) if (alignment.vertical or "bottom") == "bottom" else None,
             "padding-left": pixels((CELL_PADDING_PIXELS + INDENT_PIXELS * (alignment.indent or 0)) * scale) if alignment.indent else None,
             "box-sizing": "border-box",
             "overflow": "hidden",
             "white-space": "pre-wrap" if wraps else "pre",
             "font-family": css_font_family(request.latin, request.east_asia),
             "font-size": pixels(points_to_pixels(request.size)),
-            "font-weight": "700" if font.b else None,
+            "font-weight": "700" if is_bold else None,
             "font-style": "italic" if font.i else None,
             "color": extra.get("color") or text.color or css_color(font.color, self.palette),
             "line-height": pixels(self.fonts.line_height(request)),
@@ -253,6 +258,11 @@ class SheetPreviewer:
         }
         span = {"text-decoration": text_decoration(font), **rotation_style(alignment.textRotation)}
         return f"<div{style_attribute(declarations)}><span{style_attribute(span)}>{script_spans(request, content)}</span></div>"
+
+    def fitted_number(self, cell, value, content: str, request: FontRequest, room: float) -> str:
+        rounded = (f"{value:.{decimals}f}" for decimals in range(GENERAL_DECIMALS, -1, -1)) if is_general(cell.number_format) and isinstance(value, float) else ()
+        shown = next((text for text in (content, *rounded) if self.fonts.width(request, text) <= room), None)
+        return shown or "#" * max(1, int(room // max(self.fonts.width(request, "#"), 1)))
 
     def border_css(self, frame: SheetFrame, row: int, column: int, last_row: int, last_column: int, scale: float) -> dict:
         worksheet = frame.worksheet
@@ -263,10 +273,9 @@ class SheetPreviewer:
         gridlines = bool(frame.worksheet.print_options.gridLines)
         for side, border in sides.items():
             value = border_value(border, self.palette)
-            if value is None and side in ("left", "top"):
-                neighbor = neighbor_border(worksheet, row, column, side)
-                if neighbor is not None:
-                    continue
+            neighbor = neighbor_border(worksheet, row, column, side) if side in ("left", "top") else None
+            if neighbor is not None and (value is None or border_value(neighbor, self.palette) == value):
+                continue
             if value is None and gridlines and side in ("right", "bottom"):
                 value = GRIDLINE
             if value is not None:
@@ -285,7 +294,10 @@ class SheetPreviewer:
         for chart in getattr(frame.worksheet, "_charts", []):
             box = drawing_box(chart.anchor, frame, columns, body_rows, scale)
             if box is not None:
-                html.append(chart_html(chart, box, self.values, self.palette, self.preview))
+                title = chart_title(chart)
+                if title:
+                    self.fonts.use(FontRequest(self.title_family, self.title_family, DEFAULT_FONT.sz, True), title)
+                html.append(chart_html(chart, box, self.values, self.palette, self.preview, scale, self.title_family))
                 self.page_drawings.append({"chart": chart_title(chart) or None, "type": chart_kind(chart), "shown": "whole" if is_whole(box, page_width, body_height) else "part, cut at the page edge"})
         for image in getattr(frame.worksheet, "_images", []):
             box = drawing_box(image.anchor, frame, columns, body_rows, scale, image)
@@ -352,10 +364,6 @@ def rotation_style(rotation: int | None) -> dict:
     if not rotation or rotation == STACKED_ROTATION:
         return {}
     return {"display": "inline-block", "transform": f"rotate({-rotation_degrees(rotation)}deg)"}
-
-
-def font_request(font, scale: float = 1.0) -> FontRequest:
-    return FontRequest(font.name or DEFAULT_FONT.name, OFFICE_KOREAN_FAMILY, (font.sz or DEFAULT_FONT.sz) * scale, bool(font.b))
 
 
 def fill_color(cell, palette: tuple) -> str | None:
@@ -454,7 +462,7 @@ def sheet_row_pixels(worksheet, row: int) -> float:
     dimension = worksheet.row_dimensions.get(row) if hasattr(worksheet.row_dimensions, "get") else None
     if dimension is not None and dimension.height:
         return points_to_pixels(dimension.height)
-    return default_row_pixels(worksheet)
+    return points_to_pixels(row_points(worksheet))
 
 
 def column_dimension_map(worksheet) -> dict[int, dict]:
@@ -470,18 +478,6 @@ def column_dimension_map(worksheet) -> dict[int, dict]:
 def row_hidden(worksheet, row: int) -> bool:
     dimension = worksheet.row_dimensions.get(row) if hasattr(worksheet.row_dimensions, "get") else None
     return bool(dimension is not None and dimension.hidden)
-
-
-def default_row_pixels(worksheet) -> float:
-    return points_to_pixels(worksheet.sheet_format.defaultRowHeight or DEFAULT_ROW_POINTS)
-
-
-def default_column_width(worksheet) -> float:
-    return worksheet.sheet_format.defaultColWidth or DEFAULT_COLUMN_CHARACTERS
-
-
-def column_pixels(characters: float) -> float:
-    return int(((256 * characters + int(128 / MAXIMUM_DIGIT_PIXELS)) / 256) * MAXIMUM_DIGIT_PIXELS)
 
 
 def merge_maps(worksheet) -> tuple[dict, set]:
@@ -573,7 +569,7 @@ def beside_chart_moves(worksheet, frame: SheetFrame) -> tuple[list[ChartMove], P
         return [], frame_extent(frame)
     kept = used_bounds(worksheet, frame.values, [*images, *(chart for index, chart in enumerate(charts) if index not in beside)])
     sizes = [chart_pixels(charts[index], frame) for index in beside]
-    row_pixels = default_row_pixels(worksheet)
+    row_pixels = points_to_pixels(row_points(worksheet))
     return stacked_moves(beside, sizes, kept, row_pixels), moved_extent(worksheet, frame, kept, sizes, row_pixels)
 
 

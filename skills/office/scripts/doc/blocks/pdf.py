@@ -1,57 +1,34 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+import html
 from pathlib import Path
 from typing import Callable
 
 from PIL import Image as PillowImage, UnidentifiedImageError
 
-from doc.blocks.writers import SizedImage, html_blocks
+from doc.blocks.composition import running_kind, running_title
+from doc.blocks.design import WIDTHS, Design
+from doc.blocks.html import SizedImage, document_css, document_html
 from doc.doc_definitions import GLYPH_NOT_COVERED, IMAGE_UNAVAILABLE
-from doc.blocks.pagination import MAXIMUM_PAGINATION_PASSES, stranded_heading
+from doc.blocks.pagination import MAXIMUM_PAGINATION_PASSES, stranded_block
 
 from doc.blocks.latex_math import math_text, text_with_math_drawn
 from doc.blocks.markdown import CodeBlock, Equation, Image, Paragraph, Table, local_image_problem
-from fonts.registry import MONOSPACE, SANS_BODY, BundledFamily, default_family, resolved_face
+from fonts.registry import MONOSPACE, SANS_BODY, BundledFamily, default_family, resolved_face, shipped_family
 from core.office_operations import save_atomically
 from core.office_result import BOLD_FONT_UNAVAILABLE, Issue, OfficeFailure
 from fonts.font_files import bold_sibling, mapped_code_points
-from render.renderer import PAGE_NUMBER_FOOTER, RENDER_FAILED, RENDERER_UNAVAILABLE, DocumentPdfRequest, FontFile, RenderFailed, RendererUnavailable, render_document_pdf as render_pdf
-from core.page_sizes import DEFAULT_PAPER, Paper
-from core.units import CSS_PIXELS_PER_INCH, PIXELS_PER_POINT, millimetres_to_pixels
+from render.renderer import RENDER_FAILED, RENDERER_UNAVAILABLE, DocumentPdfRequest, FontFile, RenderFailed, RendererUnavailable, render_document_pdf as render_pdf
+from core.units import CSS_PIXELS_PER_INCH, millimetres_to_pixels
 from balance.fit import fit_rhythm
-from balance.measure import Body, measure_pdf
+from balance.measure import measure_pdf
 from balance.rhythm import Rhythm
-from balance.tokens import BODY_BOTTOM_MARGIN_MILLIMETERS, BODY_SIDE_MARGIN_MILLIMETERS, BODY_TOP_MARGIN_MILLIMETERS
-from core.skill_paths import ASSETS_PATH
-from paperwork.stationery import stationery_css
 
 
 CHOSEN_FAMILY = "Document"
-CSS_PATH = ASSETS_PATH / "document-pdf" / "document-pdf.css"
+PAGE_COUNT = '<span class="pageNumber"></span> / <span class="totalPages"></span>'
 DEFAULT_DOTS_PER_INCH = 96
-
-
-def skill_margin() -> dict:
-    millimetres = {"top": BODY_TOP_MARGIN_MILLIMETERS, "right": BODY_SIDE_MARGIN_MILLIMETERS, "bottom": BODY_BOTTOM_MARGIN_MILLIMETERS, "left": BODY_SIDE_MARGIN_MILLIMETERS}
-    return {side: millimetres_to_pixels(value) for side, value in millimetres.items()}
-
-
-@dataclass(frozen=True)
-class PageLayout:
-    paper: Paper = DEFAULT_PAPER
-    margin: dict = field(default_factory=lambda: skill_margin())
-    page_numbers: bool = True
-    is_balanced: bool = True
-
-    @property
-    def body(self) -> Body:
-        page_height_points = self.paper.exact_pixels["height"] / PIXELS_PER_POINT
-        return Body(self.margin["top"] / PIXELS_PER_POINT, page_height_points - self.margin["bottom"] / PIXELS_PER_POINT)
-
-    @property
-    def text_width_pixels(self) -> float:
-        return self.paper.exact_pixels["width"] - self.margin["left"] - self.margin["right"]
 
 
 @dataclass(frozen=True)
@@ -60,16 +37,26 @@ class DocumentFonts:
     family_name: str | None = None
 
 
-def render_document_pdf(blocks: list, output_path: Path, source_directory: Path, title: str, chosen: DocumentFonts = DocumentFonts(), layout: PageLayout = PageLayout()) -> list[Issue]:
+def render_document_pdf(blocks: list, output_path: Path, source_directory: Path, title: str, design: Design, font_path: Path | None = None) -> list[Issue]:
     issues: list[Issue] = []
-    sized = [sized_image(block, source_directory, layout, issues) if isinstance(block, Image) else block for block in blocks]
-    fonts = covering_fonts(chosen, markdown_source_text(blocks), issues)
-    draw(output_path, lambda drawn_path: render_fitted(sized, drawn_path, title, fonts, layout))
+    sized = [sized_image(block, source_directory, design, issues) if isinstance(block, Image) else block for block in blocks]
+    text = markdown_source_text(blocks)
+    fonts = covering_fonts(DocumentFonts(font_path), text, issues) if font_path else checked_coverage(look_fonts(design), text, issues)
+    draw(output_path, lambda drawn_path: render_fitted(sized, drawn_path, title, fonts, design))
     return issues
 
 
+def look_fonts(design: Design) -> list[FontFile]:
+    seeds = design.look.seeds
+    families = [shipped_family(name) or resolved_face(name).family for name in (seeds.text, seeds.display, seeds.figures)]
+    return [font for family in dict.fromkeys((*families, default_family(SANS_BODY), default_family(MONOSPACE))) for font in family_fonts(family)]
+
+
 def covering_fonts(chosen: DocumentFonts, text: str, issues: list[Issue]) -> list[FontFile]:
-    fonts = chosen_fonts(chosen, issues) + family_fonts(default_family(MONOSPACE))
+    return checked_coverage(chosen_fonts(chosen, issues) + family_fonts(default_family(MONOSPACE)), text, issues)
+
+
+def checked_coverage(fonts: list[FontFile], text: str, issues: list[Issue]) -> list[FontFile]:
     missing = uncovered_characters(text, fonts)
     if missing:
         issues.append(GLYPH_NOT_COVERED.issue(f"no font the PDF carries draws {' '.join(missing)}; each shows as an empty box", "".join(missing)))
@@ -85,43 +72,53 @@ def draw(output_path: Path, render: Callable[[Path], None]) -> None:
         raise OfficeFailure(RENDER_FAILED.issue(f"{output_path.name} was not drawn: {reason}", str(output_path)))
 
 
-def render_fitted(blocks: list, output_path: Path, title: str, fonts: list[FontFile], layout: PageLayout) -> None:
+def render_fitted(blocks: list, output_path: Path, title: str, fonts: list[FontFile], design: Design) -> None:
     drawn: list[Rhythm] = []
 
     def draw_at(rhythm: Rhythm):
-        render_keeping_headings_with_their_text(blocks, output_path, title, fonts, layout, rhythm)
+        render_keeping_together(blocks, output_path, title, fonts, design.at(rhythm))
         drawn.append(rhythm)
-        return measure_pdf(output_path, layout.body)
+        return measure_pdf(output_path, design.page.body)
 
-    if not layout.is_balanced:
-        render_keeping_headings_with_their_text(blocks, output_path, title, fonts, layout, Rhythm())
+    if not design.page.is_balanced:
+        draw_at(Rhythm())
         return
     chosen = fit_rhythm(draw_at)
     if drawn[-1] != chosen:
         draw_at(chosen)
 
 
-def render_keeping_headings_with_their_text(blocks: list, output_path: Path, title: str, fonts: list[FontFile], layout: PageLayout, rhythm: Rhythm) -> None:
-    headings_on_new_page: frozenset[int] = frozenset()
+def render_keeping_together(blocks: list, output_path: Path, title: str, fonts: list[FontFile], design: Design) -> None:
+    blocks_on_new_page: frozenset[int] = frozenset()
     for _ in range(MAXIMUM_PAGINATION_PASSES):
-        render_pdf(render_request(blocks, output_path, title, fonts, layout, rhythm, headings_on_new_page))
-        stranded = stranded_heading(output_path, blocks, headings_on_new_page)
+        render_pdf(render_request(blocks, output_path, title, fonts, design, blocks_on_new_page))
+        stranded = stranded_block(output_path, blocks, design.page.body, blocks_on_new_page)
         if stranded is None:
             return
-        headings_on_new_page |= {stranded}
+        blocks_on_new_page |= {stranded}
 
 
-def render_request(blocks: list, output_path: Path, title: str, fonts: list[FontFile], layout: PageLayout, rhythm: Rhythm, headings_on_new_page: frozenset[int] = frozenset()) -> DocumentPdfRequest:
+def render_request(blocks: list, output_path: Path, title: str, fonts: list[FontFile], design: Design, blocks_on_new_page: frozenset[int]) -> DocumentPdfRequest:
+    page = design.page
     return DocumentPdfRequest(
-        html="\n".join(html_blocks(blocks, fonts[0].family, headings_on_new_page)),
-        css=rhythm.css(stationery_css() + CSS_PATH.read_text(encoding="utf-8")),
+        html=document_html(blocks, design, blocks_on_new_page),
+        css=document_css(design),
         output_path=output_path,
         title=title,
         fonts=tuple(fonts),
-        size=layout.paper.exact_pixels,
-        margin=layout.margin,
-        footer=PAGE_NUMBER_FOOTER if layout.page_numbers else None,
+        language=design.language,
+        size={"width": millimetres_to_pixels(page.width), "height": millimetres_to_pixels(page.height)},
+        margin={side: millimetres_to_pixels(getattr(page, side)) for side in ("top", "right", "bottom", "left")},
+        header=running_line(design, running_kind(blocks), running_title(blocks), "top") if page.has_running_lines and running_title(blocks) else None,
+        footer=running_line(design, "", PAGE_COUNT, "bottom") if page.has_running_lines else None,
     )
+
+
+def running_line(design: Design, start: str, end: str, edge: str) -> str:
+    page = design.page
+    band = f"padding: {WIDTHS.band if edge == 'top' else 0}mm {page.right}mm {WIDTHS.band if edge == 'bottom' else 0}mm {page.left}mm"
+    ends = "".join(f"<span>{text if text == PAGE_COUNT else html.escape(text)}</span>" for text in (start, end))
+    return f'<div class="running running-line" style="{band}">{ends}</div>'
 
 
 def chosen_fonts(chosen: DocumentFonts, issues: list[Issue]) -> list[FontFile]:
@@ -146,7 +143,7 @@ def uncovered_characters(text: str, fonts: list[FontFile]) -> list[str]:
     return sorted({character for character in text if not character.isspace() and ord(character) not in covered})
 
 
-def sized_image(image: Image, source_directory: Path, layout: PageLayout, issues: list[Issue]):
+def sized_image(image: Image, source_directory: Path, design: Design, issues: list[Issue]):
     image_path = source_directory / image.source
     problem = local_image_problem(image.source, image_path)
     if problem is None:
@@ -157,7 +154,7 @@ def sized_image(image: Image, source_directory: Path, layout: PageLayout, issues
     if problem is not None:
         issues.append(IMAGE_UNAVAILABLE.issue(f"image {image.source} {problem}; wrote its alt text instead", image.source))
         return replace_with_alt(image)
-    scale = min(1.0, layout.text_width_pixels / width)
+    scale = min(1.0, millimetres_to_pixels(design.page.text_width - design.indent) / width)
     return SizedImage(image.alt, image_path.read_bytes(), image_path.suffix, round(width * scale), round(height * scale))
 
 

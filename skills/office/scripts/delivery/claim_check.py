@@ -189,7 +189,7 @@ def parent_path(path: str) -> str:
 
 
 def claims_marked_free(claims: list[Claim]) -> list[Claim]:
-    return [Claim(path=claim.path, text=claim.text, at=claim.at, is_free=is_sentence_path(claim.path)) for claim in claims]
+    return [replace(claim, is_free=is_sentence_path(claim.path)) for claim in claims]
 
 
 def is_sentence_path(path: str) -> bool:

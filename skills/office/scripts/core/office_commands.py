@@ -135,8 +135,9 @@ FLAGS = (
     Flag("--output-directory", "where the images go; default <name>-preview beside the file", "DIRECTORY"),
     Flag("--no-preview", "measure only, without drawing the pages"),
     Flag("--scale", "pixels per point; 1 is 72 dpi", "N", number=float),
-    Flag("--font", "body font family of a .docx", "NAME"),
-    Flag("--font-size", "body size in points of a .docx", "N", number=float),
+    Flag("--look", "a look.json another file already has, so the two look alike; default <output stem>.look.json beside the output, written there when it is missing", "PATH"),
+    Flag("--font", "the one font family of the file, only when the person asked for it by name", "NAME"),
+    Flag("--font-size", "body size in points, only when the person asked for it", "N", number=float),
     Flag("--font-path", "a font file to draw a .pdf with instead of the shipped one; a Bold file beside it is used for bold", "PATH"),
     Flag("--count", "how many candidates to save", "N", number=int),
 )
@@ -167,12 +168,12 @@ VERBS = (
 )
 
 ROUTES = (
-    Route("create", "md", "doc.export_document", "a document written in Markdown, the usual way to make one", ("--font", "--font-size", "--font-path"), (".docx", ".pdf", ".html")),
+    Route("create", "md", "doc.export_document", "a document written in Markdown, the usual way to make one", ("--look", "--font", "--font-size", "--font-path"), (".docx", ".pdf", ".html")),
     Route("create", "slides", "deck.build_deck", "a deck: checked first, then drawn, with a verdict and review images", ("--slide-count", "--blank", "--replace") + TEXT_FLAGS, (".pdf", ".pptx", ".html")),
     Route("create", "page", "page.create_page", "a printed page you design in HTML and its own CSS, each <section> in <body> one page: checked as it is drawn, with an image of each", TEXT_FLAGS, (".pdf",)),
-    Route("create", "docx", "doc.create_docx", "exact page setup, styles and blocks", outputs=(".docx",), label="JSON spec"),
-    Route("create", "xlsx", "sheet.create_xlsx", "a new workbook compiled from its declaration: typed source tables, views, forecasts and charts; formulas, formats, chart ranges and page setup are written for you", ("--blank", "--replace"), (".xlsx",), label="workbook declaration"),
-    Route("create", "pdf", "pdf.create_pdf", "sections and tables placed on the page", outputs=(".pdf",), label="JSON spec"),
+    Route("create", "docx", "doc.create_docx", "exact page setup and column widths", ("--look",), (".docx",), label="JSON spec"),
+    Route("create", "xlsx", "sheet.create_xlsx", "a new workbook compiled from its declaration: typed source tables, views, forecasts and charts; formulas, formats, chart ranges and page setup are written for you", ("--look", "--blank", "--replace"), (".xlsx",), label="workbook declaration"),
+    Route("create", "pdf", "pdf.create_pdf", "sections and tables placed on the page", ("--look",), (".pdf",), label="JSON spec"),
     Route("create", "csv", "convert.import_table", "the table printed with typed cells under its header; a new .xlsx is refused, because a workbook is compiled from a declaration whose table reads the file through csvPath", outputs=(".xlsx", ".pdf")),
     Route("read", "docx", "doc.read_docx", "blocks, headers, footers, comments, charts and tracked changes by index", ("--start", "--limit", "--revisions", "--styles")),
     Route("read", "xlsx", "sheet.read_xlsx", "sheets, charts and features; a range's values, formulas, stats or formats", ("--sheet", "--range", "--columns", "--limit", "--where", "--stats", "--formats")),
@@ -185,7 +186,7 @@ ROUTES = (
     Route("merge", "docx", "doc.merge_docx", "a filled .docx; a paragraph or row naming a list repeats per item"),
     Route("merge", "xlsx", "sheet.merge_xlsx", "a filled .xlsx; a cell that is one placeholder takes the value's type"),
     Route("merge", "pptx", "powerpoint.merge_pptx", "a filled .pptx"),
-    Route("merge", "schema", "schemas.merge_schema", "a document drawn from a schema and its given values, with the runtime's known values and the derived ones", ("--blank", "--replace"), (".pdf", ".docx", ".html", ".xlsx"), label="<schema>"),
+    Route("merge", "schema", "schemas.merge_schema", "a document drawn from a schema and its given values, with the runtime's known values and the derived ones", ("--look", "--blank", "--replace"), (".pdf", ".docx", ".html", ".xlsx"), label="<schema>"),
     Route("merge", "form", "paperwork.merge_form", "a form on letterhead to .pdf, or a contract to .docx", outputs=(".pdf", ".docx"), label="<jurisdiction>/<form>"),
     Route("check", "docx", "doc.check_docx", "placeholders, references, contents list, fonts, pictures, comments, layout, required text", TEXT_FLAGS),
     Route("check", "xlsx", "sheet.check_xlsx", "formula errors, broken names, numbers stored as text, wide numbers, frozen headers, filters and required text", TEXT_FLAGS),

@@ -74,7 +74,9 @@ class ChartLook:
     labels: tuple[LabelLook | None, ...] = ()
     text: TextLook = TextLook()
     title: TextLook = TextLook(size=DEFAULT_TITLE_SIZE, bold=True)
+    title_is_leading: bool = False
     legend_position: str | None = "b"
+    legend_is_leading: bool = False
     value_axis_shown: bool = True
     secondary_axis_shown: bool = True
     gridlines: str | None = GRID_COLOR
@@ -105,7 +107,7 @@ class ChartLook:
         return replace(
             self,
             text=replace(self.text, family=family),
-            title=replace(self.title, family=family),
+            title=replace(self.title, family=self.title.family or family),
             labels=tuple(labels.typeset(family) if labels is not None else None for labels in self.labels),
         )
 

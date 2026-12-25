@@ -5,6 +5,8 @@ import re
 
 CURRENCY_SYMBOLS = {"USD": "$", "EUR": "€", "GBP": "£", "JPY": "¥"}
 WRITTEN_CURRENCIES = {symbol: code for code, symbol in CURRENCY_SYMBOLS.items()} | {"₩": "KRW", "원": "KRW"}
+# [MS-LCID] language codes, and 2 for the euro of no one country, as Excel writes it in [$€-2]
+SYMBOL_LOCALES = {"USD": "409", "EUR": "2", "GBP": "809", "JPY": "411"}
 CURRENCY_CODE = re.compile(r"[A-Za-z]{3}")
 DEFAULT_MINOR_UNIT_DIGITS = 2
 # ISO 4217 list one, the minor unit column

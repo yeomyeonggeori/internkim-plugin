@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from openpyxl.chart import AreaChart, BarChart, DoughnutChart, LineChart, PieChart, RadarChart, Reference, ScatterChart, Series
 from openpyxl.chart.label import DataLabelList
 from openpyxl.chart.legend import Legend
 from openpyxl.chart.marker import DataPoint, Marker
 from openpyxl.chart.shapes import GraphicalProperties
+from openpyxl.drawing.colors import ColorChoice
 from openpyxl.utils import get_column_letter
 from openpyxl.utils.cell import range_boundaries
 
@@ -14,11 +17,11 @@ from core.office_operations import OPERATION_NOT_APPLICABLE, Change, chart_index
 from core.office_result import MISSING_FIELD, OfficeFailure
 from sheet.sheet_definitions import CHART_COLUMN_LEFT_OUT
 from sheet.checks.text_values import conversion_operations, holds_number, holds_or_reads_as_number
+from sheet.operations.chart_colors import table_colors
 from sheet.workbook.access import parse_cell, parse_range, sheet_of
 
 
 DEFAULT_ANCHOR_GAP = 2
-SERIES_PALETTE = ("2563EB", "F59E0B", "10B981", "EF4444", "8B5CF6", "14B8A6", "EC4899", "64748B")
 LINE_WIDTH_EMU = 28575
 DEFAULT_WIDTH = 16
 DEFAULT_HEIGHT = 8
@@ -163,7 +166,7 @@ def build_chart(worksheet, operation: dict, location: str, chart_index: int):
     chart.width = operation.get("width", DEFAULT_WIDTH)
     chart.height = operation.get("height", DEFAULT_HEIGHT)
     apply_labels(chart, {"legend": DEFAULT_LEGEND, **operation})
-    paint_series(chart, operation.get("colors") or [])
+    paint_series(chart, series_colors(operation.get("colors") or [], table_colors(worksheet, bounds), bounds[2] - bounds[0] + len(columns)))
     format_value_axes(chart, worksheet, bounds, columns)
     show_axes(chart)
     return chart, left_out_issue(worksheet, bounds, columns, location, chart_index)
@@ -242,19 +245,17 @@ def scatter_chart(worksheet, bounds, columns: list[int]):
     return chart
 
 
-def solid(color: str) -> GraphicalProperties:
+def solid(color: ColorChoice) -> GraphicalProperties:
     properties = GraphicalProperties(solidFill=color)
     properties.line.solidFill = color
     return properties
 
 
-def series_color(colors: list[str], index: int) -> str:
-    if index < len(colors):
-        return colors[index].lstrip("#").upper()
-    return SERIES_PALETTE[index % len(SERIES_PALETTE)]
+def series_colors(chosen: list[str], shown: Sequence[ColorChoice] = (), count: int = 0) -> list[ColorChoice]:
+    return [*(ColorChoice(srgbClr=color.lstrip("#").upper()) for color in chosen), *(shown[index % len(shown)] for index in range(len(chosen), count))]
 
 
-def style_line(series, color: str) -> None:
+def style_line(series, color: ColorChoice) -> None:
     series.graphicalProperties.line.solidFill = color
     series.graphicalProperties.line.width = LINE_WIDTH_EMU
     series.smooth = False
@@ -262,13 +263,13 @@ def style_line(series, color: str) -> None:
     series.marker.graphicalProperties = solid(color)
 
 
-def style_marker(series, color: str) -> None:
+def style_marker(series, color: ColorChoice) -> None:
     series.marker = Marker(symbol="circle", size=7)
     series.marker.graphicalProperties = solid(color)
     series.graphicalProperties.line.noFill = True
 
 
-def style_fill(series, color: str) -> None:
+def style_fill(series, color: ColorChoice) -> None:
     series.graphicalProperties.solidFill = color
     series.graphicalProperties.line.solidFill = color
 
@@ -281,7 +282,7 @@ def point_count(series) -> int:
     return (max_row - min_row + 1) * (max_column - min_column + 1)
 
 
-def paint_series(chart, colors: list[str]) -> None:
+def paint_series(chart, colors: list[ColorChoice]) -> None:
     index = 0
     for plot in chart._charts:
         for series in plot.series:
@@ -289,19 +290,16 @@ def paint_series(chart, colors: list[str]) -> None:
             index += 1
 
 
-def paint_one(plot_tag: str, series, colors: list[str], index: int) -> None:
+def paint_one(plot_tag: str, series, colors: list[ColorChoice], index: int) -> None:
     kind = plot_kind(plot_tag)
     if kind in ROUND_CHART_KINDS:
-        series.dPt = [point_with_color(point, series_color(colors, point)) for point in range(point_count(series))]
-    elif kind in LINE_PLOT_KINDS:
-        style_line(series, series_color(colors, index))
-    elif kind == "scatter":
-        style_marker(series, series_color(colors, index))
-    else:
-        style_fill(series, series_color(colors, index))
+        series.dPt = [*map(point_with_color, range(point_count(series)), colors), *(point for point in series.dPt if point.idx >= len(colors))]
+    elif index < len(colors):
+        style = {"scatter": style_marker, **dict.fromkeys(LINE_PLOT_KINDS, style_line)}.get(kind, style_fill)
+        style(series, colors[index])
 
 
-def point_with_color(index: int, color: str) -> DataPoint:
+def point_with_color(index: int, color: ColorChoice) -> DataPoint:
     point = DataPoint(idx=index)
     point.graphicalProperties.solidFill = color
     return point
@@ -422,7 +420,7 @@ def plan_edit_chart(editing, operation: dict, location: str) -> Change:
             return f"rebuilt chart {index} of {worksheet.title}"
         apply_labels(chart, operation)
         if operation.get("colors"):
-            paint_series(chart, operation["colors"])
+            paint_series(chart, series_colors(operation["colors"]))
         if operation.get("anchor") or "width" in operation or "height" in operation:
             chart.width = operation.get("width", chart.width)
             chart.height = operation.get("height", chart.height)

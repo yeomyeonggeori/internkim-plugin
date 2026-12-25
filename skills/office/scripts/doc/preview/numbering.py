@@ -67,6 +67,7 @@ class Numbering:
             self.abstracts = {abstract.get(qn("w:abstractNumId")): abstract for abstract in numbering_root.iter(qn("w:abstractNum"))}
             self.instances = {instance.get(qn("w:numId")): instance for instance in numbering_root.iter(qn("w:num"))}
         self.counters: dict[str, list[int]] = {}
+        self.restarted: set[tuple[str, int]] = set()
 
     def level_definition(self, num_id: str, level: int):
         instance = self.instances.get(num_id)
@@ -97,7 +98,9 @@ class Numbering:
         counters = self.counters.setdefault(key, [])
         while len(counters) <= level:
             counters.append(0)
-        counters[level] = counters[level] + 1 if counters[level] else start
+        restarts = start_override is not None and (num_id, level) not in self.restarted
+        self.restarted.add((num_id, level))
+        counters[level] = counters[level] + 1 if counters[level] and not restarts else start
         del counters[level + 1:]
         return counters
 

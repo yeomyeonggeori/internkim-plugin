@@ -15,6 +15,9 @@ PARTIAL_MARK = "*"
 PERIOD = "period"
 EXTREMES = {"lowest": "MIN", "highest": "MAX"}
 FIRST = "first"
+NOTICE = "notice"
+PROBLEM = "problem"
+MEANINGS = (NOTICE, PROBLEM)
 CHART_OPERATIONS = {
     "line": {"type": "line"},
     "column": {"type": "bar"},

@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from core.currencies import CURRENCY_SYMBOLS
 from core.office_result import INVALID_VALUE, OfficeFailure
+from doc.blocks.figures import figures_fence
 from doc.blocks.stationery import LetterheadBlock, SignatureBlock
 from paperwork.jurisdictions import JURISDICTIONS, DEFAULT_JURISDICTION
 from paperwork.stationery import Signer, existing_file, letterhead_of
@@ -15,9 +15,10 @@ WORDS = {
     "ko": {"total": "합계", "item": "항목", "detail": "내용", "owner": "담당", "due": "기한", "recipient": "수신", "sender": "발신", "date": "일자"},
     "en": {"total": "Total", "item": "Item", "detail": "Detail", "owner": "Owner", "due": "Due", "recipient": "To", "sender": "From", "date": "Date"},
 }
-ITEM_DETAILS = ("date", "owner", "due", "quantity", "amount", "percent", "status")
+ITEM_DETAILS = ("date", "owner", "due", "status")
+ITEM_DATES = ("date", "due")
 BLANK_WHEN_NULL = ("owner", "due")
-MEASURED_TYPES = ("quantity", "percent")
+PERCENT_UNIT = "%"
 
 
 def localized(text: object, language: str) -> str:
@@ -83,6 +84,11 @@ class MarkdownDocument:
                 self.add(f"**{localized(entry['label'], self.language)}**: {value}  ")
         self.add("")
 
+    def part_figures(self, part: dict) -> None:
+        shown = [(entry["label"], entry["figure"]) for entry in self.instance.given.get(part["field"]) or [] if entry.get("label") and entry.get("figure")]
+        if shown:
+            self.add(figures_fence(shown), "")
+
     def part_sections(self, part: dict) -> None:
         sections = self.instance.given.get(part["field"]) or []
         for section_index, section in enumerate(sections):
@@ -128,9 +134,7 @@ class MarkdownDocument:
         if value is None:
             self.blanks.append({"field": f"{location}.{name}", "label": f"{item.get('text') or ''} {self.words.get(name, name)}".strip()})
             return f"{label}{BLANK}"
-        value_type = {"date": "date", "due": "date", "amount": "amount", "quantity": "quantity", "percent": "percent"}.get(name, "text")
-        unit = item.get("currency", "") if name == "amount" else item.get("unit", "")
-        return f"{label}{format_value(value_type, value, unit, self.language, f'{location}.{name}')}"
+        return f"{label}{format_value('date' if name in ITEM_DATES else 'text', value, '', self.language, f'{location}.{name}')}"
 
     def table(self, block: dict, location: str) -> None:
         columns = block.get("columns") or []
@@ -138,6 +142,8 @@ class MarkdownDocument:
         if not columns:
             raise OfficeFailure(INVALID_VALUE.issue(f"{location}.columns: a table needs its columns", f"{location}.columns"))
         decimals = [column_decimals(column, index, rows, location) for index, column in enumerate(columns)]
+        if block.get("caption"):
+            self.add(f"*{block['caption']}*", "")
         self.add("| " + " | ".join(column_header(column) for column in columns) + " |")
         self.add("|" + "|".join("---:" if column.get("type") in NUMBER_TYPES else "---" for column in columns) + "|")
         for row_index, row in enumerate(rows):
@@ -152,10 +158,9 @@ class MarkdownDocument:
             self.blanks.append({"field": location, "label": f"{row[0] if row and row[0] is not None else ''} {column.get('name') or ''}".strip()})
             return " "
         value_type = column.get("type", "text")
-        if value_type in MEASURED_TYPES:
-            return f"{grouped(parse_number(value, location), decimals)}{'%' if value_type == 'percent' else ''}"
-        unit = "" if value_type == "amount" and column.get("unit", "").upper() not in CURRENCY_SYMBOLS else column.get("unit", "")
-        return format_value(value_type, value, unit, self.language, location).replace("|", "/")
+        if value_type in NUMBER_TYPES:
+            return grouped(parse_number(value, location), decimals)
+        return format_value(value_type, value, column.get("unit", ""), self.language, location).replace("|", "/")
 
     def total_cell(self, index: int, column: dict, rows: list, location: str, decimals: int) -> str:
         if index == 0:
@@ -178,7 +183,7 @@ class MarkdownDocument:
                 self.blanks.append({"field": f"{location}.fields[{index}].value", "label": label})
                 shown = BLANK
             else:
-                shown = format_value(entry.get("type") or "text", value, entry.get("unit") or "", self.language, f"{location}.fields[{index}].value")
+                shown = format_value(entry.get("type") or "text", value, "", self.language, f"{location}.fields[{index}].value")
             self.add(f"| {label} | {shown} |")
         self.add("")
 
@@ -200,10 +205,10 @@ def column_decimals(column: dict, index: int, rows: list, location: str) -> int:
 
 
 def column_header(column: dict) -> str:
-    unit = column.get("unit") or ""
+    unit = PERCENT_UNIT if column.get("type") == "percent" else column.get("unit") or ""
     name = column.get("name") or ""
-    names_its_unit = f"({unit})" in name.replace(" ", "")
-    return f"{name} ({unit})" if unit and not names_its_unit and column.get("type") in ("amount", "quantity") else name
+    names_its_unit = f"({unit})" in name.replace(" ", "") or unit == PERCENT_UNIT and PERCENT_UNIT in name
+    return f"{name} ({unit})" if unit and not names_its_unit and column.get("type") in NUMBER_TYPES else name
 
 
 def chart_number(value: object) -> str:

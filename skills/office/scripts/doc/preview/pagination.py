@@ -30,7 +30,9 @@ class ParagraphSlice:
     def height(self) -> float:
         lines = self.layout.lines[self.first_line:self.last_line]
         block = self.layout.block
-        return sum(line.height for line in lines) + (block.space_before if self.with_space_before else 0) + (block.space_after if self.with_space_after else 0)
+        above = (block.space_before if self.with_space_before else 0) + (block.border_space("top") if self.first_line == 0 else 0)
+        below = block.border_space("bottom") + block.space_after if self.with_space_after else 0
+        return above + sum(line.height for line in lines) + below
 
 
 @dataclass
@@ -107,24 +109,23 @@ class Paginator:
     def __init__(self, layout: Layout):
         self.layout = layout
         self.pages: list[Page] = []
-        self.section_frames: dict[int, tuple] = {}
+        self.section_frames: dict[tuple, tuple] = {}
 
     def paginate(self, sections: list[SectionModel]) -> list[Page]:
         for section in sections:
             if section.starts_new_page or not self.pages:
-                self.new_page(section)
+                self.new_page(section, opens_section=True)
             layouts = self.layout.blocks(section.blocks, section.geometry.content_width)
             for index, block_layout in enumerate(layouts):
-                following = layouts[index + 1] if index + 1 < len(layouts) else None
-                self.place(block_layout, following, section)
+                self.place(block_layout, layouts[index + 1:], section)
         return self.pages
 
-    def frame(self, section: SectionModel) -> tuple:
-        key = id(section)
+    def frame(self, section: SectionModel, opens_section: bool) -> tuple:
+        has_own_lines = opens_section and section.first_page is not None
+        key = (id(section), has_own_lines)
         if key not in self.section_frames:
             geometry = section.geometry
-            header = self.layout.blocks(section.header, geometry.content_width)
-            footer = self.layout.blocks(section.footer, geometry.content_width)
+            header, footer = (self.layout.blocks(blocks, geometry.content_width) for blocks in (section.first_page if has_own_lines else (section.header, section.footer)))
             header_bottom = geometry.header_distance + sum(item.height for item in header)
             footer_top = geometry.height - geometry.footer_distance - sum(item.height for item in footer)
             body_top = max(geometry.margin_top, header_bottom)
@@ -132,8 +133,8 @@ class Paginator:
             self.section_frames[key] = (header, footer, body_top, body_bottom)
         return self.section_frames[key]
 
-    def new_page(self, section: SectionModel, follows_overflow: bool = False) -> Page:
-        header, footer, body_top, body_bottom = self.frame(section)
+    def new_page(self, section: SectionModel, follows_overflow: bool = False, opens_section: bool = False) -> Page:
+        header, footer, body_top, body_bottom = self.frame(section, opens_section)
         page = Page(section, header, footer, body_top, body_bottom, follows_overflow=follows_overflow)
         self.pages.append(page)
         return page
@@ -172,19 +173,23 @@ class Paginator:
     def fits_whole(self, layout: ParagraphLayout) -> bool:
         return layout.height - layout.block.space_after + self.notes_cost(layout.lines) <= self.page.remaining
 
-    def next_start_fits(self, layout: ParagraphLayout, following) -> bool:
-        if isinstance(following, ParagraphLayout):
-            needed = following.block.space_before + sum(line.height for line in following.lines[:2])
-        elif isinstance(following, TableLayout) and following.row_heights:
-            needed = following.height if self.is_kept_whole(following) else following.row_heights[0]
-        else:
-            return True
-        return layout.height + needed <= self.page.remaining
+    def next_start_fits(self, layout: ParagraphLayout, following: list) -> bool:
+        needed = self.start_height(following)
+        return needed == 0 or layout.height + needed <= self.page.remaining
+
+    def start_height(self, following: list) -> float:
+        first = following[0] if following else None
+        if isinstance(first, ParagraphLayout):
+            kept_with = self.start_height(following[1:]) if first.block.keep_next else 0.0
+            return first.height + kept_with if kept_with else first.block.space_before + sum(line.height for line in first.lines[:2])
+        if isinstance(first, TableLayout) and first.row_heights:
+            return first.height if self.is_kept_whole(first) else first.row_heights[0]
+        return 0.0
 
     def lines_that_fit(self, layout: ParagraphLayout, first: int, space_before_suppressed: bool) -> int:
         block = layout.block
         lines = layout.lines
-        available = self.page.remaining - (block.space_before if first == 0 and not space_before_suppressed else 0)
+        available = self.page.remaining - (block.border_space("top") if first == 0 else 0) - (block.space_before if first == 0 and not space_before_suppressed else 0)
         count, used, notes = 0, 0.0, []
         for line in lines[first:]:
             notes = notes + line.notes

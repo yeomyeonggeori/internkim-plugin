@@ -7,13 +7,16 @@ from docx.enum.style import WD_STYLE_TYPE
 from docx.oxml.ns import qn
 from docx.text.paragraph import Paragraph
 
-from doc.model.body import PARAGRAPH_TAG, heading_level, is_list_item
+from doc.model.body import PARAGRAPH_TAG, has_title, heading_level, is_list_item
 from doc.operations.editing import DocxEditing, placement, require_style, resolve_block
 from doc.model.lists import LIST_LEVEL_COUNT, LIST_PARAGRAPH_STYLE, start_list
-from doc.blocks.docx import add_block
+from doc.blocks.composition import Section, inserted
+from doc.blocks.docx import WordWriter, add_blocks
+from doc.blocks.word_styles import LOOK_TABLE, body_style, has_look
+from doc.document_look import open_document_design
 from doc.operations.tracking import mark_block_deleted, mark_block_inserted, record_paragraph_property_change, snapshot_paragraph_properties
-from doc.blocks.markdown import Heading, Image, ListItem, Table, local_image_problem, parse_markdown
-from doc.blocks.charts import Chart
+from doc.blocks.markdown import Image, ListItem, Table, local_image_problem, parse_markdown
+from doc.blocks.fences import require_valid_fences
 from core.office_operations import OPERATION_NOT_APPLICABLE, Change
 from core.office_result import INPUT_NOT_FOUND, INVALID_VALUE, OfficeFailure
 
@@ -86,21 +89,22 @@ def plan_clear_list(editing: DocxEditing, operation: dict, location: str) -> Cha
     paragraphs = [paragraph for paragraph in range_paragraphs(editing, operation, location) if is_list_item(paragraph)]
     if not paragraphs:
         raise OfficeFailure(OPERATION_NOT_APPLICABLE.issue(f"{location}: no block in the range is a list item", location))
-    require_style(editing, "Normal", (WD_STYLE_TYPE.PARAGRAPH,), location)
+    style = body_style(editing.document)
+    require_style(editing, style, (WD_STYLE_TYPE.PARAGRAPH,), location)
 
     def change() -> str:
         for paragraph in paragraphs:
-            with_tracked_properties(editing, paragraph, lambda: make_body_paragraph(paragraph))
+            with_tracked_properties(editing, paragraph, lambda: make_body_paragraph(paragraph, style))
         return f"made {len(paragraphs)} list items body paragraphs"
     return change
 
 
-def make_body_paragraph(paragraph: Paragraph) -> None:
+def make_body_paragraph(paragraph: Paragraph, style: str) -> None:
     properties = paragraph._p.pPr
     if properties is not None and properties.numPr is not None:
         properties.remove(properties.numPr)
     if paragraph.style is not None and paragraph.style.name.startswith(LIST_STYLE_PREFIX):
-        paragraph.style = "Normal"
+        paragraph.style = style
 
 
 def with_tracked_properties(editing: DocxEditing, paragraph: Paragraph, edit) -> None:
@@ -143,7 +147,9 @@ def plan_replace_blocks(editing: DocxEditing, operation: dict, location: str) ->
 
 
 def markdown_blocks(editing: DocxEditing, markdown: str, location: str) -> list:
-    blocks = parse_markdown(markdown)
+    parsed = parse_markdown(markdown)
+    require_valid_fences(parsed, f"{location}.markdown")
+    blocks = inserted(parsed, has_title(editing.document))
     if not blocks:
         raise OfficeFailure(INVALID_VALUE.issue(f"{location}.markdown: no block in it", f"{location}.markdown"))
     for block in blocks:
@@ -152,35 +158,30 @@ def markdown_blocks(editing: DocxEditing, markdown: str, location: str) -> list:
 
 
 def require_markdown_block(editing: DocxEditing, block, location: str) -> None:
-    if isinstance(block, Chart) and block.problems:
-        raise OfficeFailure(INVALID_VALUE.issue(f"{location}.markdown: chart block: {block.problems[0]}", f"{location}.markdown"))
     if isinstance(block, Image):
         problem = local_image_problem(block.source, Path(block.source))
         if problem:
             raise OfficeFailure(INPUT_NOT_FOUND.issue(f"{location}.markdown: image {block.source} {problem}", f"{location}.markdown", suggestion="use a local path relative to the directory office apply runs in"))
-    style = required_style(block)
+    style = required_style(editing, block)
     if style:
         require_style(editing, style[0], (style[1],), f"{location}.markdown")
 
 
-def required_style(block) -> tuple[str, object] | None:
-    if isinstance(block, Heading):
+def required_style(editing: DocxEditing, block) -> tuple[str, object] | None:
+    if isinstance(block, Section):
         return f"Heading {block.level}", WD_STYLE_TYPE.PARAGRAPH
     if isinstance(block, ListItem):
         return LIST_PARAGRAPH_STYLE, WD_STYLE_TYPE.PARAGRAPH
     if isinstance(block, Table):
-        return "Table Grid", WD_STYLE_TYPE.TABLE
+        return LOOK_TABLE if has_look(editing.document) else "Table Grid", WD_STYLE_TYPE.TABLE
     return None
 
 
-def written_elements(editing: DocxEditing, blocks: list) -> list:
+def written_elements(editing: DocxEditing, blocks: list, reads_markdown: bool = True) -> list:
     body = editing.document.element.body
     existing = set(body)
-    list_ids: dict[bool, int] = {}
-    for block in blocks:
-        if not isinstance(block, ListItem):
-            list_ids.clear()
-        add_block(editing.document, block, Path("."), list_ids)
+    writer = WordWriter(editing.document, open_document_design(editing.document, editing.path), Path("."), reads_markdown=reads_markdown, is_continuing=True)
+    add_blocks(writer, blocks)
     written = [child for child in body if child not in existing and child.tag != qn("w:sectPr")]
     for element in written:
         body.remove(element)

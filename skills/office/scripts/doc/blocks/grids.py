@@ -1,0 +1,182 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from math import ceil, sqrt
+
+from core.figure_phrase import FigurePhrase
+from doc.blocks.composition import FieldPair, FieldStrip, FigureRow, Section
+from doc.blocks.design import BOLD, POINTS_PER_MILLIMETRE, SECTION_VOICES, VOICES, WIDTHS, Design
+from doc.blocks.latex_math import text_with_math_drawn
+from doc.blocks.markdown import Table, inline_segments, link_parts, strip_inline_markers
+from doc.model.table_columns import holds_figures
+
+
+FIRST_COLUMN_MINIMUM = 34.0
+FIGURE_COLUMN_MINIMUM = 18.0
+COLUMN_MINIMUM = 14.0
+STRETCHED_SHARE = 0.86
+FIELD_ROWS_MAXIMUM = 3
+FIELD_COLUMNS_MINIMUM = 3
+FIELD_LABEL_SHARE = 0.3
+FIGURE_SIZE_MINIMUM = 13.0
+ONE_LINE_SHARE = 0.7
+WRAPPED_LINES = 1.5
+MEASURING_SLACK = 1.5
+
+
+@dataclass(frozen=True)
+class FieldGrid:
+    rows: tuple[tuple[FieldPair, ...], ...]
+    widths: tuple[float, ...]
+    is_stacked: bool
+
+
+@dataclass(frozen=True)
+class FigureGrid:
+    widths: tuple[float, ...]
+    size: float
+    is_wrapped: bool
+
+
+@dataclass(frozen=True)
+class TableGrid:
+    widths: tuple[float, ...]
+    indent: float
+
+
+def drawn_text(text: str) -> str:
+    segments = [(link_parts(segment) or (segment,))[0] for segment in inline_segments(text)]
+    return text_with_math_drawn(strip_inline_markers("".join(segments)))
+
+
+def widest(design: Design, voice: str, text: str) -> float:
+    return max((line_width(design, voice, line) for line in text.split("\n")), default=0.0) + MEASURING_SLACK
+
+
+def line_width(design: Design, voice: str, line: str) -> float:
+    return sum(design.text_width(replace(VOICES[voice], weight=BOLD) if segment.startswith("*") else VOICES[voice], drawn_text(segment)) for segment in inline_segments(line))
+
+
+def text_width_points(design: Design) -> float:
+    return design.page.text_width * POINTS_PER_MILLIMETRE
+
+
+def number_width(design: Design, sections: list[Section]) -> float:
+    widths = [widest(design, SECTION_VOICES[section.level - 1], section.number) for section in sections if section.number]
+    return max(widths) + WIDTHS.number * POINTS_PER_MILLIMETRE if widths else 0.0
+
+
+def field_grid(design: Design, strip: FieldStrip) -> FieldGrid:
+    available, gap = text_width_points(design), WIDTHS.field * POINTS_PER_MILLIMETRE
+    pairs = strip.pairs
+    for row_count in range(1, 1 if strip.is_stacked else FIELD_ROWS_MAXIMUM + 1):
+        columns = ceil(len(pairs) / row_count)
+        rows = tuple(pairs[start:start + columns] for start in range(0, len(pairs), columns))
+        widths = tuple(max(pair_width(design, row[column]) for row in rows if column < len(row)) + (gap if column < columns - 1 else 0) for column in range(columns))
+        if sum(widths) <= available and (row_count == 1 or columns >= FIELD_COLUMNS_MINIMUM):
+            return FieldGrid(rows, widths, False)
+    label = max(widest(design, "field-label", pair.label) for pair in pairs) + WIDTHS.field_label * POINTS_PER_MILLIMETRE
+    label = min(label, available * FIELD_LABEL_SHARE)
+    return FieldGrid(tuple((pair,) for pair in pairs), (label, available - label), True)
+
+
+def pair_width(design: Design, pair: FieldPair) -> float:
+    return max(widest(design, "field-label", pair.label), widest(design, "field-value", pair.value))
+
+
+def figure_grid(design: Design, row: FigureRow) -> FigureGrid:
+    width = text_width_points(design) / len(row.figures)
+    room = width - 2 * WIDTHS.column * POINTS_PER_MILLIMETRE
+    on_one_line = min(fitting_size(design, figure.phrase.number, room - words_width(design, figure.phrase.lead_in) - words_width(design, figure.phrase.unit) - unit_gap(figure.phrase) * POINTS_PER_MILLIMETRE) for figure in row.figures)
+    is_wrapped = on_one_line < design.sizes.figure * ONE_LINE_SHARE
+    size = min(wrapped_size(design, figure.phrase, room) for figure in row.figures) if is_wrapped else on_one_line
+    return FigureGrid((width,) * len(row.figures), max(FIGURE_SIZE_MINIMUM, round(size, 1)), is_wrapped)
+
+
+def wrapped_size(design: Design, phrase: FigurePhrase, room: float) -> float:
+    if " " in phrase.number:
+        longest_word = max(phrase.number.split(), key=lambda word: widest(design, "figure", word))
+        return min(fitting_size(design, longest_word, room), fitting_size(design, phrase.number, room * WRAPPED_LINES))
+    return fitting_size(design, phrase.number, room - words_width(design, phrase.lead_in))
+
+
+def fitting_size(design: Design, number: str, room: float) -> float:
+    return design.sizes.figure * min(1.0, room / widest(design, "figure", number))
+
+
+def words_width(design: Design, words: str) -> float:
+    return widest(design, "figure-unit", words) if words else 0.0
+
+
+def unit_gap(phrase: FigurePhrase) -> float:
+    return WIDTHS.unit if phrase.unit[:1].isalpha() else 0.0
+
+
+def table_grid(design: Design, table: Table) -> TableGrid:
+    if table.widths_points:
+        return TableGrid(table.widths_points, 0.0)
+    whole, indent = text_width_points(design), design.indent * POINTS_PER_MILLIMETRE
+    natural = [content_width(design, table, index) for index in range(len(table.rows[0]))]
+    comfortable = [max(width, minimum_width(table, index)) for index, width in enumerate(natural)]
+    if sum(comfortable) <= whole:
+        indent = indent if sum(comfortable) <= whole - indent else 0.0
+        return TableGrid(tuple(stretched(comfortable, table, whole - indent)), indent)
+    shortest = [min(width, unbroken_width(design, table, index)) for index, width in enumerate(natural)]
+    return TableGrid(tuple(shared(natural, shortest, whole)), 0.0)
+
+
+def content_width(design: Design, table: Table, index: int) -> float:
+    return column_gap(index) + max(widest(design, voice, cell) for voice, cell in voiced_cells(table, index))
+
+
+def minimum_width(table: Table, index: int) -> float:
+    return column_gap(index) + minimum_measure(table, index) * POINTS_PER_MILLIMETRE
+
+
+def minimum_measure(table: Table, index: int) -> float:
+    if index == 0:
+        return COLUMN_MINIMUM if holds_figures(table.rows[1:], 0) else FIRST_COLUMN_MINIMUM
+    return FIGURE_COLUMN_MINIMUM if is_figure_column(table, index) else COLUMN_MINIMUM
+
+
+def column_gap(index: int) -> float:
+    return WIDTHS.column * POINTS_PER_MILLIMETRE if index else 0.0
+
+
+def voiced_cells(table: Table, index: int) -> list[tuple[str, str]]:
+    return [(voice, row[index]) for voice, row in zip(table.row_voices(), table.rows)]
+
+
+def is_figure_column(table: Table, index: int) -> bool:
+    return table.alignments[index] == "right"
+
+
+def unbroken_width(design: Design, table: Table, index: int) -> float:
+    pieces = [(voice, piece) for voice, cell in voiced_cells(table, index) for piece in ([cell] if is_figure_column(table, index) else drawn_text(cell).split())]
+    return column_gap(index) + max((widest(design, voice, piece) for voice, piece in pieces), default=0.0)
+
+
+def stretched(widths: list[float], table: Table, available: float) -> list[float]:
+    worded = [index for index in range(len(widths)) if not is_figure_column(table, index)] or list(range(len(widths)))
+    if sum(widths) < available * STRETCHED_SHARE:
+        return widths
+    spare = (available - sum(widths)) / len(worded)
+    return [width + (spare if index in worded else 0) for index, width in enumerate(widths)]
+
+
+def shared(natural: list[float], shortest: list[float], available: float) -> list[float]:
+    if sum(shortest) >= available:
+        return [width * available / sum(shortest) for width in shortest]
+    open_columns, widths = set(range(len(natural))), list(natural)
+    while True:
+        room = available - sum(widths[index] for index in range(len(natural)) if index not in open_columns)
+        weight = sum(sqrt(natural[index]) for index in open_columns)
+        offers = {index: room * sqrt(natural[index]) / weight for index in open_columns}
+        settled = {index: natural[index] if natural[index] <= offer else shortest[index] for index, offer in offers.items() if not shortest[index] < offer < natural[index]}
+        if not settled:
+            return [offers.get(index, widths[index]) for index in range(len(natural))]
+        index = min(settled, key=lambda candidate: settled[candidate] == natural[candidate])
+        widths[index] = settled[index]
+        open_columns.discard(index)
+        if not open_columns:
+            return [width * available / sum(widths) for width in widths]

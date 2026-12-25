@@ -26,6 +26,10 @@ FONT_KEY = f"{{{WORD_NAMESPACE}}}fontKey"
 OBFUSCATED_FONT_EXTENSION = "odttf"
 OBFUSCATED_FONT_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.obfuscatedFont"
 OBFUSCATED_BYTE_COUNT = 32
+STYLE = f"{{{WORD_NAMESPACE}}}style"
+STYLE_ID = f"{{{WORD_NAMESPACE}}}styleId"
+VALUE = f"{{{WORD_NAMESPACE}}}val"
+STYLE_REFERENCES = ("pStyle", "rStyle", "tblStyle")
 RUN_FONT_ATTRIBUTES = ("ascii", "hAnsi", "eastAsia", "cs")
 EMBED_ELEMENTS = {"regular": "embedRegular", "bold": "embedBold", "italic": "embedItalic", "bold italic": "embedBoldItalic"}
 FONT_CHILD_ORDER = ("altName", "panose1", "charset", "family", "notTrueType", "pitch", "sig", *EMBED_ELEMENTS.values())
@@ -136,11 +140,28 @@ def word_parts(package: Package) -> list:
 
 
 def named_fonts(package: Package) -> list[str]:
+    roots = word_parts(package)
+    used = used_styles(roots)
     names: dict[str, None] = {}
-    for root in word_parts(package):
-        for run_fonts in root.iter(f"{{{WORD_NAMESPACE}}}rFonts"):
-            names.update(dict.fromkeys(value for attribute in RUN_FONT_ATTRIBUTES if (value := run_fonts.get(f"{{{WORD_NAMESPACE}}}{attribute}"))))
+    for run_fonts in (run_fonts for root in roots for run_fonts in root.iter(f"{{{WORD_NAMESPACE}}}rFonts") if belongs_to_used_style(run_fonts, used)):
+        names.update(dict.fromkeys(value for attribute in RUN_FONT_ATTRIBUTES if (value := run_fonts.get(f"{{{WORD_NAMESPACE}}}{attribute}"))))
     return list(names)
+
+
+def used_styles(roots: list) -> set[str]:
+    styles = {style.get(STYLE_ID): style for root in roots for style in root.iter(STYLE)}
+    used = {identifier for identifier, style in styles.items() if style.get(f"{{{WORD_NAMESPACE}}}default") == "1"}
+    pending = {reference.get(VALUE) for root in roots for tag in STYLE_REFERENCES for reference in root.iter(f"{{{WORD_NAMESPACE}}}{tag}")}
+    while pending:
+        used |= pending
+        parents = {parent.get(VALUE) for identifier in pending if identifier in styles for parent in styles[identifier].iter(f"{{{WORD_NAMESPACE}}}basedOn")}
+        pending = parents - used
+    return used
+
+
+def belongs_to_used_style(run_fonts, used: set[str]) -> bool:
+    style = next(run_fonts.iterancestors(STYLE), None)
+    return style is None or style.get(STYLE_ID) in used
 
 
 def document_characters(package: Package) -> frozenset[str]:
@@ -162,7 +183,7 @@ def embedding_data(face: NamedFace, characters: frozenset[str]) -> bytes:
     return subset_data(face.family.path(face.face), "".join(sorted(EDITING_CHARACTERS | characters)))
 
 
-def subset_data(source: pathlib.Path, text: str) -> bytes:
+def subset_data(source: pathlib.Path, text: str, flavor: str | None = None) -> bytes:
     from fontTools import subset
     from fontTools.ttLib import TTFont
 
@@ -178,7 +199,7 @@ def subset_data(source: pathlib.Path, text: str) -> bytes:
     output = io.BytesIO()
     with TTFont(str(source), recalcTimestamp=False) as font:
         subsetter.subset(font)
-        font.flavor = None
+        font.flavor = flavor
         font.save(output)
     return output.getvalue()
 

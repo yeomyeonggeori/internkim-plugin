@@ -132,7 +132,14 @@ class RenderedPagesTest(WorkbookFixture):
     def test_a_merged_title_does_not_grow_its_row(self):
         heading = "판매 실적 원본 데이터 (판매실적_2026.csv · 2026-04~2026-09)"
         self.create_workbook([{"title": "Sales", "heading": heading, "rows": MONTHS}])
-        self.apply([{"op": "merge_cells", "range": "A1:C1"}, {"op": "format_range", "range": "A1", "wrapText": True}])
+        run_office_python("""
+            from openpyxl import load_workbook
+            from openpyxl.styles import Alignment
+            workbook = load_workbook("book.xlsx")
+            workbook["Sales"].merge_cells("A1:C1")
+            workbook["Sales"]["A1"].alignment = Alignment(wrap_text=True)
+            workbook.save("book.xlsx")
+        """, self.directory)
         _, preview = self.render()
         first_row = re.search(r"grid-template-rows:([\d.]+)px", preview).group(1)
         self.assertLess(float(first_row), 30)

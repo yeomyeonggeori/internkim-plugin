@@ -8,12 +8,13 @@ from openpyxl.utils import get_column_letter
 from schemas.expression import Binary, Call, Path, Scope, evaluate, parse_comparison, parse_expression, referenced_paths
 from sheet.declared.measures import Measure
 from sheet.declared.member_order import cut_short, in_reading_order, is_sequence, is_year
-from sheet.declared.placed import TOTAL_WORDS, Mark, Placed, cell_name, marked_partial, shortened_list
+from sheet.declared.hierarchy import LINE, TOTAL
+from sheet.declared.placed import TOTAL_WORDS, Mark, Placed, Spot, caption_text, cell_name, comparison_label, marked_partial, shortened_list
 from sheet.declared.plots import BAR_KINDS, Plot, Point, Series
 from sheet.declared.source_tables import Column, SourceTable, distinct, invalid
-from sheet.declared.units import Unit, computed_decimals, declared_unit, number_format
+from sheet.declared.units import NumberFormat, Unit, computed_decimals, declared_unit, number_format, shared_unit, unit_label
 from sheet.declared.view_formulas import SHEET_FUNCTIONS, change_formula, combined_formula, denominators, excel_text, guarded, is_complete, result_unit, share_formula, values_count
-from sheet.declared.vocabulary import COUNTED, SUMMED
+from sheet.declared.vocabulary import COUNTED, NOTICE, SUMMED
 from sheet.sheet_definitions import COMPARISON_LEFT_BLANK
 
 
@@ -44,8 +45,9 @@ def criterion(member: object, cell: str) -> str:
 
 
 class ViewContext:
-    def __init__(self, compiler, entry: dict, location: str, has_group_row: bool):
+    def __init__(self, compiler, entry: dict, location: str, spot: Spot, has_group_row: bool):
         self.compiler = compiler
+        self.spot = spot
         self.language = compiler.language
         self.entry = entry
         self.location = location
@@ -56,6 +58,7 @@ class ViewContext:
         self.measures = self.declared_measures()
         self.members_across = self.ordered_members(self.across, self.source_order) if self.across else []
         self.combinations = self.ordered_combinations()
+        self.shared_unit = shared_unit(measure.unit for measure in self.measures if not measure.has_mixed_units)
         self.placed = self.placement(has_group_row)
         self.added_columns: dict[str, int] = {}
         self.added_units: dict[str, Unit] = {}
@@ -127,20 +130,29 @@ class ViewContext:
         shares = [expression.arguments[1].name for expression in self.expressions if isinstance(expression, Call) and expression.function == "share" and isinstance(expression.arguments[1], Path)]
         base = [BaseColumn(member, self.measures[0], True) for member in self.members_across] if self.across else [BaseColumn(measure.name, measure, False) for measure in self.measures]
         across_name = self.across.name if self.across else None
-        title_row = self.compiler.next_row.get(self.entry["sheet"], 1)
-        header_row = title_row + 1 + int(has_group_row)
+        header_row = self.spot.caption_row + 1 + self.spot.rows_for_charts + int(has_group_row)
         body_rows = [header_row + 1 + index for index in range(len(self.combinations))]
         has_a_total = any(measure.column.adds_up and measure.unit_of({}) is not None for measure in self.measures)
         needs_total_row = bool(self.entry.get("totals")) and has_a_total or any(share != across_name for share in shares)
         needs_total_column = self.across is not None and (self.has_total_column() or across_name in shares)
+        total_row = body_rows[-1] + 1 if needs_total_row and body_rows else None
+        unit = unit_label(self.shared_unit, self.language) if self.shared_unit else ""
         return Placed(
-            self.entry["sheet"], self.entry["title"], title_row, header_row, body_rows,
-            total_row=body_rows[-1] + 1 if needs_total_row and body_rows else None,
+            self.spot, self.entry["title"], caption_text(self.language, unit, self.mark_labels()), unit, header_row, body_rows,
+            total_row=total_row,
             label_count=len(self.rows), base_columns=base,
-            total_column=len(self.rows) + len(base) + 1 if needs_total_column else None,
-            group_row=title_row + 1 if has_group_row else None,
+            total_column=self.spot.column + len(self.rows) + len(base) if needs_total_column else None,
+            group_row=header_row - 1 if has_group_row else None,
             has_even_columns=self.across is not None,
+            row_levels=dict.fromkeys(body_rows, LINE) | ({total_row: TOTAL} if total_row else {}),
         )
+
+    def mark_labels(self) -> list[str]:
+        names = self.known_names() + tuple(added["name"] for added in self.entry.get("add") or [])
+        return [comparison_label(mark["when"], parse_comparison(mark["when"], location, names)) for mark, location in self.declared_marks()]
+
+    def declared_marks(self) -> list[tuple[dict, str]]:
+        return [(mark, f"{self.location}.marks[{index}].when") for index, mark in enumerate(self.entry.get("marks") or [])]
 
     def has_total_column(self) -> bool:
         if self.entry.get("totalColumn") is not None:
@@ -150,22 +162,23 @@ class ViewContext:
 
     def write(self) -> None:
         placed = self.placed
-        placed.put(placed.title_row, 1, self.entry["title"])
-        for index, dimension in enumerate(self.rows, start=1):
-            placed.put(placed.header_row, index, dimension.name)
+        for column, dimension in zip(placed.label_columns, self.rows):
+            placed.put(placed.header_row, column, dimension.name)
         for position, base in enumerate(placed.base_columns):
-            placed.put(placed.header_row, self.base_index(position), self.member_text(base.member) if base.is_member else base.measure.table.header(base.measure.column))
+            placed.put(placed.header_row, self.base_index(position), self.member_text(base.member) if base.is_member else self.measure_label(base.measure))
         if placed.total_column:
             placed.put(placed.header_row, placed.total_column, self.total_word())
         for row, combination in zip(placed.body_rows, self.combinations):
-            for index, member in enumerate(combination, start=1):
-                placed.put(row, index, self.member_text(member))
+            for column, member in zip(placed.label_columns, combination):
+                placed.put(row, column, self.member_text(member))
         if placed.total_row:
-            placed.put(placed.total_row, 1, self.total_word())
-            for index in range(2, placed.label_count + 1):
-                placed.put(placed.total_row, index, None)
+            for column in placed.label_columns:
+                placed.put(placed.total_row, column, self.total_word() if column == placed.first_column else None)
         self.write_measures()
         placed.plot = self.plot
+
+    def measure_label(self, measure: Measure) -> str:
+        return measure.name if measure.unit == self.shared_unit else measure.table.header(measure.column)
 
     def write_measures(self) -> None:
         places = [(row, self.base_index(position), base.measure) for row in self.placed.rows_with_total for position, base in enumerate(self.placed.base_columns)]
@@ -197,11 +210,10 @@ class ViewContext:
         return next(iter(words)) if len(words) == 1 else TOTAL_WORDS[self.language]["several"]
 
     def base_index(self, position: int) -> int:
-        return self.placed.label_count + position + 1
+        return self.placed.base_indexes[position]
 
     def base_at(self, column: int | None) -> BaseColumn | None:
-        position = (column or 0) - self.placed.label_count - 1
-        return self.placed.base_columns[position] if 0 <= position < len(self.placed.base_columns) else None
+        return self.placed.base_columns[column - self.placed.base_indexes.start] if column in self.placed.base_indexes else None
 
     def row_members(self, row: int) -> dict:
         if row == self.placed.total_row:
@@ -214,12 +226,12 @@ class ViewContext:
 
     def criteria_at(self, measure: Measure, row: int, column: int | None) -> list[tuple[str, str]]:
         base = self.base_at(column)
-        down = [(measure.table.range(name), criterion(member, f"${get_column_letter(index)}{row}")) for index, (name, member) in enumerate(self.row_members(row).items(), start=1)]
+        down = [(measure.table.range(name), criterion(member, f"${get_column_letter(column_of_label)}{row}")) for column_of_label, (name, member) in zip(self.placed.label_columns, self.row_members(row).items())]
         across = [(measure.table.range(self.across.name), criterion(base.member, f"{get_column_letter(column)}${self.placed.header_row}"))] if base is not None and base.is_member else []
         return down + across
 
-    def put_marked(self, row: int, column: int, formula: str, number_format_text: str, value: Decimal | None, is_partial: bool) -> None:
-        self.placed.put(row, column, formula, marked_partial(number_format_text) if is_partial else number_format_text, value)
+    def put_marked(self, row: int, column: int, formula: str, shown_as: NumberFormat, value: Decimal | None, is_partial: bool) -> None:
+        self.placed.put(row, column, formula, marked_partial(shown_as) if is_partial else shown_as, value)
         if is_partial:
             self.placed.partial.add((row, column))
 
@@ -249,7 +261,7 @@ class ViewContext:
             self.add_changes(entry, expression.function, dimension, [(target, {row: (previous, target) for row, previous in self.previous_rows(dimension).items()}) for target in targets])
 
     def next_free_column(self) -> int:
-        return max(column for _, column in self.placed.cells) + 1
+        return self.placed.last_column + 1
 
     def put_added_header(self, entry: dict, target: int, is_several: bool) -> int:
         placed, column = self.placed, self.next_free_column()
@@ -402,15 +414,11 @@ class ViewContext:
         return guarded(excel_text(expression, lambda call: None, cell_of), zero_cells, conditions)
 
     def finish(self) -> None:
-        row = self.placed.last_row
-        for text in self.entry.get("marks") or []:
-            row += 1
-            self.placed.marks.append(self.mark(text, f"{self.location}.marks"))
-            self.placed.mark_rows.append(row)
-            self.placed.cells[(row, 1)] = text
+        self.placed.marks = [self.mark(mark, location) for mark, location in self.declared_marks()]
         if self.placed.partial:
-            self.placed.note_rows.append(row + 1)
-            self.placed.cells[(row + 1, 1)] = PARTIAL_NOTES[self.language].format(labels=", ".join(self.values_not_given()))
+            row = self.placed.last_row + 1
+            self.placed.note_rows.append(row)
+            self.placed.put(row, self.placed.first_column, PARTIAL_NOTES[self.language].format(labels=", ".join(self.values_not_given())))
 
     def values_not_given(self) -> list[str]:
         measures_missing = {}
@@ -418,8 +426,8 @@ class ViewContext:
             measures_missing.setdefault(measure.records_missing(), []).append(measure.name)
         return [f"{', '.join(distinct(names))} ({shortened_list(list(records), self.language)})" for records, names in measures_missing.items() if records]
 
-    def mark(self, text: str, location: str) -> Mark:
-        comparison = parse_comparison(text, location, self.known_names() + tuple(self.added_columns))
+    def mark(self, declared: dict, location: str) -> Mark:
+        comparison = parse_comparison(declared["when"], location, self.known_names() + tuple(self.added_columns))
         names = distinct(referenced_paths(comparison))
         columns = self.marked_columns(comparison, location)
         in_view = {name: self.column_named(name) for name in names if self.column_named(name) and self.across is None}
@@ -435,7 +443,7 @@ class ViewContext:
         cells = [cell_of(name, first) for name in names]
         condition = excel_text(comparison, lambda call: None, lambda name: cell_of(name, first))
         marked = [self.place_label(row, column) for row in rows for column in columns if evaluate(comparison, Scope(value_of=lambda name: self.compiler.assumptions.value(name) if name in self.compiler.assumptions.names else self.placed.values.get((row, in_view.get(name, column)))))]
-        return Mark(text, f"{cell_name(*first)}:{cell_name(*last)}", f"=AND({','.join(f'ISNUMBER({cell})' for cell in cells)},{condition})", marked)
+        return Mark(declared["when"], f"{cell_name(*first)}:{cell_name(*last)}", f"=AND({','.join(f'ISNUMBER({cell})' for cell in cells)},{condition})", marked, declared.get("means", NOTICE))
 
     def column_named(self, name: str) -> int | None:
         measure = self.measure_named(name)
@@ -458,8 +466,7 @@ class ViewContext:
             series = [Series(self.entry["title"], f'"{self.measures[0].name}"', [self.row_total_point(row) for row in self.placed.body_rows])]
         else:
             series = [self.base_series(position) for position in range(len(self.placed.base_columns))]
-        alike = () if self.across else tuple(measure.name for measure in self.measures if measure.unit == self.measures[0].unit)
-        return Plot(labels, series, self.is_periodic(self.rows[-1]), self.across is not None and self.is_periodic(self.across), self.measures[0].combine in (SUMMED, COUNTED), alike)
+        return Plot(labels, series, self.is_periodic(self.rows[-1]), self.across is not None and self.is_periodic(self.across), self.measures[0].combine in (SUMMED, COUNTED))
 
     def is_periodic(self, column: Column) -> bool:
         return is_sequence([member for member in self.table.members(column.name) if member is not None])
@@ -478,7 +485,7 @@ class ViewContext:
         return Point(f"SUM({cell_name(row, first)}:{cell_name(row, last)})", value, self.placed.formats.get((row, first)), is_partial)
 
     def category_label(self, row: int) -> str:
-        return '&" "&'.join(self.label_text(cell_name(row, index), column) for index, column in enumerate(self.rows, start=1))
+        return '&" "&'.join(self.label_text(cell_name(row, index), column) for index, column in zip(self.placed.label_columns, self.rows))
 
     def label_text(self, cell: str, column: Column) -> str:
         return f'TEXT({cell},"yyyy-mm-dd")' if any(hasattr(member, "isoformat") for member in self.table.members(column.name)) else cell
@@ -488,8 +495,8 @@ class ViewContext:
         row_of = dict(zip(self.combinations, self.placed.body_rows))
         outer = distinct(combination[0] for combination in self.combinations)
         inner = self.ordered_members(self.rows[1], self.source_order)
-        labels = [self.label_text(cell_name(next(row for combination, row in row_of.items() if combination[0] == member), 1), self.rows[0]) for member in outer]
-        series = [Series(self.member_text(member), cell_name(next(row for combination, row in row_of.items() if combination[1] == member), 2), [self.placed.point(row_of[(first, member)], column) if (first, member) in row_of else Point() for first in outer], self.measures[0].unit) for member in inner]
+        labels = [self.label_text(cell_name(next(row for combination, row in row_of.items() if combination[0] == member), self.placed.label_columns[0]), self.rows[0]) for member in outer]
+        series = [Series(self.member_text(member), cell_name(next(row for combination, row in row_of.items() if combination[1] == member), self.placed.label_columns[1]), [self.placed.point(row_of[(first, member)], column) if (first, member) in row_of else Point() for first in outer], self.measures[0].unit) for member in inner]
         return Plot(labels, series, self.is_periodic(self.rows[0]), self.is_periodic(self.rows[1]), self.measures[0].combine in (SUMMED, COUNTED))
 
 

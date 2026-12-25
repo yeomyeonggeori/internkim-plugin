@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from core.units import points_to_pixels
+from doc.preview.css import NO_BORDER
 from render.office_preview import PageGeometry
 from fonts.preview import FontRequest
 
@@ -10,6 +12,8 @@ from fonts.preview import FontRequest
 class TextStyle:
     font: FontRequest
     css: tuple
+    letter_spacing: float = 0
+    is_capital: bool = False
 
     def declarations(self) -> dict:
         return dict(self.css)
@@ -63,6 +67,7 @@ class ChartItem:
     look: object
     width: float
     height: float
+    family: str = ""
 
 
 @dataclass
@@ -96,6 +101,10 @@ class ParagraphBlock:
     background: str | None = None
     borders: dict = field(default_factory=dict)
     tab_stops: tuple = ()
+
+    def border_space(self, side: str) -> float:
+        border = self.borders.get(side)
+        return points_to_pixels(border["space"] + border["size"] / 8) if border and border["style"] not in NO_BORDER else 0.0
 
 
 @dataclass
@@ -139,6 +148,7 @@ class SectionModel:
     blocks: list
     header: list
     footer: list
+    first_page: tuple[list, list] | None = None
     starts_new_page: bool = True
     watermark: str = ""
     watermark_image: ImageItem | None = None

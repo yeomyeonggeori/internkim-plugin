@@ -15,7 +15,7 @@ from core.excel_limits import fitting_sheet_name
 from core.office_inputs import read_text_input
 from core.office_result import OfficeFailure
 from schemas.typed_values import NUMBER_TYPES, parse_number
-from sheet.declared.units import Unit, declared_unit, given_decimals, header_with_unit, labelled_format, number_format, written_number
+from sheet.declared.units import NumberFormat, Unit, declared_unit, given_decimals, header_with_unit, labelled_format, number_format, written_number
 from sheet.declared.vocabulary import COUNTED
 from sheet.workbook.cell_values import ISO_DATE, MAXIMUM_SIGNIFICANT_DIGITS, count_significant_digits, typed_date
 from sheet.workbook_declaration import DECLARATION_INVALID
@@ -72,6 +72,7 @@ class SourceTable:
     rows: list[list]
     language: str
     cell_units: dict = field(default_factory=dict)
+    note_row: int | None = None
 
     @property
     def sheet(self) -> str:
@@ -91,6 +92,9 @@ class SourceTable:
     def range(self, name: str) -> str:
         letter = self.named(name).letter
         return f"{quoted(self.sheet)}!${letter}${FIRST_ROW}:${letter}${self.last_row}"
+
+    def blanks_in(self, column_names: set[str]) -> set[tuple[int, str]]:
+        return {(position, column.name) for index, column in enumerate(self.columns) if column.name in column_names for position, row in enumerate(self.rows) if row[index] is None}
 
     def record_label(self, row: list) -> str:
         members = [row[self.index(name)] for name in self.identifying_dimensions]
@@ -150,7 +154,15 @@ class SourceTable:
         index = self.index(column.name)
         return [exact_number(row[index]) for position, row in enumerate(self.rows) if row[index] is not None and self.unit_at(position, column) == unit]
 
-    def format(self, column: Column, unit: Unit, decimals: int) -> str:
+    def cell_format(self, position: int, column: Column) -> NumberFormat:
+        unit = self.unit_at(position, column)
+        return self.format(column, unit, self.decimals_by_unit.get((column.name, unit), 0))
+
+    @cached_property
+    def decimals_by_unit(self) -> dict[tuple[str, Unit], int]:
+        return {(column.name, unit): self.decimals(column, unit) for column in self.columns if column.holds_numbers for unit in self.units(column)}
+
+    def format(self, column: Column, unit: Unit, decimals: int) -> NumberFormat:
         return labelled_format(unit, decimals, self.language) if self.has_mixed_units(column) else number_format(unit, decimals)
 
     def header(self, column: Column) -> str:

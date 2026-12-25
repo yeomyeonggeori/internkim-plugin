@@ -431,7 +431,7 @@ def write_workbook(path: Path, rows: list[list]) -> None:
 
 
 FIGURE = "재택근무로 생산성이 13% 향상됩니다."
-REPORT = {"language": "ko", "title": "재택근무 안내", "sections": [{"heading": "기대 효과", "blocks": [{"type": "fields", "fields": [{"label": "생산성 향상", "type": "percent", "value": 13}]}]}]}
+REPORT = {"language": "ko", "title": "재택근무 안내", "sections": [{"heading": "기대 효과", "blocks": [{"type": "fields", "fields": [{"label": "생산성 향상", "type": "figure", "value": "13%"}]}]}]}
 
 
 class DeliveredFileTextTest(unittest.TestCase):
@@ -482,7 +482,7 @@ class DeliveredFileTextTest(unittest.TestCase):
 
         document = Document(self.directory / "memo.docx")
         item = next(paragraph for paragraph in document.paragraphs if "핵심 일정" in paragraph.text)
-        self.assertEqual([(run.text, bool(run.bold)) for run in item.runs], [("핵심 일정:", True), (" 새 사무실로 이전합니다.", False)])
+        self.assertEqual([(run.text, run.style.name == "Strong") for run in item.runs], [("핵심 일정:", True), (" 새 사무실로 이전합니다.", False)])
         self.assertEqual(document.tables[0].cell(1, 1).text, texts[INVENTED])
         self.assertEqual(result["details"]["claimCheck"][0]["outcome"], "rewritten")
 
@@ -505,6 +505,16 @@ class DeliveredFileTextTest(unittest.TestCase):
             result = deliver(self.directory, "report.docx", self.context_path)
         self.assertNotIn("13%", self.text_of("report.docx"))
         self.assertEqual(result["details"]["claimCheck"][0]["outcome"], "blanked")
+
+    def test_a_key_figure_nothing_supports_leaves_with_its_label_and_its_unit(self):
+        report = REPORT | {"figures": [{"label": "줄어든 비용", "figure": "약 $4,500"}, {"label": "참여 인원", "figure": "24명"}]}
+        (self.directory / "report.json").write_text(json.dumps(report, ensure_ascii=False), encoding="utf-8")
+        self.office("merge", "intl/report", "report.json", "report.docx")
+        with FakeHost(decide=kind_answers({"줄어든 비용: 약 $4,500": "claim"})):
+            deliver(self.directory, "report.docx", self.context_path)
+        text = self.text_of("report.docx")
+        self.assertIn("24명", text)
+        self.assertEqual([part for part in ("줄어든 비용", "약", "$", "4,500") if part in text], [])
 
     def blocks_of(self, name: str) -> list[tuple[str, str]]:
         return [(block["kind"], block.get("text") or "") for block in self.office("read", name)["details"]["blocks"]]

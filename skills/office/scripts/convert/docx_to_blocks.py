@@ -4,19 +4,24 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from docx.oxml.ns import qn
+from docx.table import Table as DocxTable
 from docx.text.paragraph import Paragraph as DocxParagraph
 
-from doc.model.body import PARAGRAPH_TAG, TABLE_TAG, heading_level
+from doc.blocks.word_styles import CELL_STYLES, FIELD_TABLE, FIGURE_TABLE
+from doc.model.body import PARAGRAPH_TAG, TABLE_TAG, has_title, heading_level
 from doc.model.package import open_document
 from doc.model.text import live_runs, run_text, visible_text
 from fonts.registry import MONOSPACE, font_role
 from doc.model.charts import RELATIONSHIP_NAMESPACE, chart_references, read_specification
 from doc.blocks.charts import Chart
-from doc.blocks.markdown import Heading, Image, ListItem, Paragraph, Quote, Table, ThematicBreak
+from doc.blocks.figures import Figures
+from doc.blocks.markdown import CodeBlock, Heading, Image, ListItem, Paragraph, Quote, Table, ThematicBreak
 
 
 MARKDOWN_HEADING_LEVELS = 4
 QUOTE_STYLES = ("Quote", "Intense Quote")
+CAPTION_STYLE, CODE_STYLE, RULE_STYLE = "Caption", "Code", "Rule"
+STYLE_MARKERS = {"Strong": "**", "Emphasis": "*", "CodeText": "`"}
 BLIP_TAG = qn("a:blip")
 DOCUMENT_PROPERTIES_TAG = "{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}docPr"
 
@@ -27,6 +32,7 @@ class DocumentReading:
     media: dict = field(default_factory=dict)
     media_names: dict = field(default_factory=dict)
     dropped: dict = field(default_factory=dict)
+    has_title: bool = False
 
     def drop(self, kind: str, count: int = 1) -> None:
         if count:
@@ -36,12 +42,34 @@ class DocumentReading:
 JUSTIFICATION_ALIGNMENTS = {"left": "left", "start": "left", "center": "center", "right": "right", "end": "right"}
 
 
-def table_block(element) -> Table:
+def table_blocks(table: DocxTable) -> list:
+    style = table.style.name if table.style is not None else ""
+    if style == FIELD_TABLE:
+        return [Paragraph("\n".join(f"**{label}:** {value}" for label, value in field_texts(table)))]
+    if style == FIGURE_TABLE:
+        return [Figures(tuple(zip(styled_texts(table, "Key Figure Caption"), styled_texts(table, "Key Figure"))))]
+    return [plain_table(table._tbl)]
+
+
+def field_texts(table: DocxTable) -> list[tuple[str, str]]:
+    return list(zip(styled_texts(table, "Field Label"), styled_texts(table, "Field Value")))
+
+
+def styled_texts(table: DocxTable, style: str) -> list[str]:
+    return [visible_text(paragraph._p).strip() for row in table.rows for cell in row.cells for paragraph in cell.paragraphs if paragraph.style.name == style]
+
+
+def plain_table(element) -> Table:
     rows = list(element.iterchildren(qn("w:tr")))
     cells = [[visible_text(cell).strip() for cell in row.iterchildren(qn("w:tc"))] for row in rows]
     alignment_row = rows[1] if len(rows) > 1 else rows[0] if rows else None
     alignments = tuple(cell_alignment(cell) for cell in alignment_row.iterchildren(qn("w:tc"))) if alignment_row is not None else ()
-    return Table(cells, alignments if any(alignments) else ())
+    return Table(cells, alignments if any(alignments) else (), has_total=bool(rows) and is_total_row(rows[-1]))
+
+
+def is_total_row(row) -> bool:
+    style = row.find(f".//{qn('w:pStyle')}")
+    return style is not None and style.get(qn("w:val")) == CELL_STYLES["total"].replace(" ", "")
 
 
 def cell_alignment(cell) -> str:
@@ -51,11 +79,11 @@ def cell_alignment(cell) -> str:
 
 def read_docx_blocks(path: Path, media_directory_name: str) -> DocumentReading:
     document = open_document(str(path))
-    reading = DocumentReading()
+    reading = DocumentReading(has_title=has_title(document))
     numbering = numbering_formats(document)
     for element in document.element.body.iterchildren():
         if element.tag == TABLE_TAG:
-            reading.blocks.append(table_block(element))
+            reading.blocks.extend(table_blocks(DocxTable(element, document._body)))
         elif element.tag == PARAGRAPH_TAG:
             add_paragraph(reading, DocxParagraph(element, document._body), numbering, media_directory_name)
         elif element.tag == qn("w:sdt"):
@@ -69,20 +97,28 @@ def add_paragraph(reading: DocumentReading, paragraph: DocxParagraph, numbering:
         reading.blocks.append(image)
     reading.blocks.extend(paragraph_charts(paragraph))
     text = inline_markdown(paragraph).strip()
+    style_name = paragraph.style.name if paragraph.style is not None else ""
     if not text:
-        if has_bottom_border(paragraph):
+        if has_bottom_border(paragraph) or style_name == RULE_STYLE:
             reading.blocks.append(ThematicBreak())
         return
     level = heading_level(paragraph)
     if level is not None:
-        reading.blocks.append(Heading(min(max(level, 1), MARKDOWN_HEADING_LEVELS), visible_text(paragraph._p).strip()))
+        reading.blocks.append(Heading(min(max(level + reading.has_title, 1), MARKDOWN_HEADING_LEVELS), visible_text(paragraph._p).strip()))
         return
     list_position = list_item_position(paragraph, numbering)
     if list_position is not None:
         reading.blocks.append(ListItem(*list_position, text))
         return
-    style_name = paragraph.style.name if paragraph.style is not None else ""
-    reading.blocks.append(Quote(text) if style_name in QUOTE_STYLES else Paragraph(text))
+    reading.blocks.append(styled_block(style_name, text, paragraph))
+
+
+def styled_block(style_name: str, text: str, paragraph: DocxParagraph):
+    if style_name in QUOTE_STYLES:
+        return Quote(text)
+    if style_name == CODE_STYLE:
+        return CodeBlock(visible_text(paragraph._p))
+    return Paragraph(emphasized("*", text) if style_name == CAPTION_STYLE and "*" not in text else text)
 
 
 def has_bottom_border(paragraph: DocxParagraph) -> bool:
@@ -152,6 +188,8 @@ def emphasis(run) -> str:
     properties = run.find(qn("w:rPr"))
     if properties is None:
         return ""
+    if properties.rStyle is not None and properties.rStyle.val in STYLE_MARKERS:
+        return STYLE_MARKERS[properties.rStyle.val]
     fonts = properties.find(qn("w:rFonts"))
     if fonts is not None and font_role(fonts.get(qn("w:ascii")) or "") == MONOSPACE:
         return "`"

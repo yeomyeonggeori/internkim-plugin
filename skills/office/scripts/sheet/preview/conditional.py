@@ -110,6 +110,8 @@ def differential_style(dxf, palette: tuple) -> dict:
     style = {}
     if dxf.font is not None and dxf.font.color is not None:
         style["color"] = css_color(dxf.font.color, palette)
+    if dxf.font is not None and dxf.font.b:
+        style["bold"] = True
     if dxf.fill is not None:
         fill_color = css_color(getattr(dxf.fill, "bgColor", None), palette) or css_color(getattr(dxf.fill, "fgColor", None), palette)
         if fill_color:

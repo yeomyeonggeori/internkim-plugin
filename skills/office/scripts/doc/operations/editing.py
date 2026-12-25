@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from docx.document import Document
 from docx.table import Table
@@ -16,8 +17,6 @@ from core.office_result import INVALID_VALUE, OfficeFailure
 from core.office_schema import names_suggestion
 
 
-
-
 @dataclass
 class DocxEditing:
     document: Document
@@ -26,12 +25,13 @@ class DocxEditing:
     deleted: set = field(default_factory=set)
     touched: set = field(default_factory=set)
     tracking: Tracking | None = None
+    path: Path = Path()
 
 
 def load_editing(path: str, tracking_author: str | None = None) -> DocxEditing:
     document = open_document(path)
     tracking = start_tracking(tracking_author, document.element) if tracking_author else None
-    return DocxEditing(document, body_block_elements(document), tracking=tracking)
+    return DocxEditing(document, body_block_elements(document), tracking=tracking, path=Path(path))
 
 
 def save_editing(editing: DocxEditing, path: str) -> None:

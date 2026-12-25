@@ -13,7 +13,8 @@ from schemas.expression import identifier_for, is_identifier, parse_expression
 
 SCHEMAS_PATH = ASSETS_PATH / "schemas"
 SCHEMA_SUFFIX = ".schema.json"
-FIELD_TYPES = ("text", "person", "organization", "date", "amount", "quantity", "percent", "boolean", "list", "cell", "row")
+FIELD_TYPES = ("text", "person", "organization", "date", "amount", "quantity", "percent", "figure", "unit", "boolean", "list", "cell", "row")
+LABELLED_FIGURE = ("label", "figure")
 SCALAR_ITEM_TYPES = ("text", "person", "organization", "date", "amount", "quantity", "percent")
 PROVIDERS = ("requester", "requesterEmail", "today", "document.number", "company")
 PROVIDER_TYPES = {"today": "date"}
@@ -35,6 +36,10 @@ class SchemaField:
     @property
     def is_record_list(self) -> bool:
         return self.type == "list" and bool(self.fields)
+
+    @property
+    def is_labelled_figure(self) -> bool:
+        return tuple(child.name for child in self.fields) == LABELLED_FIGURE
 
     def child(self, name: str) -> "SchemaField | None":
         return next((child for child in self.fields if child.name == name), None)
