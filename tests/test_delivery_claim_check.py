@@ -56,6 +56,13 @@ def rewrites(texts: dict):
     return answer
 
 
+def narrowings(texts: dict):
+    def answer(body: dict) -> dict:
+        units = json.loads(body["prompt"].split("\nUnits: ", 1)[1])
+        return {"answer": {"units": [{"key": key, "text": texts.get(unit["text"], "")} for key, unit in units.items()]}, "usage": {"costUSD": 0.002}}
+    return answer
+
+
 def claim(text: str, path: str = "", at: str = "") -> Claim:
     return Claim(path=path or text, text=text, at=at)
 
@@ -187,6 +194,30 @@ class RewriteTest(unittest.TestCase):
         with FakeHost(decide=kind_answers({"빈말": "hollow"}), generate=lambda body: {"answer": {"other": 1}}):
             outcome = treat(Sources(), judge(Sources(), [claim("빈말")]))
         self.assertEqual([verdict.claim.text for verdict in outcome.kept], ["빈말"])
+
+    def test_a_partly_supported_statement_is_cut_back_and_one_with_nothing_left_is_blanked(self):
+        partly, wholly, stubborn = "10월 20일 이전하고 사은품을 드립니다", "전 지점이 새로 문을 엽니다", "이전 뒤 매출이 두 배가 됩니다"
+        kinds = dict.fromkeys((partly, wholly, stubborn, "이전 뒤 매출이 늘어납니다"), "claim")
+        texts = {partly: "10월 20일 이전합니다", stubborn: "이전 뒤 매출이 늘어납니다"}
+        with FakeHost(decide=kind_answers(kinds), generate=narrowings(texts)) as host:
+            outcome = treat(Sources(), judge(Sources(), [claim(text) for text in (partly, wholly, stubborn)]))
+        self.assertEqual([replaced.text for replaced in outcome.replaced], ["10월 20일 이전합니다"])
+        self.assertEqual({verdict.claim.text for verdict in outcome.blank}, {wholly, stubborn})
+        self.assertEqual(len(host.requests_to("generate")), 1)
+
+    def test_a_rewrite_that_quotes_the_source_stays_in_the_place_it_was_written_for(self):
+        kinds = {"이전하면 매출이 두 배가 됩니다": "claim", "사무실을 이전하고 상을 받았습니다": "claim"}
+        texts = dict(zip(kinds, ("이전 뒤를 준비합니다", "새 사무실로 이전합니다")))
+        with FakeHost(decide=kind_answers(kinds), generate=narrowings(texts)):
+            sources = Sources(request=(REQUEST,))
+            outcome = treat(sources, judge(sources, [claim(text, path=text) for text in kinds]))
+        self.assertEqual({replaced.path: replaced.text for replaced in outcome.replaced}, texts)
+
+    def test_an_invented_value_is_blanked_without_asking_for_another(self):
+        with FakeHost(decide=kind_answers({"02-555-0100": "claim"}), generate=narrowings({"02-555-0100": "02-555-0199"})) as host:
+            outcome = treat(Sources(), judge(Sources(), [claim("02-555-0100")]))
+        self.assertEqual([verdict.claim.text for verdict in outcome.blank], ["02-555-0100"])
+        self.assertEqual(host.requests_to("generate"), [])
 
     def test_treat_asks_nothing_when_nothing_is_flagged(self):
         with FakeHost(decide=kind_answers({}), generate=rewrites({})) as host:

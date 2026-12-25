@@ -21,6 +21,8 @@ HOLLOW = "hollow"
 BLANK = "blank"
 REWRITE = "rewrite"
 CORRECT = "correct"
+NARROW = "narrow"
+STATEMENT_WORDS_MINIMUM = 3
 
 ABOUT = ("The sources are request (the requester's own words), attachments (the text of the files they attached) "
          "and runtimeFacts (what the system knew when it made the document: today, the requester, the document number and the company profile). "
@@ -96,7 +98,11 @@ class Profile:
     def verdict_for(self, claim: "Claim", choice: str, probabilities: dict) -> "Verdict":
         defect = self.defect_of(probabilities, CLAIM_THRESHOLD)
         is_doubted = not defect and self.is_doubted(probabilities, CLAIM_THRESHOLD)
-        return Verdict(claim=claim, kind=choice, probabilities=probabilities, defect=defect, treatment=self.treatments.get(defect, ""), is_doubted=is_doubted)
+        return Verdict(claim=claim, kind=choice, probabilities=probabilities, defect=defect, treatment=self.treatment_of(defect, claim), is_doubted=is_doubted)
+
+    def treatment_of(self, defect: str, claim: "Claim") -> str:
+        treatment = self.treatments.get(defect, "")
+        return BLANK if treatment == NARROW and not is_statement(claim.text) else treatment
 
 
 TODAY_PROFILE = Profile(
@@ -128,7 +134,7 @@ COMPACT_PROFILE = Profile(
         HOLLOW: HOLLOW_KIND,
     },
     guard=GUARD_KINDS,
-    treatments={CLAIM: BLANK, MISTAKE: BLANK, ERROR: BLANK, HOLLOW: REWRITE},
+    treatments={CLAIM: NARROW, MISTAKE: NARROW, ERROR: NARROW, HOLLOW: REWRITE},
     confirmed_by_calculation=(ERROR,),
     rewrites={HOLLOW: "Replace it with this document's own facts that the sources give, stated plainly, or answer with an empty text when none fits. Never add plausible-sounding new content: no number, name, date or specific the sources do not hold."},
 )
@@ -209,7 +215,7 @@ class Judgment:
         return [verdict for verdict in self.flagged() if verdict.treatment == treatment]
 
     def unsupported(self) -> list[Verdict]:
-        return [verdict for verdict in self.flagged() if verdict.treatment in (BLANK, CORRECT)]
+        return [verdict for verdict in self.flagged() if verdict.treatment != REWRITE]
 
     def asked(self) -> int:
         return sum(1 for verdict in self.verdicts if not verdict.is_copied)
@@ -218,17 +224,16 @@ class Judgment:
 def judge(sources: Sources, claims: list[Claim], profile: Profile = COMPACT_PROFILE) -> Judgment:
     judgment = Judgment()
     copies = copy_sources(sources)
-    asked = []
-    for claim in claims:
-        if is_copied_from(claim.text, copies):
-            judgment.verdicts.append(Verdict(claim=claim, kind=SOURCE, is_copied=True))
-        else:
-            asked.append(claim)
+    copied = [is_copied_from(claim.text, copies) for claim in claims]
+    asked = [claim for claim, is_copied in zip(claims, copied) if not is_copied]
+    judged = []
     for start in range(0, len(asked), CLAIMS_PER_CALL):
         verdicts, cost = judge_batch(profile, sources, asked[start:start + CLAIMS_PER_CALL])
-        judgment.verdicts += verdicts
+        judged += verdicts
         judgment.cost += cost
         judgment.calls += 1
+    in_order = iter(judged)
+    judgment.verdicts = [Verdict(claim=claim, kind=SOURCE, is_copied=True) if is_copied else next(in_order) for claim, is_copied in zip(claims, copied)]
     return judgment
 
 
@@ -280,6 +285,10 @@ def bounded_attachments(attachments: tuple) -> list[dict]:
             shown_attachments.append({"name": attachment.name, "text": attachment.text[:room]})
             room -= len(attachment.text)
     return shown_attachments
+
+
+def is_statement(text: str) -> bool:
+    return len(text.split()) >= STATEMENT_WORDS_MINIMUM
 
 
 def copy_sources(sources: Sources) -> list[str]:

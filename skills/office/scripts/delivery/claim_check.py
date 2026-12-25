@@ -11,7 +11,7 @@ from core.source_snapshot import SOURCE_SUFFIX, read_source
 from delivery.attachment_text import attachment_tables, attachment_text
 from deck.deck_claims import renumbered_path, renumbered_place, slide_index_of
 from deck.page_blanks import slides_a_blanking_removes
-from delivery.claim_kinds import BLANK, REWRITE, AttachmentText, Claim, Judgment, Sources, Verdict, judge
+from delivery.claim_kinds import REWRITE, AttachmentText, Claim, Judgment, Sources, Verdict, judge
 from delivery.claim_rewrites import Outcome, treat
 from delivery.deck_refusal import is_deck, may_refuse, remember_refusal
 from delivery.file_text import OFFICE_ENTRY, REMAKE_VARIABLE, blank_in_place, text_claims
@@ -162,7 +162,7 @@ def judge_what_the_blanks_left(check: ClaimCheck, file_path: Path, sources: Sour
             return
         check.asked += judgment.asked()
         check.add_cost(judgment.cost, judgment.calls)
-        newly_removed = judgment.treated(BLANK)
+        newly_removed = judgment.unsupported()
         if not newly_removed:
             return
         words = remake_words(snapshot, file_path, [verdict.claim.path for verdict in newly_removed], [])

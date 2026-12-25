@@ -93,7 +93,7 @@ class FigureCheckTest(unittest.TestCase):
 
         with FakeHost(decide=judge_answer, generate=generate_answer):
             judgment, _ = settled(SOURCES, [kept, invented])
-        self.assertEqual({verdict.claim.path: verdict.treatment for verdict in judgment.verdicts}, {"a": "", "b": "blank"})
+        self.assertEqual({verdict.claim.path: verdict.treatment for verdict in judgment.verdicts}, {"a": "", "b": "narrow"})
 
     def test_a_contradicted_statement_is_corrected_and_blanked_only_when_the_correction_is_wrong_too(self):
         ranking = {"table": "visits.csv", "groupColumn": "clinic", "place": "highest", "measure": VISITS_SUM, "filters": []}

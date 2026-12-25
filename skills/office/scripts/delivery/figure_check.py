@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 import json
 import math
 
-from delivery.claim_kinds import Claim, Sources
+from delivery.claim_kinds import Claim, Sources, is_statement
 from delivery.data_tables import AGGREGATES, COMPARISONS, COUNT, NO_DIVISOR, DataTable, NotCalculable, divided, measured
 from host import script_host
 
@@ -20,7 +20,6 @@ CHANGE_FROM_BASE = "changeFromBase"
 DIFFERENCE_FROM_BASE = "differenceFromBase"
 HIGHEST = "highest"
 LOWEST = "lowest"
-STATEMENT_WORDS_MINIMUM = 3
 
 
 def text_field(description: str) -> dict:
@@ -124,7 +123,7 @@ def check_figures(sources: Sources, claims: list[Claim]) -> FigureCheck:
 
 
 def can_be_calculated(text: str) -> bool:
-    return any(character.isdigit() for character in text) or len(text.split()) >= STATEMENT_WORDS_MINIMUM
+    return any(character.isdigit() for character in text) or is_statement(text)
 
 
 def second_look(first: dict[str, FigureResult], doubted: dict[str, Claim]) -> str:

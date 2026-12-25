@@ -4,7 +4,7 @@ from dataclasses import dataclass, field, replace
 import json
 from typing import Callable
 
-from delivery.claim_kinds import BLANK, COMPACT_PROFILE, CORRECT, DERIVED, ERROR, REWRITE, Claim, Judgment, Profile, Sources, Verdict, batch_state, judge
+from delivery.claim_kinds import BLANK, COMPACT_PROFILE, CORRECT, DERIVED, ERROR, NARROW, REWRITE, Claim, Judgment, Profile, Sources, Verdict, batch_state, judge
 from host import script_host
 
 
@@ -26,6 +26,16 @@ REWRITE_SCHEMA = {
     "additionalProperties": False,
 }
 
+NARROWED_SCHEMA = {
+    "type": "object",
+    "properties": {"units": {"type": "array", "items": {"type": "object", "properties": {
+        "key": {"type": "string"},
+        "text": {"type": "string", "description": "the unit cut back to what the sources support, or empty when nothing of it is left"},
+    }, "required": ["key", "text"], "additionalProperties": False}}},
+    "required": ["units"],
+    "additionalProperties": False,
+}
+
 
 @dataclass
 class Outcome:
@@ -38,7 +48,7 @@ class Outcome:
     calls: int = 0
 
     def leave(self, original: Verdict) -> None:
-        (self.blank if original.treatment == CORRECT else self.kept).append(original)
+        (self.kept if original.treatment == REWRITE else self.blank).append(original)
 
     def changes_nothing(self) -> bool:
         return not (self.blank or self.removed or self.replaced)
@@ -64,7 +74,7 @@ def with_wrong_derivations(verdicts: list[Verdict], derived: dict[str, Verdict],
     for index, verdict in enumerate(rechecked):
         key = verdict_key(index)
         if key in wrong and key in derived and derived[key].claim.text == verdict.claim.text:
-            rechecked[index] = replace(verdict, defect=ERROR, treatment=profile.treatments.get(ERROR, ""))
+            rechecked[index] = replace(verdict, defect=ERROR, treatment=profile.treatment_of(ERROR, verdict.claim))
     return rechecked
 
 
@@ -93,7 +103,9 @@ def recompute_prompt(sources: Sources, derived: dict[str, Verdict]) -> str:
 
 def treat(sources: Sources, judgment: Judgment, profile: Profile = COMPACT_PROFILE, recheck: Callable[[Sources, list[Claim]], Judgment] = judge) -> Outcome:
     outcome = Outcome(blank=judgment.treated(BLANK))
-    rewrites, rewritten = rewritten_units(outcome, profile, sources, judgment.treated(REWRITE) + judgment.treated(CORRECT))
+    narrowed = narrowed_units(outcome, sources, judgment.treated(NARROW))
+    alone = rewritten_units(outcome, profile, sources, judgment.treated(REWRITE) + judgment.treated(CORRECT))
+    rewrites, rewritten = narrowed[0] + alone[0], narrowed[1] + alone[1]
     if not rewrites:
         return outcome
     rechecked = recheck(sources, rewrites)
@@ -109,11 +121,42 @@ def place(outcome: Outcome, original: Verdict, rewrite: Verdict) -> None:
         outcome.leave(original)
     elif rewrite.claim.text.strip():
         outcome.replaced.append(rewrite.claim)
-        outcome.corrected += [replace(original, claim=rewrite.claim)] if original.treatment == CORRECT else []
-    elif original.claim.is_free and original.treatment != CORRECT:
+        outcome.corrected += [replace(original, claim=rewrite.claim)] if original.treatment != REWRITE else []
+    elif original.claim.is_free and original.treatment == REWRITE:
         outcome.removed.append(original)
     else:
         outcome.leave(original)
+
+
+def narrowed_units(outcome: Outcome, sources: Sources, verdicts: list[Verdict]) -> tuple[list[Claim], list[Verdict]]:
+    units = {verdict_key(index): verdict for index, verdict in enumerate(verdicts)}
+    if not units:
+        return [], []
+    try:
+        answer = script_host.generate(narrowing_prompt(sources, units), NARROWED_SCHEMA)
+    except script_host.HostFailure:
+        outcome.blank += verdicts
+        return [], []
+    outcome.cost += script_host.cost_of(answer)
+    outcome.calls += 1
+    texts = narrowed_texts(answer.get("answer"))
+    outcome.blank += [verdict for key, verdict in units.items() if not texts.get(key)]
+    kept = [(replace(verdict.claim, text=texts[key]), verdict) for key, verdict in units.items() if texts.get(key)]
+    return [claim for claim, _ in kept], [verdict for _, verdict in kept]
+
+
+def narrowed_texts(answer: object) -> dict[str, str]:
+    units = answer.get("units") if isinstance(answer, dict) else None
+    return {str(unit.get("key")): str(unit.get("text") or "").strip() for unit in units or () if isinstance(unit, dict)}
+
+
+def narrowing_prompt(sources: Sources, units: dict[str, Verdict]) -> str:
+    shown = json.dumps({key: {"at": verdict.place, "text": verdict.claim.text} for key, verdict in units.items()}, ensure_ascii=False, separators=(",", ":"))
+    return ("Each unit below was written into a business document and says something its sources do not support. Cut each one back to what the sources support. "
+            "Take out the part no source holds; where a source says otherwise, say what the source says; where the writer's own reading, cause or plan is stated as settled, word it as a reading or a proposal. "
+            "Keep the supported part, the language, the tone and the kind of unit, so a table cell stays a cell and a sentence stays a sentence. Add no fact. "
+            "Answer with an empty text when nothing supported is left; never write that something is missing, unknown or to be confirmed. "
+            f"Answer for every unit in units.\nSources: {sources_state(sources)}\nUnits: {shown}")
 
 
 def rewritten_units(outcome: Outcome, profile: Profile, sources: Sources, verdicts: list[Verdict]) -> tuple[list[Claim], list[Verdict]]:

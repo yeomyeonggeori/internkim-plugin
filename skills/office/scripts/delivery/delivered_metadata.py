@@ -73,8 +73,13 @@ def delivered_file_notes(filename: str, blanks: list[dict], checks: list[ClaimCh
 
 
 def corrected_notes(filename: str, checks: list[ClaimCheck]) -> list[str]:
-    corrected = "; ".join(f"{verdict.place} now says {json.dumps(verdict.claim.text, ensure_ascii=False)} ({verdict.correction})" for check in checks for verdict in check.corrected)
-    return [f"{filename}: the check calculated these again from the attached tables and corrected them, so the reply states them as they stand now and need not mention the correction: {corrected}"] if corrected else []
+    corrected = "; ".join(corrected_note(verdict) for check in checks for verdict in check.corrected)
+    return [f"{filename}: the check corrected these to what the request and its attachments support, so the reply states them as they stand now and need not mention the correction: {corrected}"] if corrected else []
+
+
+def corrected_note(verdict: Verdict) -> str:
+    calculated = f" ({verdict.correction})" if verdict.correction else ""
+    return f"{verdict.place} now says {json.dumps(verdict.claim.text, ensure_ascii=False)}{calculated}"
 
 
 def blank_clauses(never_given: list[str], taken_out: list[str]) -> list[str]:
