@@ -5,7 +5,7 @@ from dataclasses import dataclass, replace
 import re
 
 from core.currencies import WRITTEN_CURRENCIES
-from core.figure_phrase import figure_phrase
+from core.figure_phrase import DIGITS, figure_phrase
 
 
 MINUS = "−"
@@ -16,7 +16,7 @@ LONG_NUMBER = re.compile(r"\d{5,}")
 KOREAN_UNITS = ("원", "명", "개", "건", "곳", "회", "대", "권", "석", "점", "장", "채", "평", "층", "시간", "분", "초", "주", "개월")
 LATIN_UNITS = ("km²", "m²", "cm²", "km³", "m³", "cm³", "km", "kg", "cm", "mm", "m", "g", "t", "L", "ml", "kWh", "MWh", "°C")
 MEASURED = re.compile(
-    rf"(?<![\d.,조억만천])(?<![조억만천]\s)(?P<currency>(?:{'|'.join(map(re.escape, WRITTEN_CURRENCIES))})?)(?P<number>\d[\d,]*(?:\.\d+)?)"
+    rf"(?<![\d.,조억만천])(?<![조억만천]\s)(?P<currency>(?:{'|'.join(map(re.escape, WRITTEN_CURRENCIES))})?)(?P<number>{DIGITS})"
     rf"(?P<unit>\s?(?:[조억만천]\s?)?(?:{'|'.join(sorted(KOREAN_UNITS, key=len, reverse=True))})|\s?(?:{'|'.join(LATIN_UNITS)})(?![\w²³])|\s?%)?"
 )
 MEASURE = re.compile(rf"[조억만천]?\s?(?:{'|'.join(KOREAN_UNITS)})|{'|'.join(LATIN_UNITS)}|[조억만천]|[KMBkmb]")

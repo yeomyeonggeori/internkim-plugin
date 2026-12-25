@@ -13,6 +13,11 @@ class NumberWritingTest(unittest.TestCase):
         rewritten = in_one_writing(texts)
         self.assertEqual([rewritten(text) for text in texts], ["회비 30,000원을 받습니다", "월 30,000원이면 됩니다", "£1,200 a year, or £1,200", "12,000명이 왔고 12,000명을 넘겼습니다"])
 
+    def test_the_comma_after_a_number_belongs_to_its_sentence(self):
+        texts = ["Sign-off over $200", "Anything over $200, so pause", "30,000원, 1200원", "1,200원"]
+        rewritten = in_one_writing(texts)
+        self.assertEqual([rewritten(text) for text in texts], ["Sign-off over $200", "Anything over $200, so pause", "30,000원, 1,200원", "1,200원"])
+
     def test_a_number_without_a_unit_or_with_another_one_is_left_as_it_is_written(self):
         for text in ("2026년 3월 14일, 302호", "Call 555-0142 in 2027", "room 1200, seat 1200", "7:30에서 21:00까지", "v2.10", "ISO 45001", "전화 02-1234-5678", "3 to 2 in 1984", "A4 2장", "12가지 이유", "1만 2천 명과 1만2천명"):
             with self.subTest(text):
