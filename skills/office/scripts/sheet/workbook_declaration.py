@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from core.office_result import ERROR, IssueKind
+from core.office_result import ERROR, WARNING, IssueKind
 from core.office_schema import Boolean, CellValue, Choice, Field, ListOf, MapOf, Number, Record, Text
 from schemas.typed_values import NUMBER_TYPES
 from sheet.declared.vocabulary import CHART_OPERATIONS, COMBINATIONS, MEANINGS, PERIOD
@@ -62,20 +62,20 @@ DOCUMENT_FACT = Record("fact", "one line of a document's head", (
 
 TOTAL_STEP = Record("total step", "one line under the items; the last is the grand total", (
     Field("name", Text(non_empty=True), "the label, which later steps, tables and facts use", required=True),
-    Field("formula", Text(non_empty=True), "such as sum(Charges.Amount), then Subtotal * VAT rate; a rate that is an assumption shows beside its step", required=True),
+    Field("formula", Text(non_empty=True), "such as sum(Charges.Amount), or SUMIFS(Charges.Amount, Charges.Kind, \"Labour\") for some of the lines, then Subtotal * VAT rate; a rate that is an assumption shows beside its step", required=True),
     Field("type", Choice(COLUMN_TYPES), "as a column's"),
     Field("unit", Text(), "as a column's"),
 ))
 
 DECLARED_DOCUMENT = Record("document", "a sheet a person sends or prints, such as a quotation, invoice, order, settlement or claim", (
     Field("title", Text(non_empty=True), "what it is", required=True),
-    Field("from", Text(non_empty=True), "who sends it, as the request names them; stands beside the title"),
+    Field("from", Text(non_empty=True), "who sends it, as the request names them; stands beside the title and in no fact"),
     Field("facts", ListOf(DOCUMENT_FACT), "the head: to whom, when, where, terms"),
     Field("items", DECLARED_TABLE, "the lines; the table stands only here", required=True),
     Field("groupBy", Text(non_empty=True), "a text column of items that heads the groups, each with its subtotal"),
     Field("totals", ListOf(TOTAL_STEP), "from the items to the grand total"),
     Field("tables", ListOf(DECLARED_TABLE), "tables under the totals, such as a payment plan"),
-    Field("notes", ListOf(Text(non_empty=True)), "terms and remarks the request gives"),
+    Field("notes", ListOf(Text(non_empty=True)), "terms the request gives that stand nowhere else on the sheet"),
 ))
 
 DECLARED_ASSUMPTION = Record("assumption", "one input a person may change; formulas read it by name", (
@@ -153,4 +153,5 @@ def sentence_lines() -> list[str]:
 
 DECLARATION_INVALID = IssueKind("DECLARATION_INVALID", ERROR, "a view, schedule, chart or expression names a table, column, dimension, measure or assumption the declaration does not have, or uses one in the wrong role", "use the names the declaration gives, a dimension where a dimension belongs and a measure where a measure belongs")
 DECLARATION_REQUIRED = IssueKind("DECLARATION_REQUIRED", ERROR, "office create makes a new workbook only from a declaration of kind workbook; formulas, formats and charts are compiled from it, never written by hand", "write <title>.workbook.json with office guide create xlsx, reading an attached CSV or TSV through csvPath, and run office create <title>.xlsx <title>.workbook.json")
+TYPED_SUM = IssueKind("TYPED_SUM", WARNING, "a typed figure is what a column adds up to, so it goes stale when a row changes", "write sum(Table.Column) in a formula, or keep a figure the request itself gives")
 COMPILED_CELLS = IssueKind("COMPILED_CELLS", ERROR, "the edit changes cells compiled from a declaration", "change the declaration and run office create again")

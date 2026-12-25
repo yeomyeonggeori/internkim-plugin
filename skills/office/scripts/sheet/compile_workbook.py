@@ -29,6 +29,7 @@ from sheet.declared.schedules import ScheduleContext
 from sheet.declared.sentences import SentenceReader, sentences_of
 from sheet.declared.source_tables import SourceTable, distinct, invalid, source_table, table_shown_by
 from sheet.declared.styles import DOCUMENT_INPUT, INPUT
+from sheet.declared.typed_sums import typed_sums
 from sheet.declared.views import ViewContext
 from sheet.workbook_declaration import WORKBOOK_DECLARATION
 
@@ -93,6 +94,7 @@ class Compiler:
         self.issues.clear()
         self.place_views()
         self.views = [placed for sheet in self.sheets for placed in sheet.placed]
+        self.issues += typed_sums(self.tables, self.assumptions)
         self.charts = [chart for sheet in self.sheets for part, placed in zip(sheet.parts, sheet.placed) for chart in charts_of_view(placed, part.charts, sheet.last_column)]
         self.blanks = [*self.assumptions.blanks, *(blank for page in self.pages for blank in page.blanks), *(blank for table in self.tables for blank in table.cells_without_a_value), *self.calculation.missed_values()]
 
@@ -114,7 +116,8 @@ class Compiler:
 
     def name_table_sheets(self, taken: set[str]) -> None:
         for table in self.listed_tables:
-            table.place = replace(table.place, sheet=table_sheet_name(table.name, self.language, taken))
+            notes_above = len(self.notes_of_the_whole) if table is self.opening_table else 0
+            table.place = replace(table.place, sheet=table_sheet_name(table.name, self.language, taken), first_row=FIRST_ROW + notes_above)
             taken.add(table.sheet.casefold())
 
     @property

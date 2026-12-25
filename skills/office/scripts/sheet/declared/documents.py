@@ -27,6 +27,9 @@ class Document:
 
 
 def declared_document(entry: dict, location: str, language: str) -> Document:
+    repeated = next((index for index, fact in enumerate(entry.get("facts") or []) if entry.get("from") and fact.get("value") == entry["from"]), None)
+    if repeated is not None:
+        raise invalid(f"{location}.facts[{repeated}]: {entry['from']!r} already stands beside the title", f"{location}.facts[{repeated}]", "leave the fact out")
     own = {"document": entry["title"]}
     items = source_table(grouped_together(entry, location), f"{location}.items", language, heading_column=entry.get("groupBy"), **own)
     steps = {"name": f"{entry['title']} totals", "columns": entry.get("totals") or [], "rows": [[]]}

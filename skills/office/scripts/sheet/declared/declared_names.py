@@ -82,5 +82,5 @@ def lookup_keys(other: SourceTable, own: SourceTable, location: str) -> tuple[st
 def matching_keys(other: SourceTable, own: SourceTable, location: str) -> tuple[str, ...]:
     keys = tuple(key for key in own.identifying_dimensions if other.named(key))
     if not keys and not own.has_one_row:
-        raise invalid(f"{location}: {own.name} and {other.name} share no column to match rows by: {own.identifying_dimensions[0]!r}, which names the rows of {own.name}, must also be a column of {other.name}", location)
+        raise invalid(f"{location}: {own.name} and {other.name} share no column to match rows by: {own.identifying_dimensions[0]!r}, which names the rows of {own.name}, must also be a column of {other.name}", location, f"give both that column; or, to add up different columns of {other.name}, use a table of one row with a formula column for each figure, such as sum({other.name}.{other.columns[-1].name})")
     return keys

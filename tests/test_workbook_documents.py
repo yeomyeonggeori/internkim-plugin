@@ -113,6 +113,10 @@ class DocumentTest(CompiledOnce):
     def test_a_total_typed_into_the_head_is_refused_with_the_name_to_write(self):
         self.assertIn("types the figure 'Works total'", self.refusal(facts=[{"name": "Works", "value": "1,601"}]))
 
+    def test_the_sender_is_named_once(self):
+        message = self.refusal(**{"from": "Sample Roofing", "facts": [{"name": "Company", "value": "Sample Roofing"}]})
+        self.assertIn("already stands beside the title", message)
+
     def test_what_a_document_says_is_checked_against_the_request(self):
         claims = {claim["text"] for claim in declaration_claims(QUOTE)}
         self.assertLessEqual({"Roof repair quotation", "Alex Sample", "2027-05-04", "Scaffolding is hired by the client.", "Slates replaced", "On signing"}, claims)

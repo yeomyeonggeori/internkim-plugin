@@ -47,6 +47,23 @@ def computed(formula, *columns, rows, others=(), **parts):
 ITEM, QUANTITY, PRICE = {"name": "Item"}, {"name": "Quantity", "type": "quantity"}, {"name": "Unit price", "type": "amount", "unit": "USD"}
 
 
+class TypedSumTest(unittest.TestCase):
+    def issues(self, value):
+        parts = table_of({"name": "Part"}, PRICE, rows=[["Frame", 210.4], ["Wheel", 88.25], ["Chain", 19.9]], name="Parts")
+        return compile_declaration(workbook_of(parts, assumptions=[{"name": "Parts total", "value": value, "type": "amount", "unit": "USD"}])).issues
+
+    def test_a_typed_figure_that_a_column_adds_up_to_is_pointed_out(self):
+        issue, = self.issues(318.55)
+        self.assertEqual((issue.kind.code, "sum(Parts.Unit price)" in issue.message), ("TYPED_SUM", True))
+        self.assertEqual(self.issues(318.5), [])
+
+    def test_figures_of_different_columns_are_added_up_in_a_table_of_one_row(self):
+        parts = table_of({"name": "Part"}, PRICE, rows=[["Frame", 210], ["Wheel", 88]], name="Parts")
+        with self.assertRaises(OfficeFailure) as raised:
+            compile_declaration(workbook_of(parts, table_of({"name": "Kind"}, {"name": "Sum", "formula": "sum(Parts.Unit price)"}, rows=[["Labour"], ["Material"]], name="Kinds")))
+        self.assertIn("a table of one row", raised.exception.issues[0].suggestion)
+
+
 class RefusedFormulaTest(unittest.TestCase):
     def refusal(self, formula, name="Time sheet"):
         declaration = copy.deepcopy(PAY)
