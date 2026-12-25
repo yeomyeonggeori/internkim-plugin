@@ -193,42 +193,53 @@ A new workbook is declared, never hand-written. The model writes `<title>.workbo
 ```json
 {
   "kind": "workbook",
-  "tables": [{"name": "Data", "columns": [
-      {"name": "Year"}, {"name": "Quarter"}, {"name": "Region"},
-      {"name": "Revenue", "type": "amount", "unit": "백만원"}],
-    "rows": [[2025, "1분기", "수도권", 820], [2026, "3분기", "호남", null]]}],
-  "views": [{"title": "By quarter", "rows": ["Quarter"], "columns": "Year",
-             "measure": "Revenue", "totals": true,
-             "add": [{"name": "YoY", "expression": "percentChange(Revenue, Year)"}]}],
-  "charts": [{"view": "By quarter", "type": "line"}]
+  "assumptions": [{"name": "Target margin", "value": "25%", "type": "percent"}],
+  "tables": [
+    {"name": "Crew", "columns": [{"name": "Name"}, {"name": "Hourly rate", "type": "amount", "unit": "EUR"}],
+     "rows": [["이샘플", 24], ["박예시", 31]]},
+    {"name": "Jobs", "columns": [{"name": "Job"}, {"name": "Name"}, {"name": "Hours", "type": "quantity"},
+       {"name": "Price", "type": "amount", "unit": "EUR"},
+       {"name": "Cost", "formula": "Hours * Crew.Hourly rate"},
+       {"name": "Margin rate", "formula": "(Price - Cost) / Price"}],
+     "rows": [["Fence", "이샘플", 14, 460], ["Gate", "박예시", 6, 210]]}],
+  "views": [{"title": "Margin by job", "rows": ["Job"], "measures": ["Price", "Cost", "Margin rate"], "totals": true,
+             "marks": [{"when": "Margin rate < Target margin", "means": "problem"}],
+             "says": ["{whereLowest(Margin rate)} earns least, {lowest(Margin rate)}."]}]
 }
 ```
 
-`office create book.xlsx book.workbook.json` compiles it. The compiler:
+`office create book.xlsx book.workbook.json` compiles it.
 
-- writes every view cell as a live `SUMIFS` over the source table, keyed by the row's and the column's members, so a cell can only sum the rows of its own coordinate;
-- leaves a cell blank when no source row it covers has a value, so a quarter that was not reported is never 0;
-- writes a sum that misses some of its rows as the sum of the values given, marks it `*` through its number format, and writes a note under the view naming each missing input;
-- writes `percentChange` and `change` only between cells that are complete and cover the same span of periods, and an arithmetic column such as a variance only between measures that cover the same records, which is what makes the annual-total-under-a-quarter-header formula impossible;
-- divides `share` by the view's own total, and marks the share `*` when either side is partial;
-- adds a total row and, for members that add up, a total column, and totals no column whose values have unlike units;
-- orders the sheets for a reader, views, then assumptions, then source tables, and opens on the first;
-- orders members that name or count periods in time and other members by size, unless the column says `ordered`;
-- lays the sheets out itself: views of at most six columns, forty rows and 18 cm share one summary sheet, two across with each chart under its view, or above it when the table outruns a page, and a wider or longer one gets a sheet of its own; a view or schedule names a `sheet` only when the request does;
-- says the workbook's title once, on its first sheet, and a unit once per view, in the note line under the title, where the marks are named too; a row in another unit carries its own, and in a money column only the first row and the results carry the symbol;
-- colors and rules every sheet from the file's look (`look/derive.py`) through the theme part and named cell styles (`declared/styles.py`: `Title`, `Heading 2`, `Column Header`, `Row`, `Detail`, `Subtotal`, `Total`, `Input`, `Explanatory Text`, `Key Figure`, `Leading Key Figure`), so the person restyles the book from Excel's own Colors and Cell Styles menus; rules replace the grid and the header fill, and a tinted cell is one to type in, in the support color, in the accent when the support is a grey that would not show, or in a neutral grey when the color left would read as an error; a blank in a source table is tinted only when a formula of the workbook reads its column, and a line under that table says what the tint means; titles, large figures and chart titles take the theme's major font, which is the look's display family, and every other cell its minor font, Office's own;
-- tells a schedule's details, subtotals and results apart by its formulas and never by its labels (`declared/hierarchy.py`): a row that adds up two or more others is a subtotal, one that nothing but a percentage reads is a result, the last of those the total, and rows added or subtracted together are details;
-- sets what `find` asks for as large figures above the schedule, the value over its period, or for the first period that holds, the period over its value;
-- gives each column one number format, with the decimals its values and totals need and at least the currency's own once any value has a fraction (`core/currencies.py`, ISO 4217), and shows a value written in another unit, such as `4%` among dollars, in its own; a currency's symbol is locked to its locale and a negative takes a true minus; amounts of one currency in one table share their decimals, and a schedule shows its amounts with the decimals its assumptions carry unless that rounds one by more than 1%;
-- colors the cells where a mark's comparison holds through a live conditional format, in the accent, or in the ink on grey when the accent is itself a red or an orange, and in the warning color only when the mark is declared a `problem`, and lists them in `details.views`; a large figure of `find` takes the warning color by the same rule, when its value meets a mark declared a problem;
-- writes a schedule's rows as one formula per period over the assumptions sheet, where an assumption of type `period` names the month a payment falls in or a change starts and offers the schedule's periods to choose from, across the page up to a year of months and down it beyond that, and names the period `find` asks for, where a row is lowest or highest or a comparison first holds;
-- plans every sheet for paper (`declared/pages.py`): of portrait and landscape, wide and narrow margins, and natural and tightly wrapped headers it takes the plan with the fewest pages that prints at 9 points, then at 8, shrinks a last page that would be nearly empty back into the ones before, widens the columns to the page, and splits a table no page can hold into even parts that repeat its first column;
-- puts one merged group header over a computed column added for several members, with the members as its sub-headers, and wraps a header at its spaces instead of widening the column the views above share; a source table's header takes up to three lines before it makes its column wider than its values need, and headers side by side keep a gap;
-- breaks a page before a view or chart that would not fit on the rest of it, so no printed page cuts one;
-- draws charts as wide as the view above them, over the member cells, in the look's colors with the leading series in the accent, one series per column member, with values on the bars in place of an axis when one series is short enough to label, with missing values as gaps and a sum missing an input drawn as the table shows it, its label marked `*` too; two row dimensions become categories and series, and side-by-side bars too many to read are stacked; a chart of a view whose measures are in different units is refused until it names its `series`, because its title could promise one measure while it draws another;
-- returns `details.blanks` (each `null` input cell, named by its dimensions) and `details.views` (each view as it displays), so the model checks the result without reading the file back.
+**What can be said.** A workbook holds `documents` (a sheet a person sends: a quotation, an invoice, a claim), `tables`, `assumptions`, `views`, `schedules`, `charts` and `scenarios`. Every calculation is a column with a `formula`, or a schedule row, or a document's total step, written with the labels a reader sees.
 
-The model never writes a formula or a cell reference here. Changing a workbook the person already has keeps the `read` then `apply` path in `references/sheet.md`.
+- `declared/formula_language.py` reads the formula by the names the declaration has, longest first, so `Unit price` is one name. `declared/row_formulas.py` writes it for each row: a name is a cell, `Crew.Hourly rate` is a lookup by the column both tables share, `sum(Lines.Cost)` is a `SUMIFS` over the rows that match, and an Excel function passes through with whole columns where it takes a range.
+- Values are computed first, on a scratch workbook; places are settled second; formulas are written last (`declared/calculated_tables.py`, `compile_workbook.py`). A layout that depends on a value, such as a column's width or the order by size, therefore never depends on a cell address.
+- `scenarios` are unfolded before any of that (`declared/cases.py`). A column that depends on what a case sets is copied once per case and the rest is not, a view puts the cases side by side under one head, and `Cost (After)` is a name like any other.
+- `blankRows` leaves rows for a person to fill in. They hold their formulas already, show nothing until something is typed, and are inside every total and lookup. A column that another table lists offers its names. A view that groups such a table by names nobody has listed is refused, because a new name would be in the total and in no row.
+- A sentence in `says` is a formula too (`declared/sentences.py`). A typed figure in one is refused.
+
+**What a cell can hold.**
+
+- A view cell is a live `SUMIFS` keyed by its own row and column, so it can only sum the records of its own coordinate.
+- A cell with no record is blank and never 0. A sum that misses some of its records is the sum of the values given, marked `*` through its number format, with a note under the view that names the missing inputs.
+- `percentChange` and `change` compare only cells that are complete and cover the same span of periods. A ratio is worked out again from the combined figures, a price per unit has no total, and a column whose values have unlike units has none either.
+- Every column has one number format, with the decimals its values need and at least the currency's own once a value has a fraction (`core/currencies.py`, ISO 4217). A count without a unit shows its own decimals. A value written in another unit, such as `4%` among dollars, is shown in its own.
+
+**Where things stand.**
+
+- The document, or else the first view or schedule, opens the workbook, with its sentences and up to six inputs above the figures. Small views stand under it, a wide or long one has a sheet of its own, and the tables follow. A log opens on the log.
+- A table is shown once. A view whose rows name every record is that table, with its inputs in it; a table that only gathers others is a view; a table of one row is a short list of figures, and its columns are names any formula can read.
+- A document is laid out on one grid as wide as its page (`declared/document_page.py`): title and sender, the head, the items in their groups, the steps to the total, tables, notes. It prints on one page when a scale of 75% or more allows it.
+- Every sheet is planned for paper (`declared/pages.py`, `declared/page_plan.py`). Of portrait and landscape, wide and narrow margins, natural and tight heads, the plan with the fewest pages that prints at a readable size is taken; columns widen to the page; a table no page can hold breaks between columns and repeats its key, never below 60%; no page cuts a view or a chart.
+- A schedule's details, subtotals and results are told apart by its formulas and never by its labels (`declared/hierarchy.py`).
+
+**How it looks.** Every sheet takes its colors and typefaces from the file's look (`look/derive.py`) through the theme part and named cell styles (`declared/styles.py`), so a person restyles the book from Excel's own Colors and Cell Styles menus. A tinted cell is one to type in. A document that leaves the house marks its inputs by the color of the number alone. A mark is a live conditional format, in the warning color only when it is declared a `problem`, and one that holds for most cells comes back as `MARK_HOLDS_FOR_MOST`, since it singles out nothing. Charts are native, as wide as their view, one series per measure or member, with missing values as gaps.
+
+**What cannot be said** goes on a sheet `apply` adds. `sheet/hand_sheets.py` reads such a sheet for its title, heads, inputs, totals and notes and gives them the workbook's named styles, widths and page setup. A font, color or border of its own is refused there (`LOOK_FIXED`). A sheet the person added keeps their look. `apply` refuses to change a compiled cell (`COMPILED_CELLS`) and names the declaration to change; the rows of `blankRows` are open to it.
+
+**What the compiler refuses**, each with the way out: a label written as code, two views that show the same rows and measures, tables with no answer above them, a name no table or assumption has, a circle of formulas, a figure typed into a sentence, an attached table typed into rows.
+
+`create` returns `details.blanks` (each `null` input cell, named by its record) and `details.views` (each view as it displays), so the model checks the result without reading the file back.
 
 What `apply` and `merge` write into such a workbook is readable where they write it. `sheet/cell_room.py` measures a value in its cell's font, weight and size with the shipped font that stands in for it, every digit as wide as a zero; `check`, the preview and the saving step read that one measure. `check` measures every cell; saving measures the cells the edit changed, a text beside them that they would cut, and what the formulas now show. A column too narrow for a value the edit put there grows, a merged range grows across its columns, text longer than 48 characters wraps, and a row holding a larger font gets the height for it. What was already cut in the person's file stays as they left it, and `details.widenedColumns` names each of their columns that changed. A chart added without `colors` takes the color of the header row it draws, deepened when that is a pale fill, or the accents of the workbook's theme.
 
