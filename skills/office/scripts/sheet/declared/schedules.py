@@ -14,15 +14,15 @@ from sheet.declared.plots import Plot, Series
 from sheet.declared.source_tables import distinct, invalid, quoted
 from sheet.declared.units import Unit, computed_decimals, declared_unit, given_decimals, header_with_unit, number_format, projected_amount_format, projected_decimals
 from sheet.declared.view_formulas import SHEET_FUNCTIONS, denominators, excel_text, guarded, result_unit
-from sheet.declared.vocabulary import EXTREMES, SUMMED
+from sheet.declared.vocabulary import EXTREMES, FIRST, SUMMED
 
 
 MOST_PERIODS_ACROSS = 13
 FEWEST_EMPHASIZED_LINES = 3
 SCHEDULE_FUNCTIONS = (*SHEET_FUNCTIONS, "previous", "first", *PERIOD_FUNCTIONS)
 SCHEDULE_WORDS = {
-    "ko": {"line": "항목", "period": "기간", "lowest": "{line} 최저", "highest": "{line} 최고"},
-    "en": {"line": "Item", "period": "Period", "lowest": "Lowest {line}", "highest": "Highest {line}"},
+    "ko": {"line": "항목", "period": "기간", "lowest": "{line} 최저", "highest": "{line} 최고", "first": "{line} 첫 기간", "never": "기간 안에 없음"},
+    "en": {"line": "Item", "period": "Period", "lowest": "Lowest {line}", "highest": "Highest {line}", "first": "First {line}", "never": "Not in these periods"},
 }
 LOWEST = "lowest"
 
@@ -195,8 +195,8 @@ class ScheduleContext:
     def cell(self, name: str, period: int) -> str:
         return cell_name(*self.place(name, period))
 
-    def line_range(self, name: str) -> str:
-        return f"{self.cell(name, 0)}:{self.cell(name, len(self.periods) - 1)}"
+    def line_range(self, name: str, start: int = 0) -> str:
+        return f"{self.cell(name, start)}:{self.cell(name, len(self.periods) - 1)}"
 
     def write(self) -> None:
         placed = self.placed
@@ -278,20 +278,51 @@ class ScheduleContext:
                 placed.put(*place, None)
 
     def write_findings(self) -> None:
-        for row, finding in zip(self.placed.finding_rows, self.entry.get("find") or []):
-            name = finding["row"]
-            if name not in self.lines:
-                raise invalid(f"{self.location}.find: {name!r} is not a row of this schedule; the rows are {', '.join(self.names)}", f"{self.location}.find")
-            function = EXTREMES[finding["find"]]
-            values = [self.values[(name, period)] for period in range(len(self.periods))]
-            present = [value for value in values if value is not None]
-            line, periods = self.line_range(name), f"{cell_name(*self.period_place(0))}:{cell_name(*self.period_place(len(self.periods) - 1))}"
-            found = (min if finding["find"] == LOWEST else max)(present) if present else None
-            self.placed.put(row, 1, self.words[finding["find"]].format(line=name))
-            self.placed.put(row, 2, f'=IF(COUNT({line})=0,"",INDEX({periods},MATCH({function}({line}),{line},0)))')
-            self.placed.put(row, 3, f'=IF(COUNT({line})=0,"",{function}({line}))', self.number_format(name), found)
-            if found is not None:
-                self.placed.found[row] = self.periods[values.index(found)]
+        for index, (row, finding) in enumerate(zip(self.placed.finding_rows, self.entry.get("find") or [])):
+            location = f"{self.location}.find[{index}]"
+            needed, other = ("when", "row") if finding["find"] == FIRST else ("row", "when")
+            if not finding.get(needed) or finding.get(other):
+                raise invalid(f"{location}: {finding['find']} takes {needed} and not {other}", location, 'write {"find": "lowest", "row": "Closing cash"} or {"find": "first", "when": "Closing cash < 0"}')
+            if finding["find"] == FIRST:
+                self.write_first(row, finding["when"], f"{location}.when")
+            else:
+                self.write_extreme(row, finding["row"], finding["find"], f"{location}.row")
+
+    @property
+    def period_range(self) -> str:
+        return f"{cell_name(*self.period_place(0))}:{cell_name(*self.period_place(len(self.periods) - 1))}"
+
+    def write_extreme(self, row: int, name: str, kind: str, location: str) -> None:
+        if name not in self.lines:
+            raise invalid(f"{location}: {name!r} is not a row of this schedule; the rows are {', '.join(self.names)}", location)
+        function, line = EXTREMES[kind], self.line_range(name)
+        values = [self.values[(name, period)] for period in range(len(self.periods))]
+        present = [value for value in values if value is not None]
+        found = (min if kind == LOWEST else max)(present) if present else None
+        self.placed.put(row, 1, self.words[kind].format(line=name))
+        self.placed.put(row, 2, f'=IF(COUNT({line})=0,"",INDEX({self.period_range},MATCH({function}({line}),{line},0)))')
+        self.placed.put(row, 3, f'=IF(COUNT({line})=0,"",{function}({line}))', self.number_format(name), found)
+        if found is not None:
+            self.placed.found[row] = self.periods[values.index(found)]
+
+    def write_first(self, row: int, text: str, location: str) -> None:
+        comparison, name = self.row_comparison(text, location)
+        if calls_in(comparison):
+            raise invalid(f"{location}: a first period is found by comparing rows, assumptions and numbers, without {calls_in(comparison)[0].function}()", location, "give the calculation a row of its own and compare that row")
+        names = distinct(referenced_paths(comparison))
+        start = max(int(self.placed.cells.get(self.place(other, 0)) is None) for other in names if other in self.lines)
+        searched = range(start, len(self.periods))
+        cells = {other: self.line_range(other, start) if other in self.lines else self.assumptions.address(other) for other in names}
+        is_partly_blank = ",".join(f"COUNT({cell})<{len(searched) if other in self.lines else 1}" for other, cell in cells.items())
+        place = f"MATCH(TRUE,INDEX({excel_text(comparison, lambda call: None, cells.get)},0),0)"
+        holds = [evaluate(comparison, Scope(value_of=self.value_in(period))) for period in searched]
+        first = next((period for period, value in zip(searched, holds) if value), None) if None not in holds else None
+        periods = f"{cell_name(*self.period_place(start))}:{cell_name(*self.period_place(len(self.periods) - 1))}"
+        self.placed.put(row, 1, self.words[FIRST].format(line=text))
+        self.placed.put(row, 2, f'=IF(OR({is_partly_blank}),"",IFERROR(INDEX({periods},{place}),"{self.words["never"]}"))')
+        self.placed.put(row, 3, f'=IF(OR({is_partly_blank}),"",IFERROR(INDEX({cells[name]},{place}),""))', self.number_format(name), None if first is None else self.values[(name, first)])
+        if None not in holds:
+            self.placed.found[row] = self.words["never"] if first is None else self.periods[first]
 
     def write_marks(self) -> None:
         row = self.placed.last_row
@@ -301,20 +332,23 @@ class ScheduleContext:
             self.placed.mark_rows.append(row)
             self.placed.cells[(row, 1)] = text
 
-    def mark(self, text: str, location: str) -> Mark:
+    def row_comparison(self, text: str, location: str) -> tuple[Binary, str]:
         comparison = parse_comparison(text, location, self.names + self.assumptions.names)
+        compared = next(iter(referenced_paths(comparison.left)), None)
+        unknown = next((name for name in referenced_paths(comparison) if name not in self.lines and name not in self.assumptions.names), None)
+        if unknown is not None or compared not in self.lines:
+            raise invalid(f"{location}: {(unknown or compared)!r} is not a row of this schedule", location, "start with a row, such as Closing cash < 0")
+        return comparison, compared
+
+    def value_in(self, period: int):
+        return lambda name: self.values[(name, period)] if name in self.lines else self.assumptions.value(name)
+
+    def mark(self, text: str, location: str) -> Mark:
+        comparison, marked_name = self.row_comparison(text, location)
         names = distinct(referenced_paths(comparison))
-        marked_name = next(iter(referenced_paths(comparison.left)), None)
-        unknown = next((name for name in names if name not in self.lines and name not in self.assumptions.names), None)
-        if unknown is not None or marked_name not in self.lines:
-            raise invalid(f"{location}: {(unknown or marked_name)!r} is not a row of this schedule", location, "start with the row to mark, such as Closing cash < 0")
-
-        def value_of(period: int):
-            return lambda name: self.values[(name, period)] if name in self.lines else self.assumptions.value(name)
-
         cells = {name: self.cell(name, 0) if name in self.lines else self.assumptions.address(name) for name in names}
         condition = excel_text(comparison, lambda call: None, cells.get)
-        marked = [f"{marked_name} {self.periods[period]}" for period in range(len(self.periods)) if evaluate(comparison, Scope(value_of=value_of(period)))]
+        marked = [f"{marked_name} {self.periods[period]}" for period in range(len(self.periods)) if evaluate(comparison, Scope(value_of=self.value_in(period)))]
         return Mark(text, self.line_range(marked_name), f"=AND({','.join(f'ISNUMBER({cell})' for cell in cells.values())},{condition})", marked)
 
     def result_names(self) -> list[str]:

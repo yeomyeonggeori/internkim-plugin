@@ -244,6 +244,58 @@ class PeriodInputTest(CompiledOnce):
         self.assertEqual(result["details"]["views"][0]["rows"][3][1:5], [""] * 4)
 
 
+class FirstPeriodTest(CompiledOnce):
+    declaration = {
+        "kind": "workbook", "language": "en",
+        "assumptions": [{"name": "Outlay", "value": 500, "type": "amount", "unit": "USD"}, {"name": "Monthly profit", "value": 200, "type": "amount", "unit": "USD"}, {"name": "Target", "value": 450, "type": "amount", "unit": "USD"}],
+        "schedules": [{"sheet": "Plan", "title": "Payback", "firstPeriod": "2027-01", "periods": 5, "rows": [
+            {"name": "Profit", "formula": "Monthly profit"},
+            {"name": "Position", "formula": "previous(Position, 0 - Outlay) + Profit"},
+        ], "find": [{"find": "first", "when": "Position > 0"}, {"find": "first", "when": "Position >= Target"}, {"find": "first", "when": "Position > Profit * 3"}, {"find": "lowest", "row": "Position"}]}],
+    }
+
+    def found(self, declaration, name):
+        return self.create(declaration, name)["details"]["views"][0].get("found", [])
+
+    def with_assumption(self, name, value):
+        return {**self.declaration, "assumptions": [{**entry, "value": value} if entry["name"] == name else entry for entry in self.declaration["assumptions"]]}
+
+    def test_the_first_period_that_holds_is_named_with_its_value_and_one_that_never_comes_is_said(self):
+        self.assertEqual(self.shown("Payback")["found"], ["First Position > 0: 2027-03, $100", "First Position >= Target: 2027-05, $500", "First Position > Profit * 3: Not in these periods, ", "Lowest Position: 2027-01, -$300"])
+
+    def test_the_named_period_follows_the_assumptions(self):
+        edited = load_workbook(self.directory / "book.xlsx")
+        edited["Assumptions"]["B3"] = 700
+        edited.save(self.directory / "larger.xlsx")
+        write_json(self.directory / "note.json", [{"op": "set_cell", "sheet": "Assumptions", "cell": "E1", "value": "larger"}])
+        result = run_office(["apply", "larger.xlsx", "note.json"], self.directory)
+        self.assertNotEqual(result["status"], "error", result)
+        plan = load_workbook(self.directory / "larger.xlsx", data_only=True)["Plan"]
+        self.assertEqual([[plan.cell(row, column).value for column in (2, 3)] for row in (2, 3)], [["2027-04", 100], ["Not in these periods", None]])
+
+    def test_nothing_is_said_about_a_period_that_cannot_be_known(self):
+        self.assertEqual(self.found(self.with_assumption("Outlay", None), "unknown"), [])
+        self.assertEqual(self.found(self.with_assumption("Target", None), "no-target")[1:], ["First Position > Profit * 3: Not in these periods, ", "Lowest Position: 2027-01, -$300"])
+
+    def test_a_schedule_that_runs_down_the_sheet_names_it_too(self):
+        long = {**self.declaration, "schedules": [{**self.declaration["schedules"][0], "periods": 24}]}
+        self.assertEqual(self.found(long, "long")[2], "First Position > Profit * 3: 2027-06, $700")
+
+    def test_a_row_that_starts_in_the_second_period_is_searched_from_there(self):
+        rows = [*self.declaration["schedules"][0]["rows"], {"name": "Change", "formula": "Position - previous(Position)"}]
+        changing = {**self.declaration, "schedules": [{**self.declaration["schedules"][0], "rows": rows, "find": [{"find": "first", "when": "Change > 0"}]}]}
+        self.assertEqual(self.found(changing, "changing"), ["First Change > 0: 2027-02, $200"])
+
+    def test_a_finding_that_mixes_or_misses_its_fields_is_refused(self):
+        def refused(finding):
+            return self.create({**self.declaration, "schedules": [{**self.declaration["schedules"][0], "find": [finding]}]}, "refused")["issues"][0]["message"]
+
+        self.assertIn("first takes when", refused({"find": "first", "row": "Position"}))
+        self.assertIn("lowest takes row", refused({"find": "lowest", "when": "Position > 0"}))
+        self.assertIn("without min()", refused({"find": "first", "when": "min(Position, 0) < 0"}))
+        self.assertIn("not a row", refused({"find": "first", "when": "Target > 0"}))
+
+
 class SourceCellTest(CompiledOnce):
     declaration = {
         "kind": "workbook", "language": "en",
