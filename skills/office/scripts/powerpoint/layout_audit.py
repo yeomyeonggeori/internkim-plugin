@@ -15,7 +15,7 @@ from powerpoint.model.shape_kinds import shape_address, shape_kind, shape_refere
 from powerpoint.model.text_measure import TextFit, grown_box, grows_with_text, largest_text_size, measure_text, wraps
 from powerpoint.operations.text import apply_run_style, character_properties
 from core.units import EMU_PER_POINT
-from core.image_formats import OFFICE_PICTURE_CONTENT_TYPES
+from core.image_formats import OFFICE_PICTURE_CONTENT_TYPES, SVG_BLIP_NAMESPACE
 
 
 EDGE_TOLERANCE = EMU_PER_POINT
@@ -26,6 +26,7 @@ SHRINK_STEP = 0.05
 SHRINK_STEPS = 10
 MEDIA_KINDS = {"picture", "chart", "table", "diagram", "media", "object"}
 CROP_SCALE = 100000
+SVG_BLIP = f"{{{SVG_BLIP_NAMESPACE}}}svgBlip"
 NO_SINGLE_OPERATION = "no single operation fits this text at a legible size: shorten it, or split it across slides"
 
 
@@ -292,7 +293,7 @@ def overlap_issues(entries: list[Entry], area: SlideArea) -> list[Issue]:
     issues = []
     for index, first in enumerate(content):
         for second in content[index + 1:]:
-            if not first.has_text and not second.has_text or sits_in_hole(first, second) or sits_in_hole(second, first):
+            if not first.has_text and not second.has_text or sits_in_hole(first, second) or sits_in_hole(second, first) or names_part_of_drawing(second, first):
                 continue
             shared = first.visible_box.intersection(second.visible_box)
             if shared is None or shared.area < OVERLAP_RATIO * min(first.visible_box.area, second.visible_box.area):
@@ -306,6 +307,13 @@ def overlap_issues(entries: list[Entry], area: SlideArea) -> list[Issue]:
 def sits_in_hole(text: Entry, chart: Entry) -> bool:
     hole, box = chart.hole, text.visible_box
     return hole is not None and hole.x <= box.x and hole.y <= box.y and box.right <= hole.right and box.bottom <= hole.bottom
+
+
+def names_part_of_drawing(text: Entry, drawing: Entry) -> bool:
+    if not text.has_text or drawing.has_text or drawing.element.find(f".//{SVG_BLIP}") is None:
+        return False
+    box, area = text.visible_box, drawing.box
+    return area.x <= box.x + box.w / 2 <= area.right and area.y <= box.y + box.h / 2 <= area.bottom
 
 
 def separation_fix(first: Entry, second: Entry, area: SlideArea, content: list[Entry]) -> dict:

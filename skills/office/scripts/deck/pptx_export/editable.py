@@ -6,6 +6,7 @@ import json
 import pathlib
 import zipfile
 
+from core.image_formats import SVG_BLIP_NAMESPACE
 from deck.pptx_export.charts import ChartPart, chart_count, chart_frames_xml, chart_relationships_xml, chart_text_styles, slide_chart_parts, write_chart_parts
 from deck.pptx_export.drawing_fonts import slide_with_drawable_runs
 from deck.pptx_export.tables import cell_blocks, table_count, table_frames_xml
@@ -25,7 +26,6 @@ LAYOUT_FILE_NAME = "layout.json"
 HYPERLINK_RELATIONSHIP_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink"
 IMAGE_RELATIONSHIP_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"
 SVG_BLIP_EXTENSION_URI = "{96DAC541-7B7A-43D3-8B79-37D633B846F1}"
-SVG_BLIP_NAMESPACE = "http://schemas.microsoft.com/office/drawing/2016/SVG/main"
 FIRST_LINK_RELATIONSHIP_NUMBER = 4
 FIRST_SHAPE_ID = 3
 TITLE_ROLES = ("cover", "title")

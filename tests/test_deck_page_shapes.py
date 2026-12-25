@@ -66,7 +66,7 @@ class SignatureTest(unittest.TestCase):
 
     def test_a_signature_that_is_missing_or_more_than_shapes_is_refused(self):
         self.assertEqual([issue.kind.code for issue in read_signature(Path(tempfile.gettempdir(), "no-such-deck"))[1]], ["SIGNATURE_MISSING"])
-        for markup in ("<svg", '<svg viewBox="0 0 9 9"></svg>', "<svg><rect/></svg>", '<svg viewBox="0 0 9 9"><text>Hi</text></svg>', f'<svg viewBox="0 0 9 9">{"<rect/>" * 13}</svg>', '<svg viewBox="0 0 90 90"><circle class="solid accent" cx="45" cy="45" r="40"/></svg>'):
+        for markup in ("<svg", '<svg viewBox="0 0 9 9"></svg>', "<svg><rect/></svg>", '<svg viewBox="0 0 9 9"><text>Hi</text></svg>', f'<svg viewBox="0 0 9 9">{"<rect/>" * 13}</svg>', '<svg viewBox="0 0 90 90"><circle class="solid accent" cx="45" cy="45" r="40"/></svg>', '<svg viewBox="0 0 184 88"><rect class="solid accent" width="184" height="88"/><path d="M20 70C60 70 60 30 120 30"/></svg>'):
             self.assertEqual([issue.kind.code for issue in self.read(markup)[1]], ["SIGNATURE_INVALID"], markup)
 
 

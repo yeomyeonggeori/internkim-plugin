@@ -61,12 +61,14 @@ class OutlineContentTest(unittest.TestCase):
             {"label": "Farms", "value": "70", "unit": "farms"},
             {"label": "Grant", "value": "60000", "unit": "pounds"},
             {"label": "Budget", "value": "2억 4,000", "unit": "만 원"},
+            {"label": "Founded", "value": "1998", "unit": "년"},
+            {"label": "Stops", "value": "1150", "unit": "stops"},
             {"label": "Opens", "value": "05:30", "unit": ""},
             {"label": "Ticket", "value": "12", "unit": "pounds"},
             {"label": "Angle", "value": "90", "unit": "°"},
         ]})
         messages = [issue.message for issue in outline_issues(outline(page("Cover", "cover"), entry), set(), None) if issue.kind.code == "FIGURE_INVALID"]
-        self.assertEqual(len(messages), 5, messages)
+        self.assertEqual(len(messages), 6, messages)
         self.assertTrue(any('unit "pounds" is written as a sign, "£" for money or "lb" for weight' in message for message in messages), messages)
         self.assertTrue(any('"60000" has no thousands separator' in message for message in messages), messages)
         self.assertTrue(any('"17%" is not a number' in message and 'no "unit"' in message for message in messages), messages)

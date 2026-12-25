@@ -14,7 +14,9 @@ from powerpoint.definitions import SLIDE_COUNT_MISMATCH
 
 
 VALUE_PATTERN = re.compile(r"[+\-−±]?\d[\d,.]*(?:\s?[조억만천]\s?\d[\d,.]*)*(?:[:~–/-]\d[\d,.]*)*")
-UNGROUPED_PATTERN = re.compile(r"(?<![\d.])\d{5,}")
+UNGROUPED_PATTERN = re.compile(r"(?<![\d.,:])\d{4,}")
+YEAR_DIGITS = 4
+YEARS = range(1900, 2101)
 PAGE_TYPES = ("cover", "content", "data", "closing")
 BODY_TYPES = ("content", "data")
 MARKED_TYPES = ("cover", *BODY_TYPES)
@@ -147,11 +149,16 @@ def mark_issues(location: str, page: OutlinePage) -> list[Issue]:
     return []
 
 
+def is_ungrouped(figure: OutlineFigure) -> bool:
+    whole = UNGROUPED_PATTERN.search(figure.value)
+    return whole is not None and (len(whole.group()) > YEAR_DIGITS or bool(figure.unit) and int(whole.group()) not in YEARS)
+
+
 def figure_issues(location: str, page: OutlinePage) -> list[Issue]:
     issues = []
     for figure in page.figures:
         sign = SIGNS_OF_UNITS.get((figure.unit or "").partition(" ")[0].casefold())
-        problems = [problem for problem, is_missing in ((f'unit "{figure.unit}" is written as a sign, {sign}', sign is not None), ("no label", not figure.label), (f'value "{figure.value}" is not a number', not VALUE_PATTERN.fullmatch(figure.value)), ('no "unit"', figure.unit is None), (f'value "{figure.value}" has no thousands separator, so the page would show it without one', UNGROUPED_PATTERN.search(figure.value) is not None)) if is_missing]
+        problems = [problem for problem, is_missing in ((f'unit "{figure.unit}" is written as a sign, {sign}', sign is not None), ("no label", not figure.label), (f'value "{figure.value}" is not a number', not VALUE_PATTERN.fullmatch(figure.value)), ('no "unit"', figure.unit is None), (f'value "{figure.value}" has no thousands separator, so the page would show it without one', is_ungrouped(figure))) if is_missing]
         if problems:
             issues.append(FIGURE_INVALID.issue(f"{location} figure {figure.label or figure.value or '?'}: {', '.join(problems)}", location))
     keys = [(figure.series, figure.label) for figure in page.figures]

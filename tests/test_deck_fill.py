@@ -16,7 +16,7 @@ FILL_STYLE = """
 .down { display: flex; flex-direction: column; }
 .split { flex: 1; display: flex; gap: 64px; }
 .split > div { flex: 1; }
-.number-card { display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 28px; background: var(--surface); border-radius: var(--corner); }
+.number-card { display: flex; flex-direction: column; padding: 28px; background: var(--surface); border-radius: var(--corner); }
 .number-card b { font-size: var(--size-figure); line-height: 1; color: var(--accent); }
 .timeline { flex: 1; display: flex; gap: 32px; }
 .step { flex: 1; display: flex; flex-direction: column; padding: 40px; background: var(--surface); border-radius: var(--corner); }
@@ -34,7 +34,7 @@ LEAD = "<p>Disease was found two weeks earlier on all 64 farms.</p>"
 
 SHORT_BESIDE_DIVIDER = f'{HEADING}<div class="columns"><div><h3>Sensors</h3><p>Every greenhouse reports each minute.</p></div><div><h3>Forecast</h3><p>Harvest dates are predicted a month ahead.</p></div></div>'
 SHORT_BESIDE_HAIRLINE = f'{HEADING}<div class="hairline-row"><div>{LEAD}</div><div class="hairline"></div><div><p>Losses fell by a third in the first season.</p></div></div>'
-ONE_NUMBER_IN_A_TALL_CARD = f'<div class="split"><div>{HEADING}{LEAD}</div><div class="number-card"><b>63%</b><p>of farms found disease late</p></div></div>'
+ONE_NUMBER_IN_A_TALL_CARD = f'{HEADING}<div class="split"><div>{LEAD}</div><div class="number-card"><b>63%</b><p>of farms found disease late</p></div></div>'
 STEPS_HELD_UP_BY_BARS = f'{HEADING}<div class="timeline"><div class="step"><p>Months 1 to 3</p><h3>Collect data</h3><i></i></div><div class="step"><p>Months 4 to 8</p><h3>Train the model</h3><i></i></div><div class="step"><p>Months 9 to 12</p><h3>Field trial</h3><i></i></div></div>'
 
 CARDS_FILLED_BY_WHAT_THEY_HOLD = f'{HEADING}<div class="fitted"><div><p>Farms in the pilot</p><b>64</b><p>Up from 12 in the first year, across three provinces.</p></div><div><p>Yield gain</p><b>17%</b><p>Average across the 64 farms over two seasons.</p></div></div>'

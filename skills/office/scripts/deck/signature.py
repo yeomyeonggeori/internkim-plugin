@@ -29,6 +29,7 @@ GROUND_SHARE = 0.4
 LINE_MARGIN = 3
 ROOM_RATIO = 1.5
 ROOM_SHARE = 0.55
+MIDDLE_SHARE = 0.6
 
 SIGNATURE_MISSING = IssueKind("SIGNATURE_MISSING", ERROR, "signature.svg, the one shape every page of this deck carries, is missing", 'draw the outline of one thing the look\'s subject names, a few shapes in one <svg viewBox="0 0 184 88">, its largest shape with class="solid accent" and its middle left clear for the page\'s mark')
 SIGNATURE_INVALID = IssueKind("SIGNATURE_INVALID", ERROR, "signature.svg is not a small drawing of plain shapes", f"write one <svg viewBox> of at most {MAXIMUM_SHAPES} shapes ({', '.join(SHAPE_ATTRIBUTES)}), each a line of the look unless its class says solid, accent, support, muted, tint or paper; no text, no colors, no transform")
@@ -93,7 +94,19 @@ def signature_problems(root: ElementTree.Element, shapes: list[Shape]) -> list[s
 def room_problems(shapes: list[Shape]) -> list[str]:
     frame, room = drawing_frame(shapes), mark_room(marked_ground(shapes), shapes)
     is_narrow = room.width < ROOM_RATIO * room.height or room.width < ROOM_SHARE * frame.width
+    crossing = [shape for shape in shapes if (bounds := shape.bounds) and crosses(bounds, middle(room))]
+    if crossing:
+        return [f"{crossing[0].markup()} runs through the middle of the solid shape, where the mark is written; keep it to the edges"]
     return [f"the solid shape leaves {room.width:g} by {room.height:g} of {frame.width:g} by {frame.height:g} for the mark, too narrow for {MARK_MAXIMUM} characters; make it at least {ROOM_RATIO:g} times as wide as it is tall and most of the drawing"] if is_narrow else []
+
+
+def middle(room: Bounds) -> Bounds:
+    across, down = room.width * (1 - MIDDLE_SHARE) / 2, room.height * (1 - MIDDLE_SHARE) / 2
+    return Bounds(room.left + across, room.top + down, room.right - across, room.bottom - down)
+
+
+def crosses(shape: Bounds, place: Bounds) -> bool:
+    return shape.left < place.right and shape.right > place.left and shape.top < place.bottom and shape.bottom > place.top and not shape.contains(place)
 
 
 def drawing_frame(shapes: list[Shape]) -> Bounds:

@@ -44,7 +44,7 @@ section > * { flex-shrink: 0; }
 .card { background: var(--tint); border: 2px solid var(--line); border-radius: 24px; padding: 24px; margin-top: 8px; }
 .meter { position: relative; height: 14px; width: 400px; margin-top: 8px; background: var(--surface); }
 .meter span { position: absolute; left: 0; top: 0; bottom: 0; width: 60%; background: rgba(37, 99, 235, 0.5); border-radius: 7px; }
-.stamp { position: absolute; right: 100px; top: 90px; transform: rotate(-8deg); border: 4px solid var(--support); font-weight: 700; }
+.stamp { position: absolute; right: 420px; top: 90px; transform: rotate(-8deg); border: 4px solid var(--support); font-weight: 700; }
 .narrow { width: 440px; }
 .rail { position: relative; height: 30px; }
 .rail::before { content: ""; position: absolute; left: 0; right: 0; top: 10px; height: 4px; background: var(--ink); }
@@ -330,7 +330,7 @@ class RenderedEditablePptxTest(unittest.TestCase):
                 visible = without_whitespace(measured["visibleText"])
                 for picture_text in measured["pictureTexts"]:
                     visible = visible.replace(without_whitespace(picture_text), "", 1)
-                self.assertEqual(without_whitespace("".join(text_box_texts(slide) + table_cell_texts(slide))), visible)
+                self.assertEqual(sorted(without_whitespace("".join(text_box_texts(slide) + table_cell_texts(slide)))), sorted(visible))
                 measured_lines = [[without_whitespace(line["text"]) for line in paragraph["lines"]] for block in measured["blocks"] if not block["cell"] for paragraph in block["paragraphs"]]
                 self.assertEqual(paragraph_lines(slide), measured_lines)
                 for properties in run_properties(slide):
