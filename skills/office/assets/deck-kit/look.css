@@ -34,6 +34,7 @@ div.inverse, div.fill, li.inverse, li.fill, ol.inverse, ol.fill, ul.inverse, ul.
 .panel { padding: var(--panel-padding); border-top: var(--panel-rule); border-radius: var(--panel-corner); background: var(--panel-ground); color: var(--panel-ink); }
 .tint { --muted: var(--accent-text); padding: var(--s4); border-radius: var(--corner); background: var(--tint); }
 .rule { padding-top: var(--s3); border-top: 2px solid var(--ink); }
+.rule, .hair { justify-content: flex-start !important; }
 .panel.rule, .tint.rule, .inverse.rule, .fill.rule { padding-top: var(--s4); border-top: 0; }
 .hair { padding-top: var(--s2); border-top: 1px solid var(--line); }
 .rows { display: flex; flex-direction: column; list-style: none; }

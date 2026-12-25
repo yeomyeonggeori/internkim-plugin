@@ -107,6 +107,9 @@ class AsksTest(unittest.TestCase):
         for crowded in (line + asks, asks + line + "<p>Too high rocks the hips.</p><p>Raise the saddle</p>"):
             self.assertEqual([issue.kind.code for issue in content_issues(page(crowded, entry=self.ASKING))], ["ASKS_NOT_PLACED"], crowded)
         self.assertIn("ASKS_NOT_PLACED", codes(BODY + DRAWN + asks))
+        echoing = replace(self.ASKING, brief=(*ENTRY.brief, "Buy the second stand", "A second stand serves forty more riders on a Sunday"))
+        for echo, found in (("Buy the second stand", ["FIGURE_STATED_TWICE"]), ("A second stand serves forty more riders on a Sunday", [])):
+            self.assertEqual([issue.kind.code for issue in content_issues(page(f"{asks}<p>{echo}</p>", entry=echoing))], found, echo)
         self.assertIn("<ol data-asks><li>Buy a second stand</li><li>Open on Sundays</li></ol>", filled_section(f"<section>{asks}</section>", self.ASKING))
 
 

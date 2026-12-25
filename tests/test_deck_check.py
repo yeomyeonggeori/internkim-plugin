@@ -142,6 +142,12 @@ class StagedDeckCheckTest(unittest.TestCase):
         found = {location for code, location in codes_of(self.check([COVER, *pages])) if code == "CHART_ADDS_NOTHING"}
         self.assertEqual(found, {"page 2", "page 3"})
 
+    def test_a_chart_whose_every_value_the_text_states_is_refused(self):
+        said, partly = (CHART + f"<p>1분기 96억, 2분기 104억{rest}</p>" for rest in (", 3분기 128억", "에서 이어진 흐름"))
+        codes = codes_of(self.check([COVER, said, partly]))
+        self.assertIn(("CHART_REPEATED", "page 2"), codes)
+        self.assertNotIn(("CHART_REPEATED", "page 3"), codes)
+
     def test_a_look_that_does_not_pass_stops_the_check_before_any_page(self):
         result = self.check(CLEAN, look={"ink": "#F0F0F0"})
         self.assertEqual({issue.kind.code for issue in result.issues}, {"LOOK_UNREADABLE", "STAGE_NOT_READY"})

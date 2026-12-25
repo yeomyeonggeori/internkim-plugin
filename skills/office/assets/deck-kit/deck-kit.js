@@ -1276,7 +1276,7 @@
   const hungSide = 0.02;
   const commaDepth = "0.12em";
   const hungFigures = ".figure, .figure-medium, .kit-step";
-  const largeText = `${hungFigures}, [data-title], h1, h2, h3, h4, .display, .title, .heading, [data-asks] > li, .kit-donut-center > b`;
+  const largeText = `${hungFigures}, [data-title], h1, h2, h3, h4, .display, .title, .heading, [data-asks] > li, .kit-donut-center > b, .kit-data-label`;
 
   function digitSides(host) {
     const { fontFamily, fontWeight } = getComputedStyle(host);
@@ -1841,9 +1841,9 @@
     drawFeet();
     alignNumbers();
     trimAfterFigures();
+    document.querySelectorAll("section figure[data-chart]").forEach(renderChart);
     spaceDigits();
     separateUnits();
-    document.querySelectorAll("section figure[data-chart]").forEach(renderChart);
   }
 
   function resetFits(slide) {

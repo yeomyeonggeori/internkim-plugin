@@ -41,7 +41,7 @@ TEXT_NOT_IN_OUTLINE = IssueKind("TEXT_NOT_IN_OUTLINE", ERROR, "the page shows wo
 PART_WITHOUT_CONTENT = IssueKind("PART_WITHOUT_CONTENT", ERROR, "a part of the page holds no text, figure, chart, table, photo or drawing of the outline", "delete it; space comes from gap and margin, a line or a ground from a class on a part that holds something")
 GROUND_AROUND_A_LABEL = IssueKind("GROUND_AROUND_A_LABEL", ERROR, "a ground stands behind a single word or line, which makes a badge of it", "take the class off, or set the ground behind the whole group the line belongs to")
 FIGURE_NOT_LEAD = IssueKind("FIGURE_NOT_LEAD", ERROR, "the number set largest is not the one the page's title is about", 'bind class="figure" to the figure the title states, or mark that figure "lead": true in the outline; every other number is figure-medium')
-FIGURE_STATED_TWICE = IssueKind("FIGURE_STATED_TWICE", ERROR, "a number is said twice where it stands: typed beside its bound figure, again in the line that only names it, in a line that only lists the figures of the page, or again beside the ask that states it", "keep the <span data-figure> and cut the line to the words that name it, or delete the line or the figure")
+FIGURE_STATED_TWICE = IssueKind("FIGURE_STATED_TWICE", ERROR, "a number is said twice where it stands: typed beside its bound figure, again in the line that only names it, in a line that only lists the figures of the page, or again under the ask that states it", "keep the <span data-figure> and cut the line to the words that name it, or delete the line or the figure")
 ASKS_NOT_PLACED = IssueKind("ASKS_NOT_PLACED", ERROR, "what the entry asks for does not lead its page", "place one empty <ol data-asks></ol> right after the title of the page whose entry has asks, with a line or a row of figures under it; what else the page held goes to the notes or an earlier page. No other page has one")
 SIDES_UNEVEN = IssueKind("SIDES_UNEVEN", ERROR, "the sides of a comparison do not answer the same points, so there is nothing to compare", 'give both sides the same parts in the same number: a heading and as many lines, each line the counterpart of the one across; what has no counterpart stands under the sides or in the notes, and a text beside a chart is a row of your own, not class="sides"')
 REPEATED_ACROSS_PAGES = IssueKind("REPEATED_ACROSS_PAGES", ERROR, "the same line or drawing stands on more than one page, so it says nothing about either", "delete it; the build writes the deck's title and the page number at the foot of every page")
@@ -69,6 +69,19 @@ def ask_issues(page: Page) -> list[Issue]:
     return [ASKS_NOT_PLACED.issue(f"{page.location} {problem}", page.location) for problem, is_found in problems.items() if is_found][:1]
 
 
+def spoken(element: Element, entry: OutlinePage) -> str:
+    figure = figure_of(element, entry)
+    if figure:
+        return figure.value
+    return "".join(child if isinstance(child, str) else spoken(child, entry) for child in element.children)
+
+
+def lines_said_by_the_asks(page: Page) -> list[str]:
+    asks = list(page.entry.asks or ())
+    lines = [" ".join(spoken(holder, page.entry).split()) for holder in text_holders(page.element)] if asks else []
+    return [line for line in lines if said_share(line, asks) >= RESTATED_SHARE]
+
+
 def parts_after_title(section: Element) -> list[Element]:
     children = section.child_elements()
     title = next((index for index, child in enumerate(children) if "data-title" in child.attributes), -1)
@@ -80,6 +93,7 @@ def doubled_figure_issues(page: Page) -> list[Issue]:
     doubled = [visible_text(holder).strip() for holder in text_holders(page.element) if states_a_figure_twice(holder, page.entry) and not any(plain(visible_text(holder)) in whole for whole in held)]
     standing = standing_figures(page)
     shown = list(dict.fromkeys(figure for _, _, figure in standing))
+    doubled += lines_said_by_the_asks(page)
     doubled += [line for holder in text_holders(page.element) if only_restates(line := visible_text(holder).strip(), shown)]
     for group, part, figure in standing:
         beside = [visible_text(line).strip() for line in text_holders(group) if line is not part and names_figure_again(visible_text(line), figure)]
