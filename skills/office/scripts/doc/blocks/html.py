@@ -6,12 +6,13 @@ import mimetypes
 from pathlib import Path
 
 from charts.svg import chart_svg
+from core.figure_phrase import FigurePhrase
 from core.skill_paths import ASSETS_PATH
 from core.units import millimetres_to_pixels
 from doc.blocks.charts import Chart
 from doc.blocks.composition import Caption, FieldStrip, FigureRow, Kind, Lead, Section, Title
 from doc.blocks.design import BULLETS, POINTS_PER_MILLIMETRE, SECTION_VOICES, Design
-from doc.blocks.grids import field_grid, figure_grid, number_width, table_grid
+from doc.blocks.grids import field_grid, figure_grid, number_width, table_grid, unit_gap
 from doc.blocks.latex_math import LatexNotReadable, latex_html
 from doc.blocks.markdown import CodeBlock, Equation, Image, ListItem, PageBreak, Paragraph, Quote, Table, ThematicBreak, inline_segments, link_parts, math_latex
 from doc.blocks.spacing import space_above
@@ -45,13 +46,13 @@ def document_css(design: Design) -> str:
     return "\n".join([design.rhythm.css(stationery_css()), design.stylesheet(), CSS_PATH.read_text(encoding="utf-8")])
 
 
-def document_html(blocks: list, design: Design, sections_on_new_page: frozenset[int] = frozenset()) -> str:
+def document_html(blocks: list, design: Design, blocks_on_new_page: frozenset[int] = frozenset()) -> str:
     numbers = number_width(design, [block for block in blocks if isinstance(block, Section)])
     parts, previous, index = [], None, 0
     while index < len(blocks):
         end = group_end(blocks, index)
         space = space_above(previous, blocks[index], design.spaces)
-        starts_page = index in sections_on_new_page or isinstance(previous, PageBreak)
+        starts_page = index in blocks_on_new_page or isinstance(previous, PageBreak)
         parts.append(group_html(blocks[index:end], design, space, starts_page))
         previous, index = blocks[end - 1], end
     return f'<article class="document body" lang="{design.language}" style="--number-width:{numbers:.2f}pt">\n' + "\n".join(part for part in parts if part) + "\n</article>"
@@ -159,10 +160,18 @@ def fields_html(strip: FieldStrip, design: Design) -> str:
 def figures_html(row: FigureRow, design: Design) -> str:
     grid = figure_grid(design, row)
     cells = "".join(
-        f'<div{style({"width": f"{width:.2f}pt"})}><p class="figure"{style({"font-size": f"{grid.size:g}pt", "color": f"var(--{design.figure_color})" if index == 0 else ""})}>{html.escape(figure.value)}<span class="figure-unit" style="color: var(--ink)">{html.escape(figure.unit)}</span></p><p class="figure-caption">{inline_html(figure.caption)}</p></div>'
+        f'<div{style({"width": f"{width:.2f}pt"})}><p class="figure"{style({"font-size": f"{grid.size:g}pt", "color": f"var(--{design.figure_color})" if index == 0 else "", **({"display": "block", "white-space": "normal"} if grid.is_wrapped else {})})}>{phrase_html(figure.phrase)}</p><p class="figure-caption">{inline_html(figure.caption)}</p></div>'
         for index, (figure, width) in enumerate(zip(row.figures, grid.widths))
     )
     return f'<div class="figures{" attached" if row.is_under_fields else ""}">{cells}</div>'
+
+
+def phrase_html(phrase: FigurePhrase) -> str:
+    return f"{words_html(phrase.lead_in)}{html.escape(phrase.number)}{words_html(phrase.unit, has_gap=unit_gap(phrase) > 0)}"
+
+
+def words_html(words: str, has_gap: bool = False) -> str:
+    return f'<span class="figure-unit"{style({"color": "var(--ink)", "margin-left": "var(--width-unit)" if has_gap else ""})}>{html.escape(words)}</span>' if words else ""
 
 
 def table_html(table: Table, design: Design, above: str = "") -> str:

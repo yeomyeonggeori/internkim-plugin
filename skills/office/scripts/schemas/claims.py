@@ -3,8 +3,11 @@ from __future__ import annotations
 import re
 
 from schemas.schema_document import DocumentSchema, SchemaField
+from schemas.typed_values import FIGURE_TYPE, NUMBER_TYPES, format_number_value, numeric_value
 
-CLAIMED_TYPES = ("text", "person", "organization", "date", "amount", "quantity", "percent", "cell")
+WHOLE_TYPES = (*NUMBER_TYPES, FIGURE_TYPE)
+CLAIMED_TYPES = ("text", "person", "organization", "date", "cell", *WHOLE_TYPES)
+LABEL_SEPARATOR = ": "
 LONGEST_NAME = 60
 PLACE_SEPARATOR = " > "
 WHOLE_TEXT_FIELDS = ("type", "text")
@@ -12,29 +15,33 @@ SENTENCE_END = re.compile(r"(?<!^\d\.)(?<!^\d\d\.)(?<=[.!?。])\s+", re.MULTILIN
 
 
 def written_claims(schema: DocumentSchema, given: dict) -> list[dict]:
-    return list(record_claims(schema.fields, given, "", ()))
+    return list(record_claims(schema.fields, given, "", (), given.get("language") or schema.language))
 
 
-def record_claims(fields: tuple, record: dict, location: str, names: tuple):
+def record_claims(fields: tuple, record: dict, location: str, names: tuple, language: str):
     for field in fields:
         value = record.get(field.name)
         if value is None or field.choices:
             continue
         path = f"{location}.{field.name}" if location else field.name
-        yield from (claim | ({"named": True} if human_label(field) and claim["path"] == path else {}) for claim in field_claims(field, value, record, path, names + human_label(field)))
+        yield from (claim | ({"named": True} if human_label(field) and claim["path"] == path else {}) for claim in field_claims(field, value, record, path, names + human_label(field), language))
 
 
-def field_claims(field: SchemaField, value: object, record: dict, path: str, names: tuple):
-    if field.is_record_list:
+def field_claims(field: SchemaField, value: object, record: dict, path: str, names: tuple, language: str):
+    if field.is_labelled_figure:
+        for index, child in enumerate(listed(value)):
+            if isinstance(child, dict) and child.get("figure") is not None:
+                yield from text_claims(FIGURE_TYPE, labelled_figure(child, child["figure"]), f"{path}[{index}].figure", names + heading_of(child))
+    elif field.is_record_list:
         for index, child in enumerate(listed(value)):
             if isinstance(child, dict):
-                yield from (placed_in_record(claim, child) for claim in record_claims(field.fields, child, f"{path}[{index}]", names + heading_of(child)))
+                yield from (placed_in_record(claim, child) for claim in record_claims(field.fields, child, f"{path}[{index}]", names + heading_of(child), language))
     elif field.type == "list" and field.item == "row":
         columns = [column for column in listed(record.get("columns")) if isinstance(column, dict)]
         for row_index, row in enumerate(listed(value)):
             for cell_index, cell in enumerate(listed(row)):
                 column = columns[cell_index] if cell_index < len(columns) else {}
-                yield from text_claims(column.get("type", "text"), cell, f"{path}[{row_index}][{cell_index}]", names + cell_place(listed(row), cell_index, column))
+                yield from text_claims(column.get("type", "text"), with_its_unit(column, cell, language), f"{path}[{row_index}][{cell_index}]", names + cell_place(listed(row), cell_index, column))
     elif field.type == "list":
         for index, item in enumerate(listed(value)):
             yield from text_claims(field.item, item, f"{path}[{index}]", names)
@@ -47,10 +54,29 @@ def field_claims(field: SchemaField, value: object, record: dict, path: str, nam
 def text_claims(kind: str, value: object, path: str, names: tuple):
     if kind not in CLAIMED_TYPES or value is None or isinstance(value, bool) or not str(value).strip():
         return
-    pieces = sentences(value) if isinstance(value, str) else [shown_value(kind, value)]
+    pieces, whole = claimed_pieces(kind, value), {"whole": True} if kind in WHOLE_TYPES else {}
     place = PLACE_SEPARATOR.join(names) or path.rsplit(".", 1)[-1]
     for index, piece in enumerate(pieces):
-        yield {"path": f"{path}#{index}" if len(pieces) > 1 else path, "at": place, "text": piece}
+        yield {"path": f"{path}#{index}" if len(pieces) > 1 else path, "at": place, "text": piece} | whole
+
+
+def claimed_pieces(kind: str, value: object) -> list[str]:
+    if not isinstance(value, str):
+        return [shown_value(kind, value)]
+    return [value.strip()] if kind in WHOLE_TYPES else sentences(value)
+
+
+def with_its_unit(column: dict, cell: object, language: str) -> object:
+    kind, number = column.get("type"), numeric_value(cell, "cell")
+    return cell if kind not in NUMBER_TYPES or number is None else format_number_value(kind, number, column.get("unit") or "", language, "cell")
+
+
+def labelled_figure(record: dict, figure: str) -> str:
+    return f"{figure_label(record)}{figure}"
+
+
+def figure_label(record: dict) -> str:
+    return f"{record['label']}{LABEL_SEPARATOR}" if record.get("label") else ""
 
 
 def shown_value(kind: str, value: object) -> str:

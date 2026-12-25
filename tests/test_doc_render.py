@@ -9,10 +9,13 @@ import sys
 import tempfile
 import unittest
 
+from docx import Document
 from PIL import Image
 
 from doc_fixture import OFFICE_ENTRY, SCRIPTS_PATH, run_office, run_office_python
 from render_fixture import assert_pages_drawn, can_render, pdf_page_count
+from doc.model.lists import start_list
+from doc.preview.numbering import Numbering
 
 
 REPORT = """
@@ -318,6 +321,23 @@ for name, is_kept in (("묶은표.docx", True), ("풀린표.docx", False)):
 """
 
 
+INTRODUCED_TABLE = """
+from docx import Document
+from doc.model.tables import keep_rows_together
+
+document = Document()
+for index in range(20):
+    document.add_paragraph(f"본문 문단 {index}")
+document.add_heading("일정", 2)
+document.add_paragraph("시각은 모두 현지 시각이다.").paragraph_format.keep_with_next = True
+table = document.add_table(rows=9, cols=2)
+for number, row in enumerate(table.rows):
+    row.cells[0].text, row.cells[1].text = f"14:0{number}", f"순서 {number}"
+keep_rows_together(table)
+document.save("소개된표.docx")
+"""
+
+
 class PaginationTest(unittest.TestCase):
     def setUp(self):
         self.temporary_directory = tempfile.TemporaryDirectory()
@@ -340,6 +360,11 @@ class PaginationTest(unittest.TestCase):
         self.assertIn("다음 단계", pages[1])
         self.assertNotIn("다음 단계", pages[0])
 
+    def test_a_heading_and_the_line_under_it_move_with_the_table_they_introduce(self):
+        run_office_python(INTRODUCED_TABLE, self.directory)
+        pages = self.page_texts("소개된표.docx")
+        self.assertEqual([(text in pages[0], text in pages[1]) for text in ("일정", "시각은 모두 현지 시각이다.", "순서 0")], [(False, True)] * 3)
+
     def test_a_kept_heading_stays_with_a_last_line_whose_space_after_runs_past_the_page(self):
         run_office_python(KEPT_HEADING, self.directory)
         pages = self.page_texts("빠듯한.docx")
@@ -358,6 +383,15 @@ class PaginationTest(unittest.TestCase):
         completed = subprocess.run([sys.executable, str(OFFICE_ENTRY), "python", "-c", reader], capture_output=True, text=True, check=True, cwd=self.directory, env={**os.environ, "PYTHONPATH": str(SCRIPTS_PATH)})
         first_item, second_item = json.loads(completed.stdout)
         self.assertEqual((first_item[1], second_item[0]), (0, 0))
+
+
+class ListNumberTest(unittest.TestCase):
+    def test_a_second_numbered_list_shows_its_own_first_number(self):
+        document = Document()
+        numbering = document.part.numbering_part.element
+        first, second = start_list(document, True), start_list(document, True)
+        shown = Numbering(numbering)
+        self.assertEqual([shown.label(str(number), 0).text for number in (first, first, second, second)], ["1.", "2.", "1.", "2."])
 
 
 def washed_pixel(base64_png):

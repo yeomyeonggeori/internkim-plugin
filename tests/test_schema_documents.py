@@ -372,7 +372,7 @@ class ReportMergeTest(unittest.TestCase):
 
     def test_an_emptied_unit_leaves_no_shell_and_an_emptied_section_keeps_one_line_to_fill(self):
         values = {"language": "ko", "title": "안내", "sections": [
-            {"heading": "기대 효과", "blocks": [{"type": "items", "items": [{"text": None, "percent": None}, {"text": None}]}]},
+            {"heading": "기대 효과", "blocks": [{"type": "items", "items": [{"text": None, "status": None}, {"text": None}]}]},
             {"heading": "개요", "blocks": [{"type": "paragraph", "text": "시범 운영을 합니다."}, {"type": "paragraph", "text": None}, {"type": "items", "items": [{"text": "개발팀"}, {"text": None}]}]},
             {"heading": "기타", "blocks": [{"type": "paragraph", "text": None}]},
         ]}

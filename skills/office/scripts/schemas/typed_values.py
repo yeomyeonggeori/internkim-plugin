@@ -5,11 +5,12 @@ from decimal import Decimal, InvalidOperation
 import re
 
 from core.currencies import CURRENCY_SYMBOLS
+from core.figure_phrase import holds_a_number
 from core.office_result import INVALID_VALUE, WRONG_TYPE, OfficeFailure
 
 
-VALUE_TYPES = ("text", "person", "organization", "date", "amount", "quantity", "percent")
 NUMBER_TYPES = ("amount", "quantity", "percent")
+FIGURE_TYPE = "figure"
 BLANK = "__________"
 FORMATTED_NUMBER = re.compile(r"-?\d{1,3}(?:,\d{3})+(?:\.\d+)?|-?\d+(?:\.\d+)?")
 KOREAN_UNIT = re.compile(r"[가-힣]")
@@ -105,11 +106,19 @@ def format_date(value: object, language: str, location: str) -> str:
     return format_moment(parse_moment(value, location), language)
 
 
+def stated_figure(value: object, location: str) -> str:
+    if not isinstance(value, str) or not holds_a_number(value):
+        raise OfficeFailure(WRONG_TYPE.issue(f"{location}: expected a figure as its source writes it, got {value!r}", location, 'write it as text with its unit and any word such as about, for example "about €4,500"'))
+    return value.strip()
+
+
 def format_value(value_type: str, value: object, unit: str, language: str, location: str) -> str:
     if value_type in NUMBER_TYPES:
         return format_number_value(value_type, value, unit or "", language, location)
     if value_type == "date":
         return format_date(value, language, location)
+    if value_type == FIGURE_TYPE:
+        return stated_figure(value, location)
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return grouped(Decimal(str(value)))
     if not isinstance(value, str):

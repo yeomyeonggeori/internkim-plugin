@@ -466,11 +466,12 @@ CHECK_ISSUE_KINDS = (
 MERGE_ISSUE_KINDS = (UNRESOLVED_PLACEHOLDER, UNUSED_VALUE, LIST_NEEDS_A_ROW, TEMPLATE_SYNTAX_ERROR)
 
 CHART_BLOCK_INVALID = IssueKind("CHART_BLOCK_INVALID", ERROR, "a ```chart block in the Markdown does not parse or its numbers do not line up, so nothing was written", "fix the line the message names: type:, labels: and values: (or series: name: 1, 2; other: 3, 4) with plain numbers")
+FIGURES_BLOCK_INVALID = IssueKind("FIGURES_BLOCK_INVALID", ERROR, "a ```figures block does not hold one to four lines of label | figure, so nothing was written", "change only the lines named: shorten that figure without altering its number, date or unit, or leave the line out and state it in the text")
 IMAGE_UNAVAILABLE = IssueKind("IMAGE_UNAVAILABLE", WARNING, "a Markdown image is not a readable local file, so its alt text was written instead", "fix the image path relative to the Markdown file, or save a remote image locally first")
 GLYPH_NOT_COVERED = IssueKind("GLYPH_NOT_COVERED", WARNING, "some characters have no glyph in any font the PDF carries, so they print as empty boxes", "replace those characters, such as an emoji or a rare Hanja, with words")
 
 MATH_NOT_CONVERTED = IssueKind("MATH_NOT_CONVERTED", WARNING, "a $...$ or $$...$$ formula is not LaTeX the converter reads, so its source text was written as it is", "fix the LaTeX with standard commands such as \\frac, \\sqrt, \\sum, ^ and _, or write the formula in words")
-EXPORT_ISSUE_KINDS = (CHART_BLOCK_INVALID, IMAGE_UNAVAILABLE, MATH_NOT_CONVERTED, RENDERER_UNAVAILABLE, RENDER_FAILED, GLYPH_NOT_COVERED)
+EXPORT_ISSUE_KINDS = (CHART_BLOCK_INVALID, FIGURES_BLOCK_INVALID, IMAGE_UNAVAILABLE, MATH_NOT_CONVERTED, RENDERER_UNAVAILABLE, RENDER_FAILED, GLYPH_NOT_COVERED)
 
 CHART_FENCE_KEYS = {
     "type": f"one of {', '.join(DOCUMENT_CHART_KINDS)}; the deck's stacked and donut work too",
@@ -486,11 +487,7 @@ CHART_KEYS = tuple(CHART_FENCE_KEYS)
 
 def markdown_lines() -> list[str]:
     return [
-        "  what stands before the first ## becomes the title block; write a part only when the source gives it:",
-        "    a line above the # title: what kind of document it is",
-        "    one short paragraph under the title: the outcome, set large",
-        "    **Label:** value lines: the strip of dates, people and places",
-        "    a table of one row holding 2 to 4 numbers: the key figures, set large",
+        "  references/doc.md shows the title block: its kind, title, outcome, labelled facts and figures",
         "  three or more ## sections are numbered for you",
         "  *a line* directly above or below a table, chart or picture is its caption",
         "  a column's unit goes once in its header, as Cost ($); a last row in **bold** is the total",

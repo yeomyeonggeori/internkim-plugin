@@ -10,7 +10,9 @@ import pypdfium2
 from doc_fixture import run_office, write_json
 from render_fixture import can_render
 from doc.blocks.composition import Caption, FieldStrip, FigureRow, Kind, Lead, Section, Title, composed
+from doc.blocks.fences import fence_issues
 from doc.blocks.markdown import Paragraph, Table, ThematicBreak, parse_markdown
+from doc.blocks.pagination import page_foot_start
 from core.css_color import contrast_ratio
 from core.office_routing import LOOK_SUFFIX
 from doc.model.charts import specification
@@ -31,9 +33,11 @@ REPORT = """지붕 점검 보고
 **점검일:** 2026년 5월 4일
 **점검자:** 이샘플
 
-| 점검한 구역 | 새는 곳 | 고칠 값 |
-|---|---|---|
-| 12곳 | 2곳 | 3,400,000원 |
+```figures
+점검한 구역 | 12곳
+새는 곳 | 2곳
+고칠 값 | 약 3,400,000원
+```
 
 ---
 
@@ -51,6 +55,8 @@ REPORT = """지붕 점검 보고
 | 모두 | 39 | 3,400,000 |
 
 ## 고칠 일
+
+두 가지를 차례로 한다.
 
 1. 홈통 이음매를 **다시 납땜**한다.
 2. 낙엽 거름망을 단다.
@@ -78,18 +84,19 @@ class CompositionTest(unittest.TestCase):
         self.assertEqual((kind, title), (Kind("지붕 점검 보고"), Title("견본관 지붕 점검 결과")))
         self.assertIsInstance(lead, Lead)
         self.assertEqual([pair.label for pair in fields.pairs], ["점검일", "점검자"])
-        self.assertEqual([(figure.value, figure.unit) for figure in figures.figures], [("12", "곳"), ("2", "곳"), ("3,400,000", "원")])
+        self.assertEqual([(figure.caption, figure.phrase.text) for figure in figures.figures], [("점검한 구역", "12곳"), ("새는 곳", "2곳"), ("고칠 값", "약 3,400,000원")])
         self.assertEqual(first, Section(1, "상태", "1"))
 
-    def test_a_time_or_a_date_stands_among_the_key_figures(self):
-        row = of_type(composition_of("# A\n\n| x | y |\n|---|---|\n| 4 | 18:40 |\n\n## B\n"), FigureRow)[0]
-        self.assertEqual([figure.value for figure in row.figures], ["4", "18:40"])
+    def test_a_figures_block_that_is_not_label_and_number_pairs_is_refused(self):
+        cases = {"no number": "Repairs | soon", "no label": "| 12", "a header row": "a | b | c\n1 | 2 | 3", "a clause": "Left | 12 boxes once the van is back", "five figures": "\n".join(f"n{count} | {count}" for count in range(5))}
+        for reason, lines in cases.items():
+            with self.subTest(reason):
+                self.assertEqual([issue.kind.code for issue in fence_issues(parse_markdown(f"```figures\n{lines}\n```\n"), "a.md")][:1], ["FIGURES_BLOCK_INVALID"])
 
     def test_nothing_is_promoted_that_the_source_did_not_set_apart(self):
         cases = {
             "a labelled step stays a step": ("# A\n\n1. **Date:** the day we move\n\n## B\n", FieldStrip),
-            "a table with a sentence is no figure row": ("# A\n\n| x | y |\n|---|---|\n| 3 | 3 boats moved to spring |\n\n## B\n", FigureRow),
-            "a table with words is no figure row": ("# A\n\n| x | y |\n|---|---|\n| 3 | soon |\n\n## B\n", FigureRow),
+            "a table stays a table": ("# A\n\n| Day | Room |\n|---|---|\n| 3 | 14 |\n\n## B\n", FigureRow),
             "two opening paragraphs are body text": ("# A\n\nOne.\n\nTwo.\n\n## B\n", Lead),
         }
         for reason, (markdown, promoted) in cases.items():
@@ -118,9 +125,34 @@ class CompositionTest(unittest.TestCase):
             with self.subTest(rows):
                 self.assertEqual(of_type(composition_of(header + rows), Table)[0].has_total, has_total)
 
+    def test_a_page_never_ends_on_a_line_whose_table_starts_the_next(self):
+        blocks = composition_of("# A\n\n## B\n\nIt is wet.\n\nThe depths:\n\n| a |\n|---|\n| b |\n\n## C\n\nThe widths:\n\n| a |\n|---|\n| b |\n")
+        section, following = [index for index, block in enumerate(blocks) if isinstance(block, Section)]
+        cases = {
+            "a heading alone": ((section, following, "", "Itiswet.", True), section),
+            "a line that introduces": ((section, following, "Itiswet.Thedepths:", "ab", True), section + 2),
+            "a heading with its introducing line": ((following, len(blocks), "Thewidths:", "ab", True), following),
+            "plain text": ((section, following, "Itiswet.", "Thedepths:ab", True), None),
+            "the same words again before the line that introduces": ((section, following, "Thedepths:", "Thedepths:ab", True), None),
+        }
+        for reason, (foot, start) in cases.items():
+            with self.subTest(reason):
+                self.assertEqual(page_foot_start(blocks, *foot), start)
+
     def test_an_emphasized_line_is_a_caption_only_beside_what_it_names(self):
         self.assertEqual(of_type(composition_of("*Fig*\n\n| a |\n|---|\n| b |\n"), Caption), [Caption("Fig", is_above=True)])
         self.assertEqual(composition_of("*alone*\n\ntext\n"), [Paragraph("*alone*"), Paragraph("text")])
+
+    def test_a_caption_between_two_tables_names_the_one_the_others_show(self):
+        table = "| a |\n|---|\n| b |"
+        cases = {
+            "captions stand above": (["*1*", table, "*2*", table], [True, True]),
+            "captions stand below": ([table, "*1*", table, "*2*"], [False, False]),
+            "only the second has one": ([table, "*2*", table], [True]),
+        }
+        for reason, (parts, sides) in cases.items():
+            with self.subTest(reason):
+                self.assertEqual([caption.is_above for caption in of_type(composition_of("\n\n".join(parts)), Caption)], sides)
 
     def test_a_rule_is_kept_only_where_nothing_else_draws_one(self):
         self.assertEqual(of_type(composition_of(REPORT), ThematicBreak), [])
@@ -158,6 +190,19 @@ class WrittenLookTest(unittest.TestCase):
         self.assertEqual([table.style.name for table in document.tables], ["Look Fields", "Look Figures", "Look Table"])
         self.assertEqual(document.tables[2].rows[-1].cells[0].paragraphs[0].style.name, "Table Total")
         self.assertIn('<w:pStyle w:val="Heading1"/>', self.part("numbering"))
+
+    def test_a_line_stays_on_the_page_of_what_it_introduces(self):
+        kept = {paragraph.text: paragraph.paragraph_format.keep_with_next for paragraph in Document(self.directory / "roof.docx").paragraphs}
+        self.assertEqual((kept["두 가지를 차례로 한다."], kept["북쪽 처마의 홈통이 벌어졌다."]), (True, True))
+        self.assertIsNone(kept["배수관 안쪽은 비가 온 뒤에 다시 본다."])
+
+    def test_a_caption_starts_where_its_table_starts(self):
+        wide = " | ".join(["a long header that needs its width"] * 5)
+        (self.directory / "wide.md").write_text(f"{LATIN_NOTE}\n*Every joint*\n\n| {wide} |\n|---|---|---|---|---|\n| {wide} |\n\n*One joint*\n\n| a | b |\n|---|---|\n| 1 | 2 |\n", encoding="utf-8")
+        write_json(self.directory / f"wide{LOOK_SUFFIX}", SEEDS)
+        run_office(["create", "wide.docx", "wide.md"], self.directory)
+        indents = {paragraph.text: paragraph.paragraph_format.left_indent for paragraph in Document(self.directory / "wide.docx").paragraphs}
+        self.assertEqual((indents["Every joint"], indents["One joint"]), (0, None))
 
     def test_the_first_page_carries_only_its_number_and_later_pages_name_the_document(self):
         section = Document(self.directory / "roof.docx").sections[0]

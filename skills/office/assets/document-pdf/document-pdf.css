@@ -14,7 +14,7 @@ a { color: var(--accent-text); text-decoration: underline; }
 .figures > div { box-sizing: border-box; padding: var(--inside-figures) var(--width-column); border-right: var(--rule-hairline) solid var(--line); }
 .figures > div:first-child { padding-left: 0; }
 .figures > div:last-child { padding-right: 0; border-right: 0; }
-.figure { display: flex; align-items: baseline; gap: var(--width-unit); white-space: nowrap; }
+.figure { display: flex; align-items: baseline; white-space: pre; }
 .figure-caption { padding-top: var(--inside-figure); }
 .section { display: flex; border-top: var(--rule-hairline) solid var(--line); padding-top: var(--inside-section); }
 .section .number { flex-shrink: 0; min-width: var(--number-width); color: var(--accent-text); }

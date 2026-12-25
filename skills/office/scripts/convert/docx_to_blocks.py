@@ -14,6 +14,7 @@ from doc.model.text import live_runs, run_text, visible_text
 from fonts.registry import MONOSPACE, font_role
 from doc.model.charts import RELATIONSHIP_NAMESPACE, chart_references, read_specification
 from doc.blocks.charts import Chart
+from doc.blocks.figures import Figures
 from doc.blocks.markdown import CodeBlock, Heading, Image, ListItem, Paragraph, Quote, Table, ThematicBreak
 
 
@@ -46,7 +47,7 @@ def table_blocks(table: DocxTable) -> list:
     if style == FIELD_TABLE:
         return [Paragraph("\n".join(f"**{label}:** {value}" for label, value in field_texts(table)))]
     if style == FIGURE_TABLE:
-        return [Table([styled_texts(table, "Key Figure Caption"), styled_texts(table, "Key Figure")])]
+        return [Figures(tuple(zip(styled_texts(table, "Key Figure Caption"), styled_texts(table, "Key Figure"))))]
     return [plain_table(table._tbl)]
 
 

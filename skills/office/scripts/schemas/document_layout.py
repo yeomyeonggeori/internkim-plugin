@@ -3,6 +3,7 @@ from __future__ import annotations
 from decimal import Decimal
 
 from core.office_result import INVALID_VALUE, OfficeFailure
+from doc.blocks.figures import figures_fence
 from doc.blocks.stationery import LetterheadBlock, SignatureBlock
 from paperwork.jurisdictions import JURISDICTIONS, DEFAULT_JURISDICTION
 from paperwork.stationery import Signer, existing_file, letterhead_of
@@ -14,10 +15,10 @@ WORDS = {
     "ko": {"total": "합계", "item": "항목", "detail": "내용", "owner": "담당", "due": "기한", "recipient": "수신", "sender": "발신", "date": "일자"},
     "en": {"total": "Total", "item": "Item", "detail": "Detail", "owner": "Owner", "due": "Due", "recipient": "To", "sender": "From", "date": "Date"},
 }
-ITEM_DETAILS = ("date", "owner", "due", "quantity", "amount", "percent", "status")
+ITEM_DETAILS = ("date", "owner", "due", "status")
+ITEM_DATES = ("date", "due")
 BLANK_WHEN_NULL = ("owner", "due")
 PERCENT_UNIT = "%"
-KEY_FIGURES_MINIMUM = 2
 
 
 def localized(text: object, language: str) -> str:
@@ -84,15 +85,9 @@ class MarkdownDocument:
         self.add("")
 
     def part_figures(self, part: dict) -> None:
-        location = part["field"]
-        figures = [(index, figure) for index, figure in enumerate(self.instance.given.get(location) or []) if figure.get("value") is not None]
-        shown = [(figure.get("label") or "", format_value(figure.get("type") or "text", figure["value"], figure.get("unit") or "", self.language, f"{location}[{index}].value")) for index, figure in figures]
-        if len(shown) < KEY_FIGURES_MINIMUM:
-            self.add(*(f"**{label}**: {value}  " for label, value in shown), "")
-            return
-        for cells in ([label for label, _ in shown], ["---"] * len(shown), [value for _, value in shown]):
-            self.add("| " + " | ".join(cells) + " |")
-        self.add("")
+        shown = [(entry["label"], entry["figure"]) for entry in self.instance.given.get(part["field"]) or [] if entry.get("label") and entry.get("figure")]
+        if shown:
+            self.add(figures_fence(shown), "")
 
     def part_sections(self, part: dict) -> None:
         sections = self.instance.given.get(part["field"]) or []
@@ -139,9 +134,7 @@ class MarkdownDocument:
         if value is None:
             self.blanks.append({"field": f"{location}.{name}", "label": f"{item.get('text') or ''} {self.words.get(name, name)}".strip()})
             return f"{label}{BLANK}"
-        value_type = {"date": "date", "due": "date", "amount": "amount", "quantity": "quantity", "percent": "percent"}.get(name, "text")
-        unit = item.get("currency", "") if name == "amount" else item.get("unit", "")
-        return f"{label}{format_value(value_type, value, unit, self.language, f'{location}.{name}')}"
+        return f"{label}{format_value('date' if name in ITEM_DATES else 'text', value, '', self.language, f'{location}.{name}')}"
 
     def table(self, block: dict, location: str) -> None:
         columns = block.get("columns") or []
@@ -190,7 +183,7 @@ class MarkdownDocument:
                 self.blanks.append({"field": f"{location}.fields[{index}].value", "label": label})
                 shown = BLANK
             else:
-                shown = format_value(entry.get("type") or "text", value, entry.get("unit") or "", self.language, f"{location}.fields[{index}].value")
+                shown = format_value(entry.get("type") or "text", value, "", self.language, f"{location}.fields[{index}].value")
             self.add(f"| {label} | {shown} |")
         self.add("")
 

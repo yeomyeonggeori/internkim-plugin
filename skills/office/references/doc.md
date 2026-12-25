@@ -1,20 +1,40 @@
 # Word Documents
 
-Create or modify Word documents as local `.docx` files, PDF on request, authored from a Markdown source of truth. The output's extension picks the format: `office create ~/documents/<title>.pdf ~/documents/<title>.md` writes the PDF from the same Markdown. SKILL.md's rules for source truth, earlier files, naming, and verification apply here.
+A report, status update, memo, postmortem or letter is not written here: `merge intl/report` or `merge intl/letter` lays it out from the values you give, as `references/schemas.md` says. This page is for every other new document, written as Markdown, and for changing an existing `.docx`. The output's extension picks the format: `office create ~/documents/<title>.pdf ~/documents/<title>.md` writes the PDF from the same Markdown. SKILL.md's rules for source truth, earlier files, naming, and verification apply here.
 
 ## Workflow
 
-1. Clarify only when a missing source, recipient, or approval makes safe work impossible. For a new report, memo, guide, or template, choose a useful title, audience framing, sections, and structure from intent.
+1. Clarify only when a missing source, recipient, or approval makes safe work impossible. For a new guide, proposal, plan or template, choose a useful title, audience framing, sections, and structure from intent.
 2. For an earlier document, revise its Markdown source `<title>.md` when it exists beside the file and export again. Otherwise run `<skill>/scripts/office read <file>`, then change the file with `office apply <file> <ops.json>`: one batch of operations, every block index taken from that read, applied whole or not at all. Pass `--dry-run` first when the batch is long.
 3. For a newly uploaded file, read its exact workspace path before extraction, work directly in `~/documents/`, and keep the Markdown source beside the output for follow-up edits.
-4. For content-first documents, write complete Markdown at `~/documents/<title>.md` before running any terminal command. Then run `<skill>/scripts/office create ~/documents/<title>.docx ~/documents/<title>.md`. Links, images, ```chart fences and LaTeX become native Word parts; `<skill>/scripts/office guide md` lists what the Markdown may hold and which lines become the title block. Colors, fonts and sizes come from the file's look (`references/look.md`): `create` writes `<title>.look.json` beside the file, and the same command after a change there redraws it. Pass a JSON spec instead of Markdown only when precise margins, orientation, columns, or fonts are the point; `office guide create docx` lists its fields.
+4. For content-first documents, write complete Markdown at `~/documents/<title>.md` before running any terminal command. Then run `<skill>/scripts/office create ~/documents/<title>.docx ~/documents/<title>.md`. Links, images, ```chart fences and LaTeX become native Word parts; `<skill>/scripts/office guide md` lists what else the Markdown may hold. Colors, fonts and sizes come from the file's look (`references/look.md`): `create` writes `<title>.look.json` beside the file, and the same command after a change there redraws it. Pass a JSON spec instead of Markdown only when precise margins, orientation, columns, or fonts are the point; `office guide create docx` lists its fields.
 5. Check with `<skill>/scripts/office check ~/documents/<title>.docx`, passing source names, dates, totals, and key labels as `--required-text` values and unsupported claims as `--forbidden-text` values.
 
-## Source and layout quality
+## What the Markdown holds
 
-Use tables for structured data, with concise headers; `create` sets widths, alignment, sizes and spacing.
+Everything before the first `##` is the title block. Write each part the source gives, and only those:
 
-For business reports, make a source checklist of names, dates, totals, percentages, owners, missing values, and forbidden invented facts, and confirm those values appear in the document body after generation. Fix every warning `office check` reports.
+~~~markdown
+what kind of document it is
+
+# Title
+
+One short paragraph with the outcome the reader needs first.
+
+**Label:** value
+**Label:** value
+
+```figures
+label | one number as the source writes it, with its unit and any word such as about
+label | about €4,500
+```
+~~~
+
+- The `**Label:** value` lines hold what frames the document: period, sources, owner, place, date.
+- `figures` sets the one to four numbers the document turns on large. It repeats them; the sections still state them.
+- Tables hold structured data under concise headers, one value to a cell; a second value gets its own column. `create` sets widths, alignment, sizes and spacing.
+
+Make a checklist of the source's names, dates, totals, percentages, owners and missing values, and confirm each appears in the document. Fix every warning `office check` reports.
 
 ## Editing
 

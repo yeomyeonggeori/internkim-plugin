@@ -11,7 +11,7 @@ from doc.blocks.composition import running_kind, running_title
 from doc.blocks.design import WIDTHS, Design
 from doc.blocks.html import SizedImage, document_css, document_html
 from doc.doc_definitions import GLYPH_NOT_COVERED, IMAGE_UNAVAILABLE
-from doc.blocks.pagination import MAXIMUM_PAGINATION_PASSES, stranded_section
+from doc.blocks.pagination import MAXIMUM_PAGINATION_PASSES, stranded_block
 
 from doc.blocks.latex_math import math_text, text_with_math_drawn
 from doc.blocks.markdown import CodeBlock, Equation, Image, Paragraph, Table, local_image_problem
@@ -76,7 +76,7 @@ def render_fitted(blocks: list, output_path: Path, title: str, fonts: list[FontF
     drawn: list[Rhythm] = []
 
     def draw_at(rhythm: Rhythm):
-        render_keeping_sections_with_their_text(blocks, output_path, title, fonts, design.at(rhythm))
+        render_keeping_together(blocks, output_path, title, fonts, design.at(rhythm))
         drawn.append(rhythm)
         return measure_pdf(output_path, design.page.body)
 
@@ -88,20 +88,20 @@ def render_fitted(blocks: list, output_path: Path, title: str, fonts: list[FontF
         draw_at(chosen)
 
 
-def render_keeping_sections_with_their_text(blocks: list, output_path: Path, title: str, fonts: list[FontFile], design: Design) -> None:
-    sections_on_new_page: frozenset[int] = frozenset()
+def render_keeping_together(blocks: list, output_path: Path, title: str, fonts: list[FontFile], design: Design) -> None:
+    blocks_on_new_page: frozenset[int] = frozenset()
     for _ in range(MAXIMUM_PAGINATION_PASSES):
-        render_pdf(render_request(blocks, output_path, title, fonts, design, sections_on_new_page))
-        stranded = stranded_section(output_path, blocks, design.page.body, sections_on_new_page)
+        render_pdf(render_request(blocks, output_path, title, fonts, design, blocks_on_new_page))
+        stranded = stranded_block(output_path, blocks, design.page.body, blocks_on_new_page)
         if stranded is None:
             return
-        sections_on_new_page |= {stranded}
+        blocks_on_new_page |= {stranded}
 
 
-def render_request(blocks: list, output_path: Path, title: str, fonts: list[FontFile], design: Design, sections_on_new_page: frozenset[int]) -> DocumentPdfRequest:
+def render_request(blocks: list, output_path: Path, title: str, fonts: list[FontFile], design: Design, blocks_on_new_page: frozenset[int]) -> DocumentPdfRequest:
     page = design.page
     return DocumentPdfRequest(
-        html=document_html(blocks, design, sections_on_new_page),
+        html=document_html(blocks, design, blocks_on_new_page),
         css=document_css(design),
         output_path=output_path,
         title=title,

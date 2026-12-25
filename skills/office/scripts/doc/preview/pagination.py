@@ -117,8 +117,7 @@ class Paginator:
                 self.new_page(section, opens_section=True)
             layouts = self.layout.blocks(section.blocks, section.geometry.content_width)
             for index, block_layout in enumerate(layouts):
-                following = layouts[index + 1] if index + 1 < len(layouts) else None
-                self.place(block_layout, following, section)
+                self.place(block_layout, layouts[index + 1:], section)
         return self.pages
 
     def frame(self, section: SectionModel, opens_section: bool) -> tuple:
@@ -174,14 +173,18 @@ class Paginator:
     def fits_whole(self, layout: ParagraphLayout) -> bool:
         return layout.height - layout.block.space_after + self.notes_cost(layout.lines) <= self.page.remaining
 
-    def next_start_fits(self, layout: ParagraphLayout, following) -> bool:
-        if isinstance(following, ParagraphLayout):
-            needed = following.block.space_before + sum(line.height for line in following.lines[:2])
-        elif isinstance(following, TableLayout) and following.row_heights:
-            needed = following.height if self.is_kept_whole(following) else following.row_heights[0]
-        else:
-            return True
-        return layout.height + needed <= self.page.remaining
+    def next_start_fits(self, layout: ParagraphLayout, following: list) -> bool:
+        needed = self.start_height(following)
+        return needed == 0 or layout.height + needed <= self.page.remaining
+
+    def start_height(self, following: list) -> float:
+        first = following[0] if following else None
+        if isinstance(first, ParagraphLayout):
+            kept_with = self.start_height(following[1:]) if first.block.keep_next else 0.0
+            return first.height + kept_with if kept_with else first.block.space_before + sum(line.height for line in first.lines[:2])
+        if isinstance(first, TableLayout) and first.row_heights:
+            return first.height if self.is_kept_whole(first) else first.row_heights[0]
+        return 0.0
 
     def lines_that_fit(self, layout: ParagraphLayout, first: int, space_before_suppressed: bool) -> int:
         block = layout.block

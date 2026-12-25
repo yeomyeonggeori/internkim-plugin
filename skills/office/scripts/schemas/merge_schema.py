@@ -6,7 +6,7 @@ from pathlib import Path
 from core.office_arguments import route_arguments
 from core.office_result import WRONG_OUTPUT_FORMAT, OfficeFailure, Result, read_json_file, run_command
 from paperwork.jurisdictions import find_jurisdiction
-from schemas.blank_paths import blanked, replacement_map, withdrawn_marked
+from schemas.blank_paths import blanked, replaced_values, replacement_map, withdrawn_marked
 from schemas.claims import written_claims
 from schemas.given_values import blank_fields, empty_optional_fields, normalized_values, validated_values
 from schemas.known_values import load_runtime_context
@@ -23,7 +23,7 @@ def main() -> Result:
     schema = load_schema(arguments.template)
     document = read_json_file(arguments.values)
     written = given_values_of(schema, document)
-    values = validated_values(schema, blanked(written, arguments.blank, replacement_map(arguments.replace or [])))
+    values = validated_values(schema, blanked(written, arguments.blank, replaced_values(written, replacement_map(arguments.replace or []))))
     output_path = Path(arguments.output).expanduser()
     require_output_kind(schema, output_path)
     instance = schema_instance(schema, values, output_path)
@@ -111,8 +111,8 @@ def render_form(instance: Instance, output_path: Path) -> list:
 
 
 def render_document(instance: Instance, output_path: Path, look: Path | None) -> tuple[list, list, dict]:
-    from doc.blocks.charts import require_valid_charts
     from doc.blocks.composition import composed
+    from doc.blocks.fences import require_valid_fences
     from doc.blocks.markdown import parse_markdown
     from doc.document_look import LookChoice
     from doc.export_document import export_document
@@ -120,7 +120,7 @@ def render_document(instance: Instance, output_path: Path, look: Path | None) ->
 
     markdown = MarkdownDocument(instance).render()
     blocks = parse_markdown(markdown.text())
-    require_valid_charts(blocks, output_path.name)
+    require_valid_fences(blocks, output_path.name)
     issues, details = export_document(composed(blocks), output_path, output_path.parent, LookChoice(look))
     return issues, markdown.blanks, details
 

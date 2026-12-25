@@ -5,7 +5,7 @@ import json
 from core.office_result import INVALID_VALUE, UNKNOWN_FIELD, WRONG_TYPE, Issue, OfficeFailure
 from core.office_schema import closest_name
 from schemas.schema_document import DocumentSchema, SchemaField
-from schemas.typed_values import DATE_SHAPES, NUMBER_TYPES, format_date, parse_number
+from schemas.typed_values import DATE_SHAPES, FIGURE_TYPE, NUMBER_TYPES, format_date, parse_number, stated_figure
 
 
 TEXT_TYPES = ("text", "person", "organization")
@@ -110,6 +110,8 @@ def scalar_issues(value_type: str, choices: tuple, value: object, location: str)
             parse_number(value, location)
         elif value_type == "date":
             format_date(value, "en", location)
+        elif value_type == FIGURE_TYPE:
+            stated_figure(value, location)
         elif not isinstance(value, str):
             return [WRONG_TYPE.issue(f"{location}: expected text, got {json.dumps(value)}", location)]
     except OfficeFailure as failure:
