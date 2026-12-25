@@ -26,7 +26,7 @@ import { measureInkBoxes } from "./ink_boxes.mjs";
 import { measureBrokenWords, measureLineRunts, notesSelector } from "./inline_text.mjs";
 import { nativeChartOf } from "./native_charts.mjs";
 
-const footSelector = ".kit-foot";
+const frameSelector = ".kit-foot, .kit-signature";
 
 const sameColor = (first, second) => ["red", "green", "blue"].every((channel) => Math.abs(first[channel] - second[channel]) < 2);
 
@@ -74,7 +74,7 @@ function boxReader(page, tools) {
     return isFilled(element) || hasFullBorder(style);
   };
 
-  const shownParts = () => tools.elementsOf(page).slice(1).filter((element) => !element.closest(`${notesSelector}, ${footSelector}`));
+  const shownParts = () => tools.elementsOf(page).slice(1).filter((element) => !element.closest(`${notesSelector}, ${frameSelector}`));
 
   return { styleOf, rectOf, backgroundOf, isPainted, readsAsBox, isCard, shownParts };
 }
@@ -209,15 +209,44 @@ export function measureDesignRules(page, rules, tools) {
         return box.height < minimumHeight || box.width < minimumWidth ? [finding(figure, `a chart drawn ${Math.round(box.width)}x${Math.round(box.height)}px, too small to show its marks`)] : [];
       }),
 
-    footReached: ({ maximumEmptyShare, ruleMaximum, pageTypes }) => {
+    footReached: ({ maximumEmptyShare, maximumBandShare, ruleMaximum, pageTypes }) => {
       if (!pageTypes.includes(page.dataset.type || "")) return [];
       const frame = rectOf(page);
       const spans = spansWithin(fillingRects(ruleMaximum), frame);
       if (spans.length === 0) return [];
       const lowest = Math.max(...spans.map((span) => span.bottom));
+      const band = widestEmptyBand(fillingRects(ruleMaximum), frame);
+      if (band.bottom < lowest && band.bottom - band.top > frame.height * maximumBandShare) return [finding(page, `nothing is drawn between ${Math.round(band.top)}px and ${Math.round(band.bottom)}px of the ${Math.round(frame.height)}px page`)];
       if (frame.height - lowest <= frame.height * maximumEmptyShare) return [];
       const box = boxBoundingTheContent(lowest, frame);
       return [finding(page, `everything drawn ends ${Math.round(lowest)}px down the ${Math.round(frame.height)}px page${box ? describeBoundingBox(box, frame) : ""}`)];
+    },
+
+    widthReached: ({ minimumShare, ruleMaximum, pageTypes }) => {
+      if (!pageTypes.includes(page.dataset.type || "")) return [];
+      const frame = rectOf(page);
+      const [left, right] = [frame.left + pixels(styleOf(page).paddingLeft), frame.right - pixels(styleOf(page).paddingRight)];
+      const isFrame = (element) => element.closest("[data-title], .kit-logo");
+      const rects = [...shownParts().filter((element) => !isFrame(element)).flatMap((element) => ownTextRects(element)), ...fillingBoxes(ruleMaximum)];
+      const reached = (Math.max(...rects.map((rect) => rect.right)) - left) / (right - left);
+      return rects.length && reached < minimumShare ? [finding(page, `what stands under the title ends ${Math.round(reached * 100)}% of the way across`)] : [];
+    },
+
+    centredText: ({ minimumInset, tolerance }) => {
+      const isSetByItsHost = (element) => element.closest("table, svg, [data-native-chart], .kit-signature, .kit-drawing-label, .kit-foot, .tag");
+      const inside = (element) => {
+        const [box, style] = [rectOf(element), styleOf(element)];
+        return { left: box.left + pixels(style.paddingLeft), right: box.right - pixels(style.paddingRight) };
+      };
+      return textElements().filter((element) => !isSetByItsHost(element)).flatMap((element) => {
+        const rects = ownTextRects(element);
+        const ink = { left: Math.min(...rects.map((rect) => rect.left)), right: Math.max(...rects.map((rect) => rect.right)), top: Math.min(...rects.map((rect) => rect.top)), bottom: Math.max(...rects.map((rect) => rect.bottom)) };
+        let holder = element;
+        while (holder !== page && inside(holder).right - inside(holder).left - (ink.right - ink.left) <= 2 * minimumInset) holder = holder.parentElement;
+        const [before, after] = [ink.left - inside(holder).left, inside(holder).right - ink.right];
+        const standsAlone = !contentRects(holder).some((rect) => rect.top < ink.bottom && rect.bottom > ink.top && (rect.right <= ink.left || rect.left >= ink.right));
+        return standsAlone && before > minimumInset && Math.abs(before - after) <= tolerance ? [finding(element, "stands centred in its part")] : [];
+      });
     },
 
     insideMargins: ({ tolerance }) => {
