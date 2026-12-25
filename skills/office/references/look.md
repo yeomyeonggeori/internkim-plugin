@@ -18,8 +18,8 @@ A file's look is decided once, from its subject, and written as eleven values. C
 }
 ```
 
-- **subject** comes first because the rest is taken from it: a tool, a surface, a uniform, a sign. A heading of the file names a topic, and a topic has no color, so it is not one of the three. With the titles covered, a file about a fish market and one about a payments API must not be mistaken for each other.
-- **paper, ink, accent, support** are colors of those things. Paper is the page: the lightest or the darkest of them whatever its hue, so blue, pink, yellow, green or near-black as the thing is, never a pale grey or beige because it is safe. A vivid hue goes lighter or darker until text rests on it; its full strength is for the accent. Ink is the text and reads on paper at 7:1, accent the one color kept for what matters most, support a second color for charts. Printed files turn a dark paper into ink on white by themselves.
+- **subject** comes first because the rest is taken from it: its places, materials, tools, uniforms, signs. With the titles covered, a file about a fish market and one about a payments API must not be mistaken for each other.
+- **paper, ink, accent, support** are colors of those three things. Paper is the page, light or dark: its hue is kept and code sets it as pale or as deep as reading needs, stronger in a loud file. Ink is the text, accent the one color kept for what matters most, support a second color for charts. Printed files turn a dark paper into ink on white by themselves.
 - **display** sets titles and large figures, **text** everything else. `office guide look` says what each family is like; add `"figures": "family"` only when numbers should differ from titles.
 - **contrast** is how far titles and figures stand from body text: quiet for a file read at a desk, firm for a meeting, loud for a room.
 - **corner** and **grouping** say how parts are held together: hairline rules, tinted panels or inverted blocks.

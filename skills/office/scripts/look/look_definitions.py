@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from look.common_looks import LOOK_COMMON, PAPER_VIVID
+from look.common_looks import LOOK_COMMON
 from look.families import family_lines
 from look.requested_look import REQUESTED_FONT_UNAVAILABLE
 from look.seeds import LOOK_ISSUE_KINDS, LOOK_SEEDS
@@ -27,4 +27,4 @@ def look_text() -> str:
 
 
 GUIDE_TOPICS = {"look": look_text}
-GUIDE_ISSUES = (("check", "look", (*LOOK_ISSUE_KINDS, LOOK_COMMON, PAPER_VIVID, REQUESTED_FONT_UNAVAILABLE)),)
+GUIDE_ISSUES = (("check", "look", (*LOOK_ISSUE_KINDS, LOOK_COMMON, REQUESTED_FONT_UNAVAILABLE)),)
