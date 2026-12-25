@@ -68,6 +68,27 @@ class SeriesColorsTest(unittest.TestCase):
             self.assertGreater(min(contrast_ratio(color, look.print["paper"]) for color in colors), 1.5, colors)
 
 
+class PaperTest(unittest.TestCase):
+    def paper(self, paper, contrast="firm", ink="#14181C", accent="#B8321E"):
+        return seeds_of({**HARBOR, "paper": paper, "ink": ink, "contrast": contrast, "accent": accent}, "look.json")[0].paper
+
+    def test_a_paper_keeps_its_hue_and_becomes_a_page_text_rests_on(self):
+        for given in ("#FFE08A", "#D3D9DC", "#F6D743", "#7FB2D9", "#E88BA0"):
+            lightness, chroma, hue = hex_oklch(self.paper(given))
+            self.assertGreaterEqual(lightness, 0.94)
+            self.assertLessEqual(chroma, 0.05)
+            self.assertLess(abs(hue - hex_oklch(given)[2]), 12)
+        self.assertLess(hex_oklch(self.paper("#4A2D7A", ink="#F4F1EA", accent="#F2A93B"))[0], 0.31)
+
+    def test_a_louder_file_may_stand_on_a_stronger_paper(self):
+        quiet, firm, loud = (hex_oklch(self.paper("#FFE08A", contrast))[1] for contrast in ("quiet", "firm", "loud"))
+        self.assertTrue(quiet < firm < loud)
+
+    def test_a_paper_already_at_rest_is_left_as_written(self):
+        for rested in ("#F1F3F4", "#FFFFFF", self.paper("#FFE08A")):
+            self.assertEqual(self.paper(rested), rested.lstrip("#"))
+
+
 class ChosenLookTest(unittest.TestCase):
     def answer(self, **changes):
         return {**HARBOR, "subject": ["wet rope", "enamel fish crates", "harbor lamps before dawn"], **changes}
@@ -93,7 +114,7 @@ class ChosenLookTest(unittest.TestCase):
         for field in ("display", "text"):
             for family in properties[field]["enum"]:
                 self.assertEqual(seeds_of({**HARBOR, field: family}, "look.json")[1], [])
-        self.assertNotIn("D2Coding", properties["text"]["enum"])
+            self.assertNotIn("D2Coding", properties[field]["enum"])
 
 
 class SeedsTest(unittest.TestCase):
