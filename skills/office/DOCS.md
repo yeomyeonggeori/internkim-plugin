@@ -96,8 +96,8 @@ The Markdown path says the same with a `figures` fence. A table of one row was o
 
 `doc/checks/authored.py` holds every new document to what its blocks carry, whichever source it came from:
 
-- The title block is the summary. Large figures stand only there (`FIGURES_BELOW_A_HEADING`), it gives a fact once, and a section that gives two or more of its facts again as labeled lines is refused (`FACT_REPEATED`). One repeated line is let through, because an action may well name the owner the title block names.
-- A column no row fills is refused (`TABLE_COLUMN_EMPTY`). Nothing in a table tells a forgotten column from one to be written in, so the writer says it: `___` in its cells. Such a column takes the width the others leave, and its rows are 11 mm tall. In a merged table a column of nulls is drawn that way, since the person fills what nobody gave.
+- The title block is the summary. Large figures stand only there (`FIGURES_BELOW_A_HEADING`), it gives a fact once, two figures its paragraph already says are refused, and a section that gives two or more of its facts again as labeled lines is refused (`FACT_REPEATED`). One repeated line is let through, because an action may well name the owner the title block names.
+- A column no row fills is refused (`TABLE_COLUMN_EMPTY`). Nothing in a table tells a forgotten column from one to be written in, so the writer says it: `___` in its cells, alone or after a label. Such a column takes the width the others leave, and its rows are at least 11 mm tall. In a merged table a column of nulls is drawn that way, since the person fills what nobody gave.
 - A document of three sections or more with no paragraph under its title is warned (`OPENING_WITHOUT_LEAD`). It stays a warning, because a contract or a form needs none and code cannot tell which it is.
 
 ## How a document is drawn
@@ -128,10 +128,10 @@ A poster, a flyer or a datasheet has no schema, because its layout is the work. 
 Takumi is not a browser, so three steps stand between the file and the PDF:
 
 - `render/print_styles.mjs` applies the page's rules for print and asks Takumi whether it reads each declaration. One it does not read is left out and reported as `CSS_NOT_DRAWN` with what to write instead.
-- `render/print_layout.mjs` settles what Takumi lays out differently from a browser: column widths, cell alignment, row group backgrounds, dashed borders on one side, and boxes inside a line of text. Takumi also stretches an SVG to its box, so a drawing loses its own size attributes and `preserveAspectRatio` here, and `object-fit: contain` in `assets/page/page.css` fits it into the box in its own proportions.
+- `render/print_layout.mjs` settles what Takumi lays out differently from a browser: column widths, cell alignment, row group backgrounds, dashed borders on one side, and boxes inside a line of text. Takumi also stretches an SVG to its box, so a drawing loses its own size attributes and `preserveAspectRatio` here, and `object-fit: contain` in `assets/page/page.css` fits it into the box in its own proportions. A chart is never drawn by hand: `page/page_charts.py` turns `<pre class="chart">`, the lines of a Markdown chart fence, into the drawing `charts/svg.py` makes for a document, because bars and axis lines a model placed did not agree with each other.
 - `render/backdrop_pixels.mjs` draws the page without its text, and each character's contrast is measured against the pixels behind it, so a photo or a gradient is judged as it looks.
 
-The deck's geometry checks then measure the page with the thresholds under `pageRules` in `assets/design-rules.json`. They hold for paper at arm's length: 9pt for body text, 7.5pt for a caption, 5 mm of clear edge, and 96 pixels per inch for a picture. A label inside an SVG is measured at the size it is drawn at, and a look whose reading is large raises both sizes by a third. The PDF and its page images are written even when a check fails, so the agent can see what the message describes.
+The deck's geometry checks then measure the page with the thresholds under `pageRules` in `assets/design-rules.json`. They hold for paper at arm's length: 9pt for body text, 7.5pt for a caption, 5 mm of clear edge, and 96 pixels per inch for a picture. A label inside an SVG is measured at the size, the place and the fill it is drawn with, and a look whose reading is large raises both sizes by a third. The PDF and its page images are written even when a check fails, so the agent can see what the message describes.
 
 The snapshot beside the PDF names the HTML it came from, and `office read` returns that path as `source`.
 
