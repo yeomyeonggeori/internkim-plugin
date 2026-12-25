@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import colorsys
 from dataclasses import dataclass, replace
+from math import ceil, floor
 
 from openpyxl.utils import range_boundaries
 
 from charts.kinds import PERCENT_GROUPING, STACKED_GROUPINGS, plot_kind
 from charts.look import GENERAL_FORMAT, LABEL_FLAGS, ChartLook, LabelLook, TextLook, document_look
-from charts.svg import ChartModel, ChartSeries, chart_svg
+from charts.svg import ChartModel, ChartSeries, chart_svg, nice_step
 from fonts.preview import DEFAULT_FAMILY
 from sheet.operations.charts import REVERSED_ORIENTATION
 from render.office_preview import data_uri, pixels, style_attribute
@@ -167,7 +168,21 @@ def chart_look(chart, model: ChartModel, palette: tuple) -> ChartLook:
     gap_width = next((plot.gapWidth for plot in chart_plots(chart) if getattr(plot, "gapWidth", None) is not None), None)
     value_axis, *further_axes = [getattr(plot, "y_axis", None) for plot in chart_plots(chart)]
     look = replace(look, reversed_categories=is_reversed(getattr(chart, "x_axis", None)), major_unit=getattr(value_axis, "majorUnit", None), axis_format=own_format(value_axis) or look.axis_format, secondary_format=written_format(further_axes[0]) if further_axes else None)
+    look = replace(look, value_limits=automatic_line_limits(model, look.major_unit))
     return replace(look, gap_width=gap_width) if gap_width is not None else look
+
+
+# Microsoft support article 214075, how chart axis limits are calculated: an axis leaves zero when its values differ by less than a sixth of the highest
+def automatic_line_limits(model: ChartModel, major_unit: float | None) -> tuple[float | None, float | None]:
+    values = [value for series in model.series for value in series.values if value is not None]
+    if model.stacked or not values or any(series.kind != "line" for series in model.series):
+        return None, None
+    lowest, highest = min(values), max(values)
+    spread = highest - lowest
+    if lowest <= 0 or not 0 < spread < highest / 6:
+        return None, None
+    step = major_unit or nice_step(spread * 1.5)
+    return floor((lowest - spread / 2) / step) * step, ceil(highest / step) * step
 
 
 def written_format(axis) -> str:

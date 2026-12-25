@@ -17,6 +17,8 @@ COMPUTED_DECIMALS = 1
 MOST_EXACT_DECIMALS = 2
 UNNOTICED_ROUNDING = Decimal("0.01")
 NOTHING_DUE = "–"
+OWN_DECIMALS = "[>=1000]#,##0;General"
+SMALLEST_GROUPED = 1000
 WON = "KRW"
 WON_SUFFIX = "원"
 LOCALE_SYMBOL = re.compile(r"\[\$([^\]-]+)-[^\]]*\]")
@@ -59,11 +61,14 @@ class NumberFormat:
     nothing: str = ""
     mark: str = ""
     is_signed: bool = True
+    keeps_own_decimals: bool = False
 
     @property
     def code(self) -> str:
         if not self.is_signed:
             return self.digits
+        if self.keeps_own_decimals and not self.mark:
+            return OWN_DECIMALS
         shown = f"{self.symbol}{self.digits}{self.suffix}{self.mark}"
         return ";".join(section for section in (shown, f'"{UNICODE_MINUS}"{shown}', self.nothing) if section)
 
@@ -173,6 +178,12 @@ def number_format(unit: Unit, decimals: int) -> NumberFormat:
         return NumberFormat(f"0{places}%")
     symbol = f"[${CURRENCY_SYMBOLS[unit.currency]}-{SYMBOL_LOCALES[unit.currency]}]" if unit.currency in CURRENCY_SYMBOLS else ""
     return NumberFormat(f"#,##0{places}", symbol)
+
+
+def shows_own_decimals(unit: Unit, values: list[Decimal]) -> bool:
+    are_counts = unit.type == "quantity" and not unit.name
+    fractions = [value for value in values if value % 1]
+    return are_counts and 0 < len(fractions) < len(values) and all(abs(value) < SMALLEST_GROUPED for value in fractions)
 
 
 def labelled_format(unit: Unit, decimals: int, language: str) -> NumberFormat:

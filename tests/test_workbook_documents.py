@@ -72,7 +72,7 @@ class DocumentTest(CompiledOnce):
 
     def test_a_rate_is_an_input_beside_the_step_it_makes_and_nowhere_else(self):
         label, rate, amount = self.cells(self.row("Overheads"))
-        self.assertEqual((rate.value, rate.style, rate.column), (0.08, "Input", amount.column - 1))
+        self.assertEqual((rate.value, rate.style, rate.column), (0.08, "Document Input", amount.column - 1))
         self.assertIn(rate.coordinate, amount.value.replace("$", ""))
 
     def test_an_input_the_page_does_not_show_stands_under_what_is_printed(self):
@@ -82,6 +82,12 @@ class DocumentTest(CompiledOnce):
         self.assertEqual((value.value, value.style), (0.25, "Input"))
         due = self.cells(self.row("On signing"))[-1]
         self.assertIn(value.coordinate, due.value.replace("$", ""))
+
+    def test_a_count_shows_its_own_decimals_and_money_one_form(self):
+        declaration = copy.deepcopy(QUOTE)
+        declaration["documents"][0]["items"]["rows"][1][3] = 2.5
+        shown = self.create(declaration, "uneven")["details"]["views"][0]["rows"]
+        self.assertEqual([(row[3], row[4]) for row in shown[1:]], [("40", "6.50"), ("9", "85.00"), ("2.5", "48.00")])
 
     def test_the_page_is_filled_and_every_row_reaches_its_edge(self):
         self.assertEqual((self.sheet.page_setup.orientation, self.sheet.page_setup.fitToWidth, self.sheet.page_setup.fitToHeight), ("portrait", 1, 1))

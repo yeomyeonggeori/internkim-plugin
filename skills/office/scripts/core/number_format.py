@@ -3,12 +3,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 import datetime
 from decimal import ROUND_HALF_UP, Context, Decimal
+import operator
 import re
 
 
 SECTION_COLORS = {"black": "#000000", "blue": "#0000ff", "cyan": "#00ffff", "green": "#00ff00", "magenta": "#ff00ff", "red": "#ff0000", "white": "#ffffff", "yellow": "#ffff00"}
 COLOR_TAG = re.compile(r"\[(black|blue|cyan|green|magenta|red|white|yellow|color\d+)\]", re.IGNORECASE)
-CONDITION_TAG = re.compile(r"\[[<>=][^\]]*\]")
+CONDITION_TAG = re.compile(r"\[(?P<comparison><=|>=|<>|[<>=])(?P<limit>-?\d+(?:\.\d+)?)\]")
+COMPARISONS = {"<": operator.lt, "<=": operator.le, ">": operator.gt, ">=": operator.ge, "=": operator.eq, "<>": operator.ne}
 CURRENCY_TAG = re.compile(r"\[\$([^\]-]*)(-[^\]]*)?\]")
 ELAPSED_TAG = re.compile(r"\[(h+|m+|s+)\]", re.IGNORECASE)
 DATE_TOKEN = re.compile(r"yyyy|yy|mmmmm|mmmm|mmm|mm|m|dddd|ddd|dd|d|hh|h|ss|s|am/pm|a/p|0+|\.0+", re.IGNORECASE)
@@ -69,18 +71,23 @@ def formatted_text(text: str, number_format: str) -> Displayed:
     return Displayed(literal_text(section).replace("@", text), color)
 
 
+def section_for(value: float, parts: list[str]) -> tuple[str, bool]:
+    conditions = [CONDITION_TAG.search(part) for part in parts]
+    if any(conditions):
+        holding = (part for part, condition in zip(parts, conditions) if condition is None or COMPARISONS[condition["comparison"]](value, float(condition["limit"])))
+        return CONDITION_TAG.sub("", next(holding, parts[-1])), value < 0
+    if value < 0 and len(parts) > 1:
+        return parts[1], False
+    return parts[2] if value == 0 and len(parts) > 2 else parts[0], value < 0
+
+
 def formatted_number(value: float, number_format: str) -> Displayed:
     parts = sections(number_format)
-    section = parts[0]
-    signed = value < 0
-    if value < 0 and len(parts) > 1:
-        section, signed = parts[1], False
-    elif value == 0 and len(parts) > 2:
-        section = parts[2]
-    section, color = section_color(CONDITION_TAG.sub("", section))
+    section, signed = section_for(value, parts)
+    section, color = section_color(section)
     if is_date_section(section):
         return Displayed(formatted_date(EXCEL_EPOCH + datetime.timedelta(days=value), section), color, True)
-    magnitude = abs(value) if len(parts) > 1 and value < 0 else value
+    magnitude = abs(value) if len(parts) > 1 and not signed else value
     text = general_number(magnitude) if section.strip().lower() in ("general", "") else number_text(abs(magnitude), section)
     return Displayed(("-" if signed and section.strip().lower() not in ("general", "") else "") + text, color, True)
 

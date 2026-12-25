@@ -16,7 +16,7 @@ from core.office_inputs import read_text_input
 from core.office_result import OfficeFailure
 from schemas.typed_values import NUMBER_TYPES, parse_number
 from sheet.declared.places import FIRST_ROW, ListPlace, Place
-from sheet.declared.units import NumberFormat, Unit, computed_decimals, declared_unit, given_decimals, header_with_unit, labelled_format, number_format, written_number
+from sheet.declared.units import NumberFormat, Unit, computed_decimals, declared_unit, given_decimals, header_with_unit, labelled_format, number_format, shows_own_decimals, written_number
 from sheet.declared.vocabulary import ADDS_UP, COUNTED, RATIO
 from sheet.workbook.cell_values import ISO_DATE, MAXIMUM_SIGNIFICANT_DIGITS, count_significant_digits, typed_date
 from sheet.workbook_declaration import DECLARATION_INVALID
@@ -247,7 +247,12 @@ class SourceTable:
 
     def cell_format(self, position: int, column: Column) -> NumberFormat:
         unit = self.unit_at(position, column)
-        return self.format(column, unit, self.decimals_by_unit.get((column.name, unit), 0))
+        shown_as = self.format(column, unit, self.decimals_by_unit.get((column.name, unit), 0))
+        return replace(shown_as, keeps_own_decimals=True) if (column.name, unit) in self.uneven_counts else shown_as
+
+    @cached_property
+    def uneven_counts(self) -> set[tuple[str, Unit]]:
+        return {(column.name, unit) for column in self.typed_columns if column.holds_numbers for unit in self.units(column) if shows_own_decimals(unit, self.numbers_in(column, unit))}
 
     @cached_property
     def decimals_by_unit(self) -> dict[tuple[str, Unit], int]:

@@ -85,6 +85,10 @@ def typed_figure(value: object) -> int | float | None:
     return value if isinstance(value, (int, float)) else None
 
 
+def input_style(value: object) -> str:
+    return styles.INPUT if value is None else styles.DOCUMENT_INPUT
+
+
 class DocumentPage:
     def __init__(self, document: Document, sheet: str, names: DeclaredNames, inputs: dict[str, set[str]], language: str, scale: float):
         self.document = document
@@ -337,7 +341,7 @@ class DocumentPage:
             number_format = DAY_FORMAT.code if column.type == "date" or hasattr(content, "isoformat") else None
             return Block(row, first, last, content, styles.LINE, number_format=number_format, shown=shown, wraps=True, indent=self.indent_of(table, column))
         is_input = not column.is_computed and (column.name in self.inputs.get(table.name, ()) or content is None)
-        return Block(row, first, last, content, styles.INPUT if is_input else styles.LINE, "right", self.number_format(table, position, column).code, shown)
+        return Block(row, first, last, content, input_style(content) if is_input else styles.LINE, "right", self.number_format(table, position, column).code, shown)
 
     def group_blocks(self) -> Iterator[Block]:
         for member, positions in self.groups:
@@ -370,10 +374,10 @@ class DocumentPage:
             if label_end:
                 yield Block(row, 1, label_end, step.name, style, "right", shown=step.name)
             if rate is not None:
-                yield Block(row, self.amount_index - 1, self.amount_index - 1, self.assumptions.entries[rate].cell_value, styles.INPUT, "right", self.assumptions.number_format(rate), self.assumptions.shown(rate))
+                yield Block(row, self.amount_index - 1, self.amount_index - 1, self.assumptions.entries[rate].cell_value, input_style(self.assumptions.value(rate)), "right", self.assumptions.number_format(rate), self.assumptions.shown(rate))
             given = self.given_steps.get(step.name)
             content = self.assumptions.entries[given].cell_value if given else self.document.totals.content(0, step)
-            yield Block(row, self.amount_index, self.amount_index, content, styles.INPUT if given else style, "right", self.total_format(step).code if step.holds_numbers else None, self.shown_total(step))
+            yield Block(row, self.amount_index, self.amount_index, content, input_style(content) if given else style, "right", self.total_format(step).code if step.holds_numbers else None, self.shown_total(step))
             yield from (Block(row, column, column, None, style) for column in range(self.amount_index + 1, self.last_column + 1))
 
     def further_blocks(self) -> Iterator[Block]:

@@ -52,7 +52,7 @@ class DeclaredWorkbookTest(unittest.TestCase):
     def assert_inputs_are_the_typed_numbers_formulas_read(self, workbook):
         read = set(cells_read(workbook))
         typed = {(cell.parent.title, cell.row, cell.column) for cell in cells_of(workbook) if isinstance(cell.value, (int, float)) and cell.number_format != "General"}
-        inputs = {(cell.parent.title, cell.row, cell.column) for cell in cells_of(workbook) if cell.style == "Input" and cell.value is not None}
+        inputs = {(cell.parent.title, cell.row, cell.column) for cell in cells_of(workbook) if cell.style in ("Input", "Document Input") and cell.value is not None}
         self.assertEqual({place for place in inputs if isinstance(workbook[place[0]].cell(*place[1:]).value, str) and workbook[place[0]].cell(*place[1:]).value.startswith("=")}, set())
         self.assertLessEqual(typed & read, inputs)
 

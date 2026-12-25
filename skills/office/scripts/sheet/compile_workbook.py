@@ -27,7 +27,7 @@ from sheet.declared.record_views import FiguresView, RecordView, shows_each_reco
 from sheet.declared.schedules import ScheduleContext
 from sheet.declared.sentences import SentenceReader, sentences_of
 from sheet.declared.source_tables import SourceTable, distinct, invalid, source_table
-from sheet.declared.styles import INPUT
+from sheet.declared.styles import DOCUMENT_INPUT, INPUT
 from sheet.declared.views import ViewContext
 from sheet.workbook_declaration import WORKBOOK_DECLARATION
 
@@ -203,8 +203,8 @@ class Compiler:
         return documents + [placed.title for placed in self.views if placed.title in held or any(reads(placed, address) for address in addresses)]
 
     def legend_beside(self, page: DocumentPage) -> str:
-        has_inputs = page is self.inputs_page or any(block.style == INPUT for block in page.blocks())
-        return legend(self.language, [sheet for sheet in self.tinted_sheets if sheet != page.sheet], is_beside_inputs=True) if has_inputs else ""
+        has_inputs = page is self.inputs_page or any(block.style in (INPUT, DOCUMENT_INPUT) for block in page.blocks())
+        return legend(self.language, [sheet for sheet in self.tinted_sheets if sheet != page.sheet], is_beside_inputs=True, place="document") if has_inputs else ""
 
     @cached_property
     def written_formulas(self) -> str:
