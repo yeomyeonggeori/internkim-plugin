@@ -3,18 +3,20 @@ from pathlib import Path
 import random
 import tempfile
 import unittest
+from unittest import mock
 
 import doc_fixture  # noqa: F401
 from core.css_color import contrast_ratio, hex_oklch
+from look import choose
 from look.charts import SERIES_TONES, series_color
 from look.derive import Look
 from look.palette import filled_palette, inverse_palette, print_palette, screen_palette
-from look.plain import plain_look
+from look.plain import PLAIN, plain_look
 from look.seeds import contrast_problems, read_seeds, seeds_of
 
 
 HARBOR = {
-    "subject": "wet rope, enamel fish crates, harbor lamps before dawn", "signature": "landing weights stand in one ruled column",
+    "subject": "wet rope, enamel fish crates, harbor lamps before dawn", 
     "paper": "#F2EFE6", "ink": "#152230", "accent": "#0B6E8A", "support": "#C77B1E",
     "display": "Paperlogy", "text": "Pretendard", "contrast": "firm", "corner": "square", "grouping": "rule", "density": "regular",
 }
@@ -64,6 +66,34 @@ class SeriesColorsTest(unittest.TestCase):
             colors = [series_color(look.print, index) for index in range(len(SERIES_TONES))]
             self.assertEqual(len(set(colors)), len(SERIES_TONES), colors)
             self.assertGreater(min(contrast_ratio(color, look.print["paper"]) for color in colors), 1.5, colors)
+
+
+class ChosenLookTest(unittest.TestCase):
+    def answer(self, **changes):
+        return {**HARBOR, "subject": ["wet rope", "enamel fish crates", "harbor lamps before dawn"], **changes}
+
+    def chosen(self, *answers):
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(choose.script_host, "generate", side_effect=[{"answer": answer} for answer in answers]):
+            path = Path(directory, "report.docx")
+            look = choose.look_for(path, choose.FileSubject("Harbor report", ()))
+            return look, choose.look_path_for(path).is_file()
+
+    def test_a_chosen_look_is_kept_beside_the_file(self):
+        look, is_kept = self.chosen(self.answer())
+        self.assertEqual((look.source, look.seeds.subject, is_kept), (choose.CHOSEN, HARBOR["subject"].replace(", ", "; "), True))
+
+    def test_an_unreadable_answer_is_asked_again_and_then_left_plain(self):
+        faint = self.answer(ink="#8A8F98")
+        self.assertEqual(self.chosen(faint, self.answer())[0].source, choose.CHOSEN)
+        look, is_kept = self.chosen(faint, faint)
+        self.assertEqual((look.source, is_kept), (PLAIN, False))
+
+    def test_every_family_the_model_may_name_is_one_the_look_accepts(self):
+        properties = choose.schema()["properties"]
+        for field in ("display", "text"):
+            for family in properties[field]["enum"]:
+                self.assertEqual(seeds_of({**HARBOR, field: family}, "look.json")[1], [])
+        self.assertNotIn("D2Coding", properties["text"]["enum"])
 
 
 class SeedsTest(unittest.TestCase):

@@ -19,7 +19,7 @@ from look.seeds import seeds_of
 
 
 SEEDS = {
-    "subject": "slate roof, copper gutter, lichen", "signature": "numbers in copper", "paper": "#FFFFFF", "ink": "#1D2329", "accent": "#A4502A", "support": "#6B7F4E",
+    "subject": "slate roof, copper gutter, lichen", "paper": "#FFFFFF", "ink": "#1D2329", "accent": "#A4502A", "support": "#6B7F4E",
     "display": "NanumMyeongjo", "text": "Pretendard", "contrast": "firm", "corner": "square", "grouping": "rule", "density": "regular",
 }
 REPORT = """지붕 점검 보고

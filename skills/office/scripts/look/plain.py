@@ -14,7 +14,7 @@ PLAIN_ACCENT = "3D4A5C"
 CLEAR_SUPPORT = "4371B1"
 DEEP_SUPPORT = "264673"
 PLAIN_SEEDS = Seeds(
-    subject="", signature="", paper=WHITE, ink=PLAIN_INK, accent=PLAIN_ACCENT, support="",
+    subject="", paper=WHITE, ink=PLAIN_INK, accent=PLAIN_ACCENT, support="",
     display="Pretendard", text="Pretendard", figures="Pretendard", contrast="firm", corner="square", grouping="rule", density="regular",
 )
 

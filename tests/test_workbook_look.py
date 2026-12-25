@@ -16,7 +16,7 @@ from test_workbook_declaration import DeclaredWorkbookFixture
 
 
 ORCHARD = {
-    "subject": "apple crates under a green tarpaulin", "signature": "figures stand on thin rules like slats", "paper": "#F2F5EE", "ink": "#1B241A",
+    "subject": "apple crates under a green tarpaulin", "paper": "#F2F5EE", "ink": "#1B241A",
     "accent": "#B3261E", "support": "#3F6B2A", "display": "Pretendard", "text": "Pretendard", "contrast": "firm", "corner": "square", "grouping": "rule", "density": "regular",
 }
 PLAIN_ROW_PIXELS = 27
