@@ -13,6 +13,7 @@ from core.template_merge import LIST_NEEDS_A_ROW, MERGE_VALUES, TEMPLATE_SYNTAX_
 from core.table_labels import CELL_ADDRESS_FIELDS
 from core.text_checks import FORBIDDEN_TEXT_PRESENT, PLACEHOLDER_LEFT, REQUIRED_TEXT_MISSING
 from core.image_formats import PICTURE_FORMATS_TEXT
+from look.derive import LARGE_TEXT
 
 
 DOCUMENT_FONT = default_family(SANS_BODY).name
@@ -62,7 +63,8 @@ DOCUMENT_SPECIFICATION = Record("document", "the JSON spec office create builds 
 
 DOCUMENT_EMPTY = IssueKind("DOCUMENT_EMPTY", ERROR, "the document has no visible paragraph text", "add the content blocks, then rebuild")
 DOCUMENT_SPARSE = IssueKind("DOCUMENT_SPARSE", WARNING, "the document has fewer than three visible paragraphs", "check that every section of the source made it in")
-BODY_SIZE_UNUSUAL = IssueKind("BODY_SIZE_UNUSUAL", WARNING, "normal text is outside 9-12.5 pt", "set the body size to about 10-11 pt")
+BODY_SIZE_MINIMUM, BODY_SIZE_MAXIMUM = 9.0, LARGE_TEXT["body"]
+BODY_SIZE_UNUSUAL = IssueKind("BODY_SIZE_UNUSUAL", WARNING, f"normal text is outside {BODY_SIZE_MINIMUM:g}-{BODY_SIZE_MAXIMUM:g} pt", f"set the body size to about 10-11 pt, or {BODY_SIZE_MAXIMUM:g} pt for readers who see poorly")
 LINE_SPACING_UNUSUAL = IssueKind("LINE_SPACING_UNUSUAL", WARNING, "normal line spacing is outside 1.0-1.6", "set line spacing to about 1.15-1.4")
 MARGIN_TOO_NARROW = IssueKind("MARGIN_TOO_NARROW", WARNING, "a section margin is under 0.5 inch", "widen the margin to 0.7-1 inch")
 MARGIN_TOO_WIDE = IssueKind("MARGIN_TOO_WIDE", WARNING, "a section margin is over 1.25 inches", "narrow the margin to 0.7-1 inch")

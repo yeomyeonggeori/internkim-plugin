@@ -23,6 +23,8 @@ CONTRASTS = ("quiet", "firm", "loud")
 CORNERS = ("square", "soft", "round")
 GROUPINGS = ("rule", "tint", "block")
 DENSITIES = ("airy", "regular", "compact")
+REGULAR_READING, LARGE_READING = "regular", "large"
+READINGS = (REGULAR_READING, LARGE_READING)
 
 LOOK_SEEDS = Record("look", "what a file looks like, decided once from its subject; code derives every other color, size and space", (
     Field("subject", Text(non_empty=True), "three things a person in this subject's world sees every day, in a phrase each", required=True),
@@ -37,6 +39,7 @@ LOOK_SEEDS = Record("look", "what a file looks like, decided once from its subje
     Field("corner", Choice(CORNERS), "the corners of panels and bars", required=True),
     Field("grouping", Choice(GROUPINGS), "what holds parts together: hairline rules, tinted panels or inverted blocks", required=True),
     Field("density", Choice(DENSITIES), "how open a printed document is set", required=True),
+    Field("reading", Choice(READINGS), "the size of a printed document's text: large when its readers see poorly, as many old people do, or read it off a wall; otherwise regular"),
 ))
 
 LOOK_INVALID = IssueKind("LOOK_INVALID", ERROR, "the look is not one the skill can read", "write look.json as references/look.md shows, colors as #RRGGBB and the other fields with the words listed")
@@ -59,10 +62,12 @@ class Seeds:
     corner: str
     grouping: str
     density: str
+    reading: str = REGULAR_READING
 
     def to_json(self) -> dict[str, str]:
         written = {name: f"#{getattr(self, name)}" if name in COLOR_FIELDS and getattr(self, name) else getattr(self, name) for name in self.__dataclass_fields__}
-        return {name: value for name, value in written.items() if value and not (name == "figures" and value == self.display)}
+        implied = {"figures": self.display, "reading": REGULAR_READING}
+        return {name: value for name, value in written.items() if value and value != implied.get(name)}
 
 
 def read_seeds(path: Path, known_families: tuple[str, ...] = ()) -> tuple[Seeds | None, list[Issue]]:
@@ -80,7 +85,7 @@ def seeds_of(document: object, name: str, known_families: tuple[str, ...] = ()) 
     values = {field: str(document.get(field) or "").strip() for field in Seeds.__dataclass_fields__}
     colors = {field: values[field].lstrip("#").upper() for field in COLOR_FIELDS}
     colors["paper"] = rested_paper(colors["paper"], colors["ink"], values["contrast"])
-    seeds = Seeds(**{**values, **colors, "figures": values["figures"] or values["display"]})
+    seeds = Seeds(**{**values, **colors, "figures": values["figures"] or values["display"], "reading": values["reading"] or REGULAR_READING})
     problems = [*family_problems(seeds, name, known_families), *contrast_problems(seeds, name)]
     return (None, problems) if problems else (seeds, [])
 
