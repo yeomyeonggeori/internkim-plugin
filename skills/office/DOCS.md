@@ -104,8 +104,8 @@ The Markdown path says the same with a `figures` fence. A table of one row was o
 
 Markdown, a JSON spec, a report or letter schema and a converted file all become the same blocks, and two steps stand between those and the page.
 
-- `doc/blocks/composition.py` reads the title block, section numbers, captions, the row of key figures and the total row from where the source puts them. It reads position and number, never what a word means: a total row is one whose figures are the sums of the rows above, or one written in bold. A converted file keeps its own headings and numbers.
-- `doc/blocks/design.py` holds every size, space, width, line height and margin, scaled by the look. `doc/blocks/grids.py` measures the columns with the fonts the page is drawn in.
+- `doc/blocks/composition.py` reads the title block, section numbers, captions, the row of key figures and the total row from where the source puts them. It reads position and number, never what a word means: a total row is one whose figures are the sums of the rows above, or one written in bold. A converted file keeps its own headings and numbers. A column after the first that the source leaves unmarked goes to the right when all of its cells are figures, or when more than half are figures of one unit; the words among those stay at the left.
+- `doc/blocks/design.py` holds every size, space, width, line height and margin, scaled by the look. `doc/blocks/grids.py` measures the columns with the fonts the page is drawn in. A key figure whose phrase is wider than its share takes a wider cell, then the row's numbers shrink to 13 points, and only a row too long for that breaks a phrase.
 
 The Word writer (`docx.py`, `word_styles.py`) and the PDF writer (`html.py`, `pdf.py`) draw from those two and hold no number of their own, which is what makes a Word file and its PDF the same document. The Word file names its styles, its theme carries the look's colors and fonts, and its section numbers and page numbers are Word's own. Styles also name each font literally, because viewers such as macOS Quick Look read no theme.
 

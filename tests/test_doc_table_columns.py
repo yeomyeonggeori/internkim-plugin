@@ -33,6 +33,14 @@ class FigureColumnTest(unittest.TestCase):
         self.assertEqual(with_figures_aligned(rows, ("", "left", "", "", "center")), ("", "left", "", "", "center"))
 
 
+    def test_numbers_of_one_unit_are_right_aligned_beside_a_few_words(self):
+        rows = [["Item", "Now", "Later", "Mixed", "Mostly words"], ["Repairs", "$3,180", "in the rent", "4 kg", "$20"], ["Fuel", "fuel $2,960", "$1,050", "5 cm", "none"], ["Rent", "—", "$2,976", "open", "none"], ["Total", "**$7,780**", "$4,026", "", "none"]]
+        table = aligned(Table(rows, ("",) * 5))
+        self.assertEqual(table.alignments, ("", "right", "right", "", ""))
+        self.assertEqual([alignments[1:3] for alignments in table.row_alignments()], [("right", "right"), ("right", ""), ("right", "right"), ("right", "right"), ("right", "right")])
+        self.assertEqual(aligned(Table(rows, ("", "right", "right", "", ""))).row_alignments()[1], ("", "right", "right", "", ""))
+
+
 class ColumnWidthTest(unittest.TestCase):
     def widths(self, *rows):
         return table_grid(DESIGN, aligned(Table([list(row) for row in rows]))).widths
@@ -121,6 +129,13 @@ class WrittenTableTest(unittest.TestCase):
         table = "| Day | Morning |\n|---|---|\n| Monday | {0} |\n| Tuesday | {0} |\n"
         one, three = (abs(first - second) for first, second in (line_positions(table.format(cell)) for cell in ("___", "<br>".join(["a: ___"] * 3))))
         self.assertGreater(three, one * 1.5)
+
+    def test_a_column_of_numbers_and_words_comes_back_from_word_unmarked(self):
+        (self.directory / "words.md").write_text("| Item | Now | Later |\n|---|---|---|\n| Fuel | $310 | $120 |\n| Rent | $900 | $870 |\n| Repairs | $480 | in the rent |\n", encoding="utf-8")
+        run_office(["create", "words.docx", "words.md"], self.directory)
+        run_office(["convert", "words.docx", "back.md"], self.directory)
+        divider = next(line for line in (self.directory / "back.md").read_text(encoding="utf-8").splitlines() if set(line) <= set("|-: "))
+        self.assertEqual([cell.strip().endswith(":") for cell in divider.strip("|").split("|")], [False, True, False])
 
     def test_markdown_and_json_tables_follow_the_same_rule(self):
         rows = [["#", "Finding", "Count"], ["1", "Refunds wait for one approval a day", "29"], ["2", "Payment questions follow every release", "20"]]

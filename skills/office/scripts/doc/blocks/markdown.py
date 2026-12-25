@@ -7,7 +7,7 @@ import re
 from doc.blocks.charts import FENCE, parse_chart_fence
 from doc.blocks.figures import FIGURES_FENCE_OPENING, parse_figures_fence
 from doc.blocks.stationery import stationery_block, stationery_fence_kind
-from doc.model.table_columns import with_figures_aligned
+from doc.model.table_columns import row_alignments, shared_unit
 from schemas.typed_values import BLANK
 
 
@@ -42,10 +42,15 @@ class Table:
     has_total: bool = False
     widths_points: tuple[float, ...] = ()
     write_in_columns: tuple[int, ...] = ()
+    columns_with_words: tuple[int, ...] = ()
 
     def row_voices(self) -> list[str]:
         last = len(self.rows) - 1
         return ["header" if index == 0 else "total" if self.has_total and index == last else "cell" for index in range(last + 1)]
+
+    def row_alignments(self) -> list[tuple[str, ...]]:
+        units = {index: shared_unit(self.rows[1:], index) for index in self.columns_with_words}
+        return [self.alignments, *(row_alignments(row, self.alignments, self.columns_with_words, units) for row in self.rows[1:])]
 
 
 @dataclass(frozen=True)
@@ -194,7 +199,7 @@ def table_block(lines: list[str], index: int):
     dividers = [line for line in table_lines if is_divider_row(line)]
     alignments = tuple(column_alignment(cell) for cell in split_table_row(dividers[0])) if dividers else ()
     rows = [split_table_row(line) for line in table_lines if not is_divider_row(line)]
-    return Table(rows, with_figures_aligned(rows, alignments)), index
+    return Table(rows, alignments), index
 
 
 def column_alignment(divider_cell: str) -> str:

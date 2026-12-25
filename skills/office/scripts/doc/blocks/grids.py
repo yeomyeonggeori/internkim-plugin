@@ -8,7 +8,7 @@ from doc.blocks.composition import FieldPair, FieldStrip, FigureRow, KeyFigure, 
 from doc.blocks.design import BOLD, POINTS_PER_MILLIMETRE, SECTION_VOICES, VOICES, WIDTHS, WRITING_WIDTH, WRITING_WIDTH_MINIMUM, Design
 from doc.blocks.latex_math import text_with_math_drawn
 from doc.blocks.markdown import Table, inline_segments, link_parts, strip_inline_markers
-from doc.model.table_columns import holds_a_mark, holds_figures
+from doc.model.table_columns import cell_figure, holds_a_mark, holds_figures
 
 
 FIRST_COLUMN_MINIMUM = 34.0
@@ -200,8 +200,12 @@ def narrowest_width(design: Design, table: Table, index: int) -> float:
 
 
 def unbroken_width(design: Design, table: Table, index: int) -> float:
-    pieces = [(voice, piece) for voice, cell in voiced_cells(table, index) for piece in ([cell] if is_figure_column(table, index) else drawn_text(cell).split())]
+    pieces = [(voice, piece) for voice, cell in voiced_cells(table, index) for piece in ([cell] if stays_on_one_line(table, index, cell) else drawn_text(cell).split())]
     return column_gap(index) + max((widest(design, voice, piece) for voice, piece in pieces), default=0.0)
+
+
+def stays_on_one_line(table: Table, index: int, cell: str) -> bool:
+    return is_figure_column(table, index) and (index not in table.columns_with_words or cell_figure(cell) is not None)
 
 
 def stretched(widths: list[float], table: Table, available: float) -> list[float]:

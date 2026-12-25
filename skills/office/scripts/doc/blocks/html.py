@@ -179,7 +179,7 @@ def words_html(words: str, has_gap: bool = False) -> str:
 
 def table_html(table: Table, design: Design, above: str = "") -> str:
     widths = table_grid(design, table).widths
-    header, *body = (row_html(row, "td" if index else "th", voice, table.alignments, widths) for index, (row, voice) in enumerate(zip(table.rows, table.row_voices())))
+    header, *body = (row_html(row, "td" if index else "th", voice, alignments, widths) for index, (row, voice, alignments) in enumerate(zip(table.rows, table.row_voices(), table.row_alignments())))
     return f'<table{WRITE_IN_CLASS if table.write_in_columns else ""}{above}><thead>{header}</thead><tbody>{"".join(body)}</tbody></table>'
 
 

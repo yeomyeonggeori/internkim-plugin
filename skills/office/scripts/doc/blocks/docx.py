@@ -287,8 +287,8 @@ def add_table(writer: WordWriter, block: Table) -> None:
         return
     grid = table_grid(writer.design, block)
     table = add_grid(writer, LOOK_TABLE, len(block.rows), grid.widths, grid.indent)
-    for row, texts, voice in zip(table.rows, block.rows, block.row_voices()):
-        for cell, text, alignment in zip(row.cells, texts, block.alignments):
+    for row, texts, voice, alignments in zip(table.rows, block.rows, block.row_voices(), block.row_alignments()):
+        for cell, text, alignment in zip(row.cells, texts, alignments):
             add_inline_runs(writer, styled_cell(writer, cell, CELL_STYLES[voice]), text)
             cell.paragraphs[0].alignment = ALIGNMENTS.get(alignment)
             if writer.has_look and voice != "cell":
