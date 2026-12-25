@@ -372,15 +372,24 @@ export function measureDesignRules(page, rules, tools) {
     },
 
     textSize: ({ bodyMinimum, captionMinimum, bodyCharacters, bodyWords }) => {
-      const isSetByItsHost = (element) => element.closest("svg, figure[data-chart], [data-native-chart], sup, sub");
+      const isSetByItsHost = (element) => element.closest("figure[data-chart], [data-native-chart], sup, sub");
+      const drawnSize = (element) => {
+        const drawing = Array.from(page.querySelectorAll("svg")).find((candidate) => candidate.contains(element));
+        const [, , across, down] = (drawing?.getAttribute("viewBox") || "").trim().split(/[\s,]+/).map(Number);
+        if (!(across > 0 && down > 0)) return fontSize(element);
+        const size = parseFloat(element.closest("[font-size]")?.getAttribute("font-size")) || fontSize(element);
+        return size * Math.min(rectOf(drawing).width / across, rectOf(drawing).height / down);
+      };
       const ownText = (element) => Array.from(element.childNodes).filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => node.textContent.trim()).join(" ").trim();
       const isBody = (element) => {
         const text = ownText(element);
         return ["LI", "TD", "DD", "BLOCKQUOTE"].includes(element.tagName.toUpperCase()) || text.length >= bodyCharacters || text.split(/\s+/).length >= bodyWords;
       };
-      return textElements().filter((element) => !isSetByItsHost(element)).flatMap((element) => {
+      const labels = Array.from(page.querySelectorAll("svg text, svg tspan")).filter(ownText);
+      return [...textElements().filter((element) => !element.closest("svg")), ...labels].filter((element) => !isSetByItsHost(element)).flatMap((element) => {
         const minimum = isBody(element) ? bodyMinimum : captionMinimum;
-        return fontSize(element) < minimum - 0.01 ? [finding(element, `${Math.round(fontSize(element) * 10) / 10}px, under ${minimum}px for ${isBody(element) ? "body text" : "a caption or label"}`)] : [];
+        const size = drawnSize(element);
+        return size < minimum - 0.01 ? [finding(element, `${Math.round(size * 10) / 10}px, under ${Math.round(minimum * 10) / 10}px for ${isBody(element) ? "body text" : "a caption or label"}`)] : [];
       });
     },
   };

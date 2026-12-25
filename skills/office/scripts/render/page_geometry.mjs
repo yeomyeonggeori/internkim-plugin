@@ -73,7 +73,7 @@ export function measurePageGeometry(pages, thresholds, backdropSamplers = null) 
     return width > 0 && height > 0 ? width / height : null;
   };
 
-  const keepsProportions = (svg) => (svg.getAttribute("preserveAspectRatio") || "xMidYMid meet").trim() !== "none";
+  const keepsProportions = (svg) => (svg.getAttribute("preserveAspectRatio") || "xMidYMid meet").trim() !== "none" && getComputedStyle(svg).objectFit !== "contain";
 
   const distortedDrawings = (page) =>
     Array.from(page.querySelectorAll("svg"))
