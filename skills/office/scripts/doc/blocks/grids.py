@@ -121,8 +121,12 @@ def table_grid(design: Design, table: Table) -> TableGrid:
     if sum(comfortable) <= whole:
         indent = indent if sum(comfortable) <= whole - indent else 0.0
         return TableGrid(tuple(stretched(comfortable, table, whole - indent)), indent)
-    shortest = [min(width, narrowest_width(design, table, index)) for index, width in enumerate(natural)]
-    return TableGrid(tuple(shared(natural, shortest, whole)), 0.0)
+    wanted = [comfortable[index] if index in table.write_in_columns else width for index, width in enumerate(natural)]
+    on_one_line = [narrowest_width(design, table, index) if index in table.write_in_columns else width for index, width in enumerate(natural)]
+    if table.write_in_columns and sum(on_one_line) <= whole:
+        return TableGrid(tuple(stretched(on_one_line, table, whole)), 0.0)
+    shortest = [min(width, narrowest_width(design, table, index)) for index, width in enumerate(wanted)]
+    return TableGrid(tuple(shared(wanted, shortest, whole)), 0.0)
 
 
 def content_width(design: Design, table: Table, index: int) -> float:

@@ -3,6 +3,7 @@ import tempfile
 import unittest
 
 from docx import Document
+from pypdf import PdfReader
 
 from doc_fixture import run_office, write_json
 from doc.blocks.composition import aligned
@@ -63,6 +64,12 @@ class ColumnWidthTest(unittest.TestCase):
             self.assertGreaterEqual(width - gap - widest(DESIGN, "cell", "Second:"), WRITING_WIDTH_MINIMUM * POINTS_PER_MILLIMETRE)
         self.assertEqual(aligned(Table([["Part", "Remarks"], ["Gutter", "size ___ cm"]])).write_in_columns, ())
 
+    def test_words_keep_their_line_while_the_room_to_write_can_shrink(self):
+        day = "The third day (date: ___)"
+        widths = self.widths(("Day", "Morning", "Noon", "Evening", "Night"), (day, *["First: ___"] * 4))
+        self.assertGreaterEqual(widths[0], widest(DESIGN, "cell", day) - 0.01)
+        self.assertAlmostEqual(sum(widths), TEXT_WIDTH, places=3)
+
     def test_a_blank_beside_filled_cells_is_a_missing_value_and_no_place_to_write(self):
         table = aligned(Table([["Task", "Owner"], ["Count", "Jordan Example"], ["Report", "___"]]))
         self.assertEqual((table.write_in_columns, table.rows[2]), ((), ["Report", "___"]))
@@ -96,6 +103,18 @@ class WrittenTableTest(unittest.TestCase):
         self.assertEqual({(round(row.height.mm), row.cells[1].text) for row in rows}, {(WRITING_ROW, "")})
         run_office(["create", "table.html", "table.md"], self.directory)
         self.assertIn('<table class="write-in"', (self.directory / "table.html").read_text(encoding="utf-8"))
+
+    def test_a_row_to_write_in_grows_with_the_lines_of_its_cells(self):
+        def line_positions(source: str) -> list[float]:
+            (self.directory / "table.md").write_text(source, encoding="utf-8")
+            run_office(["create", "table.pdf", "table.md"], self.directory)
+            found: list[float] = []
+            PdfReader(self.directory / "table.pdf").pages[0].extract_text(visitor_text=lambda text, _, matrix, *rest: found.append(matrix[5]) if text.strip() in ("Monday", "Tuesday") else None)
+            return found
+
+        table = "| Day | Morning |\n|---|---|\n| Monday | {0} |\n| Tuesday | {0} |\n"
+        one, three = (abs(first - second) for first, second in (line_positions(table.format(cell)) for cell in ("___", "<br>".join(["a: ___"] * 3))))
+        self.assertGreater(three, one * 1.5)
 
     def test_markdown_and_json_tables_follow_the_same_rule(self):
         rows = [["#", "Finding", "Count"], ["1", "Refunds wait for one approval a day", "29"], ["2", "Payment questions follow every release", "20"]]
