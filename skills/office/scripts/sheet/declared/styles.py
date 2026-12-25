@@ -93,10 +93,16 @@ def workbook_styles(look: Look) -> list[NamedStyle]:
 
 
 def input_style(look: Look, border: Border) -> NamedStyle:
-    _, chroma, _ = hex_oklch(look.print["support"])
-    if chroma >= GREYEST_INPUT_CHROMA:
+    if tells_an_input(look):
         return named(INPUT, text("support", tint=reading_tint(look.print["support"], look.print["support-tint"])), border, filled(painted("support-tint")))
-    return named(INPUT, text(highlight_color(look)), border, filled(painted("accent", PALE_TINT)))
+    if highlight_color(look) == "ink":
+        return named(INPUT, text("ink"), border, filled(painted("line", NEUTRAL_TINT)))
+    return named(INPUT, text("accent-text"), border, filled(painted("accent", PALE_TINT)))
+
+
+def tells_an_input(look: Look) -> bool:
+    _, chroma, _ = hex_oklch(look.print["support"])
+    return chroma >= GREYEST_INPUT_CHROMA and not reads_as_warning(look.print["support-text"], look.print["negative"])
 
 
 def named(name: str, font: Font, border: Border | None = None, fill: PatternFill | None = None) -> NamedStyle:

@@ -7,7 +7,7 @@ from openpyxl import load_workbook
 
 from doc_fixture import run_office, write_json
 from render_fixture import can_render
-from core.css_color import hex_oklch
+from core.css_color import contrast_ratio, hex_oklch
 from look.derive import Look
 from look.seeds import seeds_of
 from sheet.declared.pages import SHAPES, page_plan
@@ -86,12 +86,18 @@ class WorkbookLookTest(DeclaredWorkbookFixture):
         self.assertEqual([colors(accent, "notice") for accent in ("#1E7A4F", "#A86A00", "#B3261E", "#E85D1A")], ["hlink", "hlink", "dk1", "dk1"])
         self.assertEqual({colors(accent, "problem") for accent in ("#1E7A4F", "#B3261E")}, {"accent4"})
 
-    def test_an_input_is_told_from_a_result_under_a_grey_support_too(self):
-        for support in ("#3F6B2A", "#7A7F7A"):
-            look = Look(seeds_of({**ORCHARD, "accent": "#A05A24", "support": support}, "look.json")[0])
-            style = next(style for style in workbook_styles(look) if style.name == "Input")
-            ground = css_color(style.fill.fgColor, tuple(look.theme_colors(look.print).values()))
-            self.assertGreater(hex_oklch(ground)[1], 0.012, support)
+    def input_ground(self, accent, support):
+        look = Look(seeds_of({**ORCHARD, "accent": accent, "support": support}, "look.json")[0])
+        style = next(style for style in workbook_styles(look) if style.name == "Input")
+        return css_color(style.fill.fgColor, tuple(look.theme_colors(look.print).values()))
+
+    def test_an_input_is_told_from_a_result_and_never_looks_like_an_error(self):
+        for accent, support, is_tinted in (("#B3261E", "#3F6B2A", True), ("#1E5AA0", "#7A7F7A", True), ("#B3261E", "#7A7F7A", False), ("#E85D1A", "#7A7F7A", False), ("#1E5AA0", "#B3261E", True)):
+            with self.subTest(accent=accent, support=support):
+                ground = self.input_ground(accent, support)
+                self.assertGreater(contrast_ratio(ground, "FFFFFF"), 1.05)
+                self.assertEqual(hex_oklch(ground)[1] > 0.012, is_tinted)
+                self.assertGreater(min(abs(hex_oklch(ground)[2] - red) for red in (hex_oklch("B3261E")[2], hex_oklch("E85D1A")[2])) if is_tinted else 90, 40)
 
     @unittest.skipUnless(can_render(), "needs bun, or node 18 or newer")
     def test_titles_take_the_display_family_through_the_theme(self):
