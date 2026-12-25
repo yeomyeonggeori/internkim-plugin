@@ -6,7 +6,7 @@ from docx import Document
 
 from doc_fixture import run_office, write_json
 from doc.blocks.composition import aligned
-from doc.blocks.design import POINTS_PER_MILLIMETRE, WIDTHS, WRITING_ROW, Design
+from doc.blocks.design import POINTS_PER_MILLIMETRE, WIDTHS, WRITING_ROW, WRITING_WIDTH_MINIMUM, Design
 from doc.blocks.grids import table_grid, widest
 from doc.blocks.markdown import Table
 from doc.model.table_columns import cell_figure, with_figures_aligned
@@ -53,6 +53,15 @@ class ColumnWidthTest(unittest.TestCase):
         day, morning, evening = self.widths(("Day", "Morning", "Evening"), ("Monday", "___", "___"), ("Tuesday", "", "___"))
         self.assertAlmostEqual(morning, evening, places=3)
         self.assertGreater(morning, day)
+
+    def test_a_label_beside_each_mark_stays_and_leaves_as_much_room_to_write(self):
+        labels = "First: ___\nSecond: ___"
+        table = aligned(Table([["Day", "Morning", "Evening"], ["Monday", labels, labels], ["Tuesday", labels, "___"]]))
+        self.assertEqual((table.write_in_columns, table.rows[2]), ((1, 2), ["Tuesday", "First:\nSecond:", ""]))
+        gap = WIDTHS.column * POINTS_PER_MILLIMETRE
+        for width in table_grid(DESIGN, table).widths[1:]:
+            self.assertGreaterEqual(width - gap - widest(DESIGN, "cell", "Second:"), WRITING_WIDTH_MINIMUM * POINTS_PER_MILLIMETRE)
+        self.assertEqual(aligned(Table([["Part", "Remarks"], ["Gutter", "size ___ cm"]])).write_in_columns, ())
 
     def test_a_blank_beside_filled_cells_is_a_missing_value_and_no_place_to_write(self):
         table = aligned(Table([["Task", "Owner"], ["Count", "Jordan Example"], ["Report", "___"]]))

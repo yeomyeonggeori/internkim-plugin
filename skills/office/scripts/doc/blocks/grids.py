@@ -117,7 +117,7 @@ def table_grid(design: Design, table: Table) -> TableGrid:
         return TableGrid(table.widths_points, 0.0)
     whole, indent = text_width_points(design), design.indent * POINTS_PER_MILLIMETRE
     natural = [content_width(design, table, index) for index in range(len(table.rows[0]))]
-    comfortable = [max(width, minimum_width(table, index)) for index, width in enumerate(natural)]
+    comfortable = [max(width, minimum_width(design, table, index)) for index, width in enumerate(natural)]
     if sum(comfortable) <= whole:
         indent = indent if sum(comfortable) <= whole - indent else 0.0
         return TableGrid(tuple(stretched(comfortable, table, whole - indent)), indent)
@@ -129,8 +129,14 @@ def content_width(design: Design, table: Table, index: int) -> float:
     return column_gap(index) + max(widest(design, voice, cell) for voice, cell in voiced_cells(table, index))
 
 
-def minimum_width(table: Table, index: int) -> float:
-    return column_gap(index) + minimum_measure(table, index) * POINTS_PER_MILLIMETRE
+def minimum_width(design: Design, table: Table, index: int) -> float:
+    return column_gap(index) + minimum_measure(table, index) * POINTS_PER_MILLIMETRE + label_width(design, table, index)
+
+
+def label_width(design: Design, table: Table, index: int) -> float:
+    if index not in table.write_in_columns:
+        return 0.0
+    return max((widest(design, voice, cell) for voice, cell in voiced_cells(table, index)[1:]), default=0.0)
 
 
 def minimum_measure(table: Table, index: int) -> float:
@@ -155,7 +161,9 @@ def is_figure_column(table: Table, index: int) -> bool:
 
 def narrowest_width(design: Design, table: Table, index: int) -> float:
     unbroken = unbroken_width(design, table, index)
-    return max(unbroken, column_gap(index) + WRITING_WIDTH_MINIMUM * POINTS_PER_MILLIMETRE) if index in table.write_in_columns else unbroken
+    if index not in table.write_in_columns:
+        return unbroken
+    return max(unbroken, column_gap(index) + label_width(design, table, index) + WRITING_WIDTH_MINIMUM * POINTS_PER_MILLIMETRE)
 
 
 def unbroken_width(design: Design, table: Table, index: int) -> float:

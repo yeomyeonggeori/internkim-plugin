@@ -9,7 +9,7 @@ from schemas.text_blanks import display_width
 ASIDE = re.compile(r"\s*\([^()]*\)$")
 EMPHASIS_MARKS = "*`"
 NO_VALUE = frozenset(("", "-", "–", "—"))
-WRITE_IN_MARK = re.compile(r"_{3,}")
+WRITE_IN_LINE = re.compile(r"(?P<label>.*?)\s*_{3,}")
 UNIT_WIDTH_MAXIMUM = 12
 
 
@@ -34,7 +34,11 @@ def is_left_open(cell: str) -> bool:
 
 
 def is_write_in(cell: str) -> bool:
-    return bool(WRITE_IN_MARK.fullmatch(cell.strip()))
+    return all(WRITE_IN_LINE.fullmatch(line.strip()) for line in cell.split("\n"))
+
+
+def label_to_write_beside(cell: str) -> str:
+    return "\n".join(WRITE_IN_LINE.sub(r"\g<label>", line.strip()) for line in cell.split("\n"))
 
 
 def write_in_columns(rows: list[list[str]]) -> tuple[int, ...]:
