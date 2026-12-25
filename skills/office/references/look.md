@@ -1,6 +1,6 @@
 # Look
 
-A file's look is decided once, from its subject, and written as twelve values. Code derives every color, size, space and table style from them, so a page or a document only names styles and never sets a color, a font or a size of its own.
+A file's look is decided once, from its subject, and written as eleven values. Code derives every color, size, space and table style from them, so a page or a document only names styles and never sets a color, a font or a size of its own.
 
 ## Write it
 
@@ -8,8 +8,7 @@ A file's look is decided once, from its subject, and written as twelve values. C
 
 ```json
 {
-  "subject": "three things a person in this subject's world sees every day, in a phrase each",
-  "signature": "the one device this file is remembered by, in a sentence",
+  "subject": "three physical things of this subject's world, a phrase each with its material or color",
   "paper": "#RRGGBB", "ink": "#RRGGBB", "accent": "#RRGGBB", "support": "#RRGGBB",
   "display": "family", "text": "family",
   "contrast": "quiet | firm | loud",
@@ -20,11 +19,10 @@ A file's look is decided once, from its subject, and written as twelve values. C
 ```
 
 - **subject** comes first because the rest is taken from it: its places, materials, tools, uniforms, signs. With the titles covered, a file about a fish market and one about a payments API must not be mistaken for each other.
-- **paper, ink, accent, support** are colors of things the subject names. Paper is the page, ink the text, accent the one color kept for what matters most, support a second color for charts. Paper may be dark for a deck; printed files then turn it into ink on white by themselves.
+- **paper, ink, accent, support** are colors of those three things. Paper is the page, of whatever hue they have, ink the text, accent the one color kept for what matters most, support a second color for charts. Paper may be dark for a deck; printed files then turn it into ink on white by themselves.
 - **display** sets titles and large figures, **text** everything else. `office guide look` says what each family is like; add `"figures": "family"` only when numbers should differ from titles.
 - **contrast** is how far titles and figures stand from body text: quiet for reading, loud for a room.
 - **corner** and **grouping** say how parts are held together: hairline rules, tinted panels or inverted blocks.
-- **signature** is one device used on every page and nothing else decorative: a way of setting numbers, a kind of label, a recurring shape that carries content.
 
 What the person asks for (a color, a mood, a font, "like our last report") overrides everything here. Then the company's brand color, which `office guide look` gives as the accent. Only then the subject.
 

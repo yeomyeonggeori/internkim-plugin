@@ -22,7 +22,6 @@ DENSITIES = ("airy", "regular", "compact")
 
 LOOK_SEEDS = Record("look", "what a file looks like, decided once from its subject; code derives every other color, size and space", (
     Field("subject", Text(non_empty=True), "three things a person in this subject's world sees every day, in a phrase each", required=True),
-    Field("signature", Text(non_empty=True), "the one device the file is remembered by, a way of setting numbers or labels, in a sentence", required=True),
     Field("paper", HexColor(), "the page: a color of something the subject names", required=True),
     Field("ink", HexColor(), "the text, reading on paper at 7:1", required=True),
     Field("accent", HexColor(), "the one color kept for what matters most", required=True),
@@ -45,7 +44,6 @@ LOOK_ISSUE_KINDS = (LOOK_INVALID, LOOK_UNREADABLE, LOOK_FAMILY_UNKNOWN)
 @dataclass(frozen=True)
 class Seeds:
     subject: str
-    signature: str
     paper: str
     ink: str
     accent: str
