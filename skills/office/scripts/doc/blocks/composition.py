@@ -8,7 +8,7 @@ import re
 from doc.blocks.charts import Chart
 from doc.blocks.markdown import Heading, Image, ListItem, Paragraph, Quote, Table, ThematicBreak, emphasized_whole, strip_inline_markers
 from doc.blocks.stationery import LetterheadBlock, SignatureBlock
-from doc.model.table_columns import figure_parts, is_figure, with_figures_aligned
+from doc.model.table_columns import figure_parts, with_figures_aligned
 from schemas.text_blanks import display_width
 
 
@@ -17,6 +17,7 @@ LEAD_WIDTH_MAXIMUM = 320
 SECTION_DEPTH = 3
 NUMBERED_SECTIONS_MINIMUM = 3
 KEY_FIGURE_COUNTS = range(2, 5)
+READING_WIDTH_MAXIMUM = 10
 LETTER_OPENING_BLOCKS = 2
 FOLLOWS_THE_STYLE = "auto"
 COUNTING_WORDS = 2
@@ -207,12 +208,20 @@ def field_pairs(text: str) -> list[FieldPair]:
 def is_figure_table(table: Table) -> bool:
     if len(table.rows) != 2 or len(table.rows[1]) not in KEY_FIGURE_COUNTS:
         return False
-    return all(header.strip() for header in table.rows[0]) and all(is_figure(cell) for cell in table.rows[1])
+    return all(header.strip() for header in table.rows[0]) and all(key_figure(cell, "") for cell in table.rows[1])
 
 
 def figure_row(table: Table, is_under_fields: bool) -> FigureRow:
-    parts = [figure_parts(cell) for cell in table.rows[1]]
-    return FigureRow(tuple(KeyFigure(part.value, part.unit, header) for part, header in zip(parts, table.rows[0])), is_under_fields)
+    return FigureRow(tuple(key_figure(cell, header) for cell, header in zip(table.rows[1], table.rows[0])), is_under_fields)
+
+
+def key_figure(cell: str, caption: str) -> KeyFigure | None:
+    parts = figure_parts(cell)
+    if parts is not None:
+        return KeyFigure(parts.value, parts.unit, caption)
+    text = strip_inline_markers(cell).strip()
+    is_short_reading = text[:1].isdigit() and display_width(text) <= READING_WIDTH_MAXIMUM
+    return KeyFigure(text, "", caption) if is_short_reading else None
 
 
 def without_doubled_rules(blocks: list) -> list:

@@ -81,9 +81,14 @@ class CompositionTest(unittest.TestCase):
         self.assertEqual([(figure.value, figure.unit) for figure in figures.figures], [("12", "곳"), ("2", "곳"), ("3,400,000", "원")])
         self.assertEqual(first, Section(1, "상태", "1"))
 
+    def test_a_time_or_a_date_stands_among_the_key_figures(self):
+        row = of_type(composition_of("# A\n\n| x | y |\n|---|---|\n| 4 | 18:40 |\n\n## B\n"), FigureRow)[0]
+        self.assertEqual([figure.value for figure in row.figures], ["4", "18:40"])
+
     def test_nothing_is_promoted_that_the_source_did_not_set_apart(self):
         cases = {
             "a labelled step stays a step": ("# A\n\n1. **Date:** the day we move\n\n## B\n", FieldStrip),
+            "a table with a sentence is no figure row": ("# A\n\n| x | y |\n|---|---|\n| 3 | 3 boats moved to spring |\n\n## B\n", FigureRow),
             "a table with words is no figure row": ("# A\n\n| x | y |\n|---|---|\n| 3 | soon |\n\n## B\n", FigureRow),
             "two opening paragraphs are body text": ("# A\n\nOne.\n\nTwo.\n\n## B\n", Lead),
         }
