@@ -21,7 +21,7 @@ section { padding: 18mm; display: flex; flex-direction: column }
 
 ## What this renderer draws
 
-- Layout: flexbox, grid with numbered lines and spans, tables with `colspan` and `rowspan`, floats, and `position: absolute` inside a positioned parent.
+- Layout: flexbox, grid with numbered lines and spans, tables with `colspan` and `rowspan`, floats, and `position: absolute` inside a positioned parent. A cell to be written in by hand holds `___` and is drawn empty with room.
 - Paint: linear, radial and conic gradients, `border-radius`, solid, dashed, dotted and double borders, `box-shadow`, `clip-path`, `transform`, `opacity`, `object-fit`, inline SVG, `::before` and `::after`.
 - Not drawn, and reported when used: `columns` (use grid), `grid-template-areas`, `writing-mode`, CSS counters, italics, blur filters, web fonts, scripts and other files' styles. The message names what to write instead.
 - A page is as tall as its sheet. Content that does not fit is cut off and reported, never moved to the next page: shorten it, or add a `<section>`.
@@ -32,7 +32,7 @@ section { padding: 18mm; display: flex; flex-direction: column }
 Take the design from the subject, the reader and the place the page will hang or lie.
 
 - **One thing first.** The title or the one fact people came for is clearly the largest thing. From two steps away it alone says what the page is about.
-- **Few sizes, far apart.** Three or four, each plainly larger than the next. Weight and space separate groups before lines and boxes do.
+- **Few sizes, far apart.** Three or four, each plainly larger than the next. Weight and space separate groups before lines and boxes do. Readers who see poorly, as many old people do, get text of 14pt or more.
 - **One accent color.** Dark ink, a neutral or two and one accent kept for what matters most. Text over a photo needs a dark or light layer between them.
 - **One look for files that belong together.** With a `<title>.look.json` beside it (`references/look.md`), a page takes the look's faces, and its colors as `var(--paper)`, `--ink`, `--muted`, `--line`, `--surface`, `--accent`, `--on-accent`; others are reported.
 - **Shared edges.** A wide, even margin and a few lines on which text, tables and pictures start. Numbers align right.

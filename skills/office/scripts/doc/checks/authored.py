@@ -7,7 +7,7 @@ from core.office_result import Issue, OfficeFailure
 from doc.blocks.composition import FieldStrip, FigureRow, Lead, Section, Title, field_pairs
 from doc.blocks.markdown import ListItem, Paragraph, Table, strip_inline_markers
 from doc.doc_definitions import FACT_REPEATED, FIGURES_BELOW_A_HEADING, OPENING_WITHOUT_LEAD, TABLE_COLUMN_EMPTY
-from doc.model.table_columns import columns_without_content
+from doc.model.table_columns import columns_without_content, is_left_open
 
 
 REPEATED_FACTS_MINIMUM = 2
@@ -23,8 +23,10 @@ class Fact:
 
     def says_what(self, other: Fact) -> bool:
         first, second = unspaced(self.value), unspaced(other.value)
+        if is_left_open(first) or is_left_open(second):
+            return False
         if plain(self.label) == plain(other.label):
-            return bool(first and second) and (first in second or second in first)
+            return first in second or second in first
         return self.is_figure != other.is_figure and first == second
 
 
