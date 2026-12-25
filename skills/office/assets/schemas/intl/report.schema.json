@@ -32,6 +32,13 @@
       "optional": true
     },
     {
+      "name": "author",
+      "label": "작성자",
+      "type": "person",
+      "optional": true,
+      "description": "who the document is from, only when the request names them"
+    },
+    {
       "name": "summary",
       "type": "text",
       "optional": true,

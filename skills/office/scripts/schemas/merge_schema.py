@@ -132,7 +132,7 @@ def given_blanks(schema: DocumentSchema, values: dict) -> list[dict]:
 
 
 def unknown_known_values(instance: Instance) -> list[dict]:
-    return [{"field": name, "label": f"{name} ({provider})"} for name, provider in instance.schema.known.items() if instance.known.get(name) in (None, "", {})]
+    return [{"field": name, "label": f"{name} ({provider})"} for name, provider in instance.schema.known.items() if instance.value(name) in (None, "", {})]
 
 
 def summary(schema: DocumentSchema, output_path: Path, blanks: list[dict]) -> str:
