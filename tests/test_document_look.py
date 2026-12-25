@@ -11,7 +11,9 @@ from doc_fixture import run_office, write_json
 from render_fixture import can_render
 from doc.blocks.composition import Caption, FieldStrip, FigureRow, Kind, Lead, Section, Title, composed
 from doc.blocks.markdown import Paragraph, Table, ThematicBreak, parse_markdown
+from core.css_color import contrast_ratio
 from core.office_routing import LOOK_SUFFIX
+from doc.model.charts import specification
 from look.derive import Look
 from look.seeds import seeds_of
 
@@ -158,6 +160,13 @@ class WrittenLookTest(unittest.TestCase):
         self.assertEqual((section.header.paragraphs[0].text, section.first_page_header.paragraphs[0].text), ("지붕 점검 보고\t견본관 지붕 점검 결과", ""))
         for footer in (section.footer, section.first_page_footer):
             self.assertRegex(footer._element.xml, r'w:instr=" PAGE "[\s\S]*w:instr=" NUMPAGES "')
+
+    def test_every_chart_label_reads_on_the_color_under_it(self):
+        palette = self.look.print
+        chart = specification({"type": "pie", "categories": list("abcdefg"), "series": [{"name": "s", "values": [7, 6, 5, 4, 3, 2, 1]}]}).look_in(palette)
+        for index in range(7):
+            with self.subTest(slice=index):
+                self.assertGreaterEqual(contrast_ratio(chart.labels[0].at(index).text.color, chart.slice_color(index)), 3)
 
     def test_latin_text_hangs_from_a_side_column_and_korean_text_does_not(self):
         indents = [Document(self.directory / name).styles["Body Text"].paragraph_format.left_indent.mm for name in ("note.docx", "roof.docx")]

@@ -7,6 +7,7 @@ from docx.oxml.ns import qn
 from lxml import etree
 
 from doc.model.package import open_document
+from doc.model.theme import theme_colors, theme_root
 from doc.preview.css import DEFAULT_FONT_SIZE_POINTS, HIGHLIGHT_COLORS, hex_color, text_decoration
 from doc.preview.graphics import GRAPHIC_TAGS, graphic_items
 from doc.preview.math import MATH_TAGS, linear_math
@@ -19,12 +20,9 @@ from doc.preview.styles import StyleSheet, merged, on, paragraph_properties, run
 from doc.preview.tables import TableLayers, table_block
 from render.office_preview import Preview
 from core.units import points_to_pixels, twips_to_pixels
-from core.office_theme import OFFICE_THEME
 from fonts.preview import DEFAULT_FAMILY, FontRequest, css_font_family
 
 
-DRAWING_MAIN = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
-THEME_RELATIONSHIP = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"
 MARKUP_COLORS = {"inserted": "#1d4ed8", "deleted": "#b42318"}
 COMMENT_BACKGROUND = "#fff1b8"
 SCRIPT_SIZE_RATIO = 0.65
@@ -59,9 +57,8 @@ class InlineState:
 class DocxModelBuilder:
     def __init__(self, path: Path):
         self.document = open_document(str(path))
-        theme = self.theme_root()
-        self.styles = StyleSheet(self.document.styles.element, theme)
-        self.theme_colors = theme_colors(theme)
+        self.styles = StyleSheet(self.document.styles.element, theme_root(self.document.part))
+        self.theme_colors = theme_colors(self.document.part)
         self.numbering = Numbering(self.numbering_root())
         self.preview = Preview(title=path.stem)
         self.footnotes = self.notes("footnotes", "w:footnote")
@@ -72,10 +69,6 @@ class DocxModelBuilder:
 
     def related_part(self, suffix: str):
         return next((relationship.target_part for relationship in self.document.part.rels.values() if relationship.reltype.endswith(suffix)), None)
-
-    def theme_root(self):
-        part = self.related_part("/theme")
-        return etree.fromstring(part.blob) if part is not None else None
 
     def numbering_root(self):
         part = self.related_part("/numbering")
@@ -342,11 +335,3 @@ def split_at_page_breaks(items: list) -> list[list]:
         else:
             pieces[-1].append(item)
     return pieces
-
-
-def theme_colors(theme_root) -> dict[str, str]:
-    if theme_root is None:
-        return OFFICE_THEME
-    elements = {slot: theme_root.find(f".//{DRAWING_MAIN}{slot}") for slot in OFFICE_THEME}
-    colors = {slot: next((child.get("lastClr") or child.get("val") for child in element), None) for slot, element in elements.items() if element is not None}
-    return OFFICE_THEME | {slot: color for slot, color in colors.items() if color}

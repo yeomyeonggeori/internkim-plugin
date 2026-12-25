@@ -17,7 +17,7 @@ from doc.blocks.markdown import CodeBlock, Equation, Image, ListItem, PageBreak,
 from doc.blocks.spacing import space_above
 from doc.blocks.stationery import LetterheadBlock, SignatureBlock
 from doc.model.charts import specification
-from look.charts import CHART_HEIGHT_RATIO, chart_tones, series_colors
+from look.charts import CHART_HEIGHT_RATIO
 from paperwork.stationery import letterhead_html, signer_html, stationery_css
 from render.office_preview import data_uri
 
@@ -175,7 +175,7 @@ def row_html(row: list[str], tag: str, voice: str, alignments: tuple[str, ...], 
 def chart_html(chart: Chart, design: Design, above: str = "") -> str:
     drawn = specification(chart.specification)
     width = millimetres_to_pixels(design.page.text_width - design.indent)
-    svg = chart_svg(drawn.model(), width, width * CHART_HEIGHT_RATIO, drawn.look(series_colors(design.colors), chart_tones(design.colors)), design.look.seeds.text)
+    svg = chart_svg(drawn.model(), width, width * CHART_HEIGHT_RATIO, drawn.look_in(design.colors), design.look.seeds.text)
     return f'<figure class="chart"{above}>{svg}</figure>'
 
 

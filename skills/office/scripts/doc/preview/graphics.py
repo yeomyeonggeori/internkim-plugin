@@ -16,7 +16,7 @@ from doc.preview.model import BoxItem, ChartItem, ImageItem
 from doc.preview.tables import TableLayers
 from render.office_preview import data_uri
 from core.units import emu_to_pixels, inches_to_pixels, points_to_pixels
-from look.charts import chart_tones, series_colors, theme_palette
+from look.charts import theme_palette
 
 
 NAMESPACES = {
@@ -78,7 +78,7 @@ def chart_items(chart, part, builder, width: float, height: float) -> list:
     chart_specification = read_specification(chart_part)
     if is_painted(etree.fromstring(chart_part.blob)):
         palette = theme_palette(builder.theme_colors)
-        return [ChartItem(chart_specification.model(), chart_specification.look(series_colors(palette), chart_tones(palette)), width, height, builder.styles.theme_fonts.get("minorEastAsia") or "")]
+        return [ChartItem(chart_specification.model(), chart_specification.look_in(palette), width, height, builder.styles.theme_fonts.get("minorEastAsia") or "")]
     return [ChartItem(chart_specification.model(), chart_specification.look(tuple(f"#{builder.theme_colors[slot].lower()}" for slot in ACCENT_SLOTS)), width, height)]
 
 

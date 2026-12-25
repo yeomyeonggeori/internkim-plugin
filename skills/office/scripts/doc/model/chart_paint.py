@@ -9,7 +9,7 @@ from pptx.util import Pt
 
 from charts.combo import CHART_NAMESPACE
 from charts.kinds import ROUND_CHART_KINDS
-from look.charts import CHART_TEXT_POINTS, CHART_TITLE_POINTS, GRIDLINE_NAME, SERIES_NAMES, SLICE_TEXT_NAME, TEXT_NAME, TITLE_NAME
+from look.charts import CHART_TEXT_POINTS, CHART_TITLE_POINTS, GRIDLINE_NAME, TEXT_NAME, TITLE_NAME, name_on, series_name
 from look.derive import THEME_COLORS
 
 
@@ -31,7 +31,7 @@ def is_painted(root) -> bool:
     return any(True for series in root.iter(f"{{{CHART_NAMESPACE}}}ser") for _ in series.iter(f"{{{DRAWING_NAMESPACE}}}schemeClr"))
 
 
-def paint_chart(chart: Chart, kind: str) -> None:
+def paint_chart(chart: Chart, kind: str, palette: dict[str, str]) -> None:
     root = chart._chartSpace
     paint_text(chart.font, CHART_TEXT_POINTS, TEXT_NAME)
     if chart.has_title:
@@ -39,18 +39,22 @@ def paint_chart(chart: Chart, kind: str) -> None:
     for index, series in enumerate(series for plot in chart.plots for series in plot.series):
         paint_series(series, index, kind)
     if kind in ROUND_CHART_KINDS:
-        paint_text(slice_labels(chart), CHART_TEXT_POINTS, SLICE_TEXT_NAME, is_bold=True)
+        paint_slice_labels(chart.plots[0].series[0], palette)
     else:
         paint_axes(chart)
     text = root.find(f"{{{CHART_NAMESPACE}}}txPr")
     text.addprevious(parse_xml(FRAMELESS))
 
 
-def slice_labels(chart: Chart):
-    plot = chart.plots[0]
-    plot.has_data_labels = True
-    plot.data_labels.show_percentage, plot.data_labels.show_value = True, False
-    return plot.data_labels.font
+def paint_slice_labels(series, palette: dict[str, str]) -> None:
+    labels = series.data_labels
+    labels.show_percentage, labels.show_value = True, False
+    paint_text(labels.font, CHART_TEXT_POINTS, name_on(palette, series_name(0)), is_bold=True)
+    for point in range(len(series.values)):
+        label = series.points[point].data_label
+        paint_text(label.font, CHART_TEXT_POINTS, name_on(palette, series_name(point)), is_bold=True)
+        for flag, shown in (("showVal", "0"), ("showPercent", "1")):
+            label._dLbl.find(f"{{{CHART_NAMESPACE}}}{flag}").set("val", shown)
 
 
 def paint_text(font, points: float, color: str, is_bold: bool = False) -> None:
@@ -72,9 +76,9 @@ def paint_title(chart: Chart) -> None:
 def paint_series(series, index: int, kind: str) -> None:
     if kind in ROUND_CHART_KINDS:
         for point in range(len(series.values)):
-            paint_fill(series.points[point].format.fill, SERIES_NAMES[point % len(SERIES_NAMES)])
+            paint_fill(series.points[point].format.fill, series_name(point))
         return
-    color = SERIES_NAMES[index % len(SERIES_NAMES)]
+    color = series_name(index)
     if not hasattr(series, "smooth"):
         paint_fill(series.format.fill, color)
         return
