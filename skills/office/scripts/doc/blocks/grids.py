@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 from math import ceil, sqrt
 
 from core.figure_phrase import FigurePhrase
-from doc.blocks.composition import FieldPair, FieldStrip, FigureRow, Section
+from doc.blocks.composition import FieldPair, FieldStrip, FigureRow, KeyFigure, Section
 from doc.blocks.design import BOLD, POINTS_PER_MILLIMETRE, SECTION_VOICES, VOICES, WIDTHS, WRITING_WIDTH, WRITING_WIDTH_MINIMUM, Design
 from doc.blocks.latex_math import text_with_math_drawn
 from doc.blocks.markdown import Table, inline_segments, link_parts, strip_inline_markers
@@ -19,7 +19,7 @@ FIELD_ROWS_MAXIMUM = 3
 FIELD_COLUMNS_MINIMUM = 3
 FIELD_LABEL_SHARE = 0.3
 FIGURE_SIZE_MINIMUM = 13.0
-ONE_LINE_SHARE = 0.7
+FIGURE_SIZE_STEP = 0.5
 WRAPPED_LINES = 1.5
 MEASURING_SLACK = 1.5
 
@@ -85,12 +85,36 @@ def pair_width(design: Design, pair: FieldPair) -> float:
 
 
 def figure_grid(design: Design, row: FigureRow) -> FigureGrid:
-    width = text_width_points(design) / len(row.figures)
-    room = width - 2 * WIDTHS.column * POINTS_PER_MILLIMETRE
-    on_one_line = min(fitting_size(design, figure.phrase.number, room - words_width(design, figure.phrase.lead_in) - words_width(design, figure.phrase.unit) - unit_gap(figure.phrase) * POINTS_PER_MILLIMETRE) for figure in row.figures)
-    is_wrapped = on_one_line < design.sizes.figure * ONE_LINE_SHARE
-    size = min(wrapped_size(design, figure.phrase, room) for figure in row.figures) if is_wrapped else on_one_line
-    return FigureGrid((width,) * len(row.figures), max(FIGURE_SIZE_MINIMUM, round(size, 1)), is_wrapped)
+    whole, full = text_width_points(design), design.sizes.figure
+    steps = max(0, int((full - FIGURE_SIZE_MINIMUM) / FIGURE_SIZE_STEP))
+    for size in (full - step * FIGURE_SIZE_STEP for step in range(steps + 1)):
+        needed = [one_line_width(design, figure, size / full) for figure in row.figures]
+        if sum(needed) <= whole:
+            return FigureGrid(evened(needed, whole), round(size, 1), False)
+    width = whole / len(row.figures)
+    size = min(wrapped_size(design, figure.phrase, width - figure_padding()) for figure in row.figures)
+    return FigureGrid((width,) * len(row.figures), max(FIGURE_SIZE_MINIMUM, round(size, 1)), True)
+
+
+def figure_padding() -> float:
+    return 2 * WIDTHS.column * POINTS_PER_MILLIMETRE
+
+
+def one_line_width(design: Design, figure: KeyFigure, scale: float) -> float:
+    phrase = figure.phrase
+    words = words_width(design, phrase.lead_in) + words_width(design, phrase.unit) + unit_gap(phrase) * POINTS_PER_MILLIMETRE
+    longest_word = max((widest(design, "figure-caption", word) for word in figure.caption.split()), default=0.0)
+    return figure_padding() + max(words + widest(design, "figure", phrase.number) * scale, longest_word)
+
+
+def evened(needed: list[float], available: float) -> tuple[float, ...]:
+    wide: set[int] = set()
+    while True:
+        share = (available - sum(needed[index] for index in wide)) / (len(needed) - len(wide))
+        wider = {index for index, width in enumerate(needed) if index not in wide and width > share + MEASURING_SLACK}
+        if not wider:
+            return tuple(needed[index] if index in wide else share for index in range(len(needed)))
+        wide |= wider
 
 
 def wrapped_size(design: Design, phrase: FigurePhrase, room: float) -> float:
