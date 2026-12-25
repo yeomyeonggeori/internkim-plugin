@@ -9,11 +9,11 @@ from core.units import millimetres_to_pixels
 from deck.deck_source import find_all, parse_source
 from doc.blocks.charts import Chart, parse_chart_fence
 from doc.blocks.design import Page
+from doc.doc_definitions import CHART_BLOCK_INVALID
 from doc.model.charts import specification
 from look.charts import CHART_HEIGHT_RATIO
 from look.derive import Look
 from look.plain import plain_look
-from page.page_definitions import PAGE_CHART_INVALID
 from page.sheet import length_in_pixels
 
 
@@ -32,7 +32,7 @@ def with_charts_drawn(source: str, look: Look | None, source_name: str) -> str:
         if CHART_CLASS not in element.classes:
             return match[0]
         chart = parse_chart_fence(html.unescape(match["lines"]).splitlines(), source.count("\n", 0, match.start()))
-        issues.extend(PAGE_CHART_INVALID.issue(f"{source_name}: {problem}", source_name) for problem in chart.problems)
+        issues.extend(CHART_BLOCK_INVALID.issue(f"{source_name}: {problem}", source_name) for problem in chart.problems)
         return "" if chart.problems else chart_figure(chart, look, style_of(element))
 
     page = CHART_BLOCK.sub(drawn, source)

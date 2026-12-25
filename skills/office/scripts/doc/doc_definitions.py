@@ -467,7 +467,7 @@ CHECK_ISSUE_KINDS = (
 
 MERGE_ISSUE_KINDS = (UNRESOLVED_PLACEHOLDER, UNUSED_VALUE, LIST_NEEDS_A_ROW, TEMPLATE_SYNTAX_ERROR)
 
-CHART_BLOCK_INVALID = IssueKind("CHART_BLOCK_INVALID", ERROR, "a ```chart block in the Markdown does not parse or its numbers do not line up, so nothing was written", "fix the line the message names: type:, labels: and values: (or series: name: 1, 2; other: 3, 4) with plain numbers")
+CHART_BLOCK_INVALID = IssueKind("CHART_BLOCK_INVALID", ERROR, "a chart's lines do not parse or its numbers do not line up, so nothing was written", "fix the line the message names: type:, labels: and values: (or series: name: 1, 2; other: 3, 4) with plain numbers")
 FIGURES_BLOCK_INVALID = IssueKind("FIGURES_BLOCK_INVALID", ERROR, "a ```figures block does not hold one to four lines of label | figure, so nothing was written", "change only the lines named: shorten that figure without altering its number, date or unit, or leave the line out and state it in the text")
 TABLE_COLUMN_EMPTY = IssueKind("TABLE_COLUMN_EMPTY", ERROR, "a column of a table is empty in every row, so nothing was written", "leave the column out; when a person is to write in it by hand, put ___ in its cells")
 FIGURES_BELOW_A_HEADING = IssueKind("FIGURES_BELOW_A_HEADING", ERROR, "large figures stand under a heading, so nothing was written", "move them up under the title, before the first heading, and leave out the ones the document does not turn on")
