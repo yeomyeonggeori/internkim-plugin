@@ -84,7 +84,7 @@ class Calculation:
 
     @cached_property
     def listings(self) -> dict[tuple[str, str], str]:
-        found = {}
+        found = {(table.name, column.name): other.name for table in self.tables.values() for column in table.columns if column.type == "text" for other in self.tables.values() if other is not table and other.is_list_of(column.name)}
         for column in self.computed:
             own = self.tables[column.table]
             read = [((own.name, keys), other) for other, _ in self.lookups_in(column) if len(keys := lookup_keys(self.tables[other], own, column.location)) == 1]

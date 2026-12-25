@@ -33,7 +33,7 @@ def declaration_claims(declaration: dict) -> list[dict]:
 
 
 def document_claims(document: dict, location: str) -> list[dict]:
-    claims = list(text_claims("text", document.get("title"), f"{location}.title", ("document title",)))
+    claims = [claim for name in ("title", "from") for claim in text_claims("text", document.get(name), f"{location}.{name}", (f"document {name}",))]
     for index, fact in enumerate(listed(document.get("facts"))):
         if not SLOT.search(str(fact.get("value"))):
             claims += text_claims("text", fact.get("value"), f"{location}.facts[{index}].value", (str(fact.get("name") or ""),))

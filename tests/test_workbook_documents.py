@@ -50,6 +50,15 @@ class DocumentTest(CompiledOnce):
         declaration["documents"][0] |= changed
         return self.create(declaration, "refused")["issues"][0]["message"]
 
+    def test_the_sender_stands_beside_the_title_and_a_date_counts_on_from_another(self):
+        document = QUOTE["documents"][0] | {"from": "Sample Roofing", "facts": [{"name": "Quoted", "value": "2027-05-04"}, {"name": "Valid until", "value": "{Quoted + 30}"}]}
+        result = self.create(QUOTE | {"documents": [document]}, "dated")
+        sheet = load_workbook(self.directory / "dated.xlsx").worksheets[0]
+        self.assertEqual([cell.value for cell in sheet[1] if cell.value], ["Roof repair quotation", "Sample Roofing"])
+        self.assertEqual(result["details"]["views"][0]["facts"], [["Quoted", "2027-05-04"], ["Valid until", "2027-06-03"]])
+        self.assertTrue(any(cell.value == "=$A$4+30" for cell in sheet[4]))
+        self.assertIn("Sample Roofing", {claim["text"] for claim in declaration_claims(QUOTE | {"documents": [document]})})
+
     def test_the_document_opens_the_workbook_and_its_items_stand_only_there(self):
         self.assertEqual(self.workbook.sheetnames, ["Roof repair quotation"])
         self.assertEqual(self.result["details"].get("tables"), None)

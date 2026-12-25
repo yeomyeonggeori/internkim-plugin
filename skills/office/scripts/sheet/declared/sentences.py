@@ -2,8 +2,11 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+import datetime
 from decimal import Decimal
 import re
+
+from openpyxl.utils.datetime import to_excel
 
 from core.currencies import CURRENCY_SYMBOLS, WRITTEN_CURRENCIES
 from core.number_format import displayed
@@ -14,7 +17,7 @@ from sheet.declared.formula_language import SENTENCE_FUNCTIONS, SheetParser
 from sheet.declared.measures import Measure
 from sheet.declared.row_formulas import AGGREGATES, rewritten
 from sheet.declared.source_tables import Column, SourceTable, exact_number, invalid
-from sheet.declared.units import WON_SUFFIX, NumberFormat, Unit, computed_decimals, given_decimals, labelled_format, names_unit
+from sheet.declared.units import DATE, DAY_FORMAT, WON_SUFFIX, NumberFormat, Unit, computed_decimals, given_decimals, labelled_format, names_unit
 from sheet.declared.view_formulas import combined_text, excel_text, result_unit
 from sheet.declared.vocabulary import EXTREMES
 from sheet.workbook_declaration import MOST_SENTENCES
@@ -84,6 +87,7 @@ class SentenceReader:
     location: str
     view: SpokenView | None = None
     document: str | None = None
+    facts: dict[str, Operand] = field(default_factory=dict)
     operands: dict[str, Operand] = field(default_factory=dict)
 
     def sentence(self, template: str) -> Sentence:
@@ -108,13 +112,15 @@ class SentenceReader:
         return self.written_out(figure)
 
     def figure(self, text: str) -> Operand:
-        expression = SheetParser(text, self.location, (*self.names.every, *(self.view.figures if self.view else ())), SENTENCE_FUNCTIONS).parse()
+        expression = SheetParser(text, self.location, (*self.names.every, *(self.view.figures if self.view else ()), *self.facts), SENTENCE_FUNCTIONS).parse()
         read = rewritten(expression, self.operand_path)
         if isinstance(read, Path):
             return self.operands[read.name]
         value = evaluate(read, Scope(value_of=lambda name: self.operands[name].value))
         unit = result_unit(read, lambda name: self.operands[name].unit) or Unit("quantity")
         written = excel_text(read, lambda call: None, lambda name: self.operands[name].text)
+        if unit == DATE:
+            return Operand(written, value, DATE, DAY_FORMAT)
         if not unit.is_number:
             self.refuse_figures_among(read)
             return Operand(written, NOT_KNOWN if value is None else value, None, None)
@@ -139,7 +145,7 @@ class SentenceReader:
 
     def operand(self, part) -> Operand | None:
         if isinstance(part, Path):
-            return self.single(part.name)
+            return self.facts.get(part.name) or self.single(part.name)
         if not isinstance(part, Call):
             return None
         if part.function in AGGREGATES and len(part.arguments) == 1 and isinstance(part.arguments[0], Path) and part.arguments[0].name in self.names.of_other_tables:
@@ -162,6 +168,8 @@ class SentenceReader:
         if not self.names.is_single(name):
             raise invalid(f"{self.location}: {name!r} is no figure of this view", self.location, f"name one of {', '.join(self.view.figures) if self.view else 'the total steps'}, an assumption, or sum(Table.Column)")
         value, unit = self.names.value(name), self.names.unit(name)
+        if hasattr(value, "isoformat"):
+            return day_operand(self.names.address(name), value)
         shown_as = labelled_format(unit, given_decimals(unit, [value] if value is not None else []), self.language) if unit.is_number else None
         return Operand(self.names.address(name), value, unit, shown_as)
 
@@ -288,6 +296,10 @@ class SentenceReader:
         singles = [name for name in self.names.assumptions.names if self.names.value(name) == value]
         listed = [f"highest({name})" for name, figures in (self.view.figures.items() if self.view else ()) if value in given(figures.values)]
         return next(iter([*singles, *listed]), None)
+
+
+def day_operand(text: str, day: datetime.date) -> Operand:
+    return Operand(text, Decimal(int(to_excel(day))), DATE, DAY_FORMAT)
 
 
 LABEL_READERS = ("whereLowest", "whereHighest", "whereFirst", "count", "which")

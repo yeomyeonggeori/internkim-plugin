@@ -29,12 +29,14 @@ def declared_workbook(compiler: Compiler, look: Look) -> tuple[Workbook, list[di
     workbook = styled_workbook(compiler.declaration.get("title"), look)
     for page in compiler.pages:
         write_document(workbook, page, compiler)
+    if compiler.opening_table is not None:
+        write_source_table(workbook, compiler.opening_table, compiler)
     for view_sheet in compiler.sheets:
         sheet = write_view_sheet(workbook, view_sheet, compiler)
         fit_view_pages(sheet, view_sheet, [chart for chart in compiler.charts if chart.sheet == view_sheet.name])
     operations = chart_operations(workbook, compiler) + mark_operations(compiler, look)
     write_assumptions(workbook, compiler)
-    for table in compiler.listed_tables:
+    for table in (table for table in compiler.listed_tables if table is not compiler.opening_table):
         write_source_table(workbook, table, compiler)
     open_on_first_sheet(workbook)
     return workbook, operations

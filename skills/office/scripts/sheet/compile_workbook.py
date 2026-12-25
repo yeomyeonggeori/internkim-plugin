@@ -35,6 +35,7 @@ from sheet.workbook_declaration import WORKBOOK_DECLARATION
 
 TABLE_EXTENSIONS = (".csv", ".tsv")
 DATA_WORDS = {"ko": "자료", "en": "data"}
+ANSWERS = ("documents", "views", "schedules")
 DOCUMENT_SCALES = (0.92, 0.86, 0.8, 0.75)
 MOST_ROWS_ABOVE_A_CHART = 32
 MOST_TINTED_ROWS = 40
@@ -83,7 +84,7 @@ class Compiler:
         taken = {INPUT_SHEETS[self.language].casefold()}
         self.set_documents(taken)
         self.inputs_page = next((page for page in self.pages[:1] if page.has_room_under_it(self.assumptions.listed)), None)
-        self.opening = opening_of(self.entries, self.declaration.get("title"), len(self.assumptions.listed), bool(self.pages), taken)
+        self.opening = opening_of(self.entries, self.declaration.get("title"), len(self.assumptions.listed), bool(self.pages) or self.opening_table is not None, taken)
         self.assumptions.list_from(*(self.inputs_page.inputs_place(self.assumptions) if self.inputs_page else inputs_place(self.opening, self.language)))
         self.sheets = view_sheets(self.parts(), self.opening, taken, self.assumptions.fitted_cells, len(self.first_notes))
         self.place_views()
@@ -127,7 +128,7 @@ class Compiler:
         held: set[str] = set()
         for entry in views:
             table = self.table_for(entry.declared, entry.location)
-            refuse_list_of_rows_to_fill(table, entry)
+            self.require_known_members(table, entry)
             if table.document is None and table.name not in held and (table.holds_single_figures or shows_each_record(table, entry.declared)):
                 entry.holds = table
                 held.add(table.name)
@@ -136,7 +137,7 @@ class Compiler:
         figures = [Entry({"title": table.name, "table": table.name}, table.location, holds=table) for table in unnamed if table.holds_single_figures]
         entries = [*views, *schedules]
         summaries = [Entry(declared, table.location, holds=table) for table in unnamed if table.name in self.calculation.gathering_tables and (declared := summary_of(table)) is not None]
-        return [*entries[:1], *figures, *entries[1:], *summaries] if entries or self.documents else []
+        return [*entries[:1], *figures, *entries[1:], *summaries] if entries or self.documents or len(self.tables) > 1 else []
 
     def parts(self) -> list[Part]:
         drawn, parts = set(), []
@@ -170,18 +171,20 @@ class Compiler:
             placed.put(row, placed.first_column, note)
         return placed
 
-    @property
-    def is_one_table(self) -> bool:
-        return not self.entries and not self.documents
+    @cached_property
+    def opening_table(self) -> SourceTable | None:
+        if any(self.declaration.get(name) for name in ANSWERS):
+            return None
+        return min(self.tables, key=lambda table: (not table.blank_rows, table.name in self.calculation.gathering_tables))
 
     @property
-    def notes_under_the_table(self) -> list[str]:
+    def notes_of_the_whole(self) -> list[str]:
         return self.declaration.get("notes") or []
 
     @property
     def first_notes(self) -> list[str]:
         told = legend(self.language, self.tinted_sheets, is_beside_inputs=any(self.input_columns(table) and table.sheet == self.opening.sheet for table in self.tables))
-        return [*(self.declaration.get("notes") or []), *([told] if told and not self.opening.has_inputs else [])]
+        return [*(self.notes_of_the_whole if self.opening_table is None else []), *([told] if told and not self.opening.has_inputs else [])]
 
     @property
     def input_sheets(self) -> list[str]:
@@ -196,12 +199,24 @@ class Compiler:
             return set()
         return {column.name for column in table.typed_columns if column.holds_numbers and (table.name, column.name) in self.computed_from}
 
+    def require_known_members(self, table: SourceTable, entry: Entry) -> None:
+        if not table.blank_rows:
+            return
+        rows, across = entry.declared.get("rows") or [], entry.declared.get("columns")
+        listings = {name: self.listing_of(table, name) for name in [*rows, *([across] if across else [])]}
+        open_name = next((name for name, listing in listings.items() if listing is None or listing.blank_rows), rows[1] if len(rows) > 1 else None)
+        if open_name is not None or not listings:
+            raise invalid(
+                f"{entry.location}: {table.name} is still being filled in, and what nobody has written yet would have no row in this view", f"{entry.location}.rows",
+                f"leave the view out and give {open_name or 'what it groups by'} a table of its own, listing every value or with blankRows, and a column such as sum({table.name}.Amount); {table.name} needs no view either",
+            )
+
     def listing_of(self, table: SourceTable, name: str) -> SourceTable | None:
         listing = self.calculation.listings.get((table.name, name))
         return next((other for other in self.tables if other.name == listing), None)
 
     def members_to_come(self, table: SourceTable) -> dict[str, list]:
-        listings = {column.name: self.listing_of(table, column.name) for column in table.typed_columns} if table.blank_rows else {}
+        listings = {column.name: self.listing_of(table, column.name) for column in table.columns} if table.blank_rows else {}
         return {name: [member for member in listing.members(name) if member is not None] for name, listing in listings.items() if listing is not None}
 
     def titles_reading(self, name: str) -> list[str]:
@@ -224,7 +239,7 @@ class Compiler:
         return {column.name for column in table.columns if (table.name, column.name) in self.computed_from or table.range(column.name) in self.written_formulas}
 
     def require_an_answer(self, tables: list[SourceTable]) -> None:
-        answers = any(self.declaration.get(name) for name in ("documents", "views", "schedules"))
+        answers = any(self.declaration.get(name) for name in ANSWERS) or any(table.blank_rows for table in tables)
         if not answers and len(tables) != 1:
             raise invalid(f"declaration: {len(tables)} tables and no view, schedule or document, so nothing answers the request", "declaration.views", "add a view with the columns the request asks for, a schedule, or a document")
 
@@ -260,11 +275,6 @@ class Compiler:
             return found
         shown = table_shown_by(entry, {table.name: {column.name for column in table.columns} for table in self.tables})
         return next(table for table in self.tables if table.name == shown)
-
-
-def refuse_list_of_rows_to_fill(table: SourceTable, entry: Entry) -> None:
-    if table.blank_rows and table.identifying_dimensions[0] in (entry.declared.get("rows") or []):
-        raise invalid(f"{entry.location}: it lists the rows of {table.name}, which grow as the person fills them in", f"{entry.location}.rows", f"leave the view out, for {table.name} shows its rows itself, or group them by another column")
 
 
 def with_notes_of_the_whole(declaration: dict) -> list[dict]:

@@ -19,10 +19,10 @@ from sheet.declared.opening import MOST_INPUTS_ON_THE_FIRST_SHEET
 from sheet.declared.page_plan import SURE_FIT, PagePlan, PageShape, page_plan
 from sheet.declared.placed import ROWS_BETWEEN_PARTS, marked_partial
 from sheet.declared.places import FiguresPlace, GroupedPlace, ListPlace
-from sheet.declared.sentences import SLOT, SentenceReader
+from sheet.declared.sentences import SLOT, Operand, SentenceReader, day_operand
 from sheet.declared.source_tables import Column, SourceTable, invalid, plain_number, typed_label
 from sheet.declared.spans import leading_spans, spans_fitting, widths_filling
-from sheet.declared.units import DAY_FORMAT, NOTHING_DUE, NumberFormat, labelled_format, written_number
+from sheet.declared.units import DATE, DAY_FORMAT, NOTHING_DUE, NumberFormat, labelled_format, written_number
 from sheet.declared.view_formulas import SUBTOTAL_CODES
 
 
@@ -32,10 +32,12 @@ FEWEST_NUMBERED_LINES = 10
 NUMBER_COLUMN_CHARACTERS = 6
 FACTS_ACROSS, FACTS_ACROSS_A_NARROW_TABLE, NARROW_TABLE_COLUMNS = 3, 2, 5
 BOLD_SHARE = 1.18
+TITLE_SHARE_OF_BODY = 2.2
+SENDER_SHARE_OF_BODY = BOLD_SHARE * styles.LEADING_FACT_POINTS / styles.BODY_POINTS
 SPACE_AROUND_NUMBERS = 3
 NARROWEST_FIGURE_TO_WRITE = 9
-ROW_HEIGHTS = {styles.DOCUMENT_TITLE: 40, styles.FACT_NAME: 15, styles.FACT: 27, styles.LEADING_FACT: 27, styles.DOCUMENT_HEADER: 24, styles.HEADER: 22, styles.GRAND_TOTAL: 28}
-FONTS = {styles.DOCUMENT_HEADER: (styles.HEADER_POINTS, True), styles.HEADER: (styles.HEADER_POINTS, True), styles.LEADING_FACT: (styles.LEADING_FACT_POINTS, True), styles.NOTE: (styles.NOTE_POINTS, False)}
+ROW_HEIGHTS = {styles.DOCUMENT_TITLE: 40, styles.DOCUMENT_SENDER: 40, styles.FACT_NAME: 15, styles.FACT: 27, styles.LEADING_FACT: 27, styles.DOCUMENT_HEADER: 24, styles.HEADER: 22, styles.GRAND_TOTAL: 28}
+FONTS = {styles.DOCUMENT_HEADER: (styles.HEADER_POINTS, True), styles.HEADER: (styles.HEADER_POINTS, True), styles.LEADING_FACT: (styles.LEADING_FACT_POINTS, True), styles.DOCUMENT_SENDER: (styles.LEADING_FACT_POINTS, True), styles.NOTE: (styles.NOTE_POINTS, False)}
 VERTICAL = {styles.FACT_NAME: "bottom", styles.FACT: "top", styles.LEADING_FACT: "top"}
 SPACE_POINTS = 10
 NOTHING_IN_WORDS = f'"{NOTHING_DUE}"'
@@ -87,6 +89,11 @@ def typed_figure(value: object) -> int | float | None:
     return value if isinstance(value, (int, float)) else None
 
 
+def typed_value(entry: dict) -> object:
+    value = entry.get("value")
+    return typed_label(value.strip()) if isinstance(value, str) and value.strip() else value
+
+
 def input_style(value: object) -> str:
     return styles.INPUT if value is None else styles.DOCUMENT_INPUT
 
@@ -112,7 +119,19 @@ class DocumentPage:
 
     @property
     def facts(self) -> list[Fact]:
-        return [self.fact(entry, f"{self.document.location}.facts[{index}]") for index, entry in enumerate(self.document.entry.get("facts") or [])]
+        return self.facts_reading({name: replace(operand, text=self.fact_address(index)) for index, (name, operand) in self.typed_facts.items()})
+
+    def facts_reading(self, typed: dict[str, Operand]) -> list[Fact]:
+        return [self.fact(entry, f"{self.document.location}.facts[{index}]", typed) for index, entry in enumerate(self.document.entry.get("facts") or [])]
+
+    @cached_property
+    def typed_facts(self) -> dict[int, tuple[str, Operand]]:
+        days = [(index, entry["name"], typed_value(entry)) for index, entry in enumerate(self.document.entry.get("facts") or [])]
+        return {index: (name, day_operand("", value)) for index, name, value in days if hasattr(value, "isoformat")}
+
+    def fact_address(self, index: int) -> str:
+        line, column = divmod(index, len(self.fact_spans))
+        return f"${get_column_letter(self.fact_spans[column][0] + 1)}${FIRST_FACT_ROW + 2 * line + 1}"
 
     @property
     def is_numbered(self) -> bool:
@@ -202,7 +221,7 @@ class DocumentPage:
 
     @cached_property
     def fact_spans(self) -> list[tuple[int, int]]:
-        facts = self.facts
+        facts = self.facts_reading(dict(self.typed_facts.values()))
         across = min(len(facts), FACTS_ACROSS if len(self.widths) > NARROW_TABLE_COLUMNS else FACTS_ACROSS_A_NARROW_TABLE, len(self.widths))
         needed = [max(max(text_characters(fact.name), text_characters(fact.shown)) for fact in facts[column::across]) + padding(0) for column in range(across)]
         return spans_fitting(needed, self.widths)
@@ -257,18 +276,17 @@ class DocumentPage:
             if last + 1 < self.last_column:
                 yield Block(entry.row, last + 2, self.last_column, entry.note, styles.DETAIL, indent=1)
 
-    def fact(self, entry: dict, location: str) -> Fact:
-        value = entry.get("value")
-        value = typed_label(value.strip()) if isinstance(value, str) and value.strip() else value
+    def fact(self, entry: dict, location: str, typed: dict[str, Operand]) -> Fact:
+        value = typed_value(entry)
         self.refuse_typed_total(value, entry, location)
         if not isinstance(value, str):
             is_day = hasattr(value, "isoformat")
             return Fact(entry["name"], value, "" if value is None else displayed(value, DAY_FORMAT.code if is_day else "General").text, DAY_FORMAT.code if is_day else None, False)
-        reader = SentenceReader(self.names, self.language, location, document=self.document.title)
+        reader = SentenceReader(self.names, self.language, location, document=self.document.title, facts=typed)
         only_slot = SLOT.fullmatch(value)
         if only_slot and (operand := reader.figure(only_slot.group(1))).number_format is not None:
             number_format = operand.number_format.code
-            return Fact(entry["name"], f"={operand.text}", "" if operand.value is None else displayed(float(operand.value), number_format).text, number_format, True)
+            return Fact(entry["name"], f"={operand.text}", "" if operand.value is None else displayed(float(operand.value), number_format).text, number_format, operand.unit != DATE)
         if SLOT.search(value):
             sentence = reader.sentence(value)
             return Fact(entry["name"], sentence.formula, sentence.shown, None, True)
@@ -303,10 +321,14 @@ class DocumentPage:
         return "" if value is None else displayed(value, self.total_format(step).code).text if step.holds_numbers else str(value)
 
     def blocks(self) -> list[Block]:
-        return [self.title_block(), *self.fact_blocks(), *self.header_blocks(), *self.line_blocks(), *self.group_blocks(), *self.total_blocks(), *self.further_blocks(), *self.note_blocks()]
+        return [*self.title_blocks(), *self.fact_blocks(), *self.header_blocks(), *self.line_blocks(), *self.group_blocks(), *self.total_blocks(), *self.further_blocks(), *self.note_blocks()]
 
-    def title_block(self) -> Block:
-        return Block(1, 1, self.last_column, self.document.title, styles.DOCUMENT_TITLE, shown=self.document.title)
+    def title_blocks(self) -> Iterator[Block]:
+        title, sender = self.document.title, self.document.entry.get("from")
+        spans = spans_fitting([text_characters(title) * TITLE_SHARE_OF_BODY, *([text_characters(sender) * SENDER_SHARE_OF_BODY] if sender else [])], self.widths) if len(self.widths) > 1 else [(0, 0)]
+        yield Block(1, 1, spans[0][1] + 1, title, styles.DOCUMENT_TITLE, shown=title)
+        if sender and len(spans) > 1:
+            yield Block(1, spans[1][0] + 1, spans[1][1] + 1, sender, styles.DOCUMENT_SENDER, "right", shown=sender, wraps=True)
 
     def fact_blocks(self) -> Iterator[Block]:
         for index, fact in enumerate(self.facts):

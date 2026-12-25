@@ -14,6 +14,7 @@ from sheet.declared.vocabulary import PROBLEM
 
 TITLE = "Title"
 DOCUMENT_TITLE = "Document Title"
+DOCUMENT_SENDER = "Document Sender"
 FACT_NAME = "Fact Name"
 FACT = "Fact"
 LEADING_FACT = "Leading Fact"
@@ -102,6 +103,7 @@ def document_styles(look: Look, lined: Border) -> list[NamedStyle]:
     band, on_band = filled(painted("accent")), max(("paper", "ink"), key=lambda color: contrast_ratio(look.print[color], look.print["accent"]))
     return [
         named(DOCUMENT_TITLE, display_text(look, round(look.print_sizes.title * DOCUMENT_TITLE_SHARE)), ruled(rule("accent", "medium"))),
+        named(DOCUMENT_SENDER, text("ink", LEADING_FACT_POINTS, bold=True), ruled(rule("accent", "medium"))),
         named(FACT_NAME, text("muted", HEADER_POINTS)),
         named(FACT, text("ink")),
         named(LEADING_FACT, text("accent-text", LEADING_FACT_POINTS, bold=True)),

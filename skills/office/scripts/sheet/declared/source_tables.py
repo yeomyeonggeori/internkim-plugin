@@ -148,6 +148,9 @@ class SourceTable:
     def value(self, position: int, name: str) -> object:
         return self.rows[position][self.index(name)] if position < len(self.rows) else None
 
+    def is_list_of(self, name: str) -> bool:
+        return [column.name for column in self.typed_columns] == [name] and len(self.rows_by((name,))) == len(self.rows) > 0
+
     def holds_days(self, column: Column) -> bool:
         return any(isinstance(row[self.index(column.name)], datetime.date) for row in self.rows)
 

@@ -273,7 +273,7 @@ class ViewContext:
         if cell.measure.ratio is not None:
             return f'=IFERROR({self.ratio_text(cell, cell.measure, place)},"")'
         parts = cell.measure.table, cell.measure.column, cell.criteria, cell.measure.combine
-        return combined_formula(*parts) if has_empty_cells else f"={combined_text(*parts)}"
+        return combined_formula(*parts) if has_empty_cells and not cell.measure.is_nothing_without_records else f"={combined_text(*parts)}"
 
     def ratio_text(self, cell: Shown, measure: Measure, place: tuple[int, int]) -> str:
         parts = measure.parts

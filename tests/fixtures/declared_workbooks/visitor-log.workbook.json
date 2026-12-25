@@ -1,0 +1,107 @@
+{
+ "kind": "workbook",
+ "language": "en",
+ "title": "Workshop visits",
+ "tables": [
+  {
+   "name": "Visit log",
+   "blankRows": 40,
+   "columns": [
+    {
+     "name": "Date"
+    },
+    {
+     "name": "Member"
+    },
+    {
+     "name": "Bench"
+    },
+    {
+     "name": "From"
+    },
+    {
+     "name": "Until"
+    },
+    {
+     "name": "Hours",
+     "type": "quantity",
+     "formula": "(TIMEVALUE(Until) - TIMEVALUE(From)) * 24"
+    }
+   ],
+   "rows": [
+    [
+     "2027-02-01",
+     "Alex Sample",
+     "Wood",
+     "9:00",
+     "11:30"
+    ],
+    [
+     "2027-02-01",
+     "Robin Example",
+     "Metal",
+     "10:00",
+     "14:15"
+    ],
+    [
+     "2027-02-03",
+     "Alex Sample",
+     "Wood",
+     "13:00",
+     "17:00"
+    ]
+   ]
+  },
+  {
+   "name": "Hours by member",
+   "blankRows": 12,
+   "columns": [
+    {
+     "name": "Member"
+    },
+    {
+     "name": "Visits",
+     "formula": "count(Visit log.Bench)"
+    },
+    {
+     "name": "Hours",
+     "formula": "sum(Visit log.Hours)"
+    }
+   ],
+   "rows": [
+    [
+     "Alex Sample"
+    ],
+    [
+     "Robin Example"
+    ]
+   ]
+  },
+  {
+   "name": "Hours by bench",
+   "columns": [
+    {
+     "name": "Bench"
+    },
+    {
+     "name": "Hours",
+     "formula": "sum(Visit log.Hours)"
+    }
+   ],
+   "rows": [
+    [
+     "Wood"
+    ],
+    [
+     "Metal"
+    ],
+    [
+     "Print"
+    ]
+   ]
+  }
+ ],
+ "notes": [
+  "One line for each visit."
+ ]
+}

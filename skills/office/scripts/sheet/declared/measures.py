@@ -73,13 +73,17 @@ class Measure:
         positions = self.table.rows_where(members)
         return [part for part in self.summed_parts if len(part.given_among(positions)) < len(positions)]
 
+    @property
+    def is_nothing_without_records(self) -> bool:
+        return self.table.blank_rows > 0 and self.ratio is None and self.combine in (SUMMED, COUNTED)
+
     def is_partial(self, members: dict) -> bool:
         return self.combine != COUNTED and self.table.is_partial_at(self.name, self.table.rows_where(members))
 
     def unit_of(self, members: dict) -> Unit | None:
         if self.combine == COUNTED:
             return self.unit
-        units = {self.table.unit_at(position, self.column) for position in self.given(members)}
+        units = {self.table.unit_at(position, self.column) for position in self.given(members)} or ({self.unit} if self.is_nothing_without_records else set())
         return next(iter(units)) if len(units) == 1 else None
 
     def value(self, members: dict) -> Decimal | None:
@@ -90,7 +94,7 @@ class Measure:
             return self.ratio_over(positions)
         given = self.given_among(positions)
         if not given:
-            return None
+            return Decimal(0) if self.is_nothing_without_records else None
         if self.combine == COUNTED:
             return Decimal(len(given))
         index = self.table.index(self.name)

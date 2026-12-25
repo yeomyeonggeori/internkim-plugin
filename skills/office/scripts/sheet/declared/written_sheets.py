@@ -50,7 +50,7 @@ def new_sheet(workbook: Workbook, name: str, title: str | None, row_points: floa
 
 
 def write_source_table(workbook: Workbook, table: SourceTable, compiler) -> None:
-    sheet = new_sheet(workbook, table.sheet, compiler.opening.title if compiler.is_one_table else table.name, TABLE_ROW_POINTS, shows_gridlines=True)
+    sheet = new_sheet(workbook, table.sheet, compiler.declaration.get("title") or table.name if table is compiler.opening_table else table.name, TABLE_ROW_POINTS, shows_gridlines=True)
     open_cells = table.blanks_in(compiler.columns_read(table))
     inputs = compiler.input_columns(table)
     for index, column in enumerate(table.columns, start=1):
@@ -65,7 +65,7 @@ def write_source_table(workbook: Workbook, table: SourceTable, compiler) -> None
         leave_room_to_write(sheet, table)
     offer_members(sheet, table, compiler)
     fit_source_rows(sheet, table.last_row)
-    table.notes = [*([OPEN_CELL_NOTES[table.language]] if open_cells else []), *(compiler.notes_under_the_table if compiler.is_one_table else [])]
+    table.notes = [*([OPEN_CELL_NOTES[table.language]] if open_cells else []), *(compiler.notes_of_the_whole if table is compiler.opening_table else [])]
     for row, note in zip(table.note_rows, table.notes):
         dress(sheet.cell(row, 1, note), styles.NOTE)
 

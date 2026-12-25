@@ -19,9 +19,9 @@ REPAIRS = {
             {"name": "Income", "formula": "Jobs.Price * Hours"}, {"name": "Cash", "formula": "previous(Cash, Opening cash) + Income - Parts"},
         ]},
     ],
-    "views": [{"title": "Income by job", "rows": ["Job"], "measures": ["Hours", "Income"], "totals": True}],
+    "views": [{"title": "Income by job", "table": "Repairs", "rows": ["Job"], "measures": ["Hours", "Income"], "totals": True}],
 }
-SHOWN = {"Brakes": 1, "Wheel": 2, "Chain": None, "Total": 3}
+SHOWN = {"Brakes": 1, "Wheel": 2, "Chain": 0, "Total": 3}
 
 
 class RowsToFillTest(CompiledOnce):
@@ -63,11 +63,36 @@ class RefusedRowsToFillTest(unittest.TestCase):
             compile_declaration(declaration)
         return raised.exception.issues[0]
 
-    def test_a_view_does_not_list_rows_that_are_still_to_come(self):
-        self.assertEqual(self.refusal(lambda declared: declared["views"][0].update(rows=["Date"])).location, "declaration.views[0].rows")
+    def test_a_summary_by_names_nobody_can_know_yet_is_refused(self):
+        issue = self.refusal(lambda declared: declared["views"][0].update(rows=["Date"]))
+        self.assertEqual(issue.location, "declaration.views[0].rows")
+        self.assertIn("sum(Repairs.", issue.suggestion)
 
     def test_a_running_figure_by_member_needs_the_member(self):
         self.assertIn("still to fill", self.refusal(lambda declared: declared["tables"][1]["columns"][5].update(formula="previous(Cash, Opening cash, Job) + Income")).message)
+
+
+class LogTest(CompiledOnce):
+    declaration = {
+        "kind": "workbook", "language": "en", "title": "Workshop visits", "notes": ["One line for each visit."],
+        "tables": [
+            {"name": "By bench", "columns": [{"name": "Bench"}, {"name": "Hours", "formula": "sum(Visits.Hours)"}], "rows": [["Wood"], ["Metal"]]},
+            {"name": "Visits", "blankRows": 3, "columns": [{"name": "Member"}, {"name": "Bench"}, {"name": "Hours", "type": "quantity"}], "rows": [["이샘플", "Wood", 2.5]]},
+            {"name": "By member", "blankRows": 2, "columns": [{"name": "Member"}, {"name": "Hours", "formula": "sum(Visits.Hours)"}], "rows": [["이샘플"]]},
+        ],
+    }
+
+    def test_a_log_opens_its_workbook_and_the_sums_follow(self):
+        self.assertEqual(self.workbook.sheetnames, ["Visits", "By bench", "By member"])
+        self.assertEqual((self.workbook["Visits"]["A1"].value, self.workbook["By member"]["A1"].value), ("Workshop visits", "By member"))
+        self.assertEqual(self.workbook["Visits"]["A8"].value, "One line for each visit.")
+        self.assertEqual({str(offered.sqref): offered.formula1 for offered in self.workbook["Visits"].data_validations.dataValidation}, {"A3:A6": "='By member'!$A$3:$A$5", "B3:B6": "='By bench'!$A$3:$A$4"})
+
+    def test_a_name_added_to_the_list_is_added_up(self):
+        write_json(self.directory / "ops.json", [{"op": "set_range", "sheet": "Visits", "cell": "A4", "values": [["박예시", "Metal", 4]]}, {"op": "set_cell", "sheet": "By member", "cell": "A4", "value": "박예시"}])
+        self.assertNotEqual(run_office(["apply", "book.xlsx", "ops.json", "--output", "filled.xlsx"], self.directory)["status"], "error")
+        members = load_workbook(self.directory / "filled.xlsx", data_only=True)["By member"]
+        self.assertEqual([members.cell(row, 2).value for row in (3, 4, 5)], [2.5, 4, None])
 
 
 class FormToFillTest(CompiledOnce):
