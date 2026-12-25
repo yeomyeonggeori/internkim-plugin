@@ -13,6 +13,8 @@ from deck.page_checks import IMAGE_NOT_FOUND, image_problem
 from doc.blocks.pdf import uncovered_characters
 from doc.doc_definitions import GLYPH_NOT_COVERED, TABLE_COLUMN_EMPTY
 from doc.model.table_columns import columns_without_content
+from look.derive import Look
+from page.page_charts import with_charts_drawn
 from page.page_definitions import CONTENT_OUTSIDE_PAGES, DRAWING_ORNAMENTAL, NO_PAGE_SECTIONS, RESOURCE_NOT_LOADED
 from page.sheet import Sheet, page_declarations, sheet_of
 from render.renderer import bundled_fonts
@@ -59,8 +61,9 @@ def complete_document(html: str) -> str:
     return f"{opening.group(0) if opening else '<html>'}<head></head><body>{SKELETON_TAGS.sub('', html)}</body></html>"
 
 
-def read_page_source(path: Path) -> PageSource:
-    html = WRITE_IN_CELL.sub(rf"\1 {WRITE_IN_ATTRIBUTE}></td>", complete_document(read_text_input(str(path))))
+def read_page_source(path: Path, look: Look | None) -> PageSource:
+    html = with_charts_drawn(complete_document(read_text_input(str(path))), look, path.name)
+    html = WRITE_IN_CELL.sub(rf"\1 {WRITE_IN_ATTRIBUTE}></td>", html)
     root = parse_source(html)
     stylesheet = "\n".join(child for style in find_all(root, "style") for child in style.children if isinstance(child, str))
     declarations = page_declarations(stylesheet)

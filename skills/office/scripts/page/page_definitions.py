@@ -9,7 +9,7 @@ from core.text_checks import PLACEHOLDER_LEFT, TEXT_CHECK_ISSUE_KINDS
 from core.units import PIXELS_PER_POINT
 from deck.deck_definitions import IMAGE_LOW_RESOLUTION, TEXT_COVERED, TEXT_LOW_CONTRAST
 from deck.page_checks import IMAGE_NOT_FOUND
-from doc.doc_definitions import GLYPH_NOT_COVERED, TABLE_COLUMN_EMPTY
+from doc.doc_definitions import CHART_BLOCK_INVALID, CHART_FENCE_KEYS, GLYPH_NOT_COVERED, TABLE_COLUMN_EMPTY
 from fonts.registry import FAMILIES, SANS_BODY, default_family
 from look.requested_look import REQUESTED_FONT_UNAVAILABLE
 from look.seeds import LOOK_ISSUE_KINDS
@@ -24,10 +24,11 @@ PAGE_SIZE_UNKNOWN = IssueKind("PAGE_SIZE_UNKNOWN", ERROR, "@page names a size th
 CSS_NOT_DRAWN = IssueKind("CSS_NOT_DRAWN", WARNING, "the page's CSS holds something the renderer cannot draw, so it was left out", "write it the way the message says, then look at the page image")
 DRAWING_ORNAMENTAL = IssueKind("DRAWING_ORNAMENTAL", ERROR, "an inline <svg> shows nothing a reader is told about: it names none of its parts, or stands on the page twice", "delete it, or make it a diagram whose <text> elements name the parts it shows")
 RESOURCE_NOT_LOADED = IssueKind("RESOURCE_NOT_LOADED", WARNING, "the page asks for a script, a stylesheet or a frame, and only what the file itself holds is drawn", "take the element out: name a font from office guide page, write the CSS in the page's own <style> and the content in its own HTML")
+PAGE_CHART_INVALID = replace(CHART_BLOCK_INVALID, meaning='a <pre class="chart"> does not parse or its numbers do not line up, so nothing was drawn')
 
 UNREADABLE_KINDS = {check.kind.code: replace(check.kind, severity=ERROR) for check in (TEXT_COVERED, TEXT_LOW_CONTRAST)}
 
-SOURCE_ISSUE_KINDS = (NO_PAGE_SECTIONS, CONTENT_OUTSIDE_PAGES, PAGE_SIZE_UNKNOWN, RESOURCE_NOT_LOADED, IMAGE_NOT_FOUND, DRAWING_ORNAMENTAL, TABLE_COLUMN_EMPTY, PLACEHOLDER_LEFT, GLYPH_NOT_COVERED, *TEXT_CHECK_ISSUE_KINDS, *LOOK_ISSUE_KINDS, REQUESTED_FONT_UNAVAILABLE)
+SOURCE_ISSUE_KINDS = (NO_PAGE_SECTIONS, CONTENT_OUTSIDE_PAGES, PAGE_SIZE_UNKNOWN, RESOURCE_NOT_LOADED, IMAGE_NOT_FOUND, DRAWING_ORNAMENTAL, PAGE_CHART_INVALID, TABLE_COLUMN_EMPTY, PLACEHOLDER_LEFT, GLYPH_NOT_COVERED, *TEXT_CHECK_ISSUE_KINDS, *LOOK_ISSUE_KINDS, REQUESTED_FONT_UNAVAILABLE)
 DRAWN_ISSUE_KINDS = (CSS_NOT_DRAWN, *PAGE_RULE_KINDS.values(), *UNREADABLE_KINDS.values(), *(check.kind for check in (IMAGE_DISTORTED, IMAGE_LOW_RESOLUTION)), TEXT_NOT_DRAWN, LAYOUT_NOT_MAPPED, RENDERER_UNAVAILABLE, RENDER_FAILED)
 
 
@@ -47,6 +48,13 @@ def page_lines() -> list[str]:
     ]
 
 
+def chart_lines() -> list[str]:
+    return [
+        '  <pre class="chart" style="width: 120mm; height: 50mm; color: #0F766E"> holds one key: value per line and is drawn to scale at that size, in the look\'s colors or, without a look, around that color:',
+        *(f"    {key}: {meaning}" for key, meaning in CHART_FENCE_KEYS.items()),
+    ]
+
+
 def font_lines() -> list[str]:
     weights = {family.name: " ".join(str(font.weight) for font in bundled_fonts() if font.family == family.name) for family in FAMILIES}
     return [
@@ -57,6 +65,7 @@ def font_lines() -> list[str]:
 
 GUIDE_SECTIONS = (
     ("page", "Pages", page_lines),
+    ("page", "Charts", chart_lines),
     ("page", "Fonts", font_lines),
 )
 GUIDE_ISSUES = (("create", "page", SOURCE_ISSUE_KINDS + DRAWN_ISSUE_KINDS),)

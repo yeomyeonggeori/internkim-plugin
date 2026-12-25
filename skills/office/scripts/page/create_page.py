@@ -134,9 +134,9 @@ def summary_text(source: PageSource, output_path: Path, issues: list[Issue]) -> 
 
 def main() -> Result:
     arguments = route_arguments("create", "page")
-    source = read_page_source(Path(arguments.source).expanduser())
     output_path = Path(arguments.output).expanduser().resolve()
     look, look_issues = page_look(output_path)
+    source = read_page_source(Path(arguments.source).expanduser(), look)
     rendered, geometry = draw_pages(source, look, output_path)
     issues = look_issues + source_issues(source) + css_issues(source, rendered) + list(render_issues(rendered, str(source.path)))
     issues += [issue for number, measured in enumerate(geometry, start=1) for issue in measured_issues(measured, f"page {number}")]

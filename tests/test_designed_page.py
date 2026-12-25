@@ -1,3 +1,4 @@
+from itertools import groupby
 from pathlib import Path
 import re
 import tempfile
@@ -6,6 +7,7 @@ import unittest
 from pypdf import PdfReader
 
 from doc_fixture import write_json
+from look.plain import plain_look
 from png_fixture import read_png, write_png
 from render_fixture import can_render, png_size
 from staged_deck_fixture import run_office
@@ -128,6 +130,29 @@ class DesignedPageTest(unittest.TestCase):
 
         self.assertIn("TEXT_TOO_SMALL", codes(16))
         self.assertNotIn("TEXT_TOO_SMALL", codes(24))
+
+    def test_the_labels_of_a_drawing_are_read_in_their_own_color_against_what_lies_behind_them(self):
+        def codes(fill: str) -> set[str]:
+            drawing = f'<svg viewBox="0 0 600 120" style="width: 600px; color: #ffffff"><rect width="600" height="120" fill="#0f3d2e"/><g fill="{fill}"><text x="20" y="60" font-size="18">입구</text><text x="500" y="60" font-size="18">야영장</text></g></svg>'
+            return codes_by_page(draw_page(self.directory, designed(f"<h1>봄 숲 캠프</h1>{drawing}{FOOTER}"))).get("page 1", set())
+
+        for fill, is_faint in (("#1d5c46", True), ("#ffffff", False), ("currentColor", False)):
+            with self.subTest(fill=fill):
+                self.assertEqual("TEXT_LOW_CONTRAST" in codes(fill), is_faint)
+
+    def test_a_chart_is_drawn_to_scale_from_its_numbers_in_the_size_it_is_given(self):
+        lines = "type: column\nlabels: 4월, 5월\nvalues: 100, 200\n"
+        page = designed(f'<h1>봄 숲 캠프</h1><pre class="chart" style="width: 100mm; height: 50mm; color: #ff0000">\n{lines}</pre>{FOOTER}')
+        envelope = draw_page(self.directory, page)
+        self.assertFalse({"TEXT_LOW_CONTRAST", "TEXT_TOO_SMALL", "DRAWING_ORNAMENTAL"} & codes_by_page(envelope).get("page 1", set()))
+        rows = read_png(Path(envelope["details"]["pages"][0]))["rows"]
+        accent = plain_look("FF0000").screen["accent"]
+        painted = [sum(pixel[:3] == tuple(bytes.fromhex(accent)) for pixel in column) for column in zip(*rows)]
+        heights = [max(column for column in run) for is_bar, run in groupby(painted, key=bool) if is_bar]
+        self.assertEqual(len(heights), 2)
+        self.assertAlmostEqual(heights[1] / heights[0], 2, delta=0.05)
+        refused = draw_page(self.directory, page.replace("100, 200", "100, 약간"))
+        self.assertEqual([issue["code"] for issue in refused["issues"]], ["CHART_BLOCK_INVALID"])
 
     def test_a_look_for_readers_who_see_poorly_asks_for_larger_text(self):
         items = f"<h1>봄 숲 캠프</h1><ul><li>텐트와 침낭</li><li>네 끼 식사</li></ul>{FOOTER}"
