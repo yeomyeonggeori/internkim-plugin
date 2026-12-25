@@ -1265,7 +1265,11 @@
       const numbers = Array.from(figure.childNodes).flatMap((node) => (node.nodeType === textNodeType ? [node] : node.localName === lastDigitTag ? Array.from(node.childNodes) : [])).filter((node) => /\d/.test(node.textContent));
       if (!numbers.length) return;
       const opening = figure.textContent.trim()[0];
-      if (sides[opening]) figure.style.setProperty("margin-left", `-${Math.round(spareSide(sides, opening, 0) * 1000) / 1000}em`);
+      if (sides[opening]) {
+        const spare = Math.round(spareSide(sides, opening, 0) * 1000) / 1000;
+        figure.style.setProperty("margin-left", `-${spare}em`);
+        figure.setAttribute("data-kit-bearing", String(spare));
+      }
       numbers.forEach((node) => closeText(node, sides));
     });
   }

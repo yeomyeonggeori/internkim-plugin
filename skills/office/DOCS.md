@@ -135,10 +135,10 @@ The kit measures after it lays a page out. It sizes the numerals of steps, sprea
 For one iteration the look had a signature, a device every page carried. Models drew name tags and route badges that repeated a section's name, and readers asked what they were for. A sentence against decoration would have been read and passed over, so the page has no place to put one:
 
 - **Words** are the outline entry's own, whole or cut (`TEXT_NOT_IN_OUTLINE`). The comparison is exact text, letter for letter, and judges no meaning.
-- **A drawing** is the one the entry describes, and its labels are the parts the entry names (`DRAWING_NOT_IN_OUTLINE`). A label that touches no line, or that a line runs through, is refused.
+- **A drawing** is the one the entry describes (`DRAWING_NOT_IN_OUTLINE`). Things linked to each other, and points at measured distances, are data in the entry; the kit draws them (`settleDiagrams` in `deck-kit.js`), so a line ends at the box it reaches and the names are native text. Free SVG is for a thing seen as it is, and its labels are the parts the entry names. One that puts words in boxes or points on a line is sent back to the data (`DRAWING_HAS_A_FORM`), and a label that touches no line, or that a line runs through, is refused.
 - **A photo** is one the entry plans, and there are no icons.
 - **Paint** comes from the look's classes. A part that holds nothing (`PART_WITHOUT_CONTENT`) and a ground around a single line (`GROUND_AROUND_A_LABEL`) are refused.
-- **The largest number** is the figure the title is about (`FIGURE_NOT_LEAD`).
+- **The largest text** is the figure the title is about (`FIGURE_NOT_LEAD`), or, on a page that asks for something, what it asks (`asks` in the entry, `ASKS_NOT_PLACED`). A share or a price in the title has to be one of the page's figures.
 - **What stands on two pages** is refused (`REPEATED_ACROSS_PAGES`). The footer repeats, and the build writes it.
 
 A designed page has no outline, so its rules read the page alone: a painted shape holds words, and an inline SVG names at least two of its parts.

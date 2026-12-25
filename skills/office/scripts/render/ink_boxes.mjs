@@ -36,7 +36,8 @@ export function measureInkBoxes(page, tools, { relation, tolerance, minimumArea,
 
   const textRectsOf = (element) => {
     const emHeight = parseFloat(getComputedStyle(element).fontSize) || 0;
-    return ownTextRects(element).map((rect) => emBand(toRect(rect), emHeight));
+    const bearing = emHeight * (Number(element.closest("[data-kit-bearing]")?.getAttribute("data-kit-bearing")) || 0);
+    return ownTextRects(element).map((rect) => emBand({ ...toRect(rect), left: Math.min(rect.left + bearing, rect.right) }, emHeight));
   };
 
   const boxRectsOf = (element) => {
