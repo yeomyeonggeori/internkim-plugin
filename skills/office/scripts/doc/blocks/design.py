@@ -23,6 +23,9 @@ DENSITY_SPACES = {AIRY: 1.15, "regular": 1.0, COMPACT: 0.82}
 DENSITY_LEADINGS = {AIRY: 1.04, "regular": 1.0, COMPACT: 0.94}
 EAST_ASIAN_LEADING = 1.68
 LATIN_LEADING = 1.5
+WRITING_ROW = 11.0
+WRITING_WIDTH = 34.0
+WRITING_WIDTH_MINIMUM = 22.0
 HANGING_INDENT = 34.0
 HANGING_MEASURE_MINIMUM = 100.0
 EAST_ASIAN_SHARE = 0.2
@@ -198,6 +201,15 @@ class Design:
         return HANGING_INDENT if hangs and self.page.text_width - HANGING_INDENT >= HANGING_MEASURE_MINIMUM else 0.0
 
     @property
+    def item_width(self) -> float:
+        return WIDTHS.item * max(1.0, self.sizes.body / PrintSizes.body)
+
+    @property
+    def inside_writing_row(self) -> float:
+        cell = VOICES["cell"]
+        return (WRITING_ROW - self.voice_size(cell) * self.voice_leading(cell) / POINTS_PER_MILLIMETRE) / 2
+
+    @property
     def colors(self) -> dict[str, str]:
         return self.look.print
 
@@ -246,12 +258,13 @@ class Design:
 
     def declarations(self) -> dict[str, str]:
         measures = {
-            **length_declarations("width", asdict(WIDTHS), "mm"),
+            **length_declarations("width", asdict(WIDTHS) | {"item": self.item_width}, "mm"),
             **length_declarations("inside", {name.removeprefix("inside_"): value for name, value in asdict(self.spaces).items() if name.startswith("inside_")}, "mm"),
+            **length_declarations("inside", {"writing_row": self.inside_writing_row}, "mm"),
             **length_declarations("leading", asdict(LEADINGS), ""),
             **length_declarations("rule", asdict(RULES), "pt"),
         }
-        return print_declarations(self.look) | size_declarations(self.sizes, "pt") | measures | {"leading-body": f"{self.leading:.3f}", "indent": f"{self.indent:g}mm"}
+        return print_declarations(self.look) | size_declarations(self.sizes, "pt") | measures | {"leading-body": f"{self.leading:.3f}", "indent": f"{self.indent:g}mm", "writing-row": f"{WRITING_ROW:g}mm"}
 
 
 def length_declarations(prefix: str, lengths: dict[str, float], unit: str) -> dict[str, str]:

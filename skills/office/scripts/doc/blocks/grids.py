@@ -5,7 +5,7 @@ from math import ceil, sqrt
 
 from core.figure_phrase import FigurePhrase
 from doc.blocks.composition import FieldPair, FieldStrip, FigureRow, Section
-from doc.blocks.design import BOLD, POINTS_PER_MILLIMETRE, SECTION_VOICES, VOICES, WIDTHS, Design
+from doc.blocks.design import BOLD, POINTS_PER_MILLIMETRE, SECTION_VOICES, VOICES, WIDTHS, WRITING_WIDTH, WRITING_WIDTH_MINIMUM, Design
 from doc.blocks.latex_math import text_with_math_drawn
 from doc.blocks.markdown import Table, inline_segments, link_parts, strip_inline_markers
 from doc.model.table_columns import holds_figures
@@ -121,7 +121,7 @@ def table_grid(design: Design, table: Table) -> TableGrid:
     if sum(comfortable) <= whole:
         indent = indent if sum(comfortable) <= whole - indent else 0.0
         return TableGrid(tuple(stretched(comfortable, table, whole - indent)), indent)
-    shortest = [min(width, unbroken_width(design, table, index)) for index, width in enumerate(natural)]
+    shortest = [min(width, narrowest_width(design, table, index)) for index, width in enumerate(natural)]
     return TableGrid(tuple(shared(natural, shortest, whole)), 0.0)
 
 
@@ -134,6 +134,8 @@ def minimum_width(table: Table, index: int) -> float:
 
 
 def minimum_measure(table: Table, index: int) -> float:
+    if index in table.write_in_columns:
+        return WRITING_WIDTH
     if index == 0:
         return COLUMN_MINIMUM if holds_figures(table.rows[1:], 0) else FIRST_COLUMN_MINIMUM
     return FIGURE_COLUMN_MINIMUM if is_figure_column(table, index) else COLUMN_MINIMUM
@@ -151,17 +153,22 @@ def is_figure_column(table: Table, index: int) -> bool:
     return table.alignments[index] == "right"
 
 
+def narrowest_width(design: Design, table: Table, index: int) -> float:
+    unbroken = unbroken_width(design, table, index)
+    return max(unbroken, column_gap(index) + WRITING_WIDTH_MINIMUM * POINTS_PER_MILLIMETRE) if index in table.write_in_columns else unbroken
+
+
 def unbroken_width(design: Design, table: Table, index: int) -> float:
     pieces = [(voice, piece) for voice, cell in voiced_cells(table, index) for piece in ([cell] if is_figure_column(table, index) else drawn_text(cell).split())]
     return column_gap(index) + max((widest(design, voice, piece) for voice, piece in pieces), default=0.0)
 
 
 def stretched(widths: list[float], table: Table, available: float) -> list[float]:
-    worded = [index for index in range(len(widths)) if not is_figure_column(table, index)] or list(range(len(widths)))
-    if sum(widths) < available * STRETCHED_SHARE:
+    widened = table.write_in_columns or [index for index in range(len(widths)) if not is_figure_column(table, index)] or range(len(widths))
+    if sum(widths) < available * STRETCHED_SHARE and not table.write_in_columns:
         return widths
-    spare = (available - sum(widths)) / len(worded)
-    return [width + (spare if index in worded else 0) for index, width in enumerate(widths)]
+    spare = (available - sum(widths)) / len(widened)
+    return [width + (spare if index in widened else 0) for index, width in enumerate(widths)]
 
 
 def shared(natural: list[float], shortest: list[float], available: float) -> list[float]:

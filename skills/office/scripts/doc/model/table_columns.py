@@ -9,6 +9,7 @@ from schemas.text_blanks import display_width
 ASIDE = re.compile(r"\s*\([^()]*\)$")
 EMPHASIS_MARKS = "*`"
 NO_VALUE = frozenset(("", "-", "–", "—"))
+WRITE_IN_MARK = re.compile(r"_{3,}")
 UNIT_WIDTH_MAXIMUM = 12
 
 
@@ -20,6 +21,24 @@ def cell_figure(cell: str) -> FigurePhrase | None:
     phrase = figure_phrase(plain(cell))
     is_figure = not phrase.qualifier and phrase.amount is not None and display_width(ASIDE.sub("", phrase.unit).strip()) <= UNIT_WIDTH_MAXIMUM
     return phrase if is_figure else None
+
+
+def columns_without_content(rows: list[list[str]]) -> tuple[int, ...]:
+    if len(rows) < 2:
+        return ()
+    return tuple(index for index in range(len(rows[0])) if all(index >= len(row) or is_left_open(row[index]) for row in rows[1:]))
+
+
+def is_left_open(cell: str) -> bool:
+    return not cell.strip() or is_write_in(cell)
+
+
+def is_write_in(cell: str) -> bool:
+    return bool(WRITE_IN_MARK.fullmatch(cell.strip()))
+
+
+def write_in_columns(rows: list[list[str]]) -> tuple[int, ...]:
+    return tuple(index for index in columns_without_content(rows) if any(index < len(row) and is_write_in(row[index]) for row in rows[1:]))
 
 
 def with_figures_aligned(rows: list[list[str]], alignments: tuple[str, ...]) -> tuple[str, ...]:

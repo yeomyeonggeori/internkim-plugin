@@ -26,6 +26,7 @@ from render.office_preview import data_uri
 
 CSS_PATH = ASSETS_PATH / "document-pdf" / "document-pdf.css"
 KEPT_TOGETHER_ROWS_MAXIMUM = 12
+WRITE_IN_CLASS = ' class="write-in"'
 FULL_WIDTH = (Kind, Title, Lead, FieldStrip, FigureRow, LetterheadBlock, SignatureBlock)
 FLOWING = (Kind, Title, Lead, Paragraph, Caption, Equation, LetterheadBlock, SignatureBlock)
 
@@ -179,7 +180,7 @@ def words_html(words: str, has_gap: bool = False) -> str:
 def table_html(table: Table, design: Design, above: str = "") -> str:
     widths = table_grid(design, table).widths
     header, *body = (row_html(row, "td" if index else "th", voice, table.alignments, widths) for index, (row, voice) in enumerate(zip(table.rows, table.row_voices())))
-    return f'<table{above}><thead>{header}</thead><tbody>{"".join(body)}</tbody></table>'
+    return f'<table{WRITE_IN_CLASS if table.write_in_columns else ""}{above}><thead>{header}</thead><tbody>{"".join(body)}</tbody></table>'
 
 
 def row_html(row: list[str], tag: str, voice: str, alignments: tuple[str, ...], widths: tuple[float, ...]) -> str:

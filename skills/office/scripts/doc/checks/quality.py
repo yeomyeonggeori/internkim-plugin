@@ -18,6 +18,7 @@ from doc.doc_definitions import (
     TABLE_TOO_WIDE,
 )
 from doc.model.language import east_asia_font_issues
+from doc.model.table_columns import columns_without_content
 from doc.model.text import paragraph_text, visible_text
 from core.office_result import Issue
 from core.text_checks import text_presence_issues
@@ -59,10 +60,12 @@ def cell_text(cell) -> str:
 
 def table_metrics(table) -> dict:
     cells = [cell for row in table.rows for cell in row.cells]
+    texts = [[cell_text(cell) for cell in row.cells] for row in table.rows]
+    to_write_in = columns_without_content(texts)
     return {
         "rows": len(table.rows),
         "columns": len(table.columns),
-        "emptyCellCount": sum(1 for cell in cells if not cell_text(cell).strip()),
+        "emptyCellCount": sum(1 for row in texts for index, text in enumerate(row) if not text.strip() and index not in to_write_in),
         "denseCellCount": sum(1 for cell in cells if len(cell_text(cell).strip()) > DENSE_CELL_CHARACTERS),
     }
 

@@ -129,7 +129,7 @@ def paragraph_styles(design: Design, number_width: float) -> tuple[ParagraphStyl
         ParagraphStyle("Heading 3", "minor-section", f"{kept}{indent_xml(indent)}<w:outlineLvl w:val=\"2\"/>", spaces.subsection, following=BODY_STYLE),
         ParagraphStyle("Heading 4", "minor-section", f"{kept}{indent_xml(indent)}<w:outlineLvl w:val=\"3\"/>", spaces.subsection, following=BODY_STYLE),
         ParagraphStyle(BODY_STYLE, "body", indent_xml(indent), spaces.paragraph),
-        ParagraphStyle("List Paragraph", "body", indent_xml(indent + WIDTHS.item, 0, WIDTHS.item), spaces.item),
+        ParagraphStyle("List Paragraph", "body", indent_xml(indent + design.item_width, 0, design.item_width), spaces.item),
         ParagraphStyle("List Bullet", "body", f'<w:numPr><w:numId w:val="{BULLET_LIST}"/></w:numPr>', spaces.item, "List Paragraph"),
         ParagraphStyle("List Number", "body", f'<w:numPr><w:numId w:val="{NUMBER_LIST}"/></w:numPr>', spaces.item, "List Paragraph"),
         ParagraphStyle("Caption", "caption", f"<w:keepLines/>{indent_xml(indent)}", spaces.caption, following=BODY_STYLE),
@@ -240,8 +240,8 @@ def numbering_xml(design: Design, number_width: float) -> str:
 
 
 def list_level_xml(design: Design, level: int, number_format: str, text: str) -> str:
-    left = design.indent + WIDTHS.item * (level + 1)
-    return f'<w:lvl w:ilvl="{level}"><w:start w:val="1"/><w:numFmt w:val="{number_format}"/><w:lvlText w:val="{text}"/><w:lvlJc w:val="left"/><w:pPr>{indent_xml(left, 0, WIDTHS.item)}</w:pPr><w:rPr><w:color {color_attributes(design, "muted")}/></w:rPr></w:lvl>'
+    left = design.indent + design.item_width * (level + 1)
+    return f'<w:lvl w:ilvl="{level}"><w:start w:val="1"/><w:numFmt w:val="{number_format}"/><w:lvlText w:val="{text}"/><w:lvlJc w:val="left"/><w:pPr>{indent_xml(left, 0, design.item_width)}</w:pPr><w:rPr><w:color {color_attributes(design, "muted")}/></w:rPr></w:lvl>'
 
 
 def has_look(document: Document) -> bool:

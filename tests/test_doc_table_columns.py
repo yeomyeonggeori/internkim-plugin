@@ -6,7 +6,7 @@ from docx import Document
 
 from doc_fixture import run_office, write_json
 from doc.blocks.composition import aligned
-from doc.blocks.design import POINTS_PER_MILLIMETRE, WIDTHS, Design
+from doc.blocks.design import POINTS_PER_MILLIMETRE, WIDTHS, WRITING_ROW, Design
 from doc.blocks.grids import table_grid, widest
 from doc.blocks.markdown import Table
 from doc.model.table_columns import cell_figure, with_figures_aligned
@@ -46,8 +46,20 @@ class ColumnWidthTest(unittest.TestCase):
         self.assertGreaterEqual(widths[1] - WIDTHS.column * POINTS_PER_MILLIMETRE, widest(DESIGN, "cell", cells[0]) - 0.01)
         self.assertGreater(widths[2], TEXT_WIDTH / 2)
 
+    def test_a_column_to_write_in_takes_the_width_the_others_leave(self):
+        label, *written = self.widths(("Item", "Your notes"), ("Medicines", "___"))
+        self.assertAlmostEqual(label + sum(written), TEXT_WIDTH, places=3)
+        self.assertGreater(written[0], TEXT_WIDTH * 0.7)
+        day, morning, evening = self.widths(("Day", "Morning", "Evening"), ("Monday", "___", "___"), ("Tuesday", "", "___"))
+        self.assertAlmostEqual(morning, evening, places=3)
+        self.assertGreater(morning, day)
+
+    def test_a_blank_beside_filled_cells_is_a_missing_value_and_no_place_to_write(self):
+        table = aligned(Table([["Task", "Owner"], ["Count", "Jordan Example"], ["Report", "___"]]))
+        self.assertEqual((table.write_in_columns, table.rows[2]), ((), ["Report", "___"]))
+
     def test_no_table_is_wider_than_the_page_text(self):
-        for rows in ((("a", "b"),), (("word " * 40, "word " * 40),), (("unbreakable" * 19, "x"),), (("", ""),)):
+        for rows in ((("a", "b"),), (("word " * 40, "b", "c", "d"), ("word " * 40, "___", "___", "___")), (("word " * 40, "word " * 40),), (("unbreakable" * 19, "x"),), (("", ""),)):
             with self.subTest(rows=rows):
                 self.assertLessEqual(sum(self.widths(*rows)), TEXT_WIDTH + 0.01)
 
@@ -67,6 +79,14 @@ class WrittenTableTest(unittest.TestCase):
         self.assertLess(widths[0] * 2, widths[1])
         self.assertEqual([cell.width for cell in table.rows[1].cells], widths)
         self.assertEqual([cell.paragraphs[0].alignment for cell in table.rows[1].cells], [None, None, 2])
+
+    def test_the_rows_to_write_in_are_tall_and_hold_no_mark(self):
+        (self.directory / "table.md").write_text("| Item | Your notes |\n|---|---|\n| Medicines | ___ |\n| Questions | ___ |\n", encoding="utf-8")
+        header, *rows = self.table_of("table.md").rows
+        self.assertIsNone(header.height)
+        self.assertEqual({(round(row.height.mm), row.cells[1].text) for row in rows}, {(WRITING_ROW, "")})
+        run_office(["create", "table.html", "table.md"], self.directory)
+        self.assertIn('<table class="write-in"', (self.directory / "table.html").read_text(encoding="utf-8"))
 
     def test_markdown_and_json_tables_follow_the_same_rule(self):
         rows = [["#", "Finding", "Count"], ["1", "Refunds wait for one approval a day", "29"], ["2", "Payment questions follow every release", "20"]]

@@ -13,6 +13,7 @@ from doc.model.lists import LIST_LEVEL_COUNT, LIST_PARAGRAPH_STYLE, start_list
 from doc.blocks.composition import Section, inserted
 from doc.blocks.docx import WordWriter, add_blocks
 from doc.blocks.word_styles import LOOK_TABLE, body_style, has_look
+from doc.checks.authored import require_filled_columns
 from doc.document_look import open_document_design
 from doc.operations.tracking import mark_block_deleted, mark_block_inserted, record_paragraph_property_change, snapshot_paragraph_properties
 from doc.blocks.markdown import Image, ListItem, Table, local_image_problem, parse_markdown
@@ -150,6 +151,7 @@ def markdown_blocks(editing: DocxEditing, markdown: str, location: str) -> list:
     parsed = parse_markdown(markdown)
     require_valid_fences(parsed, f"{location}.markdown")
     blocks = inserted(parsed, has_title(editing.document))
+    require_filled_columns(blocks)
     if not blocks:
         raise OfficeFailure(INVALID_VALUE.issue(f"{location}.markdown: no block in it", f"{location}.markdown"))
     for block in blocks:
