@@ -7,15 +7,22 @@ from powerpoint.definitions import BACKGROUND_SHARE_OF_SLIDE, DISTORTION_TOLERAN
 
 TEXT_PREVIEW_LENGTH = 40
 IMAGE_UPSCALE_MAXIMUM = 1.5
-# WCAG 2.2 success criterion 1.4.3: 4.5:1, or 3:1 for text of 24px, or 18.66px bold, at a 1600px-wide slide
+# WCAG 2.2 success criterion 1.4.3: 4.5:1, or 3:1 for text of 24px, or 18.66px bold
 TEXT_CONTRAST_MINIMUM = 4.5
 LARGE_TEXT_CONTRAST_MINIMUM = 3.0
-LARGE_TEXT_SHARE_OF_WIDTH = 24 / 1600
-LARGE_BOLD_TEXT_SHARE_OF_WIDTH = 18.66 / 1600
+LARGE_TEXT_PIXELS = 24
+LARGE_BOLD_TEXT_PIXELS = 18.66
+# WCAG 2.2 success criterion 1.4.11, which leaves out pure decoration
+ICON_CONTRAST_MINIMUM = 3.0
+DECORATION_INK_MAXIMUM = 0.5
+
+
+def large_text_thresholds(page_width: float) -> dict[str, float]:
+    return {"largeTextShareOfWidth": LARGE_TEXT_PIXELS / page_width, "largeBoldTextShareOfWidth": LARGE_BOLD_TEXT_PIXELS / page_width}
 
 
 def renderer_thresholds() -> dict[str, object]:
-    return {
+    return large_text_thresholds(slide_size()[0]) | {
         "overlapRatioMinimum": OVERLAP_RATIO,
         "aspectRatioTolerance": DISTORTION_TOLERANCE,
         "textPreviewLength": TEXT_PREVIEW_LENGTH,
@@ -23,8 +30,8 @@ def renderer_thresholds() -> dict[str, object]:
         "imageUpscaleMaximum": IMAGE_UPSCALE_MAXIMUM,
         "textContrastMinimum": TEXT_CONTRAST_MINIMUM,
         "largeTextContrastMinimum": LARGE_TEXT_CONTRAST_MINIMUM,
-        "largeTextShareOfWidth": LARGE_TEXT_SHARE_OF_WIDTH,
-        "largeBoldTextShareOfWidth": LARGE_BOLD_TEXT_SHARE_OF_WIDTH,
+        "iconContrastMinimum": ICON_CONTRAST_MINIMUM,
+        "faintInkMaximum": DECORATION_INK_MAXIMUM,
     }
 
 

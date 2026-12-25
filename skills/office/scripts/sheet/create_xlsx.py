@@ -11,36 +11,36 @@ from core.source_snapshot import write_source
 from schemas.known_values import load_runtime_context
 from sheet.operations.operation_set import SHEET_OPERATIONS, SheetEditing, save_editing
 from schemas.blank_paths import blanked, replacement_map, withdrawn_marked
-from sheet.declaration_claims import declaration_claims
+from sheet.declaration_claims import declaration_claims, without_withdrawn_marks
 from sheet.workbook_declaration import DECLARATION_REQUIRED
 
 
 def create_declared(arguments, written, declaration_path):
-    declaration = blanked(written, arguments.blank, replacement_map(arguments.replace or []))
-    from sheet.declared_workbook import compiled_ranges, declared_workbook, show_hidden_chart_data, shown_views
+    declaration = without_withdrawn_marks(blanked(written, arguments.blank, replacement_map(arguments.replace or [])))
+    from sheet.declared.pages import set_up_pages
+    from sheet.declared_workbook import compiled_ranges, declared_workbook, finish_charts, shown_contents
 
     context = load_runtime_context()
-    workbook, chart_operations, compiler = declared_workbook(declaration, context.attachments if context else ())
+    workbook, operations, compiler = declared_workbook(declaration, context.attachments if context else ())
     blanks = withdrawn_marked(compiler.blanks, declaration_claims(written), arguments.blank, [])
     output_path = Path(os.path.expanduser(arguments.output))
     output_path.parent.mkdir(parents=True, exist_ok=True)
     editing = SheetEditing(workbook, None)
-    apply_batch(SHEET_OPERATIONS, editing, chart_operations)
-    show_hidden_chart_data(workbook)
+    apply_batch(SHEET_OPERATIONS, editing, operations)
+    finish_charts(workbook, compiler)
+    set_up_pages(workbook, compiler)
     issues = save_atomically(lambda temporary_path: save_editing(editing, temporary_path), str(output_path))
-    titles = [view["title"] for view in declaration.get("views") or []]
-    views = shown_views(str(output_path), compiler, titles)
+    contents = shown_contents(str(output_path), compiler)
     write_source(output_path, {
         "declaration": declaration_path,
         "compiled": compiled_ranges(compiler),
         "blanks": blanks,
         "claims": declaration_claims(declaration),
-        "tables": [{"name": table.name, "columns": [column.name for column in table.columns], "rowCount": len(table.rows)} for table in compiler.tables],
-        "views": views,
+        **contents,
         "charts": declaration.get("charts") or [],
     })
     summary = f"created {output_path}" + (f"; {len(blanks)} blank input cells for the person to fill or send: {', '.join(blank['label'] for blank in blanks)}" if blanks else "; no blank cells")
-    return Result(summary=summary, output_path=str(output_path), issues=tuple(issues), details={"blanks": blanks, "views": views})
+    return Result(summary=summary, output_path=str(output_path), issues=(*compiler.issues, *issues), details={"blanks": blanks, "views": contents["views"]})
 
 
 def declaration_source(arguments) -> tuple[object, str]:

@@ -8,6 +8,7 @@ const boxOnlyDisplays = new Set(["flex", "inline-flex", "grid", "inline-grid", "
 const resetStyle = "html, body { margin: 0 !important; padding: 0 !important; }";
 const emptyRect = { left: 0, top: 0, right: 0, bottom: 0 };
 const noInset = emptyRect;
+const identity = [1, 0, 0, 1, 0, 0];
 
 function escapeAttribute(value) {
   return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
@@ -30,11 +31,12 @@ export function documentFragmentHtml(elements) {
 }
 
 function rectFromMeasured(measured, inset = noInset) {
-  const [a, b, c, d, e, f] = measured.transform;
   const left = inset.left;
   const top = inset.top;
-  const right = Math.max(left, measured.width - inset.right);
-  const bottom = Math.max(top, measured.height - inset.bottom);
+  return transformedRect({ left, top, right: Math.max(left, measured.width - inset.right), bottom: Math.max(top, measured.height - inset.bottom) }, measured.transform);
+}
+
+function transformedRect({ left, top, right, bottom }, [a, b, c, d, e, f]) {
   const corners = [[left, top], [right, top], [left, bottom], [right, bottom]].map(([x, y]) => [a * x + c * y + e, b * x + d * y + f]);
   const xs = corners.map(([x]) => x);
   const ys = corners.map(([, y]) => y);
@@ -61,7 +63,7 @@ function isWhitespace(character) {
   return /\s/.test(character);
 }
 
-export function createLayout({ window, document, renderer, styleTexts, viewport, pageSelector, fontFor, inlineStyles }) {
+export function createLayout({ window, document, renderer, styleTexts, viewport, pageSelector, fontFor, inlineStyles, picturesIn = () => [] }) {
   let version = 0;
   const observer = new window.MutationObserver(() => {});
   observer.observe(document, { subtree: true, attributes: true, childList: true, characterData: true });
@@ -127,7 +129,7 @@ export function createLayout({ window, document, renderer, styleTexts, viewport,
     if (existing && existing.version === stamp) return existing;
     await inlineStyles.prepare([root]);
     const page = pageDocument(root);
-    const measured = await renderer.measure(page.node, { width: page.size.width, height: page.size.height, css: page.css });
+    const measured = await renderer.measure(page.node, { width: page.size.width, height: page.size.height, css: page.css, images: picturesIn(root) });
     const layout = { version: stamp, root, size: page.size, boxes: new Map(), fragments: new Map(), unmapped: [] };
     layouts.set(root, layout);
     mapDocument(measured, root, layout);
@@ -260,9 +262,31 @@ export function createLayout({ window, document, renderer, styleTexts, viewport,
     return { left: margin("Left"), top: margin("Top"), right: margin("Right"), bottom: margin("Bottom") };
   }
 
-  function mapElement(measured, element, layout, isInlineLevel = false) {
+  function contentRect(element, box) {
+    const style = styles.getComputedStyle(element);
+    const inset = (side) => (parseFloat(style[`border${side}Width`]) || 0) + (parseFloat(style[`padding${side}`]) || 0);
+    return { left: box.left + inset("Left"), top: box.top + inset("Top"), right: box.right - inset("Right"), bottom: box.bottom - inset("Bottom") };
+  }
+
+  function mapSealedBox(element, layout) {
+    const rect = contentRect(element, layout.boxes.get(element));
+    element.querySelectorAll("svg, img").forEach((picture) => layout.boxes.set(picture, rect));
+    const texts = inlineTextNodes(Array.from(element.querySelectorAll("*")).concat(element).flatMap((owner) => Array.from(owner.childNodes).filter((node) => node.nodeType === 3)));
+    const pieces = texts.flatMap((node) => Array.from(node.textContent).map((character, offset) => ({ character, entry: isWhitespace(character) ? null : { node, offset, character } })));
+    if (!pieces.some((piece) => piece.entry)) return;
+    placeRun({ x: rect.left, y: rect.top, width: rect.right - rect.left, height: rect.bottom - rect.top }, pieces, true, layout, identity);
+  }
+
+  function contentOf(measured, element) {
+    const isLowered = /^t[dh]$/.test(element.localName) && /^(middle|bottom)$/.test(styles.getComputedStyle(element).verticalAlign);
+    return isLowered && measured.children.length === 1 && !measured.runs.length ? measured.children[0] : measured;
+  }
+
+  function mapElement(outer, element, layout, isInlineLevel = false) {
     if (isHidden(element)) return;
-    layout.boxes.set(element, rectFromMeasured(measured, isInlineLevel ? marginsOf(element) : noInset));
+    layout.boxes.set(element, rectFromMeasured(outer, isInlineLevel ? marginsOf(element) : noInset));
+    if (isInlineLevel && !outer.children.length && !outer.runs.length) return mapSealedBox(element, layout);
+    const measured = contentOf(outer, element);
     const { entries, ownsText } = boxEntries(element);
     const children = hasMarker(element) && measured.children.length === entries.length + 1 ? measured.children.slice(1) : measured.children;
     if (children.length !== entries.length) {
@@ -288,7 +312,6 @@ export function createLayout({ window, document, renderer, styleTexts, viewport,
 
   function assignRuns(measured, textNodes, layout, owner) {
     const runs = measured.runs;
-    const origin = rectFromMeasured(measured);
     const characters = textNodes.flatMap((node) => Array.from(node.textContent).map((character, offset) => ({ node, offset, character })).filter((entry) => !isWhitespace(entry.character)));
     let position = 0;
     runs.forEach((run, index) => {
@@ -309,11 +332,11 @@ export function createLayout({ window, document, renderer, styleTexts, viewport,
         position += 1;
         pieces.push({ character, entry });
       }
-      placeRun(run, pieces, endsLine, layout, origin);
+      placeRun(run, pieces, endsLine, layout, measured.transform);
     });
   }
 
-  function placeRun(run, pieces, endsLine, layout, origin) {
+  function placeRun(run, pieces, endsLine, layout, transform) {
     const firstEntry = pieces.find((piece) => piece.entry)?.entry;
     if (!firstEntry) return;
     const element = firstEntry.node.parentElement;
@@ -324,19 +347,17 @@ export function createLayout({ window, document, renderer, styleTexts, viewport,
     const advances = pieces.map(({ character }) => (font?.advanceEm(character.codePointAt(0)) ?? 0.5) * fontSize + letterSpacing);
     const total = advances.reduce((sum, advance) => sum + advance, 0) || 1;
     const scale = run.width / total;
-    let x = origin.left + run.x;
+    let x = run.x;
     const placed = pieces.map((piece, index) => {
       const left = x;
       x += advances[index] * scale;
       return { ...piece, left, right: x };
     });
     const trailing = endsLine ? placed.length - 1 - [...placed].reverse().findIndex((piece) => !isWhitespace(piece.character)) : placed.length - 1;
-    const top = origin.top + run.y;
-    const bottom = top + run.height;
     for (const piece of placed.slice(0, trailing + 1)) {
       if (!piece.entry) continue;
       const list = layout.fragments.get(piece.entry.node) || [];
-      list.push({ offset: piece.entry.offset, left: piece.left, right: piece.right, top, bottom });
+      list.push({ offset: piece.entry.offset, ...transformedRect({ left: piece.left, right: piece.right, top: run.y, bottom: run.y + run.height }, transform) });
       layout.fragments.set(piece.entry.node, list);
     }
   }

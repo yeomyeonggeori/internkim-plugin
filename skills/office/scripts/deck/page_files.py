@@ -4,7 +4,8 @@ import html
 import pathlib
 import re
 
-from deck.outline import PAGES_DIRECTORY_NAME, Outline
+from core.office_routing import PAGES_DIRECTORY_NAME
+from deck.outline import Outline
 
 
 PAGE_FILE_PATTERN = re.compile(r"(\d+)\.html?$", re.IGNORECASE)

@@ -6,6 +6,7 @@ import re
 
 from doc.blocks.charts import FENCE, parse_chart_fence
 from doc.blocks.stationery import stationery_block, stationery_fence_kind
+from doc.model.table_columns import with_figures_aligned
 from schemas.typed_values import BLANK
 
 
@@ -171,7 +172,8 @@ def table_block(lines: list[str], index: int):
         index += 1
     dividers = [line for line in table_lines if is_divider_row(line)]
     alignments = tuple(column_alignment(cell) for cell in split_table_row(dividers[0])) if dividers else ()
-    return Table([split_table_row(line) for line in table_lines if not is_divider_row(line)], alignments), index
+    rows = [split_table_row(line) for line in table_lines if not is_divider_row(line)]
+    return Table(rows, with_figures_aligned(rows, alignments)), index
 
 
 def column_alignment(divider_cell: str) -> str:

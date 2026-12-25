@@ -4,6 +4,7 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 import re
 
+from core.currencies import CURRENCY_SYMBOLS
 from core.office_result import INVALID_VALUE, WRONG_TYPE, OfficeFailure
 
 
@@ -11,7 +12,6 @@ VALUE_TYPES = ("text", "person", "organization", "date", "amount", "quantity", "
 NUMBER_TYPES = ("amount", "quantity", "percent")
 BLANK = "__________"
 FORMATTED_NUMBER = re.compile(r"-?\d{1,3}(?:,\d{3})+(?:\.\d+)?|-?\d+(?:\.\d+)?")
-CURRENCY_SYMBOLS = {"USD": "$", "EUR": "€", "GBP": "£", "JPY": "¥"}
 KOREAN_UNIT = re.compile(r"[가-힣]")
 ENGLISH_MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
 DATE_SHAPES = "YYYY-MM-DD, YYYY-MM-DD HH:MM, YYYY-MM, HH:MM, or two of them as start/end"

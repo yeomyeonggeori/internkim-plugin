@@ -12,7 +12,9 @@ from docx.shared import Inches, Pt
 from doc.doc_definitions import DOCUMENT_SPECIFICATION
 from doc.model.defaults import DOCUMENT_FONT, apply_korean_defaults, set_page, usable_width_inches
 from fonts.docx_embedding import save_document
-from doc.model.tables import add_space_after_table, format_table
+from doc.model.table_columns import with_figures_aligned
+from doc.model.tables import add_space_after_table, format_table, set_column_widths, share_width
+from doc.operations.formats import ALIGNMENTS
 from doc.model.lists import add_list_paragraph, start_list
 from core.office_arguments import route_arguments
 from core.office_result import INVALID_VALUE, Issue, OfficeFailure, Result, read_json_file, run_command
@@ -121,32 +123,36 @@ def add_list(document: Document, is_numbered: bool, items: list[str]) -> None:
 def add_table(document: Document, block: dict) -> None:
     rows = block["rows"]
     width = len(rows[0])
-    column_widths = read_column_widths(block, width, usable_width_inches(document.sections[-1]))
+    texts = [["" if value is None else str(value) for value in row] for row in rows]
+    alignments = with_figures_aligned(texts, ("",) * width)
     table = document.add_table(rows=0, cols=width)
     table.style = block.get("style") or "Table Grid"
     table.alignment = WD_TABLE_ALIGNMENT.CENTER
     table.autofit = False
-    for row in rows:
+    for row in texts:
         cells = table.add_row().cells
-        for index, value in enumerate(row):
-            fill_cell(cells[index], value, column_widths[index])
+        for index, text in enumerate(row):
+            fill_cell(cells[index], text, alignments[index])
+    size_columns(table, block, texts, usable_width_inches(document.sections[-1]), document.styles["Normal"].font.size.pt)
     format_table(table)
     add_space_after_table(document)
 
 
-def fill_cell(cell, value: object, width_inches: float) -> None:
-    cell.text = "" if value is None else str(value)
+def fill_cell(cell, text: str, alignment: str) -> None:
+    cell.text = text
     cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.TOP
-    cell.width = Inches(width_inches)
     for paragraph in cell.paragraphs:
         paragraph.paragraph_format.space_after = Pt(2)
+        if alignment:
+            paragraph.alignment = ALIGNMENTS[alignment]
 
 
-def read_column_widths(block: dict, width: int, table_width: float) -> list[float]:
-    column_widths = block.get("columnWidthsInches")
-    if isinstance(column_widths, list) and len(column_widths) == width:
-        return [float(value) for value in column_widths]
-    return [table_width / width for _ in range(width)]
+def size_columns(table, block: dict, texts: list[list[str]], table_width_inches: float, font_points: float) -> None:
+    given = block.get("columnWidthsInches")
+    if isinstance(given, list) and len(given) == len(texts[0]):
+        set_column_widths(table, [Inches(float(width)) for width in given])
+        return
+    share_width(table, texts, Inches(table_width_inches).pt, font_points)
 
 
 if __name__ == "__main__":

@@ -114,7 +114,7 @@ class ResultEnvelopeTest(unittest.TestCase):
 
     def test_a_mistyped_flag_names_the_flag_it_meant(self):
         with tempfile.TemporaryDirectory() as working_directory:
-            completed, envelope = run_office(["create", "deck.pdf", "slides.html", "--slide-cont", "3"], working_directory)
+            completed, envelope = run_office(["create", "deck.pdf", ".", "--slide-cont", "3"], working_directory)
         self.assertEqual(completed.returncode, 1)
         issue = envelope["issues"][0]
         self.assertEqual((issue["code"], issue["location"]), ("INVALID_ARGUMENTS", "--slide-cont"))

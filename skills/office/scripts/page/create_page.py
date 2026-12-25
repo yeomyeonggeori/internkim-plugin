@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+from dataclasses import replace
+import json
+from pathlib import Path
+import tempfile
+
+from core.design_rules import PAGE_RULE_KINDS, PAGE_RULES, render_rule_issues, render_rule_requests
+from core.office_arguments import route_arguments
+from core.office_outputs import preview_directory
+from core.office_result import ERROR, Issue, Result, run_command
+from core.skill_paths import ASSETS_PATH
+from core.source_snapshot import write_source
+from core.text_checks import text_presence_issues
+from deck.deck_kit import ICON_STYLESHEET_PATH, KIT_MARKER
+from deck.layout_thresholds import large_text_thresholds, renderer_thresholds
+from deck.review.geometry_checks import geometry_warnings
+from doc.blocks.pdf import draw
+from fonts.registry import CSS_GENERIC_FAMILIES, SANS_BODY, default_family, drawn_family_names
+from page.page_definitions import CSS_NOT_DRAWN, UNREADABLE_KINDS
+from page.page_source import PageSource, read_page_source, source_issues
+from page.sheet import Sheet
+from pdf.drawn_text import text_not_drawn_issues
+from pdf.render_pdf import DEFAULT_SCALE, render_pages
+from render.renderer import PrintStyles, RenderedPages, RenderRequest, render_html, render_issues
+
+
+PAGE_SELECTOR = "body > section"
+BASE_STYLESHEET_PATH = ASSETS_PATH / "page" / "page.css"
+IMAGE_UPSCALE_MAXIMUM = 1
+
+
+def base_styles(sheet: Sheet) -> tuple[str, ...]:
+    default = f'html {{ font-family: "{default_family(SANS_BODY).name}"; }}'
+    page_box = f"{PAGE_SELECTOR} {{ width: {sheet.width}px !important; height: {sheet.height}px !important; }}"
+    return ICON_STYLESHEET_PATH.read_text(encoding="utf-8"), BASE_STYLESHEET_PATH.read_text(encoding="utf-8"), default, page_box
+
+
+def page_thresholds(sheet: Sheet) -> dict[str, object]:
+    return renderer_thresholds() | large_text_thresholds(sheet.width) | {"imageUpscaleMaximum": IMAGE_UPSCALE_MAXIMUM, "designRules": render_rule_requests(PAGE_RULES)}
+
+
+def render_request(source: PageSource, html_path: Path, pdf_path: Path, geometry_path: Path) -> RenderRequest:
+    return RenderRequest(
+        html_path=html_path,
+        base_path=source.path,
+        page_selector=PAGE_SELECTOR,
+        viewport=source.sheet.viewport,
+        pdf_path=pdf_path,
+        geometry_path=geometry_path,
+        geometry_thresholds=page_thresholds(source.sheet),
+        script_selector=f"script[{KIT_MARKER}]",
+        print_styles=PrintStyles(source.path.stem, base_styles(source.sheet), drawn_family_names(), default_family(SANS_BODY).name),
+    )
+
+
+def draw_pages(source: PageSource, output_path: Path) -> tuple[RenderedPages, list[dict]]:
+    with tempfile.TemporaryDirectory(prefix="office-page-") as scratch:
+        html_path, geometry_path = Path(scratch) / "page.html", Path(scratch) / "geometry.json"
+        html_path.write_text(source.drawable_html(), encoding="utf-8")
+        rendered: list[RenderedPages] = []
+        draw(output_path, lambda pdf_path: rendered.append(render_html(render_request(source, html_path, pdf_path, geometry_path))))
+        return rendered[0], json.loads(geometry_path.read_text(encoding="utf-8"))["slides"]
+
+
+def css_issues(source: PageSource, rendered: RenderedPages) -> list[Issue]:
+    margins = [CSS_NOT_DRAWN.issue(f"@page {margin}: a page has no margin of its own", "@page", "give the page's <section> that much padding") for margin in source.page_margins]
+    return margins + [CSS_NOT_DRAWN.issue(f"{entry['text']}: {entry['reason']}", entry["place"]) for entry in rendered.undrawn]
+
+
+def measured_issues(measured: dict, location: str) -> list[Issue]:
+    return render_rule_issues(measured["designFindings"], location, PAGE_RULE_KINDS) + [located(issue, location) for issue in geometry_warnings(measured)]
+
+
+def located(issue: Issue, location: str) -> Issue:
+    return replace(issue, location=location, kind=UNREADABLE_KINDS.get(issue.kind.code, issue.kind))
+
+
+def page_images(output_path: Path, page_count: int) -> dict:
+    directory = preview_directory(output_path, None)
+    for stale in directory.glob("page-*.png"):
+        stale.unlink()
+    return render_pages(output_path, f"1-{page_count}", DEFAULT_SCALE, directory, None)
+
+
+def font_substitutions(rendered: RenderedPages) -> dict[str, str]:
+    return {name: drawn for name, drawn in rendered.drawn_families.items() if name.casefold() not in CSS_GENERIC_FAMILIES and name != drawn}
+
+
+def summary_text(source: PageSource, output_path: Path, issues: list[Issue]) -> str:
+    count = len(source.sections)
+    drawn = f"drew {output_path} on {count} page{'' if count == 1 else 's'} of {source.sheet.label}"
+    errors = sum(issue.kind.severity == ERROR for issue in issues)
+    return f"{drawn}; {errors} to fix in {source.path.name} before it is delivered" if errors else f"{drawn}; look at its page images"
+
+
+def main() -> Result:
+    arguments = route_arguments("create", "page")
+    source = read_page_source(Path(arguments.source).expanduser())
+    output_path = Path(arguments.output).expanduser().resolve()
+    rendered, geometry = draw_pages(source, output_path)
+    issues = source_issues(source) + css_issues(source, rendered) + list(render_issues(rendered, str(source.path)))
+    issues += [issue for number, measured in enumerate(geometry, start=1) for issue in measured_issues(measured, f"page {number}")]
+    issues += text_not_drawn_issues(output_path) + text_presence_issues(source.text(), arguments.required_text, arguments.forbidden_text)
+    images = page_images(output_path, len(source.sections))
+    write_source(output_path, {"command": "office create", "arguments": [str(output_path), str(source.path.resolve())], "page": str(source.path.resolve())})
+    return Result(
+        summary=summary_text(source, output_path, issues),
+        output_path=str(output_path),
+        issues=tuple(issues),
+        details={"sheet": source.sheet.label, "pages": [page["path"] for page in images["pages"]], "contactSheet": images["contactSheet"], "fonts": font_substitutions(rendered), "source": str(source.path.resolve())},
+    )
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_command(main))

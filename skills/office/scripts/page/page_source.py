@@ -1,0 +1,116 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+import re
+
+from core.office_inputs import read_text_input
+from core.office_result import Issue, OfficeFailure
+from core.text_checks import PLACEHOLDER_LEFT, PLACEHOLDER_PATTERN
+from deck.deck_kit import icon_script, kit_script_element
+from deck.deck_source import Element, find_all, normalized_text, parse_source, visible_text
+from deck.page_checks import IMAGE_NOT_FOUND, icon_issues, image_problem
+from doc.blocks.pdf import uncovered_characters
+from doc.doc_definitions import GLYPH_NOT_COVERED
+from page.page_definitions import CONTENT_OUTSIDE_PAGES, NO_PAGE_SECTIONS, RESOURCE_NOT_LOADED
+from page.sheet import Sheet, page_declarations, sheet_of
+from render.renderer import bundled_fonts
+
+
+BODY_OPENING = re.compile(r"<body\b", re.IGNORECASE)
+HTML_OPENING = re.compile(r"<html\b[^>]*>", re.IGNORECASE)
+SKELETON_TAGS = re.compile(r"<!doctype[^>]*>|</?(?:html|head)\b[^>]*>", re.IGNORECASE)
+UNPRINTED_TAGS = {"script", "style", "template", "link", "meta", "title", "base", "noscript"}
+LOADED_BY = {"script": "src", "iframe": "src", "video": "src", "object": "data", "embed": "src", "canvas": "id"}
+JOINERS_AND_VARIATION_SELECTORS = {0x200D: None, 0xFE0E: None, 0xFE0F: None}
+
+
+@dataclass(frozen=True)
+class PageSource:
+    path: Path
+    html: str
+    root: Element
+    sheet: Sheet
+    page_margins: tuple[str, ...]
+
+    @property
+    def body(self) -> Element:
+        return find_all(self.root, "body")[0]
+
+    @property
+    def sections(self) -> list[Element]:
+        return [child for child in self.body.child_elements() if child.tag == "section"]
+
+    def text(self) -> str:
+        return normalized_text(" ".join(visible_text(section) for section in self.sections))
+
+    def drawable_html(self) -> str:
+        icons = f"{icon_script(self.html)}{kit_script_element('window.drawKitIcons();')}"
+        body, closing, rest = self.html.rpartition("</body>")
+        return f"{body}{icons}{closing}{rest}" if closing else self.html + icons
+
+
+def complete_document(html: str) -> str:
+    if BODY_OPENING.search(html):
+        return html
+    opening = HTML_OPENING.search(html)
+    return f"{opening.group(0) if opening else '<html>'}<head></head><body>{SKELETON_TAGS.sub('', html)}</body></html>"
+
+
+def read_page_source(path: Path) -> PageSource:
+    html = complete_document(read_text_input(str(path)))
+    root = parse_source(html)
+    stylesheet = "\n".join(child for style in find_all(root, "style") for child in style.children if isinstance(child, str))
+    declarations = page_declarations(stylesheet)
+    source = PageSource(path, html, root, sheet_of(declarations.get("size")), nonzero_margins(declarations))
+    if not source.sections:
+        raise OfficeFailure(NO_PAGE_SECTIONS.issue(f"{path.name} has no <section> directly in <body>", str(path)))
+    return source
+
+
+def nonzero_margins(declarations: dict[str, str]) -> tuple[str, ...]:
+    return tuple(f"{name}: {value}" for name, value in declarations.items() if name.startswith("margin") and re.search(r"[1-9]", value))
+
+
+def source_issues(source: PageSource) -> list[Issue]:
+    return outside_issues(source) + resource_issues(source) + [
+        issue
+        for number, section in enumerate(source.sections, start=1)
+        for issue in section_issues(section, f"page {number}", source.path.parent)
+    ]
+
+
+def outside_issues(source: PageSource) -> list[Issue]:
+    elements = [f"<{child.tag}>" for child in source.body.child_elements() if child.tag != "section" and child.tag not in UNPRINTED_TAGS]
+    texts = [f'"{child.strip()[:40]}"' for child in source.body.children if isinstance(child, str) and child.strip()]
+    outside = elements + texts
+    return [CONTENT_OUTSIDE_PAGES.issue(f"not printed, because it lies beside the page sections: {', '.join(outside)}", "body")] if outside else []
+
+
+def resource_issues(source: PageSource) -> list[Issue]:
+    stylesheets = [element.attributes.get("href", "") for element in find_all(source.root, "link") if "stylesheet" in element.attributes.get("rel", "")]
+    active = [f"<{element.tag}> {element.attributes.get(LOADED_BY[element.tag], '')}".strip() for element in source.root.descendants() if element.tag in LOADED_BY]
+    asked = stylesheets + active
+    return [RESOURCE_NOT_LOADED.issue(f"left out: {', '.join(asked)}", "page")] if asked else []
+
+
+def section_issues(section: Element, location: str, directory: Path) -> list[Issue]:
+    text = normalized_text(visible_text(section))
+    return image_issues(section, location, directory) + icon_issues(section, location) + placeholder_issues(text, location) + glyph_issues(text, location)
+
+
+def image_issues(section: Element, location: str, directory: Path) -> list[Issue]:
+    problems = [image_problem(image.attributes.get("src", "").strip(), directory) for image in find_all(section, "img")]
+    return [IMAGE_NOT_FOUND.issue(f"{location}: {problem}", location, suggestion="save the picture beside the page and name that file in src, or remove the image") for problem in problems if problem]
+
+
+def placeholder_issues(text: str, location: str) -> list[Issue]:
+    found = sorted(set(PLACEHOLDER_PATTERN.findall(text)))
+    return [PLACEHOLDER_LEFT.issue(f"{location} still shows {', '.join(found)}", location)] if found else []
+
+
+def glyph_issues(text: str, location: str) -> list[Issue]:
+    missing = uncovered_characters(text.translate(JOINERS_AND_VARIATION_SELECTORS), list(bundled_fonts()))
+    if not missing:
+        return []
+    return [GLYPH_NOT_COVERED.issue(f"{location}: no font the skill ships draws {' '.join(missing)}; each shows as an empty box", location, suggestion="write a word instead, or use an icon from office guide page")]

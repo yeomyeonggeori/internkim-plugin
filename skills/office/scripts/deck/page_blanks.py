@@ -4,8 +4,9 @@ from dataclasses import dataclass, replace
 import html
 import pathlib
 
+from core.office_routing import OUTLINE_FILE_NAME
 from deck.deck_claims import ROLE_NAMES, blank_labels, blanked_deck, deck_units, renumbered_path, renumbered_place
-from deck.outline import OUTLINE_FILE_NAME, Outline, read_outline, write_outline
+from deck.outline import Outline, read_outline, write_outline
 from deck.page_files import deck_language, lone_section, page_path, section_title, titled_section
 from deck.slide_source import split_slide_sources
 from schemas.blank_paths import WITHDRAWN, WITHDRAWN_SLIDE

@@ -40,7 +40,7 @@ const properties = {
   perspective: ["none", false], transform: ["none", false], isolation: ["auto", false], "object-fit": ["fill", false],
   "overflow-x": ["visible", false], "overflow-y": ["visible", false], "box-sizing": ["content-box", false], content: ["normal", false],
   "outline-style": ["none", false], "outline-width": ["medium", false], "outline-color": ["currentcolor", false],
-  "border-collapse": ["separate", true], width: ["auto", false], height: ["auto", false],
+  "border-collapse": ["separate", true], width: ["auto", false], height: ["auto", false], "max-width": ["none", false], "max-height": ["none", false],
   top: ["auto", false], right: ["auto", false], bottom: ["auto", false], left: ["auto", false],
   ...Object.fromEntries(sides.flatMap((side) => [
     [`border-${side}-width`, ["medium", false]], [`border-${side}-style`, ["none", false]], [`border-${side}-color`, ["currentcolor", false]],
@@ -147,17 +147,22 @@ function createAdapter() {
   };
 }
 
-function mediaMatcher(viewportWidth) {
+export function mediaMatcher(viewport, medium = "screen") {
+  const context = { fontSize: 16, rootFontSize: 16 };
+  const settled = { orientation: viewport.width > viewport.height ? "landscape" : "portrait", "prefers-color-scheme": "light" };
   const featureMatches = (feature) => {
-    const match = feature.match(/\(\s*(min|max)-width\s*:\s*([\d.]+)px\s*\)/i);
-    if (!match) return true;
-    return match[1].toLowerCase() === "min" ? viewportWidth >= parseFloat(match[2]) : viewportWidth <= parseFloat(match[2]);
+    const [name, value = ""] = feature.slice(1, -1).split(":").map((part) => part.trim());
+    if (settled[name]) return settled[name] === value;
+    const [, bound, side] = /^(min|max)-(width|height)$/.exec(name) || [];
+    if (!side) return false;
+    const limit = resolveLength(value, context);
+    return bound === "min" ? viewport[side] >= limit : viewport[side] <= limit;
   };
   return (query) => splitTopLevel(query, ",").some((part) => {
     const text = part.trim().toLowerCase();
-    if (/^not\s+print\b/.test(text)) return true;
-    if (/^(only\s+)?print\b/.test(text)) return false;
-    return (text.match(/\([^)]*\)/g) || []).every(featureMatches);
+    const [, modifier, type = "all"] = /^(?:(not|only)\s+)?(all|print|screen|speech)\b/.exec(text) || [];
+    const isMatch = (type === "all" || type === medium) && (text.match(/\([^)]*\)/g) || []).every(featureMatches);
+    return modifier === "not" ? !isMatch : isMatch;
   });
 }
 
@@ -191,7 +196,7 @@ function comparePriority(first, second) {
 
 export function createStyleEngine({ styleTexts, viewport, version, percentBaseOf, ownSizeOf }) {
   const adapter = createAdapter();
-  const mediaMatches = mediaMatcher(viewport.width);
+  const mediaMatches = mediaMatcher(viewport);
   const userAgentRules = compileRules([userAgentStylesheet], 0, 0, adapter, mediaMatches);
   const authorRules = compileRules(styleTexts, 1, 100000, adapter, mediaMatches);
   const rules = [...userAgentRules, ...authorRules];
@@ -284,7 +289,7 @@ export function createStyleEngine({ styleTexts, viewport, version, percentBaseOf
       computed[`margin-${side}`] = `${lengthOrZero(declaredValues[`margin-${side}`], element, lengthContext)}px`;
     }
     for (const corner of corners) computed[`border-${corner}-radius`] = computeRadius(declaredValues[`border-${corner}-radius`], lengthContext);
-    for (const name of ["top", "right", "bottom", "left", "width", "height"]) computed[name] = computeOffset(declaredValues[name], lengthContext);
+    for (const name of ["top", "right", "bottom", "left", "width", "height", "max-width", "max-height"]) computed[name] = computeOffset(declaredValues[name], lengthContext);
     return { element, computed, specified: declaredValues, customProperties, fontSizePx, colorObject, lengthContext };
   }
 

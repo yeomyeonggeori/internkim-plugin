@@ -15,6 +15,7 @@ sys.path.insert(0, str(SCRIPTS_PATH))
 from delivery import claim_kinds  # noqa: E402
 from delivery.claim_kinds import COMPACT_PROFILE, TODAY_PROFILE, AttachmentText, Claim, Sources, judge  # noqa: E402
 from delivery.claim_rewrites import recompute, treat  # noqa: E402
+from delivery.settled_claims import settled  # noqa: E402
 from host import script_host  # noqa: E402
 
 REQUEST = "사무실 이전 안내문 만들어 줘. 10월 20일 새 사무실로 이전합니다."
@@ -52,6 +53,13 @@ def rewrites(texts: dict):
     def answer(body: dict) -> dict:
         unit = body["prompt"].split("\nUnit: ", 1)[1].split("\n", 1)[0]
         return {"answer": {"text": texts.get(unit, "")}, "usage": {"costUSD": 0.002}}
+    return answer
+
+
+def narrowings(texts: dict):
+    def answer(body: dict) -> dict:
+        units = json.loads(body["prompt"].split("\nUnits: ", 1)[1])
+        return {"answer": {"units": [{"key": key, "text": texts.get(unit["text"], "")} for key, unit in units.items()]}, "usage": {"costUSD": 0.002}}
     return answer
 
 
@@ -96,11 +104,15 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual([len(body["questions"]) for body in host.requests_to("decide")], [claim_kinds.CLAIMS_PER_CALL, 5])
         self.assertEqual(judgment.calls, 2)
 
-    def test_an_attachment_is_shown_up_to_its_bound(self):
+    def test_attachments_share_one_bound_and_say_when_they_pass_it(self):
+        bound = claim_kinds.ATTACHMENTS_MAXIMUM_CHARACTERS
+        sources = Sources(attachments=(AttachmentText("a.txt", "가" * (bound - 10)), AttachmentText("b.txt", "나" * 30)))
         with FakeHost(decide=kind_answers({})) as host:
-            judge(Sources(attachments=(AttachmentText("a.txt", "가" * 9000),)), [claim("x")])
-        shown = host.requests_to("decide")[0]["state"]["attachments"][0]["text"]
-        self.assertEqual(len(shown), claim_kinds.ATTACHMENT_MAXIMUM_CHARACTERS)
+            judge(sources, [claim("x")])
+        shown = host.requests_to("decide")[0]["state"]["attachments"]
+        self.assertEqual([len(attachment["text"]) for attachment in shown], [bound - 10, 10])
+        self.assertFalse(sources.are_shown_whole)
+        self.assertTrue(Sources(attachments=(AttachmentText("a.txt", "가" * 9000),)).are_shown_whole)
 
     def test_a_missing_answer_is_an_error(self):
         with FakeHost(decide=lambda body: {"answers": {}}):
@@ -108,10 +120,11 @@ class JudgeTest(unittest.TestCase):
                 judge(Sources(), [claim("x")])
 
     def test_each_defect_kind_is_routed_to_its_treatment(self):
-        kinds = {"c": "claim", "m": "mistake", "e": "error", "h": "hollow"}
+        kinds = {"c": "claim", "m": "mistake", "e": "error", "h": "hollow", "g": "general", "j": "judgment"}
         with FakeHost(decide=kind_answers(kinds)):
             judgment = judge(Sources(), [claim(text) for text in kinds])
-        self.assertEqual({verdict.claim.text: verdict.treatment for verdict in judgment.verdicts}, {"c": "blank", "m": "blank", "e": "blank", "h": "rewrite"})
+        self.assertEqual({verdict.claim.text: verdict.treatment for verdict in judgment.verdicts}, {"c": "blank", "m": "blank", "e": "", "h": "rewrite", "g": "", "j": ""})
+        self.assertEqual([verdict.claim.text for verdict in judgment.verdicts if verdict.is_doubted], ["e"])
 
     def test_a_defect_split_across_kinds_is_flagged_as_the_strongest(self):
         verdict = COMPACT_PROFILE.verdict_for(claim("x"), "source", {"source": 0.4, "claim": 0.25, "mistake": 0.35})
@@ -136,6 +149,13 @@ class RewriteTest(unittest.TestCase):
         with FakeHost(decide=kind_answers(kinds), generate=recompute_answers({"합계 300"})):
             judgment = recompute(Sources(), judge(Sources(), [claim(text) for text in kinds]))
         self.assertEqual({verdict.claim.text: verdict.defect for verdict in judgment.verdicts}, {"합계 300": "error", "합계 200": "", "인사": ""})
+
+    def test_a_derivation_the_judge_doubts_is_withdrawn_only_when_recomputing_it_disagrees(self):
+        kinds = {"합계 300": "error", "합계 200": "error"}
+        with FakeHost(decide=kind_answers(kinds), generate=recompute_answers({"합계 300"})):
+            judgment, problem = settled(Sources(), [claim(text) for text in kinds])
+        self.assertEqual({verdict.claim.text: verdict.treatment for verdict in judgment.verdicts}, {"합계 300": "blank", "합계 200": ""})
+        self.assertEqual(problem, "")
 
     def test_recompute_asks_nothing_when_no_unit_is_derived(self):
         with FakeHost(decide=kind_answers({}), generate=recompute_answers(set())) as host:
@@ -174,6 +194,30 @@ class RewriteTest(unittest.TestCase):
         with FakeHost(decide=kind_answers({"빈말": "hollow"}), generate=lambda body: {"answer": {"other": 1}}):
             outcome = treat(Sources(), judge(Sources(), [claim("빈말")]))
         self.assertEqual([verdict.claim.text for verdict in outcome.kept], ["빈말"])
+
+    def test_a_partly_supported_statement_is_cut_back_and_one_with_nothing_left_is_blanked(self):
+        partly, wholly, stubborn = "10월 20일 이전하고 사은품을 드립니다", "전 지점이 새로 문을 엽니다", "이전 뒤 매출이 두 배가 됩니다"
+        kinds = dict.fromkeys((partly, wholly, stubborn, "이전 뒤 매출이 늘어납니다"), "claim")
+        texts = {partly: "10월 20일 이전합니다", stubborn: "이전 뒤 매출이 늘어납니다"}
+        with FakeHost(decide=kind_answers(kinds), generate=narrowings(texts)) as host:
+            outcome = treat(Sources(), judge(Sources(), [claim(text) for text in (partly, wholly, stubborn)]))
+        self.assertEqual([replaced.text for replaced in outcome.replaced], ["10월 20일 이전합니다"])
+        self.assertEqual({verdict.claim.text for verdict in outcome.blank}, {wholly, stubborn})
+        self.assertEqual(len(host.requests_to("generate")), 1)
+
+    def test_a_rewrite_that_quotes_the_source_stays_in_the_place_it_was_written_for(self):
+        kinds = {"이전하면 매출이 두 배가 됩니다": "claim", "사무실을 이전하고 상을 받았습니다": "claim"}
+        texts = dict(zip(kinds, ("이전 뒤를 준비합니다", "새 사무실로 이전합니다")))
+        with FakeHost(decide=kind_answers(kinds), generate=narrowings(texts)):
+            sources = Sources(request=(REQUEST,))
+            outcome = treat(sources, judge(sources, [claim(text, path=text) for text in kinds]))
+        self.assertEqual({replaced.path: replaced.text for replaced in outcome.replaced}, texts)
+
+    def test_an_invented_value_is_blanked_without_asking_for_another(self):
+        with FakeHost(decide=kind_answers({"02-555-0100": "claim"}), generate=narrowings({"02-555-0100": "02-555-0199"})) as host:
+            outcome = treat(Sources(), judge(Sources(), [claim("02-555-0100")]))
+        self.assertEqual([verdict.claim.text for verdict in outcome.blank], ["02-555-0100"])
+        self.assertEqual(host.requests_to("generate"), [])
 
     def test_treat_asks_nothing_when_nothing_is_flagged(self):
         with FakeHost(decide=kind_answers({}), generate=rewrites({})) as host:
@@ -426,6 +470,22 @@ class DeliveredFileTextTest(unittest.TestCase):
         self.assertNotIn("13%", notes[0])
         self.assertNotIn(INVENTED, notes[0])
 
+    def test_a_written_file_keeps_the_supported_part_of_a_sentence_and_its_bold_label(self):
+        stated = "새 사무실로 이전하고 층마다 라운지를 엽니다."
+        (self.directory / "memo.md").write_text(f"# 이전 안내\n\n1. **핵심 일정:** {stated}\n\n| 항목 | 내용 |\n| --- | --- |\n| 이전 | {INVENTED} |\n", encoding="utf-8")
+        self.office("create", "memo.docx", "memo.md")
+        whole = f"핵심 일정: {stated}"
+        texts = {whole: "핵심 일정: 새 사무실로 이전합니다.", INVENTED: "이전 기간에 전화 응대가 어려울 수 있습니다."}
+        with FakeHost(decide=kind_answers(dict.fromkeys(texts, "claim")), generate=narrowings(texts)):
+            result = deliver(self.directory, "memo.docx", self.context_path)
+        from docx import Document
+
+        document = Document(self.directory / "memo.docx")
+        item = next(paragraph for paragraph in document.paragraphs if "핵심 일정" in paragraph.text)
+        self.assertEqual([(run.text, bool(run.bold)) for run in item.runs], [("핵심 일정:", True), (" 새 사무실로 이전합니다.", False)])
+        self.assertEqual(document.tables[0].cell(1, 1).text, texts[INVENTED])
+        self.assertEqual(result["details"]["claimCheck"][0]["outcome"], "rewritten")
+
     def test_a_merged_file_rewritten_afterwards_is_judged_by_what_it_now_says(self):
         (self.directory / "notice.json").write_text(json.dumps(NOTICE | {"sections": [{"heading": "이전 안내", "blocks": [{"type": "paragraph", "text": "10월 20일 새 사무실로 이전합니다."}]}]}, ensure_ascii=False), encoding="utf-8")
         self.office("merge", "intl/letter", "notice.json", "notice.docx")
@@ -476,6 +536,14 @@ class DeliveredFileTextTest(unittest.TestCase):
             ("heading", "기대 효과"),
             ("listItem", "__________"),
         ])
+
+    def test_a_table_cell_is_placed_by_its_row_and_its_column(self):
+        (self.directory / "memo.md").write_text("# 6월 보고\n\n## 유형별 현황\n\n| 유형 | 건수 |\n| --- | --- |\n| 배송 | 29건 |\n", encoding="utf-8")
+        self.office("create", "memo.docx", "memo.md")
+        with FakeHost(decide=kind_answers({})) as host:
+            deliver(self.directory, "memo.docx", self.context_path)
+        places = {unit["text"]: unit["at"] for body in host.requests_to("decide") for unit in body["state"]["claims"].values()}
+        self.assertEqual([places[text] for text in ("건수", "배송", "29건")], ["유형별 현황", "유형별 현황 > 유형", "유형별 현황 > 배송 > 건수"])
 
     def test_an_invented_header_is_judged_and_blanked(self):
         self.write_memo_with_invented_sections()

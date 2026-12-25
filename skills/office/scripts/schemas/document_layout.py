@@ -2,12 +2,13 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+from core.currencies import CURRENCY_SYMBOLS
 from core.office_result import INVALID_VALUE, OfficeFailure
 from doc.blocks.stationery import LetterheadBlock, SignatureBlock
 from paperwork.jurisdictions import JURISDICTIONS, DEFAULT_JURISDICTION
 from paperwork.stationery import Signer, existing_file, letterhead_of
 from schemas.resolution import Instance, render_template
-from schemas.typed_values import BLANK, NUMBER_TYPES, format_value, grouped, numeric_value
+from schemas.typed_values import BLANK, NUMBER_TYPES, format_value, grouped, numeric_value, parse_number
 
 
 WORDS = {
@@ -16,6 +17,7 @@ WORDS = {
 }
 ITEM_DETAILS = ("date", "owner", "due", "quantity", "amount", "percent", "status")
 BLANK_WHEN_NULL = ("owner", "due")
+MEASURED_TYPES = ("quantity", "percent")
 
 
 def localized(text: object, language: str) -> str:
@@ -135,32 +137,37 @@ class MarkdownDocument:
         rows = block.get("rows") or []
         if not columns:
             raise OfficeFailure(INVALID_VALUE.issue(f"{location}.columns: a table needs its columns", f"{location}.columns"))
+        decimals = [column_decimals(column, index, rows, location) for index, column in enumerate(columns)]
         self.add("| " + " | ".join(column_header(column) for column in columns) + " |")
         self.add("|" + "|".join("---:" if column.get("type") in NUMBER_TYPES else "---" for column in columns) + "|")
         for row_index, row in enumerate(rows):
-            cells = [self.cell(columns[index], row[index] if index < len(row) else None, f"{location}.rows[{row_index}][{index}]", row) for index in range(len(columns))]
+            cells = [self.cell(columns[index], row[index] if index < len(row) else None, f"{location}.rows[{row_index}][{index}]", row, decimals[index]) for index in range(len(columns))]
             self.add("| " + " | ".join(cells) + " |")
-        if block.get("totals"):
-            self.add("| " + " | ".join(self.total_cell(index, column, rows, location) for index, column in enumerate(columns)) + " |")
+        if any(column.get("summed") or column.get("overall") is not None for column in columns):
+            self.add("| " + " | ".join(self.total_cell(index, column, rows, location, decimals[index]) for index, column in enumerate(columns)) + " |")
         self.add("")
 
-    def cell(self, column: dict, value: object, location: str, row: list) -> str:
+    def cell(self, column: dict, value: object, location: str, row: list, decimals: int = 0) -> str:
         if value is None:
             self.blanks.append({"field": location, "label": f"{row[0] if row and row[0] is not None else ''} {column.get('name') or ''}".strip()})
             return " "
         value_type = column.get("type", "text")
-        unit = "" if value_type == "amount" and column.get("unit", "").upper() not in ("USD", "EUR", "GBP", "JPY") else column.get("unit", "")
-        return format_value(value_type, value, "" if value_type == "quantity" else unit, self.language, location).replace("|", "/")
+        if value_type in MEASURED_TYPES:
+            return f"{grouped(parse_number(value, location), decimals)}{'%' if value_type == 'percent' else ''}"
+        unit = "" if value_type == "amount" and column.get("unit", "").upper() not in CURRENCY_SYMBOLS else column.get("unit", "")
+        return format_value(value_type, value, unit, self.language, location).replace("|", "/")
 
-    def total_cell(self, index: int, column: dict, rows: list, location: str) -> str:
+    def total_cell(self, index: int, column: dict, rows: list, location: str, decimals: int) -> str:
         if index == 0:
             return f"**{self.words['total']}**"
-        if column.get("type") not in ("amount", "quantity"):
+        if column.get("overall") is not None:
+            return f"**{self.cell(column, column['overall'], f'{location}.columns[{index}].overall', [], decimals)}**"
+        if not column.get("summed") or column.get("type") not in ("amount", "quantity"):
             return " "
         values = [numeric_value(row[index] if index < len(row) else None, location) for row in rows]
         if any(value is None for value in values):
             return " "
-        return f"**{self.cell(column, sum(values, Decimal(0)), location, [])}**"
+        return f"**{self.cell(column, sum(values, Decimal(0)), location, [], decimals)}**"
 
     def fields(self, block: dict, location: str) -> None:
         self.add(f"| {self.words['item']} | {self.words['detail']} |", "|---|---|")
@@ -186,10 +193,17 @@ class MarkdownDocument:
         self.add(*lines, "```", "")
 
 
+def column_decimals(column: dict, index: int, rows: list, location: str) -> int:
+    cells = [*(row[index] for row in rows if index < len(row)), column.get("overall")]
+    numbers = [number for number in (numeric_value(cell, location) for cell in cells) if number is not None]
+    return max((-min(number.normalize().as_tuple().exponent, 0) for number in numbers), default=0)
+
+
 def column_header(column: dict) -> str:
     unit = column.get("unit") or ""
     name = column.get("name") or ""
-    return f"{name} ({unit})" if unit and column.get("type") in ("amount", "quantity") else name
+    names_its_unit = f"({unit})" in name.replace(" ", "")
+    return f"{name} ({unit})" if unit and not names_its_unit and column.get("type") in ("amount", "quantity") else name
 
 
 def chart_number(value: object) -> str:

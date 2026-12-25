@@ -13,8 +13,6 @@ from deck.deck_kit import KIT_PATH
 from powerpoint.definitions import SLIDE_COUNT_MISMATCH
 
 
-OUTLINE_FILE_NAME = "outline.json"
-PAGES_DIRECTORY_NAME = "pages"
 LIBRARY = json.loads((KIT_PATH / "layouts.json").read_text(encoding="utf-8"))
 LAYOUTS = LIBRARY["layouts"]
 PAGE_TYPES = tuple(LIBRARY["types"])
@@ -39,16 +37,17 @@ class OutlineFigure:
     value: str
     unit: str | None
     series: str = ""
+    qualifier: str = ""
 
     @property
     def number(self) -> float | None:
         return chart_number(self.value)
 
     def shown(self) -> str:
-        return " ".join(part for part in (self.label, self.series, f"{self.value}{spaced_unit(self.unit or '')}") if part)
+        return " ".join(part for part in (self.label, self.series, self.qualifier, f"{self.value}{spaced_unit(self.unit or '')}") if part)
 
     def to_json(self) -> dict:
-        return {"label": self.label, "value": self.value, "unit": self.unit} | ({"series": self.series} if self.series else {})
+        return {"label": self.label, "value": self.value, "unit": self.unit} | ({"series": self.series} if self.series else {}) | ({"qualifier": self.qualifier} if self.qualifier else {})
 
 
 @dataclass(frozen=True)
@@ -117,7 +116,7 @@ def outline_figure(entry: object) -> OutlineFigure:
     fields = entry if isinstance(entry, dict) else {}
     value = fields.get("value")
     unit = fields.get("unit")
-    return OutlineFigure(text_of(fields.get("label")), str(value).strip() if isinstance(value, (int, float, str)) and not isinstance(value, bool) else "", unit.strip() if isinstance(unit, str) else None, text_of(fields.get("series")))
+    return OutlineFigure(text_of(fields.get("label")), str(value).strip() if isinstance(value, (int, float, str)) and not isinstance(value, bool) else "", unit.strip() if isinstance(unit, str) else None, text_of(fields.get("series")), text_of(fields.get("qualifier")))
 
 
 def write_outline(path: pathlib.Path, outline: Outline) -> None:

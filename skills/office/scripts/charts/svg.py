@@ -17,8 +17,10 @@ CATEGORY_LABEL_HEIGHT = 20
 LEGEND_ROW_HEIGHT = 24
 LEGEND_SHARE = 0.4
 MOST_GRID_LINES = 7
+FEWEST_THINNED_LABELS = 12
 TITLE_LINE_SHARE = 1.6
 END_LABEL_SHARE = 1.5
+LABEL_ABOVE_BAR_SHARE = 1.8
 SWATCH_SHARE = 0.75
 PIE_LABEL_RADIUS_SHARE = 0.62
 OUTSIDE_LABEL_ROOM = 0.82
@@ -311,7 +313,8 @@ def axis_chart_svg(model: ChartModel, plot: Plot, look: ChartLook) -> str:
     scale = value_scale(plotted_values(drawn, primary), look.value_limits, look.major_unit)
     on_secondary = drawn.secondary_axis and bool(bars) and bool(lines)
     line_scale = value_scale(plotted_values(drawn, [series for _, series in lines]), look.secondary_limits, None) if on_secondary else scale
-    area = axis_area(drawn, plot, look, horizontal, on_secondary)
+    secondary_format = look.secondary_format or look.axis_format
+    area = axis_area(drawn, plot, look, horizontal, value_label_room(scale, axis_format, look.text), value_label_room(line_scale, secondary_format, look.text) if on_secondary else None)
     order = category_order(len(drawn.categories), horizontal, look)
     parts = [
         grid_svg(area, scale, horizontal, look, axis_format),
@@ -321,21 +324,29 @@ def axis_chart_svg(model: ChartModel, plot: Plot, look: ChartLook) -> str:
         lines_svg(model, drawn, lines, order, area, line_scale, look),
     ]
     if on_secondary and look.secondary_axis_shown:
-        parts.append(right_axis_svg(area, line_scale, look.text, look.axis_format))
+        parts.append(right_axis_svg(area, line_scale, look.text, secondary_format))
     return "".join(parts)
 
 
-def axis_area(model: ChartModel, plot: Plot, look: ChartLook, horizontal: bool, on_secondary: bool) -> Plot:
-    value_width = AXIS_LABEL_WIDTH if look.value_axis_shown and not horizontal else 0
+def value_label_room(scale: Scale, axis_format: str | None, look: TextLook) -> float:
+    return max(AXIS_LABEL_WIDTH, LABEL_GAP * 2 + max(text_width(axis_number(value, axis_format), look) for value in (scale.low, scale.high)))
+
+
+def axis_area(model: ChartModel, plot: Plot, look: ChartLook, horizontal: bool, value_room: float, secondary_room: float | None) -> Plot:
+    value_width = value_room if look.value_axis_shown and not horizontal else 0
     category_width = category_axis_width(model.categories, look.text) if horizontal else 0
-    right_width = AXIS_LABEL_WIDTH if on_secondary and look.secondary_axis_shown else end_label_room(look) if horizontal else 0
+    right_width = secondary_room if secondary_room is not None and look.secondary_axis_shown else end_label_room(look) if horizontal else 0
     bottom = CATEGORY_LABEL_HEIGHT if not horizontal or look.value_axis_shown else 0
-    top = look.text.size / 2
+    top = 0 if horizontal and not look.value_axis_shown else look.text.size * (LABEL_ABOVE_BAR_SHARE if not horizontal and has_outside_labels(look) else 0.5)
     return Plot(plot.left + value_width + category_width, plot.top + top, plot.width - value_width - category_width - right_width, plot.height - bottom - top)
 
 
 def end_label_room(look: ChartLook) -> float:
-    return look.text.size * END_LABEL_SHARE if look.value_axis_shown else 0
+    return look.text.size * END_LABEL_SHARE if look.value_axis_shown or has_outside_labels(look) else 0
+
+
+def has_outside_labels(look: ChartLook) -> bool:
+    return any(labels is not None and labels.default.shown and not labels.default.is_inside for labels in look.labels)
 
 
 def category_axis_width(categories: tuple[str, ...], look: TextLook) -> float:
@@ -382,7 +393,15 @@ def category_labels_svg(categories: list[str], area: Plot, horizontal: bool, loo
     count = max(len(categories), 1)
     if horizontal:
         return "".join(text_svg(area.left - LABEL_GAP, area.top + area.height * (index + 0.5) / count, category, look, "end") for index, category in enumerate(categories))
-    return "".join(text_svg(area.left + area.width * (index + 0.5) / count, area.bottom + CATEGORY_LABEL_HEIGHT / 2, category, look) for index, category in enumerate(categories))
+    step = shown_label_step(categories, area.width / count, look)
+    return "".join(text_svg(area.left + area.width * (index + 0.5) / count, area.bottom + CATEGORY_LABEL_HEIGHT / 2, category, look) for index, category in enumerate(categories) if index % step == 0)
+
+
+def shown_label_step(categories: list[str], band: float, look: TextLook) -> int:
+    # ECMA-376 Part 1, 21.2.2.208 tickLblSkip: without it the application chooses how many labels to skip
+    if len(categories) < FEWEST_THINNED_LABELS or band <= 0:
+        return 1
+    return max(1, math.ceil((max(text_width(category, look) for category in categories) + LABEL_GAP) / band))
 
 
 def bars_svg(model: ChartModel, drawn: ChartModel, bars: list[tuple[int, ChartSeries]], order: list[int], area: Plot, scale: Scale, look: ChartLook, horizontal: bool) -> str:

@@ -1,22 +1,38 @@
 from __future__ import annotations
 
-from math import ceil
+from collections.abc import Iterable
+from dataclasses import dataclass
+from decimal import Decimal
 
+from openpyxl.styles.fonts import DEFAULT_FONT
 from openpyxl.utils import get_column_letter
 
+from core.number_format import displayed
 from sheet.workbook.display_width import character_width, display_width
 
 
 MINIMUM_WIDTH = 10
 MAXIMUM_WIDTH = 40
 CELL_PADDING = 2
+INDENT_WIDTH = 2
 LINE_POINTS = 15
-HEADER_LINES = 2
+ONE_LINE_HEADER_WIDTH = 10
+TWO_LINE_HEADER_WIDTH = 18
+WIDEST_FONT_SHARE = 1.15
 
 
 def header_floor(text: str) -> int:
-    longest_word = max((display_width(word) for word in str(text).split()), default=0)
-    return max(longest_word, ceil(display_width(text) / HEADER_LINES))
+    if display_width(text) <= ONE_LINE_HEADER_WIDTH:
+        return display_width(text)
+    on_two_lines = narrowest_width(text, 2)
+    return on_two_lines if on_two_lines <= TWO_LINE_HEADER_WIDTH else narrowest_width(text, 3)
+
+
+def narrowest_width(text: str, lines: int) -> int:
+    width = max((display_width(word) for word in str(text).split()), default=0)
+    while wrapped_line_count(text, width) > lines:
+        width += 1
+    return width
 
 
 def wrapped_line_count(text: str, capacity: int) -> int:
@@ -53,24 +69,67 @@ def column_width(sheet, column: int) -> float:
     return sheet.column_dimensions[get_column_letter(column)].width or MINIMUM_WIDTH
 
 
-def fit_columns(sheet, overflowing_rows: set, header_rows: frozenset = frozenset()) -> None:
+def is_formula(value: object) -> bool:
+    return isinstance(value, str) and value.startswith("=")
+
+
+@dataclass(frozen=True)
+class FittedCell:
+    row: int
+    column: int
+    content: object
+    value: object
+    number_format: str | None
+    indent: int = 0
+
+    @property
+    def shown(self) -> object:
+        if self.value is not None:
+            return float(self.value) if isinstance(self.value, Decimal) else self.value
+        return None if is_formula(self.content) else self.content
+
+    @property
+    def shown_width(self) -> float:
+        if self.shown is None or isinstance(self.shown, str):
+            return display_width(self.shown or "")
+        return display_width(displayed(self.shown, self.number_format).text) * WIDEST_FONT_SHARE
+
+
+def fitted_widths(cells: Iterable[FittedCell], header_rows: frozenset | set) -> dict[int, float]:
     widths: dict[int, float] = {}
-    for row in sheet.iter_rows():
-        for cell in row:
-            if cell.value is None or isinstance(cell.value, str) and cell.value.startswith("=") or cell.row in overflowing_rows:
-                continue
-            content = header_floor(cell.value) if cell.row in header_rows else display_width(str(cell.value))
-            widths[cell.column] = max(widths.get(cell.column, 0), content + CELL_PADDING)
-    for column, width in widths.items():
-        sheet.column_dimensions[get_column_letter(column)].width = min(max(width, MINIMUM_WIDTH), MAXIMUM_WIDTH)
-
-
-def fit_row_height(sheet, row: int, spans: dict[int, int]) -> None:
-    needed = 1
-    for cell in sheet[row]:
-        if cell.value is None or isinstance(cell.value, str) and cell.value.startswith("="):
+    for cell in cells:
+        if cell.content is None and cell.value is None:
             continue
-        capacity = sum(column_width(sheet, cell.column + offset) for offset in range(spans.get(cell.column, 1))) - CELL_PADDING
+        needed = (header_floor(cell.content) * WIDEST_FONT_SHARE if cell.row in header_rows else cell.shown_width) + padding(cell.indent)
+        widths[cell.column] = min(max(widths.get(cell.column, MINIMUM_WIDTH), needed), MAXIMUM_WIDTH)
+    return widths
+
+
+def title_width(cell) -> float:
+    return display_width(cell.value) * cell.font.size / DEFAULT_FONT.size * WIDEST_FONT_SHARE + CELL_PADDING
+
+
+def padding(indent: float | None) -> float:
+    return CELL_PADDING + INDENT_WIDTH * (indent or 0)
+
+
+def fit_columns(sheet, overflowing_rows: set, header_rows: frozenset = frozenset(), computed: dict | None = None) -> None:
+    cells = (FittedCell(cell.row, cell.column, cell.value, (computed or {}).get((cell.row, cell.column)), cell.number_format, cell.alignment.indent) for row in sheet.iter_rows() for cell in row if cell.row not in overflowing_rows)
+    for column, width in fitted_widths(cells, header_rows).items():
+        sheet.column_dimensions[get_column_letter(column)].width = width
+
+
+def fit_row_height(sheet, cells: tuple, spans: dict[int, int]) -> None:
+    needed = 1
+    for cell in cells:
+        if cell.value is None or is_formula(cell.value) or not isinstance(cell.value, str):
+            continue
+        capacity = sum(column_width(sheet, cell.column + offset) for offset in range(spans.get(cell.column, 1))) - padding(cell.alignment.indent)
         needed = max(needed, wrapped_line_count(cell.value, int(capacity)))
     if needed > 1:
-        sheet.row_dimensions[row].height = LINE_POINTS * needed + 3
+        sheet.row_dimensions[cells[0].row].height = LINE_POINTS * needed + 3
+
+
+def fit_table_rows(sheet, first_row: int, last_row: int) -> None:
+    for cells in sheet.iter_rows(min_row=first_row, max_row=last_row):
+        fit_row_height(sheet, cells, {})

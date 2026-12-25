@@ -1,0 +1,137 @@
+import json
+from pathlib import Path
+import sys
+import unittest
+
+from host_fixture import FakeHost
+
+SCRIPTS_PATH = Path(__file__).resolve().parents[1] / "skills" / "office" / "scripts"
+sys.path.insert(0, str(SCRIPTS_PATH))
+
+from delivery.claim_kinds import AttachmentText, Claim, Sources  # noqa: E402
+from delivery.claim_rewrites import treat  # noqa: E402
+from delivery.data_tables import parsed_table  # noqa: E402
+from delivery.figure_check import CONTRADICTED, UNSETTLED, VERIFIED, check_figures  # noqa: E402
+from delivery.settled_claims import settled  # noqa: E402
+
+VISITS = "clinic,day,visits,missed\nNorth,2026-03-02,40,4\nNorth,2026-03-09,60,2\nSouth,2026-03-02,\"1,000\",10\nSouth,2026-04-06,500,25\n"
+SOURCES = Sources(attachments=(AttachmentText("visits.csv", VISITS, (parsed_table("visits.csv", VISITS),)),))
+VISITS_SUM = {"aggregate": "sum", "column": "visits", "dividedByAggregate": "none", "dividedByColumn": ""}
+MISSED_RATE = {"aggregate": "sum", "column": "missed", "dividedByAggregate": "sum", "dividedByColumn": "visits"}
+
+
+def test_on(column: str, comparison: str, value: str) -> dict:
+    return {"column": column, "comparison": comparison, "value": value}
+
+
+def figure(stated: str, measure: dict = VISITS_SUM, filters: tuple = (), relation: str = "asMeasured", base: tuple = (), multiplier: float = 1) -> dict:
+    return {"stated": stated, "multiplier": multiplier, "table": "visits.csv", "measure": measure, "filters": list(filters), "relation": relation, "baseFilters": list(base)}
+
+
+def described(*answers: dict):
+    remaining = list(answers)
+
+    def answer(body: dict) -> dict:
+        units = remaining.pop(0) if len(remaining) > 1 else remaining[0]
+        return {"answer": {"units": [{"key": key, "figures": [], "rankings": []} | unit for key, unit in units.items()]}, "usage": {"costUSD": 0.001}}
+    return answer
+
+
+def status_of(unit: dict, text: str = "1 visit") -> str:
+    claim = Claim(path="a", text=text)
+    with FakeHost(generate=described({"unit0": unit})):
+        return check_figures(SOURCES, [claim]).status(claim)
+
+
+class FigureCheckTest(unittest.TestCase):
+    def test_a_figure_is_right_when_the_rows_give_it_at_the_precision_it_is_stated(self):
+        march = (test_on("day", "atLeast", "2026-03-01"), test_on("day", "atMost", "2026-03-31"))
+        north = (test_on("clinic", "equals", "north"),)
+        for unit in (
+            figure("1,600"),
+            figure("1.6", multiplier=1000),
+            figure("1,100", filters=march),
+            figure("6.0", MISSED_RATE, north),
+            figure("6.3", filters=north, relation="shareOfBase"),
+            figure("54.5", filters=(test_on("day", "above", "2026-03-31"),), relation="changeFromBase", base=march),
+        ):
+            with self.subTest(stated=unit["stated"]):
+                self.assertEqual(status_of({"figures": [unit]}), VERIFIED)
+
+    def test_a_figure_the_rows_do_not_give_is_contradicted_only_after_a_second_look(self):
+        claim = Claim(path="a", text="North had 1,500 visits")
+        wrong, right = {"unit0": {"figures": [figure("1,500")]}}, {"unit0": {"figures": [figure("1,500", filters=(test_on("clinic", "equals", "South"),))]}}
+        with FakeHost(generate=described(wrong, wrong)) as host:
+            self.assertEqual(check_figures(SOURCES, [claim]).status(claim), CONTRADICTED)
+            self.assertIn("the calculation gives 1,600", host.requests_to("generate")[1]["prompt"])
+        with FakeHost(generate=described(wrong, right)):
+            self.assertEqual(check_figures(SOURCES, [claim]).status(claim), VERIFIED)
+
+    def test_two_looks_that_calculate_different_values_settle_nothing(self):
+        claim = Claim(path="a", text="4 (13.8%)")
+        first, second = ({"unit0": {"figures": [figure("4", filters=(test_on("clinic", "equals", name),))]}} for name in ("North", "South"))
+        with FakeHost(generate=described(first, second)):
+            self.assertEqual(check_figures(SOURCES, [claim]).status(claim), UNSETTLED)
+
+    def test_only_what_both_looks_calculate_is_corrected(self):
+        claim = Claim(path="a", text="North had 90 visits and 7 missed")
+        visits, missed = figure("90", filters=(test_on("clinic", "equals", "North"),)), figure("7", VISITS_SUM)
+        with FakeHost(generate=described({"unit0": {"figures": [visits]}}, {"unit0": {"figures": [visits, missed]}})):
+            self.assertEqual(check_figures(SOURCES, [claim]).correction(claim), "90 is stated but the calculation gives 100")
+
+    def test_the_highest_group_is_calculated(self):
+        ranking = {"table": "visits.csv", "groupColumn": "clinic", "place": "highest", "measure": VISITS_SUM, "filters": []}
+        self.assertEqual(status_of({"rankings": [ranking | {"member": "South"}]}), VERIFIED)
+        self.assertEqual(status_of({"rankings": [ranking | {"member": "North"}]}), CONTRADICTED)
+
+    def test_a_calculation_the_table_cannot_do_settles_nothing(self):
+        self.assertEqual(status_of({"figures": [figure("7", VISITS_SUM | {"column": "nurses"})]}), UNSETTLED)
+        self.assertEqual(status_of({}), UNSETTLED)
+
+    def test_calculated_figures_overrule_a_doubt_and_leave_the_rest_of_the_sentence_to_the_judge(self):
+        kept, invented = Claim(path="a", text="1,600 visits"), Claim(path="b", text="1,600 visits after the merger")
+
+        def judge_answer(body: dict) -> dict:
+            answers = {}
+            for name, unit in body["state"]["claims"].items():
+                is_claim = "figures" not in unit or "merger" in unit["text"]
+                answers[name] = {"choice": "claim" if is_claim else "source", "probabilities": {"claim": 0.9} if is_claim else {"source": 1.0}}
+            return {"answers": answers}
+
+        def generate_answer(body: dict) -> dict:
+            if "checks" in json.dumps(body["schema"]):
+                return {"answer": {"checks": []}}
+            return described({"unit0": {"figures": [figure("1,600")]}, "unit1": {"figures": [figure("1,600")]}})(body)
+
+        with FakeHost(decide=judge_answer, generate=generate_answer):
+            judgment, _ = settled(SOURCES, [kept, invented])
+        self.assertEqual({verdict.claim.path: verdict.treatment for verdict in judgment.verdicts}, {"a": "", "b": "narrow"})
+
+    def test_a_contradicted_statement_is_corrected_and_blanked_only_when_the_correction_is_wrong_too(self):
+        ranking = {"table": "visits.csv", "groupColumn": "clinic", "place": "highest", "measure": VISITS_SUM, "filters": []}
+
+        def generate_answer(corrected_text: str):
+            def answer(body: dict) -> dict:
+                properties = body["schema"]["properties"]
+                if "text" in properties:
+                    self.assertIn("South is highest with 1,500 and North has 100", body["prompt"])
+                    return {"answer": {"text": corrected_text}}
+                if "checks" in properties:
+                    return {"answer": {"checks": []}}
+                member = "South" if "South saw the most" in body["prompt"] else "North"
+                return described({"unit0": {"rankings": [ranking | {"member": member}]}})(body)
+            return answer
+
+        def corrected_by(text: str):
+            with FakeHost(decide=lambda body: {"answers": {name: {"choice": "derived", "probabilities": {"derived": 1.0}} for name in body["state"]["claims"]}}, generate=generate_answer(text)):
+                judgment, _ = settled(SOURCES, [Claim(path="a", text="North saw the most visits.")])
+                self.assertEqual([verdict.claim.path for verdict in judgment.unsupported()], ["a"])
+                return treat(SOURCES, judgment, recheck=lambda sources, claims: settled(sources, claims)[0])
+
+        right, wrong = corrected_by("South saw the most visits."), corrected_by("North saw the most patients.")
+        self.assertEqual(([claim.text for claim in right.replaced], right.blank), (["South saw the most visits."], []))
+        self.assertEqual((wrong.replaced, [verdict.claim.text for verdict in wrong.blank]), ([], ["North saw the most visits."]))
+
+
+if __name__ == "__main__":
+    unittest.main()

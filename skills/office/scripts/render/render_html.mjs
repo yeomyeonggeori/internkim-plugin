@@ -7,6 +7,8 @@ import { parseHTML } from "linkedom";
 import { Renderer } from "@takumi-rs/core";
 import { fromHtml } from "@takumi-rs/helpers/html";
 import { render as renderPdf } from "takumi-pdf";
+import { createBackdropSampler, hiddenTextStyle } from "./backdrop_pixels.mjs";
+import { snapBorderWidths } from "./border_widths.mjs";
 import { exportedAfterShapeAttribute, exportedBeforeShapeAttribute, exportedShapeAttribute, extractBoxLayout, hideExportedBoxes } from "./box_layout.mjs";
 import { writeContactSheets } from "./contact_sheets.mjs";
 import { readFontMetrics } from "./font_metrics.mjs";
@@ -21,6 +23,8 @@ import { attachConnectorShapes, extractNativeConnectors } from "./native_connect
 import { extractNativeTables, hideNativeTables, nativeCellAttribute, nativeTableAttribute } from "./native_tables.mjs";
 import { foldOpacityIntoPaint } from "./pdf_opacity.mjs";
 import { measurePageGeometry } from "./page_geometry.mjs";
+import { settlePrintLayout } from "./print_layout.mjs";
+import { createPrintStyles } from "./print_styles.mjs";
 import { analyzePagePixels } from "./page_pixels.mjs";
 import { exportedListAttribute, exportedTextAttribute, extractTextLayout, hideExportedText, insertMarkerProbes, markerProbeAttribute, markerProbeHostId } from "./text_layout.mjs";
 
@@ -109,10 +113,10 @@ function imageResolver(baseDirectory) {
   };
 }
 
-function installGlobals(window, document, { htmlPath, fonts, styles, viewport, bytesOf }) {
+function installGlobals(window, document, { basePath, fonts, styles, viewport, bytesOf }) {
   const families = [...new Set(fonts.map((font) => font.family))];
   Object.defineProperty(document, "fonts", { configurable: true, value: { forEach: (callback) => families.forEach((family) => callback({ family, status: "loaded" })), ready: Promise.resolve(), check: () => true } });
-  Object.defineProperty(document, "baseURI", { configurable: true, value: pathToFileURL(htmlPath).href });
+  Object.defineProperty(document, "baseURI", { configurable: true, value: pathToFileURL(basePath).href });
   window.getComputedStyle = styles.getComputedStyle;
   window.innerWidth = viewport.width;
   window.innerHeight = viewport.height;
@@ -165,13 +169,17 @@ function rasterSize(size) {
   return { width: Math.ceil(size.width), height: Math.ceil(size.height) };
 }
 
-async function drawPage(renderer, layout, inlineStyles, page, css, images, withPixels) {
+async function pageDrawing(layout, inlineStyles, page, css, images) {
   const size = rasterSize(layout.sizeOf(page));
   await inlineStyles.prepare([page]);
   const parsed = fromHtml(inlineStyles.filterHtml(documentFragmentHtml([page])));
-  const options = { width: size.width, height: size.height, css: [...css, resetStyle, ...parsed.css], images };
-  const png = await renderer.render(parsed.node, { ...options, format: "png" });
-  const pixels = withPixels ? analyzePagePixels(await renderer.render(parsed.node, { ...options, format: "raw" }), size.width, size.height) : null;
+  return { node: parsed.node, size, options: { width: size.width, height: size.height, css: [...css, resetStyle, ...parsed.css], images } };
+}
+
+async function drawPage(renderer, layout, inlineStyles, page, css, images, withPixels) {
+  const { node, size, options } = await pageDrawing(layout, inlineStyles, page, css, images);
+  const png = await renderer.render(node, { ...options, format: "png" });
+  const pixels = withPixels ? analyzePagePixels(await renderer.render(node, { ...options, format: "raw" }), size.width, size.height) : null;
   return { png, pixels, size };
 }
 
@@ -192,7 +200,22 @@ async function writeDrawnPages(drawn, pathOf) {
   return written;
 }
 
-async function writePdf(pdfPath, layout, inlineStyles, pages, css, fonts, bytesOf) {
+function printOptions(document, print) {
+  if (!print) return {};
+  const lang = document.documentElement.getAttribute("lang");
+  return { metadata: { title: document.title || print.title }, uncoveredText: "placeholder", ...(lang ? { lang } : {}) };
+}
+
+async function backdropSamplers(renderer, layout, inlineStyles, pages, css, images) {
+  const samplers = [];
+  for (const page of pages) {
+    const { node, size, options } = await pageDrawing(layout, inlineStyles, page, [...css, hiddenTextStyle], images);
+    samplers.push(createBackdropSampler(await renderer.render(node, { ...options, format: "raw" }), size));
+  }
+  return samplers;
+}
+
+async function writePdf(pdfPath, layout, inlineStyles, pages, css, fonts, images, options) {
   const restoreOpacity = foldOpacityIntoPaint(pages, layout.styles);
   await inlineStyles.prepare(pages);
   pages.forEach((page, index) => page.setAttribute(pageAttribute, index === pages.length - 1 ? "last" : "page"));
@@ -205,7 +228,8 @@ async function writePdf(pdfPath, layout, inlineStyles, pages, css, fonts, bytesO
     margin: 0,
     fonts: everyWeight(fonts).map(registeredFont),
     css: [...css, resetStyle, pdfPageStyle],
-    images: imagesOf(pages, bytesOf),
+    images,
+    ...options,
   });
   await fs.mkdir(path.dirname(pdfPath), { recursive: true });
   await fs.writeFile(pdfPath, pdf);
@@ -239,31 +263,38 @@ async function main() {
   const request = JSON.parse(await fs.readFile(process.argv[2], "utf8"));
   const timer = createTimer();
   const { window, document } = parseHTML(await fs.readFile(request.html, "utf8"));
-  const resolveSource = imageResolver(path.dirname(request.html));
+  const basePath = request.basePath || request.html;
+  const resolveSource = imageResolver(path.dirname(basePath));
   let resampled = new Map();
   const bytesOf = (source) => resampled.get(source) || resolveSource(source);
   const fonts = await loadFonts(request.fonts);
   const renderer = new Renderer();
   for (const font of everyWeight(fonts)) await renderer.registerFont(registeredFont(font));
-  const css = [...collectStyles(document, request.excludeStyles), ...(request.extraCss || []), generatedContentStyle];
   const viewport = request.viewport;
+  const print = request.print && createPrintStyles({ document, renderer, viewport, bytesOf, ...request.print });
+  const authored = print ? [...request.print.baseCss, await print.prepare()] : collectStyles(document, request.excludeStyles);
+  const css = [...authored, ...(request.extraCss || []), generatedContentStyle];
   const inlineStyles = createInlineStyleFilter(renderer);
-  const layout = createLayout({ window, document, renderer, styleTexts: css, viewport, pageSelector: request.pageSelector, fontFor: fontChooser(fonts), inlineStyles });
-  installGlobals(window, document, { htmlPath: request.html, fonts, styles: layout.styles, viewport, bytesOf });
+  const layout = createLayout({ window, document, renderer, styleTexts: css, viewport, pageSelector: request.pageSelector, fontFor: fontChooser(fonts), inlineStyles, picturesIn: (root) => imagesOf([root], bytesOf) });
+  installGlobals(window, document, { basePath, fonts, styles: layout.styles, viewport, bytesOf });
   timer.mark("loaded");
   runScripts(window, document, request.scriptSelector);
   await new Promise((resolve) => setTimeout(resolve, 0));
   materializeGeneratedContent(document, topLevelPages(document, request.pageSelector), layout.styles);
+  snapBorderWidths(topLevelPages(document, request.pageSelector), layout.styles);
   if (typeof window.renderHook === "function") await window.renderHook((element) => layout.layOut(element));
   const pages = topLevelPages(document, request.pageSelector);
   materializeGeneratedContent(document, pages, layout.styles);
+  if (print) await settlePrintLayout(pages, layout);
   const unmapped = [];
   for (const page of pages) unmapped.push(...(await layout.layOut(page)).unmapped);
   timer.mark("laidOut");
+  const picturesOn = (elements) => [...imagesOf(elements, bytesOf), ...(print ? print.images() : [])];
   const result = { pages: pages.map((page, index) => ({ index: index + 1, ...layout.sizeOf(page) })), unmapped };
   if (request.geometry) {
+    const samplers = print ? await backdropSamplers(renderer, layout, inlineStyles, pages, css, picturesOn(pages)) : null;
     await fs.mkdir(path.dirname(request.geometry), { recursive: true });
-    await fs.writeFile(request.geometry, `${JSON.stringify({ viewport, renderer: "takumi", slides: measurePageGeometry(pages, request.geometryThresholds) }, null, 2)}\n`);
+    await fs.writeFile(request.geometry, `${JSON.stringify({ viewport, renderer: "takumi", slides: measurePageGeometry(pages, request.geometryThresholds, samplers) }, null, 2)}\n`);
     result.geometry = request.geometry;
     timer.mark("geometry");
   }
@@ -278,14 +309,14 @@ async function main() {
       result.pixels = request.pixels;
     }
     if (request.contactSheets) {
-      const sheets = await writeContactSheets(renderer, request.contactSheets, drawn.map((page, index) => ({ number: index + 1, png: page.png })), drawn[0]?.size || viewport);
+      const sheets = await writeContactSheets(renderer, request.contactSheets, drawn.map((page, index) => ({ number: index + 1, png: page.png, size: page.size || viewport })));
       await fs.writeFile(path.join(request.contactSheets, "contact-sheets.json"), `${JSON.stringify(sheets, null, 2)}\n`);
       result.contactSheets = sheets.map((sheet) => path.join(request.contactSheets, sheet.filename));
       timer.mark("contactSheets");
     }
   }
   if (request.pdf) {
-    await writePdf(request.pdf, layout, inlineStyles, pages, css, fonts, bytesOf);
+    await writePdf(request.pdf, layout, inlineStyles, pages, css, fonts, picturesOn(pages), printOptions(document, request.print));
     result.pdf = request.pdf;
     timer.mark("pdf");
   }
@@ -294,6 +325,7 @@ async function main() {
     timer.mark("layers");
   }
   result.droppedStyles = inlineStyles.dropped();
+  if (print) result.print = { undrawn: print.undrawn(), families: print.drawnFamilies() };
   result.timings = timer.marks;
   process.stdout.write(`${JSON.stringify(result)}\n`);
 }

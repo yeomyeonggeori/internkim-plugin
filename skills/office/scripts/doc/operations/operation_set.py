@@ -35,7 +35,7 @@ from doc.operations.tracking import (
 )
 from core.office_operations import OPERATION_NOT_APPLICABLE, TARGET_NOT_FOUND, Change, OperationSet
 from core.office_result import INVALID_VALUE, OfficeFailure
-from core.run_replacement import joined_text, replace_in_runs
+from core.run_replacement import joined_text, replace_changed_part, replace_in_runs
 
 
 RUN_WRAPPER_TAGS = tuple(qn(f"w:{name}") for name in ("hyperlink", "ins", "moveTo", "smartTag", "customXml"))
@@ -106,8 +106,8 @@ def set_paragraph_text(paragraph: Paragraph, text: str) -> None:
     if not runs:
         paragraph.add_run(text)
         return
-    runs[0].text = text
-    for run in runs[1:]:
+    replace_changed_part(runs, text)
+    for run in [run for run in runs if not run.text][0 if text else 1:]:
         run._r.getparent().remove(run._r)
     remove_empty_run_wrappers(paragraph._p)
 

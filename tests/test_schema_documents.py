@@ -7,6 +7,8 @@ import sys
 import tempfile
 import unittest
 
+from docx import Document
+
 from doc_fixture import OFFICE_ENTRY, write_json
 from task_context_fixture import environment_with_context, write_context_at
 
@@ -348,13 +350,25 @@ class ReportMergeTest(unittest.TestCase):
             self.assertIn("Period: September 30, 2026\n", text)
 
     def test_a_table_cell_left_null_is_a_blank_and_its_total_stays_blank(self):
-        values = {"language": "en", "title": "Status", "sections": [{"heading": "Spend", "blocks": [{"type": "table", "columns": [{"name": "Item", "type": "text"}, {"name": "Cost", "type": "amount", "unit": "USD"}], "rows": [["A", 10], ["B", None]], "totals": True}]}]}
+        values = {"language": "en", "title": "Status", "sections": [{"heading": "Spend", "blocks": [{"type": "table", "columns": [{"name": "Item", "type": "text"}, {"name": "Cost", "type": "amount", "unit": "USD", "summed": True}], "rows": [["A", 10], ["B", None]]}]}]}
         with tempfile.TemporaryDirectory() as directory:
             write_json(Path(directory, "values.json"), values)
             write_json(Path(directory, "context.json"), runtime_context())
             result = run_office_with_context(["merge", "intl/report", "values.json", "status.docx"], directory, Path(directory, "context.json"))
             self.assertEqual(result["status"], "ok", result)
             self.assertEqual([blank["label"] for blank in result["details"]["blanks"]], ["B Cost"])
+
+    def test_a_total_row_adds_only_the_columns_said_to_add_up(self):
+        columns = [{"name": "Depot", "type": "text"}, {"name": "Orders", "type": "quantity", "summed": True}, {"name": "Average wait (days)", "type": "quantity", "unit": "days", "overall": 2.4}, {"name": "Score", "type": "quantity"}]
+        values = {"language": "en", "title": "Depots", "sections": [{"heading": "By depot", "blocks": [{"type": "table", "columns": columns, "rows": [["East", 30, 2.0, 4], ["West", 10, 3.6, 5]]}]}]}
+        with tempfile.TemporaryDirectory() as directory:
+            write_json(Path(directory, "values.json"), values)
+            write_json(Path(directory, "context.json"), runtime_context())
+            result = run_office_with_context(["merge", "intl/report", "values.json", "depots.docx"], directory, Path(directory, "context.json"))
+            self.assertEqual(result["status"], "ok", result)
+            rows = [[cell.text for cell in row.cells] for row in Document(str(Path(directory, "depots.docx"))).tables[-1].rows]
+        self.assertEqual(rows[0], ["Depot", "Orders", "Average wait (days)", "Score"])
+        self.assertEqual(rows[1:], [["East", "30", "2.0", "4"], ["West", "10", "3.6", "5"], ["Total", "40", "2.4", ""]])
 
     def test_an_emptied_unit_leaves_no_shell_and_an_emptied_section_keeps_one_line_to_fill(self):
         values = {"language": "ko", "title": "안내", "sections": [

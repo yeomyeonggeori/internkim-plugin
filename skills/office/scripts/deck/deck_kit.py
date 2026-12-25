@@ -9,6 +9,8 @@ from core.skill_paths import ASSETS_PATH
 KIT_PATH = ASSETS_PATH / "deck-kit"
 KIT_STYLESHEET_PATH = KIT_PATH / "deck-kit.css"
 KIT_SCRIPT_PATH = KIT_PATH / "deck-kit.js"
+ICON_STYLESHEET_PATH = KIT_PATH / "kit-icons.css"
+ICON_SCRIPT_PATH = KIT_PATH / "kit-icons.js"
 ICONS_PATH = KIT_PATH / "icons"
 KIT_MARKER = "data-internkim-deck-kit"
 KIT_BLOCK_PATTERNS = (
@@ -35,9 +37,9 @@ def inject_deck_kit(source_text: str, additions: str = "") -> str:
     source_text = strip_deck_kit(source_text)
     kit_markup = (
         f"{additions}"
-        f"<style {KIT_MARKER}>\n{KIT_STYLESHEET_PATH.read_text(encoding='utf-8')}</style>\n"
+        f"<style {KIT_MARKER}>\n{ICON_STYLESHEET_PATH.read_text(encoding='utf-8')}{KIT_STYLESHEET_PATH.read_text(encoding='utf-8')}</style>\n"
         f"{icon_script(source_text)}"
-        f"<script {KIT_MARKER}>\n{KIT_SCRIPT_PATH.read_text(encoding='utf-8')}</script>\n"
+        f"{kit_script_element(KIT_SCRIPT_PATH.read_text(encoding='utf-8'))}"
     )
     head_match = re.search(r"<head\b[^>]*>", source_text, flags=re.IGNORECASE)
     if head_match:
@@ -85,8 +87,11 @@ def used_icon_names(source_text: str) -> tuple[str, ...]:
     return tuple(name for name in icon_names() if name in written)
 
 
+def kit_script_element(script: str) -> str:
+    return f"<script {KIT_MARKER}>\n{script}</script>\n"
+
+
 def icon_script(source_text: str) -> str:
     icons = {name: icon_markup(name) for name in used_icon_names(source_text)}
-    if not icons:
-        return ""
-    return f"<script {KIT_MARKER}>\nwindow.deckKitIcons = {json.dumps(icons, ensure_ascii=False)};\n</script>\n"
+    drawing = kit_script_element(ICON_SCRIPT_PATH.read_text(encoding="utf-8"))
+    return (kit_script_element(f"window.deckKitIcons = {json.dumps(icons, ensure_ascii=False)};\n") if icons else "") + drawing

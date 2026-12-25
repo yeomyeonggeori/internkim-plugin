@@ -1,11 +1,13 @@
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from zipfile import ZipFile
 
 from docx import Document
 from openpyxl import Workbook
@@ -45,6 +47,12 @@ def embedded_font_names(pdf_path: Path) -> set[str]:
     return names
 
 
+def pptx_families(pptx_path: Path) -> set[str]:
+    with ZipFile(pptx_path) as package:
+        slides = [package.read(name).decode("utf-8") for name in package.namelist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", name)]
+    return {resolved_face(name).family.name for slide in slides for name in re.findall(r'<a:latin typeface="([^"+][^"]*)"', slide)}
+
+
 def pdf_text(pdf_path: Path) -> str:
     return "".join(page.extract_text() for page in PdfReader(str(pdf_path)).pages)
 
@@ -78,6 +86,12 @@ class HostWithoutFontsTest(unittest.TestCase):
         write_staged_deck(self.directory, [DECK_PAGE], DECK_STYLE)
         envelope = self.run_office("create", "build/deck.pdf", ".")
         self.assert_bundled_pdf(self.directory / envelope["outputPath"], KOREAN_TEXT)
+
+    def test_a_deck_is_laid_out_in_the_typeface_its_pptx_names(self):
+        write_staged_deck(self.directory, ["<h1>Quarterly planning takes a whole morning</h1><p>Two dispatchers start at six.</p>"], "")
+        self.run_office("create", "build/deck.pptx", ".")
+        drawn = {resolved_face(name).family.name for name in embedded_font_names(self.directory / "build" / "deck.pdf")}
+        self.assertEqual(drawn, pptx_families(self.directory / "build" / "deck.pptx"))
 
     def test_a_document_draws_korean_with_bundled_fonts(self):
         document = Document()

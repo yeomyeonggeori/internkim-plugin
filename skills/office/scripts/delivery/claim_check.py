@@ -8,13 +8,14 @@ import subprocess
 import sys
 
 from core.source_snapshot import SOURCE_SUFFIX, read_source
-from delivery.attachment_text import attachment_text
+from delivery.attachment_text import attachment_tables, attachment_text
 from deck.deck_claims import renumbered_path, renumbered_place, slide_index_of
 from deck.page_blanks import slides_a_blanking_removes
-from delivery.claim_kinds import BLANK, REWRITE, AttachmentText, Claim, Sources, Verdict, judge
-from delivery.claim_rewrites import Outcome, recompute, treat
+from delivery.claim_kinds import REWRITE, AttachmentText, Claim, Judgment, Sources, Verdict, judge
+from delivery.claim_rewrites import Outcome, treat
 from delivery.deck_refusal import is_deck, may_refuse, remember_refusal
-from delivery.file_text import OFFICE_ENTRY, REMAKE_VARIABLE, blank_in_place, text_claims
+from delivery.file_text import OFFICE_ENTRY, REMAKE_VARIABLE, can_be_edited, can_be_reworded, edit_in_place, text_claims
+from delivery.settled_claims import settled
 from host import script_host
 from host.task_context import TaskContext
 from schemas.known_values import COMPANY_INFO_TOOL, COMPANY_PROFILE_FILE, DEFAULT_PROFILE_LANGUAGE, company_profile, company_profiles
@@ -43,6 +44,7 @@ class ClaimCheck:
     flagged: list = field(default_factory=list)
     hollow: list = field(default_factory=list)
     blanked: list = field(default_factory=list)
+    corrected: list = field(default_factory=list)
     losing_slides: list = field(default_factory=list)
     outcome: str = ""
     detail: str = ""
@@ -51,7 +53,7 @@ class ClaimCheck:
 
     def to_json(self) -> dict:
         document = {"file": self.file, "asked": self.asked, "outcome": self.outcome, "calls": self.calls, "costUSD": round(self.cost, 6)}
-        optional = {"flagged": [verdict.to_json() for verdict in self.flagged], "hollow": [verdict.to_json() for verdict in self.hollow], "blanked": self.blanked, "detail": self.detail}
+        optional = {"flagged": [verdict.to_json() for verdict in self.flagged], "hollow": [verdict.to_json() for verdict in self.hollow], "blanked": self.blanked, "corrected": [verdict.to_json() for verdict in self.corrected], "detail": self.detail}
         return document | {name: value for name, value in optional.items() if value}
 
     def add_cost(self, cost: float, calls: int) -> None:
@@ -72,41 +74,34 @@ def check_file(context: TaskContext, file_path: Path, claims: list[Claim]) -> Cl
     snapshot = read_source(file_path)
     sources, is_every_source_read = claim_sources(context, snapshot)
     try:
-        judgment = judge(sources, claims_marked_free(claims))
+        judgment, check.detail = settled(sources, claims_marked_free(claims))
     except (script_host.HostFailure, script_host.HostUnavailable) as failure:
         check.outcome, check.detail = JUDGE_FAILED, str(failure)
         return check
-    judgment = recomputed(check, sources, judgment)
     check.asked = judgment.asked()
     check.add_cost(judgment.cost, judgment.calls)
     check.hollow = judgment.treated(REWRITE)
-    treated = treated_claims(check, sources, judgment)
+    treated = treated_claims(check, sources, judgment) if is_every_source_read else Outcome(blank=judgment.unsupported())
     check.flagged = list(treated.blank)
     act_on_flagged(check, file_path, snapshot, treated, is_every_source_read)
     judge_what_the_blanks_left(check, file_path, sources, treated.blank + treated.removed)
     return check
 
 
-def recomputed(check: ClaimCheck, sources: Sources, judgment):
-    try:
-        return recompute(sources, judgment)
-    except script_host.HostUnavailable:
-        return judgment
-    except script_host.HostFailure as failure:
-        check.detail = f"recompute_failed: {failure}"
-        return judgment
-
-
 def treated_claims(check: ClaimCheck, sources: Sources, judgment) -> Outcome:
     try:
-        treated = treat(sources, judgment)
+        treated = treat(sources, judgment, recheck=settled_judgment)
     except script_host.HostUnavailable:
-        return Outcome(blank=judgment.treated(BLANK))
+        return Outcome(blank=judgment.unsupported())
     except script_host.HostFailure as failure:
         check.detail = check.detail or f"rewrite_failed: {failure}"
-        return Outcome(blank=judgment.treated(BLANK))
+        return Outcome(blank=judgment.unsupported())
     check.add_cost(treated.cost, treated.calls)
     return treated
+
+
+def settled_judgment(sources: Sources, claims: list[Claim]) -> Judgment:
+    return settled(sources, claims)[0]
 
 
 def act_on_flagged(check: ClaimCheck, file_path: Path, snapshot: dict, treated: Outcome, is_every_source_read: bool) -> None:
@@ -130,6 +125,7 @@ def act_on_flagged(check: ClaimCheck, file_path: Path, snapshot: dict, treated: 
         check.outcome, check.detail = REMAKE_FAILED, failure
         return
     check.outcome = BLANKED if paths else REWRITTEN
+    check.corrected = on_the_remade_deck(treated.corrected, losing)
     check.losing_slides = losing
     check.flagged = on_the_remade_deck(check.flagged, losing)
     check.blanked = [verdict.place for verdict in on_the_remade_deck(treated.blank, losing)] + [slide["label"] for slide in losing]
@@ -166,7 +162,7 @@ def judge_what_the_blanks_left(check: ClaimCheck, file_path: Path, sources: Sour
             return
         check.asked += judgment.asked()
         check.add_cost(judgment.cost, judgment.calls)
-        newly_removed = judgment.treated(BLANK)
+        newly_removed = judgment.unsupported()
         if not newly_removed:
             return
         words = remake_words(snapshot, file_path, [verdict.claim.path for verdict in newly_removed], [])
@@ -212,8 +208,9 @@ def claim_sources(context: TaskContext, snapshot: dict) -> tuple[Sources, bool]:
     if answered:
         facts["recordAnswers"] = answered
     current = [attachment for attachment in context.attachments if attachment.is_current]
-    read = [AttachmentText(name=attachment.name, text=text) for attachment in current if (text := attachment_text(attachment)).strip()]
-    return Sources(request=context.request, attachments=tuple(read), runtime_facts=facts), len(read) == len(current)
+    read = [AttachmentText(name=attachment.name, text=text, tables=attachment_tables(attachment)) for attachment in current if (text := attachment_text(attachment)).strip()]
+    sources = Sources(request=context.request, attachments=tuple(read), runtime_facts=facts)
+    return sources, len(read) == len(current) and sources.are_shown_whole
 
 
 def company_facts(context: TaskContext) -> dict:
@@ -252,30 +249,38 @@ def check_text(context: TaskContext, file_path: Path, snapshot: dict) -> ClaimCh
         return check
     sources, is_every_source_read = claim_sources(context, {})
     try:
-        judgment = judge(sources, claims_marked_free(claims))
+        judgment, check.detail = settled(sources, claims_marked_free(claims))
     except (script_host.HostFailure, script_host.HostUnavailable) as failure:
         check.outcome, check.detail = JUDGE_FAILED, str(failure)
         return check
-    judgment = recomputed(check, sources, judgment)
     check.asked = judgment.asked()
     check.add_cost(judgment.cost, judgment.calls)
-    check.flagged = judgment.treated(BLANK)
-    blank_text_in_place(check, file_path, snapshot, is_every_source_read)
+    check.flagged = judgment.unsupported()
+    treated = treated_text(check, sources, check.flagged) if is_every_source_read and can_be_edited(file_path) else Outcome(blank=check.flagged)
+    change_text_in_place(check, file_path, snapshot, treated, is_every_source_read)
     return check
 
 
-def blank_text_in_place(check: ClaimCheck, file_path: Path, snapshot: dict, is_every_source_read: bool) -> None:
-    if not check.flagged:
+def treated_text(check: ClaimCheck, sources: Sources, unsupported: list[Verdict]) -> Outcome:
+    treated = treated_claims(check, sources, Judgment(verdicts=[verdict for verdict in unsupported if can_be_reworded(verdict.claim)]))
+    treated.blank += [verdict for verdict in unsupported if not can_be_reworded(verdict.claim)]
+    return treated
+
+
+def change_text_in_place(check: ClaimCheck, file_path: Path, snapshot: dict, treated: Outcome, is_every_source_read: bool) -> None:
+    if treated.changes_nothing():
         return
     if not is_every_source_read:
         check.outcome = UNREAD_SOURCES
         return
-    if is_deck(file_path, snapshot) and refuses(check, file_path, snapshot, check.flagged, []):
+    if treated.blank and is_deck(file_path, snapshot) and refuses(check, file_path, snapshot, treated.blank, []):
         return
-    if blank_in_place(file_path, [verdict.claim for verdict in check.flagged]):
-        check.outcome, check.blanked = BLANKED, [verdict.place for verdict in check.flagged]
+    if not edit_in_place(file_path, [verdict.claim for verdict in treated.blank], treated.replaced):
+        check.outcome = NOT_EDITABLE
         return
-    check.outcome = NOT_EDITABLE
+    check.outcome = BLANKED if treated.blank else REWRITTEN
+    check.flagged, check.corrected = treated.blank, treated.corrected
+    check.blanked = [verdict.place for verdict in treated.blank]
 
 
 def remake_words(snapshot: dict, file_path: Path, paths: list[str], replacements: list[Claim]) -> list[str] | None:

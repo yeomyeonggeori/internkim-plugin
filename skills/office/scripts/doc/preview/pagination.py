@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from doc.preview.layout import BreakLayout, Layout, ParagraphLayout, TableLayout
-from doc.preview.model import NoteReferenceItem, SectionModel
+from doc.preview.model import NoteReferenceItem, ParagraphBlock, SectionModel
 from render.office_preview import PageGeometry
 
 
@@ -176,7 +176,7 @@ class Paginator:
         if isinstance(following, ParagraphLayout):
             needed = following.block.space_before + sum(line.height for line in following.lines[:2])
         elif isinstance(following, TableLayout) and following.row_heights:
-            needed = following.row_heights[0]
+            needed = following.height if self.is_kept_whole(following) else following.row_heights[0]
         else:
             return True
         return layout.height + needed <= self.page.remaining
@@ -223,7 +223,12 @@ class Paginator:
         page.placed.append(placed)
         page.used += placed.height
 
+    def is_kept_whole(self, layout: TableLayout) -> bool:
+        return keeps_rows_together(layout) and layout.height <= self.page.body_bottom - self.page.body_top
+
     def place_table(self, layout: TableLayout, section: SectionModel) -> None:
+        if self.is_kept_whole(layout) and not self.page.is_empty and layout.height > self.page.remaining + 0.5:
+            self.new_page(section, follows_overflow=True)
         header_rows = leading_header_rows(layout)
         groups = row_groups(layout)
         current: list[int] = []
@@ -240,6 +245,12 @@ class Paginator:
             current.extend(group)
         if current:
             self.put(TableSlice(layout, current))
+
+
+def keeps_rows_together(layout: TableLayout) -> bool:
+    last_row = len(layout.block.rows) - 1
+    paragraphs = [block for cell in layout.block.cells if cell.row < last_row for block in cell.blocks if isinstance(block, ParagraphBlock)]
+    return bool(paragraphs) and all(paragraph.keep_next for paragraph in paragraphs)
 
 
 def leading_header_rows(layout: TableLayout) -> list[int]:

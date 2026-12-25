@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import datetime
+from decimal import ROUND_HALF_UP, Context, Decimal
 import re
 
 
@@ -16,6 +17,7 @@ KOREAN_DATE_FORMAT = "yyyy-mm-dd"
 KOREAN_DATE_TIME_FORMAT = "yyyy-mm-dd hh:mm"
 BUILTIN_DATE_FORMATS = {"mm-dd-yy": KOREAN_DATE_FORMAT, "m/d/yy": KOREAN_DATE_FORMAT, "m/d/yy h:mm": KOREAN_DATE_TIME_FORMAT}
 GENERAL_SIGNIFICANT_DIGITS = 10
+EXCEL_SIGNIFICANT_DIGITS = 15
 WEEKDAYS = ("월요일", "화요일", "수요일", "목요일", "금요일", "토요일", "일요일")
 EXCEL_EPOCH = datetime.datetime(1899, 12, 30)
 
@@ -145,13 +147,17 @@ def formatted_digits(value: float, pattern: str) -> str:
     decimals = sum(1 for character in decimal_part if character in "0#?")
     required_decimals = sum(1 for character in decimal_part if character == "0")
     minimum_integer_digits = sum(1 for character in integer_part if character == "0")
-    whole, _, fraction = f"{value / 1000 ** scaling_commas:.{decimals}f}".partition(".")
+    whole, _, fraction = rounded_digits(value / 1000 ** scaling_commas, decimals).partition(".")
     if decimals > required_decimals:
         fraction = fraction.rstrip("0").ljust(required_decimals, "0")
     whole = whole.lstrip("0").rjust(minimum_integer_digits, "0")
     if "," in integer_part and whole:
         whole = f"{int(whole):,}"
     return whole + (f".{fraction}" if fraction else "")
+
+
+def rounded_digits(value: float, decimals: int) -> str:
+    return format(Decimal(f"{value:.{EXCEL_SIGNIFICANT_DIGITS}g}").quantize(Decimal(1).scaleb(-decimals), rounding=ROUND_HALF_UP, context=Context(prec=400)), "f")
 
 
 def is_date_section(section: str) -> bool:

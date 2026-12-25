@@ -12,6 +12,7 @@ from core.office_arguments import route_arguments
 from core.office_result import Issue, OfficeFailure, Result, run_command
 from fonts.preview import FontRegistry
 from sheet.preview.colors import theme_palette
+from sheet.preview.formula_rules import cells_matching_formula_rules
 from sheet.workbook.access import missing_sheet_issue, open_workbook
 from sheet.preview.pages import SheetPreviewer
 
@@ -36,6 +37,7 @@ def xlsx_preview(source_path: Path, sheet_name: str | None) -> tuple[Preview, li
     fonts = FontRegistry()
     preview = Preview(title=source_path.stem)
     previewer = SheetPreviewer(workbook, values, source_path.name, theme_palette(workbook.loaded_theme), fonts, preview)
+    previewer.formula_matches = cells_matching_formula_rules(workbook, source_path)
     planned = [page for name in names for page in previewer.sheet_pages(workbook[name], values[name])]
     preview.pages = [previewer.page_html(number, len(planned), *page) for number, page in enumerate(planned, start=1)]
     return preview, fonts.preview_fonts(), previewer.page_contents, previewer.print_issues

@@ -7,8 +7,8 @@ import subprocess
 import sys
 import tempfile
 
-from delivery.claim_kinds import Claim
-from schemas.claims import sentences
+from delivery.claim_kinds import Claim, is_statement
+from schemas.claims import PLACE_SEPARATOR, cell_place, sentences
 from schemas.typed_values import BLANK
 
 OFFICE_ENTRY = Path(__file__).resolve().parents[1] / "office"
@@ -18,6 +18,8 @@ PIECE_MARK = "#"
 FIELD_SEPARATORS = (":", "：")
 FIELD_LABEL_LIMIT = 12
 PAGE_PARTS = ("header", "footer")
+CHART_PATHS = "docx/chart/"
+SHEET_PATHS = "xlsx/"
 
 
 def text_claims(file_path: Path) -> list[Claim]:
@@ -25,12 +27,22 @@ def text_claims(file_path: Path) -> list[Claim]:
     return reader(file_path) if reader else []
 
 
-def blank_in_place(file_path: Path, claims: list[Claim]) -> bool:
+def edit_in_place(file_path: Path, blanked: list[Claim], replaced: list[Claim]) -> bool:
     editor = EDITORS.get(file_path.suffix.lower())
     if editor is None:
         return False
-    operations = editor(file_path, claims)
+    operations = editor(file_path, {claim.path: "" for claim in blanked} | {claim.path: claim.text for claim in replaced})
     return not operations or office_apply(file_path, operations)
+
+
+def can_be_edited(file_path: Path) -> bool:
+    return file_path.suffix.lower() in EDITORS
+
+
+def can_be_reworded(claim: Claim) -> bool:
+    if claim.path.startswith(SHEET_PATHS):
+        return is_statement(claim.text)
+    return not claim.path.startswith(CHART_PATHS)
 
 
 def office(*words: str) -> dict:
@@ -55,9 +67,11 @@ def pieces_of(text: str, path: str, at: str) -> list[Claim]:
     return [Claim(path=f"{path}{PIECE_MARK}{index}", text=piece, at=at) for index, piece in enumerate(pieces)]
 
 
-def without_pieces(text: str, blanked: set[str], path: str) -> str:
-    kept = [] if path in blanked else [piece for index, piece in enumerate(sentences(text)) if f"{path}{PIECE_MARK}{index}" not in blanked]
-    return " ".join(kept)
+def changed_text(text: str, changes: dict[str, str], path: str) -> str:
+    if path in changes:
+        return changes[path]
+    pieces = (changes.get(f"{path}{PIECE_MARK}{index}", piece) for index, piece in enumerate(sentences(text)))
+    return " ".join(piece for piece in pieces if piece)
 
 
 def field_label(text: str) -> str:
@@ -74,11 +88,19 @@ def emptied_line(text: str) -> str:
 
 
 def cell_claims(rows: list, path: str, at: str) -> list[Claim]:
-    return [claim for row_index, row in enumerate(rows) for column_index, cell in enumerate(row) if cell not in (None, "") for claim in pieces_of(str(cell), f"{path}/{row_index}/{column_index}", at)]
+    return [claim for row_index, row in enumerate(rows) for column_index, cell in enumerate(row) if cell not in (None, "")
+            for claim in pieces_of(str(cell), f"{path}/{row_index}/{column_index}", PLACE_SEPARATOR.join((at, *place_in_table(rows, row_index, column_index))))]
 
 
-def cell_text(text: str, blanked: set[str], path: str) -> str:
-    return without_pieces(text, blanked, path) or BLANK
+def place_in_table(rows: list, row_index: int, column_index: int) -> tuple:
+    if row_index == 0:
+        return ()
+    header = rows[0][column_index] if column_index < len(rows[0]) else ""
+    return cell_place(rows[row_index], column_index, {"name": header})
+
+
+def cell_text(text: str, changes: dict[str, str], path: str) -> str:
+    return changed_text(text, changes, path) or BLANK
 
 
 def read_docx(file_path: Path) -> dict:
@@ -113,7 +135,7 @@ def owned_page_parts(details: dict) -> list[dict]:
 
 
 def chart_path(chart: dict) -> str:
-    return f"docx/chart/{chart['chart']}"
+    return f"{CHART_PATHS}{chart['chart']}"
 
 
 def chart_values(chart: dict) -> list[str]:
@@ -121,24 +143,23 @@ def chart_values(chart: dict) -> list[str]:
     return [" ".join(str(part) for part in (category, series.get("name"), value) if part not in (None, "")) for series in chart.get("series") or [] for category, value in zip(categories, series.get("values") or [])]
 
 
-def docx_operations(file_path: Path, claims: list[Claim]) -> list[dict]:
-    blanked = {claim.path for claim in claims}
+def docx_operations(file_path: Path, changes: dict[str, str]) -> list[dict]:
     details = read_docx(file_path)
-    operations = body_operations(details.get("blocks", []), blanked)
-    operations += [{"op": f"set_{part['part']}", "section": part["section"], "text": without_pieces(part["text"], blanked, part["path"])} for part in owned_page_parts(details) if touches(blanked, part["path"])]
-    operations += [{"op": "delete_chart", "chart": chart["chart"]} for chart in details.get("charts") or [] if touches(blanked, chart_path(chart))]
+    operations = body_operations(details.get("blocks", []), changes)
+    operations += [{"op": f"set_{part['part']}", "section": part["section"], "text": changed_text(part["text"], changes, part["path"])} for part in owned_page_parts(details) if touches(changes, part["path"])]
+    operations += [{"op": "delete_chart", "chart": chart["chart"]} for chart in details.get("charts") or [] if touches(changes, chart_path(chart))]
     return operations
 
 
-def body_operations(blocks: list[dict], blanked: set[str]) -> list[dict]:
+def body_operations(blocks: list[dict], changes: dict[str, str]) -> list[dict]:
     operations, texts = [], {}
     for block in blocks:
         path = f"docx/{block['index']}"
         if block.get("kind") == "table":
-            operations += [{"op": "set_cell", "block": block["index"], "row": row, "column": column, "text": cell_text(str(cell), blanked, f"{path}/{row}/{column}")}
-                           for row, cells in enumerate(block.get("cells") or []) for column, cell in enumerate(cells) if touches(blanked, f"{path}/{row}/{column}")]
-        elif block.get("text") and touches(blanked, path):
-            texts[block["index"]] = without_pieces(block["text"], blanked, path) or emptied_line(block["text"]) if block.get("kind") != "heading" else without_pieces(block["text"], blanked, path)
+            operations += [{"op": "set_cell", "block": block["index"], "row": row, "column": column, "text": cell_text(str(cell), changes, f"{path}/{row}/{column}")}
+                           for row, cells in enumerate(block.get("cells") or []) for column, cell in enumerate(cells) if touches(changes, f"{path}/{row}/{column}")]
+        elif block.get("text") and touches(changes, path):
+            texts[block["index"]] = changed_text(block["text"], changes, path) or ("" if block.get("kind") == "heading" else emptied_line(block["text"]))
     for slot in fill_slots(blocks, texts):
         texts[slot] = BLANK
     operations += [{"op": "set_text", "block": index, "text": text} for index, text in texts.items() if text]
@@ -170,8 +191,8 @@ def is_text_block(block: dict) -> bool:
     return bool(block.get("text"))
 
 
-def touches(blanked: set[str], path: str) -> bool:
-    return path in blanked or any(item.startswith(path + PIECE_MARK) or item.startswith(path + "/") for item in blanked)
+def touches(changes: dict[str, str], path: str) -> bool:
+    return path in changes or any(item.startswith(path + PIECE_MARK) or item.startswith(path + "/") for item in changes)
 
 
 def pptx_shapes(file_path: Path):
@@ -193,15 +214,14 @@ def pptx_claims(file_path: Path) -> list[Claim]:
     return claims
 
 
-def pptx_operations(file_path: Path, claims: list[Claim]) -> list[dict]:
-    blanked = {claim.path for claim in claims}
+def pptx_operations(file_path: Path, changes: dict[str, str]) -> list[dict]:
     operations = []
     for slide, shape in pptx_shapes(file_path):
         path = f"pptx/{slide}/{shape['index']}"
-        operations += [{"op": "set_table_cell", "slide": slide, "shape": str(shape["index"]), "row": row, "column": column, "text": cell_text(str(cell), blanked, f"{path}/{row}/{column}")}
-                       for row, cells in enumerate(shape.get("rows") or []) for column, cell in enumerate(cells) if touches(blanked, f"{path}/{row}/{column}")]
-        if shape.get("text") and touches(blanked, path):
-            text = without_pieces(shape["text"], blanked, path) or emptied_line(shape["text"])
+        operations += [{"op": "set_table_cell", "slide": slide, "shape": str(shape["index"]), "row": row, "column": column, "text": cell_text(str(cell), changes, f"{path}/{row}/{column}")}
+                       for row, cells in enumerate(shape.get("rows") or []) for column, cell in enumerate(cells) if touches(changes, f"{path}/{row}/{column}")]
+        if shape.get("text") and touches(changes, path):
+            text = changed_text(shape["text"], changes, path) or emptied_line(shape["text"])
             operations.append({"op": "set_text", "slide": slide, "shape": str(shape["index"]), "text": text} if text else {"op": "delete_shape", "slide": slide, "shape": str(shape["index"])})
     return operations
 
@@ -218,12 +238,9 @@ def xlsx_claims(file_path: Path) -> list[Claim]:
     return [Claim(path=f"xlsx/{sheet}/{cell['cell']}", text=str(cell["value"]), at=f"{sheet} {cell['cell']}") for sheet, cell in xlsx_cells(file_path)]
 
 
-def xlsx_operations(file_path: Path, claims: list[Claim]) -> list[dict]:
-    operations = []
-    for claim in claims:
-        _, sheet, cell = claim.path.split("/", 2)
-        operations.append({"op": "set_cell", "sheet": sheet, "cell": cell, "value": None})
-    return operations
+def xlsx_operations(file_path: Path, changes: dict[str, str]) -> list[dict]:
+    places = {path: path.split("/", 2)[1:] for path in changes}
+    return [{"op": "set_cell", "sheet": sheet, "cell": cell, "value": changes[path] or None} for path, (sheet, cell) in places.items()]
 
 
 def pdf_claims(file_path: Path) -> list[Claim]:

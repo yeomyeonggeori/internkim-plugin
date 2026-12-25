@@ -14,12 +14,21 @@ DECK_RULES = tuple(DESIGN_RULE_DOCUMENT["deckRules"])
 RULES_BY_CODE = {rule["code"]: rule for rule in DESIGN_RULES + DECK_RULES}
 
 
+def adapted_rule(rule: dict) -> dict:
+    shared = RULES_BY_CODE.get(rule["code"], {})
+    return shared | rule | {"threshold": shared.get("threshold", {}) | rule.get("threshold", {})}
+
+
+PAGE_RULES = tuple(adapted_rule(rule) for rule in DESIGN_RULE_DOCUMENT["pageRules"])
+
+
 def rule_kind(rule: dict) -> IssueKind:
     return IssueKind(rule["code"], WARNING if rule.get("severity") == WARNING else ERROR, rule["meaning"], rule["suggestion"])
 
 
 DESIGN_RULE_KINDS = {rule["code"]: rule_kind(rule) for rule in DESIGN_RULES}
 DECK_RULE_KINDS = {rule["code"]: rule_kind(rule) for rule in DECK_RULES}
+PAGE_RULE_KINDS = {rule["code"]: rule_kind(rule) for rule in PAGE_RULES}
 FINDINGS_NAMED_PER_ISSUE = 3
 
 
@@ -27,17 +36,17 @@ def threshold_of(code: str) -> dict:
     return RULES_BY_CODE[code]["threshold"]
 
 
-def render_rule_requests() -> list[dict]:
-    return [{"code": rule["code"], "measure": rule["measure"], "threshold": rule["threshold"], "supersedes": rule.get("supersedes", [])} for rule in DESIGN_RULES]
+def render_rule_requests(rules: tuple[dict, ...] = DESIGN_RULES) -> list[dict]:
+    return [{"code": rule["code"], "measure": rule["measure"], "threshold": rule["threshold"], "supersedes": rule.get("supersedes", [])} for rule in rules]
 
 
 def deck_rule_requests() -> dict[str, dict]:
     return {rule["measure"]: rule["threshold"] for rule in DECK_RULES}
 
 
-def render_rule_issues(findings: list[dict], location: str) -> list[Issue]:
+def render_rule_issues(findings: list[dict], location: str, kinds: dict[str, IssueKind] = DESIGN_RULE_KINDS) -> list[Issue]:
     issues = []
-    for code, kind in DESIGN_RULE_KINDS.items():
+    for code, kind in kinds.items():
         for severity in (ERROR, WARNING):
             found = [finding for finding in findings if finding["code"] == code and finding.get("severity", kind.severity) == severity]
             if found:

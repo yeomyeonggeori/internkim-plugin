@@ -15,20 +15,24 @@ const sheetStyle = [
   ".page img { border: 1px solid rgb(203, 213, 225); }",
 ].join("\n");
 
-function sheetHtml(pages, thumbnailHeight) {
-  const cells = pages.map(({ number, png }) => `<div class="page"><div class="badge">${number}</div><img src="data:image/png;base64,${png.toString("base64")}" style="width:${thumbnailWidth}px;height:${thumbnailHeight}px"></div>`);
+function thumbnailHeight({ width, height }) {
+  return Math.round((thumbnailWidth * height) / width);
+}
+
+function sheetHtml(pages, rowHeight) {
+  const cells = pages.map(({ number, png, size }) => `<div class="page" style="height:${rowHeight + labelHeight}px"><div class="badge">${number}</div><img src="data:image/png;base64,${png.toString("base64")}" style="width:${thumbnailWidth}px;height:${thumbnailHeight(size)}px"></div>`);
   return `<div class="sheet">${cells.join("")}</div>`;
 }
 
-export async function writeContactSheets(renderer, directory, pages, pageSize) {
-  const thumbnailHeight = Math.round((thumbnailWidth * pageSize.height) / pageSize.width);
+export async function writeContactSheets(renderer, directory, pages) {
   const sheetWidth = thumbnailWidth * columns + gutter * (columns - 1) + padding * 2;
   const written = [];
   for (let start = 0; start < pages.length; start += pagesPerSheet) {
     const group = pages.slice(start, start + pagesPerSheet);
     const rows = Math.ceil(group.length / columns);
-    const sheetHeight = (thumbnailHeight + labelHeight) * rows + gutter * (rows - 1) + padding * 2;
-    const parsed = fromHtml(sheetHtml(group, thumbnailHeight));
+    const rowHeight = Math.max(...group.map((page) => thumbnailHeight(page.size)));
+    const sheetHeight = (rowHeight + labelHeight) * rows + gutter * (rows - 1) + padding * 2;
+    const parsed = fromHtml(sheetHtml(group, rowHeight));
     const filename = `contact-sheet-${String(start / pagesPerSheet + 1).padStart(2, "0")}.png`;
     await fs.writeFile(path.join(directory, filename), await renderer.render(parsed.node, { width: sheetWidth, height: sheetHeight, css: [sheetStyle, ...parsed.css], format: "png" }));
     written.push({ filename, slideNumbers: group.map((page) => page.number) });

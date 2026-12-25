@@ -298,6 +298,25 @@ document.save("빠듯한.docx")
 """
 
 
+STRADDLING_TABLES = """
+from docx import Document
+from doc.model.tables import format_table
+
+for name, is_kept in (("묶은표.docx", True), ("풀린표.docx", False)):
+    document = Document()
+    for index in range(21):
+        document.add_paragraph(f"본문 문단 {index}")
+    table = document.add_table(rows=9, cols=2)
+    for number, row in enumerate(table.rows):
+        row.cells[0].text, row.cells[1].text = f"지점 {number}" if number else "지점", str(number)
+    format_table(table)
+    if not is_kept:
+        for keep in table._tbl.xpath(".//w:keepNext"):
+            keep.getparent().remove(keep)
+    document.save(name)
+"""
+
+
 class PaginationTest(unittest.TestCase):
     def setUp(self):
         self.temporary_directory = tempfile.TemporaryDirectory()
@@ -325,6 +344,12 @@ class PaginationTest(unittest.TestCase):
         pages = self.page_texts("빠듯한.docx")
         heading_page = next(index for index, page in enumerate(pages) if "다음 단계" in page)
         self.assertIn("세부 계획은 착수 전에 확정합니다.", pages[heading_page])
+
+    def test_a_short_table_that_would_straddle_two_pages_moves_whole_to_the_next(self):
+        run_office_python(STRADDLING_TABLES, self.directory)
+        holding = {name: [len(re.findall(r"지점 \d", page)) for page in self.page_texts(name)] for name in ("묶은표.docx", "풀린표.docx")}
+        self.assertEqual(holding["묶은표.docx"], [0, 8])
+        self.assertGreater(min(holding["풀린표.docx"]), 0)
 
     def test_list_items_of_one_style_drop_the_space_between_them(self):
         run_office_python(KEPT_HEADING, self.directory)

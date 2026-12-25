@@ -4,7 +4,7 @@ from __future__ import annotations
 from fonts.registry import DECK, default_family
 from deck.deck_guide import DESIGN_TOPIC, design_text, guide_preamble  # noqa: F401
 from deck.deck_kit import chart_types, icon_names, kit_number
-from deck.layout_thresholds import IMAGE_UPSCALE_MAXIMUM, LARGE_TEXT_CONTRAST_MINIMUM, TEXT_CONTRAST_MINIMUM
+from deck.layout_thresholds import ICON_CONTRAST_MINIMUM, LARGE_TEXT_CONTRAST_MINIMUM, TEXT_CONTRAST_MINIMUM
 from core.office_commands import EVERY_KIND
 from core.office_result import ERROR, WARNING, IssueKind
 from powerpoint.definitions import CHART_POINT_OUTSIDE_AXIS, CHART_ZERO_MISALIGNED, IMAGE_DISTORTED, SLIDE_COUNT_MISMATCH, review_check
@@ -23,13 +23,14 @@ from core.text_checks import PLACEHOLDER_LEFT, TEXT_CHECK_ISSUE_KINDS
 
 SLIDE_BLANK = review_check("SLIDE_BLANK", "the slide render shows no content", "check that the slide's content is not hidden or outside the frame")
 TEXT_COVERED = review_check("TEXT_COVERED", "a box painted over text hides part of it", "move the box or the text apart, or shorten the text so it fits beside the box")
-IMAGE_LOW_RESOLUTION = review_check("IMAGE_LOW_RESOLUTION", f"a photo is drawn more than {IMAGE_UPSCALE_MAXIMUM:g} times its own pixel size, so it shows soft", "use a larger image of the same subject, or give this one a smaller frame")
+IMAGE_LOW_RESOLUTION = review_check("IMAGE_LOW_RESOLUTION", "a photo is drawn far larger than its own pixels, so it shows soft", "use a larger image of the same subject, or give this one a smaller frame")
 DRAWING_DISTORTED = review_check("DRAWING_DISTORTED", "a drawing that must keep its proportions, such as a donut or pie chart, is stretched into another shape", "give the donut or pie a square slot; it is always drawn as a circle")
 TEXT_LOW_CONTRAST = review_check("TEXT_LOW_CONTRAST", f"text is too close in color to what is drawn behind it: under {TEXT_CONTRAST_MINIMUM:g}:1, or {LARGE_TEXT_CONTRAST_MINIMUM:g}:1 for large text", "change the text color or what lies behind it until the text reads at the ratio the message names")
+ICON_LOW_CONTRAST = review_check("ICON_LOW_CONTRAST", f"an icon is so close in color to what is drawn behind it that it cannot be seen: under {ICON_CONTRAST_MINIMUM:g}:1", "give the icon the color of the words beside it, or change what lies behind it")
 EMOJI_ICON = review_check("EMOJI_ICON", "a slide uses emoji glyphs", "use a word, or an icon from office guide slides, instead of the emoji glyph")
 MISSING_SPEAKER_NOTES = review_check("MISSING_SPEAKER_NOTES", "a slide has no speaker notes", 'add an <aside class="notes"> script to every page')
 
-SLIDE_RENDER_CHECKS = (SLIDE_BLANK, TEXT_COVERED, IMAGE_DISTORTED, IMAGE_LOW_RESOLUTION, DRAWING_DISTORTED, TEXT_LOW_CONTRAST, EMOJI_ICON, MISSING_SPEAKER_NOTES)
+SLIDE_RENDER_CHECKS = (SLIDE_BLANK, TEXT_COVERED, IMAGE_DISTORTED, IMAGE_LOW_RESOLUTION, DRAWING_DISTORTED, TEXT_LOW_CONTRAST, ICON_LOW_CONTRAST, EMOJI_ICON, MISSING_SPEAKER_NOTES)
 REVIEW_ISSUE_KINDS = tuple(check.kind for check in SLIDE_RENDER_CHECKS)
 
 FONT_NOT_EMBEDDED = IssueKind("FONT_NOT_EMBEDDED", WARNING, "the PPTX names a font it could not embed, so the recipient sees a substitute unless that font is installed", f"use {default_family(DECK).name}, or tell the recipient which font to install")
@@ -104,7 +105,7 @@ def font_lines() -> list[str]:
 
 def icon_lines() -> list[str]:
     return [
-        "  <i data-icon=\"name\"></i> becomes a line icon in currentColor, as large as its font-size, a picture in the PPTX",
+        "  <i data-icon=\"name\"></i> becomes a line icon in the accent color, as large as its font-size, a picture in the PPTX; on a box filled with the accent or a dark color, set its color to the color of the words there",
         f"  names: {', '.join(icon_names())}",
     ]
 

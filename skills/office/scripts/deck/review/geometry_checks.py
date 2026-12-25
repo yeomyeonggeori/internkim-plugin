@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import pathlib
 
-from deck.deck_definitions import DRAWING_DISTORTED, IMAGE_LOW_RESOLUTION, TEXT_COVERED, TEXT_LOW_CONTRAST
+from deck.deck_definitions import DRAWING_DISTORTED, ICON_LOW_CONTRAST, IMAGE_LOW_RESOLUTION, TEXT_COVERED, TEXT_LOW_CONTRAST
 from powerpoint.definitions import IMAGE_DISTORTED
 from core.office_result import Issue
 
@@ -65,5 +65,6 @@ GEOMETRY_FINDINGS = (
     (IMAGE_LOW_RESOLUTION, "softImages", describe_soft_image, "{count} photos are drawn larger than their pixels"),
     (DRAWING_DISTORTED, "distortedDrawings", describe_distorted_image, "{count} drawings are stretched out of their own proportions"),
     (TEXT_LOW_CONTRAST, "lowContrastText", describe_low_contrast, "{count} text elements are too faint to read on their background"),
+    (ICON_LOW_CONTRAST, "lowContrastIcons", describe_low_contrast, "{count} icons are too faint to see on their background"),
 )
 

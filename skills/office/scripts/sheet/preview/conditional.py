@@ -27,7 +27,8 @@ BLANK_TESTS = {"containsBlanks": True, "notContainsBlanks": False}
 
 
 class ConditionalStyles:
-    def __init__(self, worksheet, values, palette: tuple):
+    def __init__(self, worksheet, values, palette: tuple, formula_matches: dict[int, set] | None = None):
+        self.formula_matches = formula_matches or {}
         self.values = values
         self.palette = palette
         self.entries = []
@@ -47,7 +48,9 @@ class ConditionalStyles:
     def style_for(self, row: int, column: int, value) -> dict:
         style: dict = {}
         for cells, rule, numbers in sorted(self.entries, key=lambda entry: entry[1].priority or 0, reverse=True):
-            if (row, column) in cells:
+            if (row, column) in cells and rule.type == "expression":
+                style.update(differential_style(rule.dxf, self.palette) if (row, column) in self.formula_matches.get(id(rule), ()) else {})
+            elif (row, column) in cells:
                 style.update(self.rule_style(rule, value, numbers))
         return style
 

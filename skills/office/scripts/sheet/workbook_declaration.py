@@ -1,61 +1,102 @@
 from __future__ import annotations
 
 from core.office_result import ERROR, IssueKind
-from core.office_schema import Boolean, CellValue, Choice, Field, ListOf, Record, Text
+from core.office_schema import Boolean, CellValue, Choice, Field, ListOf, Number, Record, Text
+from schemas.typed_values import NUMBER_TYPES
+from sheet.declared.vocabulary import CHART_OPERATIONS, COMBINATIONS, EXTREMES
 
 
-COLUMN_TYPES = ("text", "date", "amount", "quantity", "percent")
-ADDED_TYPES = ("percent", "amount", "quantity")
-CHART_KINDS = ("line", "column", "bar", "pie")
+COLUMN_TYPES = ("text", "date", *NUMBER_TYPES)
+MOST_PERIODS = 600
+UNIT_DESCRIPTION = "amount: a currency code such as USD or KRW, or the unit the source states such as 백만원; quantity: the counted unit"
 
 DECLARED_COLUMN = Record("declared column", "one column of a source table", (
     Field("name", Text(non_empty=True), "the header", required=True),
-    Field("type", Choice(COLUMN_TYPES), "text (default), date, amount, quantity or percent"),
-    Field("role", Choice(("dimension", "measure")), "dimension: what rows are grouped by, such as a year, region or product; measure: a number that is summed. Default: amount, quantity and percent are measures, the rest dimensions"),
-    Field("unit", Text(), "amount: a currency code such as USD or KRW, or the unit the source states such as 백만원; quantity: the counted unit"),
+    Field("type", Choice(COLUMN_TYPES), "text (default), date, amount, quantity or percent; a percent is written as 4% or 0.04"),
+    Field("role", Choice(("dimension", "measure")), "dimension: what rows are grouped by, such as a year, region or product; measure: a number a view combines. Default: amount, quantity and percent are measures, the rest dimensions"),
+    Field("unit", Text(), UNIT_DESCRIPTION),
+    Field("combine", Choice(COMBINATIONS), "measure: how the records of one view cell combine, default sum; average for a reading, a score or a rate, and count on any column to count its records"),
+    Field("ordered", Boolean(), "dimension: keep the members in the order the rows give them, for stages or sizes; without it periods go in time order and other members largest first"),
 ))
 
 DECLARED_TABLE = Record("declared table", "the source data, one row per record exactly as the request or attachment gives it", (
     Field("name", Text(non_empty=True), "the data sheet's name", required=True),
     Field("columns", ListOf(DECLARED_COLUMN, non_empty=True), "the columns, in order", required=True),
-    Field("rows", ListOf(ListOf(CellValue())), "the records the request's text gives, one list of cells per row in column order; null for a value the source does not give, never 0; never an attached table typed out"),
+    Field("rows", ListOf(ListOf(CellValue())), "the records the request's text gives, one list of cells per row in column order; null for a value the source does not give, never 0; a number whose unit differs from its column's is written with it, such as \"4%\" in a column of dollars; never an attached table typed out"),
     Field("csvPath", Text(non_empty=True), "the path of an attached CSV or TSV whose header row is followed by the records, read as it is instead of rows; an attached table is always read this way"),
 ))
 
 VIEW_COLUMN = Record("added column", "a column computed from the view's own cells", (
     Field("name", Text(non_empty=True), "the header", required=True),
-    Field("expression", Text(non_empty=True), "measure names with + - * / and parentheses, such as (actual - budget) / budget; or percentChange(measure, dimension), change(measure, dimension) or share(measure, dimension)", required=True),
-    Field("type", Choice(ADDED_TYPES), "how the result is written; percentChange and share are percent"),
+    Field("expression", Text(non_empty=True), "measure and assumption names with + - * / and parentheses, such as (actual - budget) / budget; or percentChange(measure, dimension), change(measure, dimension) or share(measure, dimension)", required=True),
+    Field("type", Choice(NUMBER_TYPES), "how the result is written; percentChange and share are percent"),
 ))
+
+MARKS_FIELD = Field("marks", ListOf(Text(non_empty=True)), "limits, targets or budgets as comparisons, such as Actual > Budget or Temperature > 8; the cells of the first name that meet one are colored, and stay so when the data changes")
 
 DECLARED_VIEW = Record("declared view", "a summary the compiler writes as live formulas over a table", (
     Field("sheet", Text(non_empty=True), "the sheet it goes on; views on one sheet stack downward", required=True),
     Field("title", Text(non_empty=True), "the title row above it", required=True),
-    Field("table", Text(non_empty=True), "the source table's name, default the first"),
-    Field("rows", ListOf(Text(non_empty=True), non_empty=True), "one or two dimensions, one row per member", required=True),
-    Field("columns", Text(non_empty=True), "a dimension whose members become columns, with measure naming the one measure shown"),
+    Field("table", Text(non_empty=True), "the source table's name, default the first that has the view's columns"),
+    Field("rows", ListOf(Text(non_empty=True), non_empty=True), "the dimension down the side, one row per member. For X by Y put X here and Y in columns; a second name here only splits each member further, such as city within country", required=True),
+    Field("columns", Text(non_empty=True), "the dimension across the top, one column per member, such as months; measure names the one measure shown"),
     Field("measure", Text(non_empty=True), "with columns: the measure in each cell"),
-    Field("measures", ListOf(Text(non_empty=True)), "without columns: the measures shown side by side"),
-    Field("totals", Boolean(), "add a total row"),
-    Field("totalColumn", Boolean(), "with columns: add a column totalling each row across the members, for members that add up, such as products; not for years or quarters"),
+    Field("measures", ListOf(Text(non_empty=True)), "without columns: the measures shown side by side; one may come from another table that has the rows' dimension, such as a budget per category beside the orders"),
+    Field("totals", Boolean(), "total both edges: a row under the view and, with columns that add up, a column at its right"),
+    Field("totalColumn", Boolean(), "with columns: force or leave out the total column; by default totals leaves it out for years and beside added columns"),
     Field("add", ListOf(VIEW_COLUMN), "computed columns"),
+    MARKS_FIELD,
 ))
 
-DECLARED_CHART = Record("declared chart", "a chart of a view's member cells, without totals or added columns; with two row dimensions each label joins both members, such as 2025 1분기", (
-    Field("view", Text(non_empty=True), "the view's title", required=True),
-    Field("type", Choice(CHART_KINDS), "line, column, bar or pie", required=True),
-    Field("title", Text(), "the chart's title"),
+DECLARED_ASSUMPTION = Record("declared assumption", "one input a person may change, on the assumptions sheet; formulas read it by name", (
+    Field("name", Text(non_empty=True), "the name schedules, views and marks use", required=True),
+    Field("value", CellValue(), "the number, or null when the request does not give it"),
+    Field("type", Choice(NUMBER_TYPES), "default quantity; a percent is written as 4% or 0.04"),
+    Field("unit", Text(), UNIT_DESCRIPTION),
+    Field("note", Text(), "where the value comes from, when the request says so"),
 ))
 
-WORKBOOK_DECLARATION = Record("workbook declaration", "a workbook declared as typed source tables, views and charts; office create compiles the formulas, number formats and chart ranges", (
+SCHEDULE_LINE = Record("schedule row", "one line item, the same formula in every period", (
+    Field("name", Text(non_empty=True), "the label, which other formulas use", required=True),
+    Field("formula", Text(non_empty=True), "assumptions and rows of the same period with + - * / and parentheses, previous(row, first value) for the period before, and min, max, round(x, digits), if(a > b, x, y), payment(rate, periods, principal), such as previous(Closing cash, Opening cash) + Revenue - Costs", required=True),
+    Field("type", Choice(NUMBER_TYPES), "how the row is written, default what its formula gives"),
+    Field("unit", Text(), UNIT_DESCRIPTION),
+    Field("total", Boolean(), "add the row up over the periods, for flows such as revenue, not balances"),
+))
+
+SCHEDULE_FINDING = Record("schedule finding", "a line that names the period where a row is lowest or highest", (
+    Field("row", Text(non_empty=True), "the row's name", required=True),
+    Field("find", Choice(tuple(EXTREMES)), "lowest or highest", required=True),
+))
+
+DECLARED_SCHEDULE = Record("declared schedule", "a forecast, model or repayment plan: line items over periods, computed from the assumptions; a long one runs down the sheet", (
+    Field("sheet", Text(non_empty=True), "the sheet it goes on", required=True),
+    Field("title", Text(non_empty=True), "the title row above it", required=True),
+    Field("firstPeriod", CellValue(), "the first period's label, counted on from there: \"2026-01\", \"2026 Q1\", 2026 or \"Month 1\"", required=True),
+    Field("periods", Number(minimum=1, maximum=MOST_PERIODS, integer=True), "how many periods", required=True),
+    Field("rows", ListOf(SCHEDULE_LINE, non_empty=True), "the line items, in reading order", required=True),
+    Field("find", ListOf(SCHEDULE_FINDING), "the lowest or highest period of a row, written above the schedule"),
+    MARKS_FIELD,
+))
+
+DECLARED_CHART = Record("declared chart", "a chart under its view, without totals or added columns; a view with columns draws one series per column member, and a schedule its result rows", (
+    Field("view", Text(non_empty=True), "the title of a view or schedule", required=True),
+    Field("type", Choice(tuple(CHART_OPERATIONS)), "line for change over time, column or bar to compare, stacked for parts of a total, pie for shares of one total", required=True),
+    Field("title", Text(), "the chart's title, default the view's"),
+    Field("series", ListOf(Text(non_empty=True)), "only these measures, column members or schedule rows"),
+))
+
+WORKBOOK_DECLARATION = Record("workbook declaration", "a workbook declared as typed source tables, assumptions, views, schedules and charts; office create compiles the formulas, number formats, chart ranges and page setup, and orders the sheets views first, then assumptions, then source tables", (
     Field("kind", Choice(("workbook",)), "workbook", required=True),
-    Field("title", Text(), "the workbook's title"),
+    Field("title", Text(), "the workbook's title, written at the top of its first sheet"),
     Field("language", Choice(("ko", "en")), "the language of the labels the compiler writes, such as the total row's"),
-    Field("tables", ListOf(DECLARED_TABLE, non_empty=True), "the source tables", required=True),
+    Field("tables", ListOf(DECLARED_TABLE), "the source tables; a workbook that is only a schedule has none"),
+    Field("assumptions", ListOf(DECLARED_ASSUMPTION), "the inputs a schedule, a view or a mark reads"),
     Field("views", ListOf(DECLARED_VIEW), "the summaries"),
+    Field("schedules", ListOf(DECLARED_SCHEDULE), "the forecasts, models and repayment plans"),
     Field("charts", ListOf(DECLARED_CHART), "the charts"),
 ))
 
-DECLARATION_INVALID = IssueKind("DECLARATION_INVALID", ERROR, "a view, chart or expression names a table, column, dimension or measure the declaration does not have, or uses one in the wrong role", "use the names the declaration's tables give, a dimension where a dimension belongs and a measure where a measure belongs")
+DECLARATION_INVALID = IssueKind("DECLARATION_INVALID", ERROR, "a view, schedule, chart or expression names a table, column, dimension, measure or assumption the declaration does not have, or uses one in the wrong role", "use the names the declaration gives, a dimension where a dimension belongs and a measure where a measure belongs")
 DECLARATION_REQUIRED = IssueKind("DECLARATION_REQUIRED", ERROR, "office create makes a new workbook only from a declaration of kind workbook; formulas, formats and charts are compiled from it, never written by hand", "write <title>.workbook.json with office guide create xlsx, reading an attached CSV or TSV through csvPath, and run office create <title>.xlsx <title>.workbook.json")
 COMPILED_CELLS = IssueKind("COMPILED_CELLS", ERROR, "the edit changes cells compiled from a declaration", "change the declaration and run office create again")

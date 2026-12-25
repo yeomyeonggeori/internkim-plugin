@@ -5,9 +5,10 @@ from dataclasses import dataclass, replace
 from openpyxl.utils import range_boundaries
 
 from charts.kinds import PERCENT_GROUPING, STACKED_GROUPINGS, plot_kind
-from charts.look import LABEL_FLAGS, ChartLook, document_look
+from charts.look import GENERAL_FORMAT, LABEL_FLAGS, ChartLook, document_look
 from charts.svg import ChartModel, ChartSeries, chart_svg
 from fonts.preview import DEFAULT_FAMILY
+from sheet.operations.charts import REVERSED_ORIENTATION
 from render.office_preview import data_uri, pixels, style_attribute
 from core.units import emu_to_pixels
 from core.office_theme import ACCENT_SLOTS, THEME_SLOTS
@@ -90,7 +91,22 @@ def chart_look(chart, model: ChartModel, palette: tuple) -> ChartLook:
     colors = point_colors(chart_items(chart), palette) if model.is_round else tuple(series_color(item, palette, index) for index, item in enumerate(chart_items(chart)))
     look = document_look(colors or round_colors(palette), len(model.series), model.is_round, model.stacked, chart.legend is not None, label_mode(chart_plots(chart)))
     gap_width = next((plot.gapWidth for plot in chart_plots(chart) if getattr(plot, "gapWidth", None) is not None), None)
+    value_axis, *further_axes = [getattr(plot, "y_axis", None) for plot in chart_plots(chart)]
+    look = replace(look, reversed_categories=is_reversed(getattr(chart, "x_axis", None)), major_unit=getattr(value_axis, "majorUnit", None), axis_format=own_format(value_axis) or look.axis_format, secondary_format=written_format(further_axes[0]) if further_axes else None)
     return replace(look, gap_width=gap_width) if gap_width is not None else look
+
+
+def written_format(axis) -> str:
+    return getattr(getattr(axis, "numFmt", None), "formatCode", None) or GENERAL_FORMAT
+
+
+def own_format(axis) -> str | None:
+    written = written_format(axis)
+    return None if written == GENERAL_FORMAT else written
+
+
+def is_reversed(axis) -> bool:
+    return getattr(getattr(axis, "scaling", None), "orientation", None) == REVERSED_ORIENTATION
 
 
 def chart_plots(chart) -> list:

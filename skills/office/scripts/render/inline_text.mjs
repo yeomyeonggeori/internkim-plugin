@@ -1,3 +1,5 @@
+export const notesSelector = "aside.notes";
+
 const isWhitespace = (character) => /\s/u.test(character);
 
 const isEastAsian = (word) => /[　-鿿가-힯]/u.test(word);
@@ -6,6 +8,8 @@ const isDigit = (character) => /\p{N}/u.test(character);
 
 const isInline = (element) => getComputedStyle(element).display === "inline";
 
+const lineBreak = { character: "", rect: null, endsWord: true };
+
 const inlineTextNodes = (block) =>
   Array.from(block.childNodes).flatMap((node) => {
     if (node.nodeType === Node.TEXT_NODE) return [node];
@@ -13,7 +17,7 @@ const inlineTextNodes = (block) =>
     return [];
   });
 
-const placedCharacters = (node) => {
+export const placedCharacters = (node) => {
   const range = document.createRange();
   return Array.from(node.textContent).map((character, offset) => {
     if (isWhitespace(character)) return { character, node, rect: null };
@@ -22,6 +26,13 @@ const placedCharacters = (node) => {
     return { character, node, rect: range.getClientRects()[0] || null };
   });
 };
+
+const characterStream = (block) =>
+  Array.from(block.childNodes).flatMap((node) => {
+    if (node.nodeType === Node.TEXT_NODE) return placedCharacters(node);
+    if (node.nodeType !== Node.ELEMENT_NODE) return [];
+    return isInline(node) && node.localName !== "br" ? characterStream(node) : [lineBreak];
+  });
 
 const isBelow = (following, preceding) => (following.rect.top + following.rect.bottom) / 2 > preceding.rect.bottom;
 
@@ -40,7 +51,7 @@ const startsAnotherWord = (preceding, placed) =>
 
 const wordsOf = (stream) =>
   stream.reduce((words, placed) => {
-    if (!placed.rect) return isWhitespace(placed.character) && words.at(-1).length ? [...words, []] : words;
+    if (!placed.rect) return (placed.endsWord || isWhitespace(placed.character)) && words.at(-1).length ? [...words, []] : words;
     const preceding = words.at(-1).at(-1);
     if (preceding && startsAnotherWord(preceding, placed)) return [...words, [placed]];
     words.at(-1).push(placed);
@@ -50,8 +61,8 @@ const wordsOf = (stream) =>
 const textBlocks = (page, elementsOf) =>
   elementsOf(page)
     .slice(1)
-    .filter((element) => !element.closest("aside") && !isInline(element))
-    .map((block) => ({ block, stream: inlineTextNodes(block).flatMap(placedCharacters) }))
+    .filter((element) => !element.closest(notesSelector) && !isInline(element))
+    .map((block) => ({ block, stream: characterStream(block) }))
     .filter(({ stream }) => stream.some((placed) => placed.rect));
 
 export function measureBrokenWords(page, { describe, elementsOf }, { maximumCharacters }) {

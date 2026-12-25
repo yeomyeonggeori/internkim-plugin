@@ -9,7 +9,8 @@ from deck.deck_claims import DECK_TITLE_PATH, deck_claims
 from deck.deck_decisions import read_state, write_state
 from deck.outline import Outline
 from delivery.claim_check import claim_sources, is_remake
-from delivery.claim_kinds import BLANK, Claim, judge
+from delivery.claim_kinds import Claim
+from delivery.settled_claims import settled
 from host import script_host
 from host.task_context import load_task_context
 
@@ -42,10 +43,14 @@ def draft_claim_issues(claims: list[dict], may_ask: bool = True) -> list[Issue]:
     if not script_host.is_present() or load_task_context() is None or is_remake():
         return []
     units = unsupported_units(claims) if may_ask else last_unsupported_units()
-    flagged = {unit["text"] for unit in units if unit.get("text")}
+    flagged = {unit["text"]: str(unit.get("correction") or "") for unit in units if unit.get("text")}
     refusable = unreported([claim for claim in claims if claim["text"] in flagged])
     remember(refusable)
-    return [UNSUPPORTED_CLAIM.issue(f'"{claim["text"]}" is not supported by the request or its attachments', location_of(claim["path"])) for claim in refusable]
+    return [UNSUPPORTED_CLAIM.issue(problem_with(claim["text"], flagged[claim["text"]]), location_of(claim["path"])) for claim in refusable]
+
+
+def problem_with(text: str, correction: str) -> str:
+    return f'"{text}" differs from the attached table: {correction}' if correction else f'"{text}" is not supported by the request or its attachments'
 
 
 def unsupported_units(claims: list[dict]) -> list[dict]:
@@ -68,10 +73,10 @@ def judged_unsupported(claims: list[dict]) -> list[dict]:
     if not claims or not is_every_source_read:
         return []
     try:
-        judgment = judge(sources, [Claim.from_json(claim) for claim in claims])
+        judgment, _ = settled(sources, [Claim.from_json(claim) for claim in claims])
     except (script_host.HostFailure, script_host.HostUnavailable):
         return []
-    return [verdict.claim.to_json() for verdict in judgment.treated(BLANK)]
+    return [verdict.claim.to_json() | {"correction": verdict.correction} for verdict in judgment.unsupported()]
 
 
 def reported_texts() -> set[str]:

@@ -43,9 +43,15 @@ class WrittenClaimsTest(unittest.TestCase):
         self.assertEqual(claims, [
             {"path": "buyer", "at": "Buyer", "text": "견본상사", "named": True},
             {"path": "lines[0].item", "at": "Lines", "text": "노트북"},
-            {"path": "lines[0].quantity", "at": "Lines", "text": "2"},
-            {"path": "lines[0].price", "at": "Lines", "text": "1000"},
+            {"path": "lines[0].quantity", "at": "Lines > 노트북", "text": "2"},
+            {"path": "lines[0].price", "at": "Lines > 노트북", "text": "1000"},
         ])
+
+    def test_a_table_cell_is_placed_by_its_row_and_column(self):
+        block = {"type": "table", "columns": [{"name": "Channel", "type": "text"}, {"name": "Wait", "type": "quantity", "unit": "h"}], "rows": [["Chat", 11.3]]}
+        claims = written_claims(load_schema("intl/report"), {"sections": [{"heading": "By channel", "blocks": [block]}]})
+        cell = next(claim for claim in claims if claim["text"] == "11.3")
+        self.assertTrue(cell["at"].endswith("By channel > Chat > Wait (h)"), cell["at"])
 
     def test_a_paragraph_is_one_claim_per_sentence(self):
         claims = written_claims(load_schema("intl/report"), POSTMORTEM)
@@ -104,7 +110,29 @@ class DeclarationClaimsTest(unittest.TestCase):
         claims = declaration_claims(declaration)
         self.assertEqual([claim["text"] for claim in claims], ["지역별 매출", "2025", "수도권", "820", "2026", "호남", "호남 실적은 시스템 장애로 지연되었습니다."])
         self.assertEqual(claims[2]["path"], "tables[0].rows[0][1]")
-        self.assertEqual(claims[2]["at"], "Data > Region")
+        self.assertEqual(claims[2]["at"], "Data > 2025 > Region")
+
+    def test_a_percent_is_claimed_as_the_workbook_shows_it(self):
+        from sheet.declaration_claims import declaration_claims
+        declaration = {
+            "kind": "workbook",
+            "tables": [{"name": "Bills", "columns": [{"name": "Bill"}, {"name": "Tax rate", "type": "percent"}], "rows": [["A-1", 0.1], ["A-2", 0.0825], ["A-3", "7%"]]}],
+            "assumptions": [{"name": "Growth", "type": "percent", "value": 0.04}],
+        }
+        shown = [claim["text"] for claim in declaration_claims(declaration)]
+        self.assertEqual(shown, ["A-1", "10%", "A-2", "8.25%", "A-3", "7%", "4%"])
+
+    def test_an_assumption_and_a_mark_are_claims_and_a_withdrawn_mark_leaves_the_view(self):
+        from sheet.declaration_claims import declaration_claims, without_withdrawn_marks
+        declaration = {
+            "kind": "workbook",
+            "assumptions": [{"name": "Growth", "value": "3%", "note": "As agreed in May"}, {"name": "Rent", "value": None}],
+            "views": [{"sheet": "Summary", "title": "By room", "rows": ["Room"], "marks": ["Temperature > 8"]}],
+        }
+        claims = declaration_claims(declaration)
+        self.assertEqual([(claim["path"], claim["text"]) for claim in claims], [("assumptions[0].value", "3%"), ("assumptions[0].note", "As agreed in May"), ("views[0].marks[0]", "Temperature > 8")])
+        withdrawn = {**declaration, "views": [{**declaration["views"][0], "marks": [None]}]}
+        self.assertEqual(without_withdrawn_marks(withdrawn)["views"][0]["marks"], [])
 
 
 class BlankedRemergeTest(unittest.TestCase):

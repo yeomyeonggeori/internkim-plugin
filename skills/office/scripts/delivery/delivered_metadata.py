@@ -10,7 +10,7 @@ from schemas.blank_paths import WITHDRAWN, WITHDRAWN_SLIDE, WITHDRAWN_TEXT, WITH
 
 
 METADATA_SUFFIX = ".meta.json"
-CONTENT_FIELDS = ("schema", "given", "tables", "views", "charts", "slides")
+CONTENT_FIELDS = ("schema", "given", "tables", "assumptions", "views", "charts", "slides")
 COMPANION_FIELDS = ("blanks",)
 
 
@@ -66,10 +66,20 @@ def delivered_file_notes(filename: str, blanks: list[dict], checks: list[ClaimCh
         notes.append(f"{filename}: left blank, for the reply to offer to complete" + "".join(blank_clauses(blanked.never_given, blanked.taken_values)))
     if blanked.taken_text:
         notes.append(f"{filename}: text the check took out of these places; each place keeps whatever else it holds, so the reply says text was taken out of it, never that the place is empty or left blank, and never repeats what was there: {', '.join(blanked.taken_text)}")
-    notes += left_in_file_notes(filename, checks)
+    notes += corrected_notes(filename, checks) + left_in_file_notes(filename, checks)
     if leftover_slides:
         notes.append(f"{filename}: slides that still show a defect after the visual review, for the reply to say what remains: {leftover_slide_names(leftover_slides)}")
     return notes
+
+
+def corrected_notes(filename: str, checks: list[ClaimCheck]) -> list[str]:
+    corrected = "; ".join(corrected_note(verdict) for check in checks for verdict in check.corrected)
+    return [f"{filename}: the check corrected these to what the request and its attachments support; where the reply mentions one of them it uses the wording here, and otherwise it says nothing about them or the correction: {corrected}"] if corrected else []
+
+
+def corrected_note(verdict: Verdict) -> str:
+    calculated = f" ({verdict.correction})" if verdict.correction else ""
+    return f"{verdict.place} now says {json.dumps(verdict.claim.text, ensure_ascii=False)}{calculated}"
 
 
 def blank_clauses(never_given: list[str], taken_out: list[str]) -> list[str]:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 import pathlib
 import re
@@ -23,6 +24,10 @@ ALWAYS_ALLOWED_COLORS = {"FFFFFF", "000000"}
 COLOR_LITERAL_PATTERN = re.compile(r"#[0-9A-Fa-f]{3,8}\b|(?:rgba?|hsla?)\([^)]*\)")
 DECLARATION_PATTERN = re.compile(r"([-\w]+)\s*:\s*([^;{}]+)")
 CONTENT_TAGS = {"img", "figure", "svg", "table"}
+WORD_PATTERN = re.compile(r"\w+(?:[.,]\d+)*")
+REPEATED_WORDS_MINIMUM = 4
+REPEATED_SHARE = 0.75
+COMPARABLE_LENGTH_SHARE = 0.5
 
 SLIDE_WITHOUT_CONTENT = IssueKind("SLIDE_WITHOUT_CONTENT", ERROR, "a page has no visible text, image or chart", "give the page the content its outline entry names")
 CHART_DATA_INVALID = IssueKind("CHART_DATA_INVALID", ERROR, "a chart's data attributes do not parse or do not line up", "give data-labels and data-values (or data-series) the same number of plain numbers")
@@ -33,7 +38,8 @@ CHART_NOT_FROM_FIGURES = IssueKind("CHART_NOT_FROM_FIGURES", ERROR, "a chart plo
 CHART_MIXED_UNITS = IssueKind("CHART_MIXED_UNITS", ERROR, "one chart axis plots figures whose units differ, so a count and a share read as one kind of number", "keep one unit per axis: chart the figures that share a unit and show the other apart, such as a KPI for the count beside a chart of the percentages")
 PAGE_TITLE_UNBOUND = IssueKind("PAGE_TITLE_UNBOUND", ERROR, "the page does not hold exactly one element with data-title, where the build writes its outline entry's title", "write the title as one empty element, such as <h1 data-title></h1>; the build fills in the outline entry's title")
 PAGE_DIFFERS_FROM_OUTLINE = IssueKind("PAGE_DIFFERS_FROM_OUTLINE", WARNING, "the page does not show the photo its outline entry plans", "compose the page from its outline entry in its layout")
-PAGE_CHECK_ISSUE_KINDS = (SLIDE_WITHOUT_CONTENT, CHART_DATA_INVALID, CHART_NOT_FROM_FIGURES, CHART_MIXED_UNITS, PAGE_TITLE_UNBOUND, IMAGE_NOT_FOUND, ICON_UNKNOWN, OFF_PALETTE_COLOR, PAGE_DIFFERS_FROM_OUTLINE)
+TEXT_REPEATED = IssueKind("TEXT_REPEATED", WARNING, "two texts of a page say the same thing in nearly the same words", "keep the one that stands better and drop the other, or let it say what the first does not: the change, the reason or what follows from it, from the outline entry")
+PAGE_CHECK_ISSUE_KINDS = (SLIDE_WITHOUT_CONTENT, CHART_DATA_INVALID, CHART_NOT_FROM_FIGURES, CHART_MIXED_UNITS, PAGE_TITLE_UNBOUND, IMAGE_NOT_FOUND, ICON_UNKNOWN, OFF_PALETTE_COLOR, PAGE_DIFFERS_FROM_OUTLINE, TEXT_REPEATED)
 
 
 @dataclass(frozen=True)
@@ -62,11 +68,12 @@ def page_issues(page: Page, directory: pathlib.Path, system: DesignSystem) -> li
         + chart_issues(page)
         + chart_figure_issues(page)
         + title_issues(page)
-        + icon_issues(page)
+        + icon_issues(page.element, page.location)
         + image_issues(page, directory)
         + placeholder_issues(page)
         + palette_issues(page, system)
         + agreement_warnings(page)
+        + repetition_warnings(page)
     )
 
 
@@ -76,9 +83,9 @@ def empty_page_issues(page: Page) -> list[Issue]:
     return [SLIDE_WITHOUT_CONTENT.issue(f"{page.location} shows nothing", page.location)]
 
 
-def icon_issues(page: Page) -> list[Issue]:
-    names = [element.attributes["data-icon"].strip() for element in page.element.descendants() if "data-icon" in element.attributes]
-    return [ICON_UNKNOWN.issue(f'{page.location}: data-icon="{name}" is not an icon the kit ships', page.location, suggestion=names_suggestion(name, icon_names())) for name in names if name not in icon_names()]
+def icon_issues(element: Element, location: str) -> list[Issue]:
+    names = [descendant.attributes["data-icon"].strip() for descendant in element.descendants() if "data-icon" in descendant.attributes]
+    return [ICON_UNKNOWN.issue(f'{location}: data-icon="{name}" is not an icon the kit ships', location, suggestion=names_suggestion(name, icon_names())) for name in names if name not in icon_names()]
 
 
 def chart_issues(page: Page) -> list[Issue]:
@@ -255,3 +262,18 @@ def agreement_warnings(page: Page) -> list[Issue]:
     if page.entry.photos and not page.images():
         differences.append(f"the outline plans {len(page.entry.photos)} photo(s) and the page shows none")
     return [PAGE_DIFFERS_FROM_OUTLINE.issue(f"{page.location}: {difference}", page.location) for difference in differences]
+
+
+def repetition_warnings(page: Page) -> list[Issue]:
+    lines = [page.entry.title, *(normalized_text(line) for line in visible_text(page.element).split("\n"))]
+    words = [(line, tuple(word.casefold() for word in WORD_PATTERN.findall(line))) for line in lines]
+    sentences = [(line, found) for line, found in words if len(found) >= REPEATED_WORDS_MINIMUM]
+    pairs = [(first, second) for index, (first, first_words) in enumerate(sentences) for second, second_words in sentences[index + 1:] if says_the_same(first_words, second_words)]
+    return [TEXT_REPEATED.issue(f'{page.location}: "{first}" and "{second}" say the same thing', page.location) for first, second in pairs]
+
+
+def says_the_same(first: tuple, second: tuple) -> bool:
+    shorter, longer = sorted((Counter(first), Counter(second)), key=Counter.total)
+    if shorter.total() < COMPARABLE_LENGTH_SHARE * longer.total() or any(word[0].isdigit() and word not in longer for word in shorter):
+        return False
+    return (shorter & longer).total() >= REPEATED_SHARE * shorter.total()

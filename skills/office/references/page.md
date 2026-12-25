@@ -1,0 +1,41 @@
+# Designed page
+
+For a page people look at before they read it: an announcement, poster, flyer, invitation, one-pager, datasheet, menu, programme, voucher or award, one to a few pages, delivered as a PDF. You design it in HTML and CSS; the command draws it, checks it and gives back an image of each page. A letter or an official notice on letterhead (공문) is `merge intl/letter`, a document read from start to end is `create` from Markdown, and a page wanted as Word cannot come from here.
+
+## Workflow
+
+1. List the facts the request gives, in the order a reader needs them: what it is, then when, where and how much, then the details, then what to do next and whom to ask. A fact it does not give stays off the page, and the reply names it.
+2. Write `~/documents/<title>.html`. Each `<section>` directly in `<body>` is one page, and its padding is the page's margin:
+
+```html
+<!doctype html>
+<html lang="en"><head><title>Title</title><style>
+@page { size: A4 }
+section { padding: 18mm; display: flex; flex-direction: column }
+</style></head><body><section>…</section></body></html>
+```
+
+3. Run `<skill>/scripts/office create ~/documents/<title>.pdf ~/documents/<title>.html` with each fact as its own `--required-text`. `office guide page` lists the paper sizes, fonts and weights, icons and issue codes.
+4. Look at every image in `details.pages`, not only at the issues. Fix the HTML and run it again until every error is gone and each warning is fixed or judged harmless.
+5. Keep the `.html` and its pictures beside the PDF. For a later change, edit that file and run the command again; `office read <title>.pdf` names it as `source`.
+
+## What this renderer draws
+
+- Layout: flexbox, grid with numbered lines and spans, tables with `colspan` and `rowspan`, floats, and `position: absolute` inside a positioned parent.
+- Paint: linear, radial and conic gradients, `border-radius`, solid, dashed, dotted and double borders, `box-shadow`, `clip-path`, `transform`, `opacity`, `object-fit`, inline SVG, `::before` and `::after`.
+- Units: mm, pt, px, em, %, `calc()`, and `var()`.
+- Not drawn, and reported when used: `columns` (use grid), `grid-template-areas`, `writing-mode`, CSS counters, italics, blur filters, web fonts, scripts and other files' styles. The message names what to write instead.
+- A page is as tall as its sheet. Content that does not fit is cut off and reported, never moved to the next page: shorten it, or add a `<section>`.
+- No font here has emoji. Use an icon, `<i data-icon="calendar"></i>`, or a word.
+
+## Design
+
+The design is yours each time; take it from the subject, the reader and the place the page will hang or lie.
+
+- **One thing first.** The title or the one fact people came for is clearly the largest thing. A reader two steps away should know what the page is about from it alone.
+- **Few sizes, far apart.** Three or four text sizes, each plainly larger than the next. Weight and space separate groups before lines and boxes do.
+- **One accent color.** Dark ink, one or two neutrals and a single accent kept for what matters most. Text over a photo needs a dark or light layer between them.
+- **Shared edges.** Give the page a wide, even margin and a column grid, and start text, tables and pictures on the same few lines. Numbers align right.
+- **Fill the sheet by scale.** When the content is short, make it larger, open the space between groups, or choose a smaller sheet. When it is long, cut words before you cut size.
+- **Only what is true.** No invented slogans, figures, logos, QR codes or quotes, and no picture that says nothing about the subject.
+- Avoid the marks of a template: a thick stripe on one side of a card, a row of identical icon cards where a sentence would do, everything centered, a gradient on every surface.

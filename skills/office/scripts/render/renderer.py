@@ -53,6 +53,17 @@ class FontFile:
 
 
 @dataclass(frozen=True)
+class PrintStyles:
+    title: str
+    base_css: tuple[str, ...]
+    families: dict[str, str]
+    default_family: str
+
+    def to_json(self) -> dict:
+        return {"title": self.title, "baseCss": list(self.base_css), "families": self.families, "defaultFamily": self.default_family}
+
+
+@dataclass(frozen=True)
 class RenderRequest:
     html_path: pathlib.Path
     page_selector: str = "section"
@@ -69,6 +80,8 @@ class RenderRequest:
     excluded_styles: str | None = None
     extra_css: tuple[str, ...] = ()
     geometry_thresholds: dict | None = None
+    base_path: pathlib.Path | None = None
+    print_styles: PrintStyles | None = None
 
 
 @dataclass(frozen=True)
@@ -94,6 +107,8 @@ class RenderedPages:
     contact_sheet_paths: list[pathlib.Path] = field(default_factory=list)
     unmapped: list[str] = field(default_factory=list)
     dropped_styles: list[str] = field(default_factory=list)
+    undrawn: list[dict] = field(default_factory=list)
+    drawn_families: dict[str, str] = field(default_factory=dict)
     timings: dict[str, int] = field(default_factory=dict)
 
 
@@ -188,6 +203,10 @@ def request_json(request: RenderRequest, scratch: pathlib.Path) -> dict:
     payload.update({name: str(path) for name, path in optional_paths.items() if path})
     if request.geometry_thresholds:
         payload["geometryThresholds"] = request.geometry_thresholds
+    if request.base_path:
+        payload["basePath"] = str(request.base_path.resolve())
+    if request.print_styles:
+        payload["print"] = request.print_styles.to_json()
     return payload
 
 
@@ -257,6 +276,8 @@ def rendered_pages(output: dict) -> RenderedPages:
         contact_sheet_paths=[pathlib.Path(path) for path in output.get("contactSheets", [])],
         unmapped=output.get("unmapped", []),
         dropped_styles=output.get("droppedStyles", []),
+        undrawn=output.get("print", {}).get("undrawn", []),
+        drawn_families=output.get("print", {}).get("families", {}),
         timings=output.get("timings", {}),
     )
 

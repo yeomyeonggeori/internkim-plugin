@@ -12,6 +12,7 @@ from pdf.ocr.pdf_ocr import OcrFailed, read_pages_by_ocr
 from pdf.pdf_tables import line_texts, page_tables, stream_tables
 from pdf.pdf_definitions import OCR_FAILED, PAGE_READ_BY_OCR, PAGE_WITHOUT_TEXT, page_reading_suggestion
 from core.office_result import Issue, Result, run_command
+from core.source_snapshot import read_source
 
 
 DEFAULT_PAGE_LIMIT = 50
@@ -38,6 +39,8 @@ def main() -> Result:
         "isEncrypted": bool(reader.is_encrypted),
         "pages": pages,
     }
+    if designed_page := read_source(arguments.file).get("page"):
+        details["source"] = designed_page
     issues += scanned_page_issues(arguments, pages)
     return Result(summary=f"read {len(pages)} of {page_count} pages from {arguments.file}", output_path=arguments.file, issues=tuple(issues), details=details)
 

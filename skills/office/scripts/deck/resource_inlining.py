@@ -14,7 +14,7 @@ from core.skill_paths import ASSETS_PATH
 SKILL_ASSET_MARKER = "office/assets/"
 PAPERLOGY = default_family(DECK)
 PAPERLOGY_FAMILY = PAPERLOGY.name
-VENDORED_PAPERLOGY_FAMILY = PAPERLOGY.web_name
+EARLIER_DELIVERED_FAMILY = "PaperlogyLocal"
 FONT_MIME_TYPES = {
     ".woff2": "font/woff2",
     ".woff": "font/woff",
@@ -25,7 +25,6 @@ REMOTE_URL_PREFIXES = ("data:", "http:", "https:")
 VENDORED_FONTS_MARKER = "data-internkim-vendored-fonts"
 SOURCE_ATTRIBUTE = "data-internkim-source"
 SOURCE_COMMENT_PREFIX = "internkim-source:"
-VENDORED_FAMILY_REFERENCE = f'"{VENDORED_PAPERLOGY_FAMILY}"'
 
 
 def inject_vendored_paperlogy_fallback(source_text: str) -> str:
@@ -51,12 +50,6 @@ def insert_text(source_text: str, insert_index: int, inserted_text: str) -> str:
     return source_text[:insert_index] + inserted_text + source_text[insert_index:]
 
 
-def use_vendored_paperlogy_in_font_family_lists(source_text: str) -> str:
-    family = re.escape(PAPERLOGY_FAMILY)
-    source_text = re.sub(rf'(["\']){family}\1(?=\s*,)', VENDORED_FAMILY_REFERENCE, source_text)
-    return re.sub(rf'(?<![-\w"\']){family}(?=\s*,)', VENDORED_FAMILY_REFERENCE, source_text)
-
-
 def vendored_paperlogy_fallback_style() -> str:
     rules = [paperlogy_local_font_face(face) for face in PAPERLOGY.faces]
     return f'<style {VENDORED_FONTS_MARKER}>' + "\n".join(rules) + "</style>"
@@ -64,7 +57,7 @@ def vendored_paperlogy_fallback_style() -> str:
 
 def paperlogy_local_font_face(face: BundledFace) -> str:
     return (
-        f'@font-face {{ font-family: "{VENDORED_PAPERLOGY_FAMILY}"; '
+        f'@font-face {{ font-family: "{PAPERLOGY_FAMILY}"; '
         f"font-weight: {face.weight}; font-style: normal; font-display: swap; "
         f'src: url("{base64_data_url("font/woff2", PAPERLOGY.path(face))}") format("woff2"); }}'
     )
@@ -97,7 +90,7 @@ def inline_local_fonts(source_text: str, base_path: pathlib.Path) -> str:
 
 def restore_authored_source(delivered_text: str) -> str:
     restored = re.sub(rf"<style\b[^>]*{VENDORED_FONTS_MARKER}[^>]*>.*?</style>\n?", "", delivered_text, flags=re.IGNORECASE | re.DOTALL)
-    restored = restored.replace(VENDORED_FAMILY_REFERENCE, f'"{PAPERLOGY_FAMILY}"')
+    restored = restored.replace(EARLIER_DELIVERED_FAMILY, PAPERLOGY_FAMILY)
     restored = re.sub(rf'src="data:[^"]*" {SOURCE_ATTRIBUTE}="([^"]*)"', r'src="\1"', restored)
     return re.sub(rf"url\((['\"]?)data:[^)'\"]*\1\)/\*{SOURCE_COMMENT_PREFIX}([^*]*)\*/", r"url(\1\2\1)", restored)
 

@@ -1,199 +1,254 @@
 from __future__ import annotations
 
-from openpyxl import Workbook
-from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+import re
+
+from openpyxl import Workbook, load_workbook
 from openpyxl.utils import get_column_letter
-from openpyxl.worksheet.pagebreak import Break
 
-from sheet.column_fit import fit_columns, fit_row_height
-from sheet.compile_workbook import INPUT_FILL, Compiler, Placed, compile_declaration, header_text, invalid, number_format
-from sheet.operations.charts import DEFAULT_WIDTH as DEFAULT_CHART_WIDTH
-from sheet.operations.styling import BORDER_COLOR, HEADER_FILL_COLOR
-
-
-CHART_OPERATIONS = {"line": {"type": "line"}, "column": {"type": "bar"}, "bar": {"type": "bar", "horizontal": True}, "pie": {"type": "pie"}}
-CHART_COLUMNS_GAP = 20
-CENTIMETERS_PER_WIDTH_UNIT = 0.19
-DEFAULT_COLUMN_WIDTH = 8.43
-CHART_HEIGHT_ROWS = 17
+from core.number_format import displayed
+from sheet.column_fit import CELL_PADDING, column_width, fit_columns, fit_row_height, fit_table_rows, title_width
+from sheet.compile_workbook import Compiler, compile_declaration
+from sheet.declared.chart_blocks import COLUMNS_BEFORE_BLOCKS, block_width, written_chart
+from sheet.declared.pages import widest_page_centimetres
+from sheet.declared.placed import Placed, centimetres_across
+from sheet.declared.source_tables import FIRST_ROW, HEADER_ROW, SourceTable
+from sheet.declared.styles import VIEW_TITLE_FONT_SIZE, style_blank_input, style_header, style_input, style_label, style_mark_legend, style_note, style_number, style_title, style_total
+from sheet.workbook.display_width import display_width
 
 
-def thin_border() -> Border:
-    side = Side(style="thin", color=BORDER_COLOR)
-    return Border(left=side, right=side, top=side, bottom=side)
+MOST_SHOWN_ROWS = 40
+SHOWN_FIRST_ROWS = 14
+SHOWN_LAST_ROWS = 4
+LEFT_OUT_ROWS = "…"
 
 
-def style_header(cell) -> None:
-    cell.font = Font(bold=True)
-    cell.fill = PatternFill("solid", fgColor=HEADER_FILL_COLOR)
-    cell.border = thin_border()
-    cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+def write_source_table(workbook: Workbook, table: SourceTable, compiler: Compiler) -> None:
+    sheet = workbook.create_sheet(table.sheet)
+    style_title(sheet.cell(1, 1, table.name))
+    decimals = {(column.name, unit): table.decimals(column, unit) for column in table.columns if column.holds_numbers for unit in table.units(column)}
+    for index, column in enumerate(table.columns, start=1):
+        indent = int(index > 1 and not column.holds_numbers and table.columns[index - 2].holds_numbers)
+        style_header(sheet.cell(HEADER_ROW, index, table.header(column)), "right" if column.holds_numbers else "left", indent)
+        for position, row in enumerate(table.rows):
+            cell = sheet.cell(FIRST_ROW + position, index, row[index - 1])
+            unit = table.unit_at(position, column)
+            if column.holds_numbers:
+                style_number(cell, table.format(column, unit, decimals.get((column.name, unit), 0)))
+            else:
+                style_label(cell, indent)
+            if row[index - 1] is None:
+                style_blank_input(cell)
+                compiler.blanks.append({"field": f"{table.sheet}!{cell.coordinate}", "label": f"{table.record_label(row)} {column.name}"})
+    sheet.freeze_panes = f"A{FIRST_ROW}"
+    sheet.auto_filter.ref = f"A{HEADER_ROW}:{get_column_letter(len(table.columns))}{table.last_row}"
+    fit_table_columns(sheet)
+    fit_table_rows(sheet, HEADER_ROW, table.last_row)
 
 
-def write_tables(workbook: Workbook, compiler: Compiler) -> None:
-    for table in compiler.tables:
-        sheet = workbook.create_sheet(table.name)
-        for index, column in enumerate(table.columns, start=1):
-            sheet.cell(1, index, header_text(column))
-            style_header(sheet.cell(1, index))
-        for row_index, row in enumerate(table.rows, start=2):
-            for index, (column, value) in enumerate(zip(table.columns, row), start=1):
-                cell = sheet.cell(row_index, index, value)
-                cell.border = thin_border()
-                if column.role == "measure":
-                    cell.number_format = number_format(column.type, column.unit, isinstance(value, float))
-                if value is None:
-                    cell.fill = PatternFill("solid", fgColor=INPUT_FILL)
-                    compiler.blanks.append({"field": f"{table.name}!{cell.coordinate}", "label": blank_label(table, row, column)})
-        sheet.freeze_panes = "A2"
-        sheet.auto_filter.ref = f"A1:{get_column_letter(len(table.columns))}{len(table.rows) + 1}"
-        fit_columns(sheet, set())
+def fit_table_columns(sheet) -> None:
+    fit_columns(sheet, {1}, frozenset({HEADER_ROW}))
+    shortfall = title_width(sheet.cell(1, 1)) - sum(column_width(sheet, column) for column in range(1, sheet.max_column + 1))
+    if shortfall > 0:
+        sheet.column_dimensions["A"].width += shortfall
 
 
-def blank_label(table, row: list, column) -> str:
-    dimensions = [str(value) for other, value in zip(table.columns, row) if other.role == "dimension" and value is not None]
-    return " ".join([*dimensions, column.name])
+
+def write_assumptions(workbook: Workbook, compiler: Compiler) -> None:
+    assumptions = compiler.assumptions
+    if not assumptions.entries:
+        return
+    sheet = workbook.create_sheet(assumptions.sheet)
+    style_title(sheet.cell(1, 1, assumptions.sheet))
+    for column, name in enumerate(("name", "value", *(["note"] if assumptions.has_notes else [])), start=1):
+        style_header(sheet.cell(HEADER_ROW, column, assumptions.words[name]), "right" if name == "value" else "left", int(name == "note"))
+    for entry in assumptions.entries.values():
+        style_label(sheet.cell(entry.row, 1, entry.name))
+        style_number(sheet.cell(entry.row, 2, None if entry.value is None else float(entry.value) if entry.value % 1 else int(entry.value)), assumptions.number_format(entry.name))
+        style_input(sheet.cell(entry.row, 2))
+        if assumptions.has_notes:
+            style_label(sheet.cell(entry.row, 3, entry.note), 1)
+    sheet.freeze_panes = f"A{FIRST_ROW}"
+    sheet.sheet_view.showGridLines = False
+    fit_table_columns(sheet)
+    fit_table_rows(sheet, HEADER_ROW, sheet.max_row)
 
 
-def write_view(workbook: Workbook, placed: Placed, title: str) -> None:
-    sheet = workbook[placed.sheet] if placed.sheet in workbook.sheetnames else workbook.create_sheet(placed.sheet)
-    sheet.cell(placed.title_row, 1, title).font = Font(bold=True, size=12)
-    for (row, column), value in placed.cells.items():
-        if (row, column) == (placed.title_row, 1):
-            continue
-        cell = sheet.cell(row, column, value)
-        if row in (placed.header_row, placed.group_row):
-            style_header(cell)
-            continue
-        if row in placed.note_rows:
-            cell.font = Font(italic=True, size=9)
-            continue
-        cell.border = thin_border()
-        if (row, column) in placed.formats:
-            cell.number_format = placed.formats[(row, column)]
-        if row == placed.total_row or column == placed.total_column:
-            cell.font = Font(bold=True)
+def view_sheet(workbook: Workbook, name: str, compiler: Compiler):
+    if name in workbook.sheetnames:
+        return workbook[name]
+    sheet = workbook.create_sheet(name)
+    sheet.sheet_view.showGridLines = False
+    if name in compiler.sheet_titles:
+        style_title(sheet.cell(1, 1, compiler.sheet_titles[name]))
+    return sheet
+
+
+def write_view(workbook: Workbook, placed: Placed, compiler: Compiler) -> None:
+    sheet = view_sheet(workbook, placed.sheet, compiler)
+    for (row, column), content in placed.cells.items():
+        cell = sheet.cell(row, column, content)
+        if row != placed.title_row:
+            style_view_cell(cell, placed)
+    style_title(sheet.cell(placed.title_row, 1), VIEW_TITLE_FONT_SIZE)
     for group in placed.groups:
         merge_group_header(sheet, placed, group)
 
 
+def style_view_cell(cell, placed: Placed) -> None:
+    row, column = cell.row, cell.column
+    if row == placed.header_row:
+        style_header(cell, "left" if column <= placed.label_count else "right")
+        return
+    if row in placed.mark_rows:
+        style_mark_legend(cell)
+        return
+    if row in placed.note_rows:
+        style_note(cell)
+        return
+    if column <= placed.label_count:
+        style_label(cell)
+    else:
+        style_number(cell, placed.formats.get((row, column)))
+    if row in placed.finding_rows:
+        style_total(cell, False)
+    if row == placed.total_row or column == placed.total_column or row in placed.result_lines:
+        style_total(cell, row == placed.total_row or row in placed.result_lines)
+
+
 def merge_group_header(sheet, placed: Placed, group: dict) -> None:
     for column in range(group["first"], group["last"] + 1):
-        style_header(sheet.cell(placed.group_row, column))
+        style_header(sheet.cell(placed.group_row, column), "center")
     sheet.merge_cells(start_row=placed.group_row, start_column=group["first"], end_row=placed.group_row, end_column=group["last"])
 
 
+def fit_view_sheet(sheet, views: list[Placed]) -> None:
+    spanning = set().union(*(placed.spanning_rows for placed in views))
+    computed = {place: value for placed in views for place, value in placed.shown_values.items()}
+    fit_columns(sheet, spanning | {1}, frozenset(placed.header_row for placed in views), computed)
+    for placed in views:
+        even_out_columns(sheet, placed)
+        span_mark_legends(sheet, placed)
+        span_notes(sheet, placed)
+        for row in (placed.header_row, *placed.body_rows):
+            fit_row_height(sheet, sheet[row], {})
+        if placed.group_row:
+            fit_row_height(sheet, sheet[placed.group_row], {group["first"]: group["last"] - group["first"] + 1 for group in placed.groups})
+
+
+def even_out_columns(sheet, placed: Placed) -> None:
+    if not placed.has_even_columns:
+        return
+    shared = {column: column_width(sheet, column) for column in range(1, placed.width + 1)}
+    evened = shared | dict.fromkeys(placed.base_indexes, max(shared[column] for column in placed.base_indexes))
+    needed = placed.widths
+    own = {column: max(shared[column], needed[column]) for column in placed.base_indexes}
+    for column, width in (evened if centimetres_across(evened.values()) <= widest_page_centimetres() else own).items():
+        sheet.column_dimensions[get_column_letter(column)].width = width
+
+
+def span_mark_legends(sheet, placed: Placed) -> None:
+    for row in placed.mark_rows:
+        needed = display_width(placed.cells[(row, 1)]) + CELL_PADDING
+        last_column = next((column for column in range(1, placed.width + 1) if sum(column_width(sheet, spanned) for spanned in range(1, column + 1)) >= needed), placed.width)
+        if last_column > 1:
+            sheet.merge_cells(start_row=row, start_column=1, end_row=row, end_column=last_column)
+
+
+def span_notes(sheet, placed: Placed) -> None:
+    for row in placed.note_rows:
+        if placed.width > 1:
+            sheet.merge_cells(start_row=row, start_column=1, end_row=row, end_column=placed.width)
+        fit_row_height(sheet, sheet[row], {1: placed.width})
+
+
 def compiled_ranges(compiler: Compiler) -> list[dict]:
-    ranges = [{"sheet": table.name, "range": f"A1:{get_column_letter(len(table.columns))}{len(table.rows) + 1}"} for table in compiler.tables]
+    ranges = [{"sheet": table.sheet, "range": f"A1:{get_column_letter(len(table.columns))}{table.last_row}"} for table in compiler.tables]
+    if compiler.assumptions.entries:
+        ranges.append({"sheet": compiler.assumptions.sheet, "range": f"A1:{'C' if compiler.assumptions.has_notes else 'B'}{FIRST_ROW + len(compiler.assumptions.entries) - 1}"})
     for placed in compiler.views:
-        last_row = max(row for row, _ in placed.cells)
-        ranges.append({"sheet": placed.sheet, "range": f"A{placed.title_row}:{get_column_letter(placed.width)}{last_row}"})
+        ranges.append({"sheet": placed.sheet, "range": f"A{placed.title_row}:{get_column_letter(placed.width)}{placed.last_row}"})
     return ranges + [{"sheet": sheet, "range": block} for sheet, block in compiler.chart_blocks]
 
 
-def chart_operations(workbook: Workbook, compiler: Compiler, titles: list[str]) -> list[dict]:
+def chart_operations(workbook: Workbook, compiler: Compiler) -> list[dict]:
+    widths = {name: max(placed.width for placed in compiler.views if placed.sheet == name) for name in {placed.sheet for placed in compiler.views}}
+    next_block = {name: width + COLUMNS_BEFORE_BLOCKS for name, width in widths.items()}
     operations = []
-    placed_by_title = dict(zip(titles, compiler.views))
-    sheet_widths: dict[str, int] = {}
-    for placed in compiler.views:
-        sheet_widths[placed.sheet] = max(sheet_widths.get(placed.sheet, 0), placed.width)
-    helper_columns = {sheet: width + CHART_COLUMNS_GAP for sheet, width in sheet_widths.items()}
-    for index, chart in enumerate(compiler.declaration.get("charts") or []):
-        placed = placed_by_title.get(chart["view"])
-        location = f"declaration.charts[{index}].view"
-        if placed is None:
-            raise invalid(f"{location}: no view titled {chart['view']!r}; the views are {', '.join(titles)}", location)
-        first_column = helper_columns[placed.sheet]
-        helper_columns[placed.sheet] += len(placed.base_columns) + 2
-        data_range = chart_data_block(workbook[placed.sheet], placed, first_column)
-        compiler.chart_blocks.append((placed.sheet, data_range))
-        anchor_row = compiler.next_row.get(placed.sheet, 1)
-        start_chart_on_new_page(workbook[placed.sheet], anchor_row)
-        compiler.next_row[placed.sheet] = anchor_row + CHART_HEIGHT_ROWS + 1
-        operation = {"op": "add_chart", "sheet": placed.sheet, "range": data_range, "anchor": f"A{anchor_row}", **CHART_OPERATIONS[chart["type"]]}
-        if chart.get("title"):
-            operation["title"] = chart["title"]
+    for chart in compiler.charts:
+        sheet = workbook[chart.sheet]
+        block, operation = written_chart(sheet, chart, next_block[chart.sheet])
+        next_block[chart.sheet] += block_width(chart.plot) + 1
+        compiler.chart_blocks.append((chart.sheet, block))
         operations.append(operation)
-        chart_end = max(sheet_widths[placed.sheet], columns_spanned(workbook[placed.sheet], DEFAULT_CHART_WIDTH))
-        fit_print_width(workbook[placed.sheet], chart_end, compiler.next_row[placed.sheet])
     return operations
 
 
-def start_chart_on_new_page(sheet, anchor_row: int) -> None:
-    sheet.row_breaks.append(Break(id=anchor_row - 1))
+def mark_operations(compiler: Compiler) -> list[dict]:
+    return [{"op": "add_conditional_format", "sheet": placed.sheet, "range": mark.range, "rule": "formula", "formula": mark.formula} for placed in compiler.views for mark in placed.marks]
 
 
-def fit_print_width(sheet, last_column: int, last_row: int) -> None:
-    sheet.print_area = f"A1:{get_column_letter(last_column)}{last_row}"
-    sheet.sheet_properties.pageSetUpPr.fitToPage = True
-    sheet.page_setup.fitToWidth = 1
-    sheet.page_setup.fitToHeight = 0
-
-
-def columns_spanned(sheet, centimeters: float) -> int:
-    column, covered = 0, 0.0
-    while covered < centimeters:
-        column += 1
-        covered += (sheet.column_dimensions[get_column_letter(column)].width or DEFAULT_COLUMN_WIDTH) * CENTIMETERS_PER_WIDTH_UNIT
-    return column
-
-
-def chart_data_block(sheet, placed: Placed, first_column: int) -> str:
-    width = 1 + len(placed.base_columns)
-    for offset in range(width):
-        sheet.column_dimensions[get_column_letter(first_column + offset)].hidden = True
-    for source_row in [placed.header_row, *placed.body_rows]:
-        sheet.cell(source_row, first_column, joined_labels(placed, source_row))
-        for offset in range(1, width):
-            sheet.cell(source_row, first_column + offset, charted_value(placed, source_row, placed.label_count + offset))
-    return f"{get_column_letter(first_column)}{placed.header_row}:{get_column_letter(first_column + width - 1)}{placed.body_rows[-1]}"
-
-
-def charted_value(placed: Placed, row: int, column: int) -> str:
-    source = f"{get_column_letter(column)}{row}"
-    if row == placed.header_row:
-        return f"={source}"
-    if (row, column) in placed.partial:
-        return "=NA()"
-    return f"=IF(ISNUMBER({source}),{source},NA())"
-
-
-def joined_labels(placed: Placed, row: int) -> str:
-    labels = [f"{get_column_letter(column)}{row}" for column in range(1, placed.label_count + 1)]
-    if row == placed.header_row:
-        return f"={labels[-1]}"
-    return "=" + '&" "&'.join(labels)
-
-
-def show_hidden_chart_data(workbook: Workbook) -> None:
+def finish_charts(workbook: Workbook, compiler: Compiler) -> None:
     for sheet in workbook.worksheets:
-        for chart in sheet._charts:
+        placed_charts = [chart for chart in compiler.charts if chart.sheet == sheet.title]
+        for placed, chart in zip(placed_charts, sheet._charts):
             chart.visible_cells_only = False
             chart.display_blanks = "gap"
+            if placed.counts_by_ones:
+                chart.y_axis.majorUnit = 1
 
 
-def shown_views(path: str, compiler: Compiler, titles: list[str]) -> list[dict]:
-    from openpyxl import load_workbook
-    from core.number_format import displayed
-
+def shown_contents(path: str, compiler: Compiler) -> dict[str, list[dict]]:
     workbook = load_workbook(path, data_only=True)
-    return [shown_view(workbook[placed.sheet], placed, title, displayed) for placed, title in zip(compiler.views, titles)]
+    contents = {
+        "tables": [shown_table(workbook[table.sheet], table) for table in compiler.tables],
+        "assumptions": shown_assumptions(workbook, compiler),
+        "views": [shown_view(workbook[placed.sheet], placed) for placed in compiler.views],
+    }
+    return {name: shown for name, shown in contents.items() if shown or name != "assumptions"}
 
 
-def shown_view(sheet, placed: Placed, title: str, displayed) -> dict:
+def shown_cell(cell) -> str:
+    return displayed(cell.value, cell.number_format).text
+
+
+def shown_table(sheet, table: SourceTable) -> dict:
+    rows = [[shown_cell(cell) for cell in row] for row in sheet.iter_rows(min_row=FIRST_ROW, max_row=table.last_row, max_col=len(table.columns))] if table.rows else []
+    return {"name": table.name, "columns": [column.name for column in table.columns], "rowCount": len(table.rows), "rows": shortened_rows(rows)}
+
+
+def shown_assumptions(workbook: Workbook, compiler: Compiler) -> list[dict]:
+    assumptions = compiler.assumptions
+    return [{
+        "name": entry.name, "value": shown_cell(workbook[assumptions.sheet].cell(entry.row, 2)),
+        "changesWhenEdited": [placed.title for placed in compiler.views if reads(placed, assumptions.address(entry.name))],
+    } for entry in assumptions.entries.values()]
+
+
+def reads(placed: Placed, address: str) -> bool:
+    reference = re.compile(re.escape(address) + r"(?!\d)")
+    return any(isinstance(content, str) and content.startswith("=") and reference.search(content) for content in placed.cells.values())
+
+
+def shown_view(sheet, placed: Placed) -> dict:
+    def shown(row: int, column: int) -> str:
+        return shown_cell(sheet.cell(row, column))
+
     columns = sorted({column for row, column in placed.cells if row == placed.header_row})
-    rows = [*([placed.group_row] if placed.group_row else []), placed.header_row, *placed.body_rows, *([placed.total_row] if placed.total_row else [])]
-    shown = [[displayed(sheet.cell(row, column).value, sheet.cell(row, column).number_format).text for column in columns] for row in rows]
-    view = {"title": title, "sheet": placed.sheet, "rows": shown}
+    rows = [*([placed.group_row] if placed.group_row else []), placed.header_row, *placed.rows_with_total]
+    view = {"title": placed.title, "sheet": placed.sheet, "rows": shortened_rows([[shown(row, column) for column in columns] for row in rows])}
     if placed.note_rows:
         view["notes"] = [placed.cells[(row, 1)] for row in placed.note_rows]
+    if placed.finding_rows:
+        view["found"] = [f"{shown(row, 1)}: {shown(row, 2)}, {shown(row, 3)}" for row in placed.finding_rows if row in placed.found]
+    if placed.marks:
+        view["marked"] = [{"mark": mark.text, "cells": mark.marked} for mark in placed.marks]
     return view
 
 
-def fit_header_heights(sheet, placed: Placed) -> None:
-    fit_row_height(sheet, placed.header_row, {})
-    if placed.group_row:
-        fit_row_height(sheet, placed.group_row, {group["first"]: group["last"] - group["first"] + 1 for group in placed.groups})
+def shortened_rows(rows: list[list[str]]) -> list[list[str]]:
+    if len(rows) <= MOST_SHOWN_ROWS:
+        return rows
+    return [*rows[:SHOWN_FIRST_ROWS], [LEFT_OUT_ROWS], *rows[-SHOWN_LAST_ROWS:]]
 
 
 def declared_workbook(declaration: dict, attachments: tuple = ()) -> tuple[Workbook, list[dict], Compiler]:
@@ -202,15 +257,19 @@ def declared_workbook(declaration: dict, attachments: tuple = ()) -> tuple[Workb
     workbook.remove(workbook.active)
     if declaration.get("title"):
         workbook.properties.title = declaration["title"]
-    write_tables(workbook, compiler)
-    titles = [view["title"] for view in declaration.get("views") or []]
-    for placed, title in zip(compiler.views, titles):
-        write_view(workbook, placed, title)
-    for sheet_name in dict.fromkeys(placed.sheet for placed in compiler.views):
-        placed_here = [placed for placed in compiler.views if placed.sheet == sheet_name]
-        overflowing_rows = {row for placed in placed_here for row in (placed.title_row, placed.group_row, *placed.note_rows) if row}
-        header_rows = frozenset(placed.header_row for placed in placed_here)
-        fit_columns(workbook[sheet_name], overflowing_rows, header_rows)
-        for placed in placed_here:
-            fit_header_heights(workbook[sheet_name], placed)
-    return workbook, chart_operations(workbook, compiler, titles), compiler
+    for placed in compiler.views:
+        write_view(workbook, placed, compiler)
+    for sheet in workbook.worksheets:
+        fit_view_sheet(sheet, [placed for placed in compiler.views if placed.sheet == sheet.title])
+    operations = chart_operations(workbook, compiler) + mark_operations(compiler)
+    write_assumptions(workbook, compiler)
+    for table in compiler.tables:
+        write_source_table(workbook, table, compiler)
+    open_on_first_sheet(workbook)
+    return workbook, operations, compiler
+
+
+def open_on_first_sheet(workbook: Workbook) -> None:
+    workbook.active = 0
+    for position, sheet in enumerate(workbook.worksheets):
+        sheet.sheet_view.tabSelected = position == 0
