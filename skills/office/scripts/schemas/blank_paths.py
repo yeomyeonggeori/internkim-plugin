@@ -4,6 +4,7 @@ import copy
 import re
 
 from core.figure_phrase import figure_phrase
+from doc.blocks.figures import is_short_figure
 from schemas.claims import figure_label, sentences
 from schemas.typed_values import FIGURE_TYPE, numeric_value
 
@@ -52,7 +53,8 @@ def value_reworded(values: dict, path: str, text: str) -> str | None:
     parent, last, _ = found
     if last == FIGURE_TYPE and isinstance(parent, dict):
         label = figure_label(parent)
-        return text.removeprefix(label) if text.startswith(label) else None
+        figure = text.removeprefix(label)
+        return figure if text.startswith(label) and is_short_figure(figure) else None
     if numeric_value(parent[last], path) is None:
         return text
     amount = figure_phrase(text).amount

@@ -39,6 +39,8 @@ def parse_figures_fence(lines: list[str], line_number: int) -> Figures:
 def entry_problem(cells: tuple[str, ...]) -> str:
     if len(cells) != 2 or not cells[0] or not holds_a_number(cells[1]):
         return f"is not one label {SEPARATOR} figure pair with a number in the figure"
-    if display_width(cells[1]) > FIGURE_WIDTH_MAXIMUM:
-        return "has a figure too long to set large; it holds one number and its unit, and the rest goes in the label or the text"
-    return ""
+    return "" if is_short_figure(cells[1]) else "has a figure too long to set large"
+
+
+def is_short_figure(figure: str) -> bool:
+    return display_width(figure) <= FIGURE_WIDTH_MAXIMUM

@@ -188,6 +188,7 @@ class BlankPathsTest(unittest.TestCase):
         cases = {
             ("figures[0].figure", "평균: 6.2시간"): "6.2시간",
             ("figures[0].figure", "6.2시간이 평균"): None,
+            ("figures[0].figure", "평균: 6.2시간, 다만 하루치 기록이 빠져 있음"): None,
             ("rows[0][1]", "1,360,000원"): "1,360,000",
             ("sections[0].text#1", "Three."): "Three.",
         }
