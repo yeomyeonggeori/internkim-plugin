@@ -88,11 +88,17 @@ One small expression language serves schema `derived` fields, workbook views and
 
 ## Reports and letters
 
-`intl/report` and `intl/letter` are schemas whose given fields are sections of typed blocks: `paragraph`, `items`, `table`, `fields` and `chart`. An item carries its own typed `date`, `owner`, `due` and `status`, and its text keeps its numbers. A key figure and a `figure` field hold one phrase as its source writes it, such as "about €4,500", and `core/figure_phrase.py` splits it into qualifier, number and unit by number grammar, only to set it. A table declares typed columns and can add a total row, and a chart names labels and series. Author and date are known fields, so the model has nowhere to type them.
+`intl/report` and `intl/letter` are schemas whose given fields are sections of typed blocks: `paragraph`, `items`, `table`, `fields` and `chart`. An item carries its own typed `date`, `owner`, `due` and `status`, and its text keeps its numbers. A key figure and a `figure` field hold one phrase as its source writes it, such as "about €4,500", and `core/figure_phrase.py` splits it into qualifier, number and unit by number grammar, only to set it. A table declares typed columns and can add a total row, and a chart names labels and series. The date is a known field, so the model has nowhere to type it. The author is the requester unless the request names one. A display name is often only a handle, so it is printed when it reads as a name in the document (`reads_as_a_name` in `core/text_script.py`): Hangul in a Korean document, two Latin words or more in any, and never digits or an @. Otherwise the author line is left out and the result lists it.
 
 `summary` and `figures` are optional and fill the title block. Both hold only what the request states, so a report without them opens on its fields. The figures repeat what the sections state: a model that read them as the one place for a number left the list below without it.
 
 The Markdown path says the same with a `figures` fence. A table of one row was once promoted to key figures instead, which made a day and a room number into two of them. The title block's rules stand in `references/doc.md`, because models write from that page and open no second guide.
+
+`doc/checks/authored.py` holds every new document to what its blocks carry, whichever source it came from:
+
+- The title block is the summary. Large figures stand only there (`FIGURES_BELOW_A_HEADING`), it gives a fact once, two numbers its paragraph already says are refused as labeled lines or figures, and a section that gives two or more of its facts again as labeled lines is refused (`FACT_REPEATED`). One repeated line is let through, because an action may well name the owner the title block names. A labeled list right below the large figures may not give two of them again, while a later table such as a budget may. Two values given again under other labels are a warning (`VALUE_REPEATED`), since only the writer knows whether the label says something new.
+- A column no row fills is refused (`TABLE_COLUMN_EMPTY`). Nothing in a table tells a forgotten column from one to be written in, so the writer says it: `___` in its cells. After a label the label stays and the room is beside it, and inside a phrase the blank is drawn long enough for a number. Such a column takes the width the others leave, and its rows are at least 11 mm tall. In a merged table a column of nulls is drawn that way, since the person fills what nobody gave.
+- A document of three sections or more with no paragraph under its title is warned (`OPENING_WITHOUT_LEAD`). It stays a warning, because a contract or a form needs none and code cannot tell which it is.
 
 ## How a document is drawn
 
@@ -107,6 +113,8 @@ Text in Latin script hangs from a side column that the section headings start in
 
 A document's look is chosen once and kept in `<title>.look.json`. A letter asks no model for one: it takes the look file beside it, or the plain look in the company's brand color. Company forms and contracts keep their stationery.
 
+The look also carries the reading size. `reading` is regular or large, and large sets body text at 14 pt. It follows from who reads a page, which a kind of document does not say, and the step that chooses a look has the request in front of it, so the writing model states nothing.
+
 A paragraph is still free prose. It is the one place on this path where a fact the request does not state can still enter a document, as the failure modes below record.
 
 ## Letters
@@ -120,10 +128,10 @@ A poster, a flyer or a datasheet has no schema, because its layout is the work. 
 Takumi is not a browser, so three steps stand between the file and the PDF:
 
 - `render/print_styles.mjs` applies the page's rules for print and asks Takumi whether it reads each declaration. One it does not read is left out and reported as `CSS_NOT_DRAWN` with what to write instead.
-- `render/print_layout.mjs` settles what Takumi lays out differently from a browser: column widths, cell alignment, row group backgrounds, dashed borders on one side, and boxes inside a line of text.
+- `render/print_layout.mjs` settles what Takumi lays out differently from a browser: column widths, cell alignment, row group backgrounds, dashed borders on one side, and boxes inside a line of text. Takumi also stretches an SVG to its box, so a drawing loses its own size attributes and `preserveAspectRatio` here, and `object-fit: contain` in `assets/page/page.css` fits it into the box in its own proportions. A chart is never drawn by hand: `page/page_charts.py` turns `<pre class="chart">`, the lines of a Markdown chart fence, into the drawing `charts/svg.py` makes for a document, because bars and axis lines a model placed did not agree with each other.
 - `render/backdrop_pixels.mjs` draws the page without its text, and each character's contrast is measured against the pixels behind it, so a photo or a gradient is judged as it looks.
 
-The geometry checks then measure the page with the thresholds in `assets/design-rules.json`. They hold for paper at arm's length: 9pt for body text, 7.5pt for a caption, 5 mm of clear edge, and 96 pixels per inch for a picture. The PDF and its page images are written even when a check fails, so the agent can see what the message describes.
+The geometry checks then measure the page with the thresholds in `assets/design-rules.json`. They hold for paper at arm's length: 9pt for body text, 7.5pt for a caption, 5 mm of clear edge, and 96 pixels per inch for a picture. A label inside an SVG is measured at the size, the place and the fill it is drawn with, and a look whose reading is large raises both sizes by a third. The PDF and its page images are written even when a check fails, so the agent can see what the message describes.
 
 The snapshot beside the PDF names the HTML it came from, and `office read` returns that path as `source`.
 
@@ -264,7 +272,7 @@ The proposal was a typed fact sheet with a verbatim quote per fact, references f
 | A given value has the wrong shape | `merge` fails before writing, naming the field path and what it accepts; an unknown field name lists the fields there are |
 | The runtime does not know a known value | the field is blank and listed as `<field> (<provider>)`, never filled by the model |
 | No schema fits the request | the free-Markdown path in `references/doc.md` stays, with its checks, until a schema covers the case |
-| A paragraph states something the request does not | `merge` or `create` classifies each claim in the snapshot at delivery and makes the file again with each `claim` cut back to what the sources support, or blank when nothing is left; expression stays, and so does accepted general knowledge in a document that teaches or advises |
+| A paragraph states something the request does not | `merge` or `create` classifies each claim in the snapshot at delivery and makes the file again with each `claim` cut back to what the sources support, said as plainly as before and never hedged, or blank when nothing is left; expression stays, and so does accepted general knowledge in a document that teaches or advises |
 | The model writes its own script instead of the declaration | possible today through `office python`; the evaluation measured it and the rollout closes it |
 | The model asks for a value a known or derived field covers | cannot happen through the command: those fields are not in the guide's JSON Schema |
 | A PDF renderer cuts off text the page lays out | takumi-pdf 0.15.0 clips the end of every line inside an element with `opacity` below 1 that paints no box of its own, so before a deck's PDF is drawn its opacity is folded into the colors of the element and everything inside it (a picture, or a box with a shadow, filter or background image, keeps its own opacity); `office check` on any PDF, and every deck build, report `TEXT_NOT_DRAWN` for a character of the text layer whose box draws no ink |

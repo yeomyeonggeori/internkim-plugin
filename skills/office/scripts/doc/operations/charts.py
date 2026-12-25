@@ -90,7 +90,7 @@ def merged_specification(current: ChartSpecification, operation: dict) -> ChartS
         "title": operation.get("title", current.title),
         "legend": operation.get("legend", current.legend),
         "secondaryAxis": operation.get("secondaryAxis", current.secondary_axis),
-    })
+    }, current.text_scale)
     return replace(given, legend=operation.get("legend", current.legend))
 
 

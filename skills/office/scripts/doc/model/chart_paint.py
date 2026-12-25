@@ -31,28 +31,33 @@ def is_painted(root) -> bool:
     return any(True for series in root.iter(f"{{{CHART_NAMESPACE}}}ser") for _ in series.iter(f"{{{DRAWING_NAMESPACE}}}schemeClr"))
 
 
-def paint_chart(chart: Chart, kind: str, palette: dict[str, str]) -> None:
+def text_scale_of(root) -> float:
+    size = root.find(f"{{{CHART_NAMESPACE}}}txPr//{{{DRAWING_NAMESPACE}}}defRPr[@sz]")
+    return int(size.get("sz")) / 100 / CHART_TEXT_POINTS if is_painted(root) and size is not None else 1.0
+
+
+def paint_chart(chart: Chart, kind: str, palette: dict[str, str], text_scale: float) -> None:
     root = chart._chartSpace
-    paint_text(chart.font, CHART_TEXT_POINTS, TEXT_NAME)
+    paint_text(chart.font, CHART_TEXT_POINTS * text_scale, TEXT_NAME)
     if chart.has_title:
-        paint_title(chart)
+        paint_title(chart, text_scale)
     for index, series in enumerate(series for plot in chart.plots for series in plot.series):
         paint_series(series, index, kind)
     if kind in ROUND_CHART_KINDS:
-        paint_slice_labels(chart.plots[0].series[0], palette)
+        paint_slice_labels(chart.plots[0].series[0], palette, text_scale)
     else:
         paint_axes(chart)
     text = root.find(f"{{{CHART_NAMESPACE}}}txPr")
     text.addprevious(parse_xml(FRAMELESS))
 
 
-def paint_slice_labels(series, palette: dict[str, str]) -> None:
+def paint_slice_labels(series, palette: dict[str, str], text_scale: float) -> None:
     labels = series.data_labels
     labels.show_percentage, labels.show_value = True, False
-    paint_text(labels.font, CHART_TEXT_POINTS, name_on_series(palette, 0), is_bold=True)
+    paint_text(labels.font, CHART_TEXT_POINTS * text_scale, name_on_series(palette, 0), is_bold=True)
     for point in range(len(series.values)):
         label = series.points[point].data_label
-        paint_text(label.font, CHART_TEXT_POINTS, name_on_series(palette, point), is_bold=True)
+        paint_text(label.font, CHART_TEXT_POINTS * text_scale, name_on_series(palette, point), is_bold=True)
         for flag, shown in (("showVal", "0"), ("showPercent", "1")):
             label._dLbl.find(f"{{{CHART_NAMESPACE}}}{flag}").set("val", shown)
 
@@ -62,11 +67,11 @@ def paint_text(font, points: float, color: str, is_bold: bool = False) -> None:
     font.color.theme_color = NAMED_THEME_COLORS[color]
 
 
-def paint_title(chart: Chart) -> None:
+def paint_title(chart: Chart, text_scale: float) -> None:
     title = chart.chart_title
     for paragraph in title.text_frame.paragraphs:
         for run in paragraph.runs:
-            paint_text(run.font, CHART_TITLE_POINTS, TITLE_NAME, is_bold=True)
+            paint_text(run.font, CHART_TITLE_POINTS * text_scale, TITLE_NAME, is_bold=True)
     element = title._element
     for layout in element.findall(f"{{{CHART_NAMESPACE}}}layout"):
         element.remove(layout)

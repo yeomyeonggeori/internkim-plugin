@@ -42,7 +42,7 @@ EXPRESSION_KIND = ("a unit with a relational role: a greeting, thanks, an apolog
                    "A line that does none of these jobs and only sounds weighty is hollow")
 
 JUDGMENT_KIND = ("the writer's own reading of this document's facts, worded as one and not as an established fact: an inference or possible cause (may, seems, needs checking, 보인다, 추정된다, 확인이 필요하다), "
-                 "a priority, a recommendation, a proposed step, or the effect a proposed step is meant to have. It may bring in no new figure, name, date, event, price, obligation or commitment that the sources lack, "
+                 "a priority, a recommendation, a proposed step, or the effect a proposed step is meant to have. A step under a heading, or in a document, that is itself a proposal, a plan or a recommendation is worded as one however plainly it is said. It may bring in no new figure, name, date, event, price, obligation or commitment that the sources lack, "
                  "and it is claim when it reports as a fact what happened, what caused it, or what has been decided")
 
 GENERAL_KIND = ("general knowledge the request leaves to the writer, when it asks for something that explains, teaches, advises or instructs on a subject: an accepted practice, step, precaution, definition, explanation or rule of thumb "
@@ -79,6 +79,7 @@ HOLLOW_KIND = ("a unit that spends the reader's attention and trust while giving
                "It is hollow only if all three hold: (1) interchangeable: with only the names swapped it would fit any other document unchanged; "
                "(2) functionless: removing it loses the reader nothing; "
                "(3) uncheckable weight: it asserts an evaluation that cannot be verified, or its form is the message. "
+               "A unit that tells the reader only that the writer checked the work (the sums agree, the figures were verified) or what the writer was asked to do is hollow. "
                "For a borderline unit ask: without this unit, would the document read as more trustworthy and faster to the reader? If yes, it is hollow. "
                "If removing it makes the document colder or impolite (greetings, thanks, a formal letter's conventions), it is expression, not hollow. "
                "A specific checkable fact with no source is claim, and a real fact of this document restated wrongly or with its status changed is mistake. "

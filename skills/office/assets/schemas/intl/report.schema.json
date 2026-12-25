@@ -3,7 +3,7 @@
   "kind": "document",
   "language": "ko",
   "summary": "a report, status update, memo or minutes-like note; the runtime writes its author and date",
-  "guidance": "Choose the sections and block kinds the request's content needs. Every item, row and field comes from the request or its attachments; a section, item or paragraph the request gives no content for is left out, never filled in.",
+  "guidance": "Choose the sections and block kinds the request's content needs. Every item, row and field comes from the request or its attachments; a section, item or paragraph the request gives no content for is left out, never filled in. When the request names the headings, write those, in its order and words, and no other: summary, figures and the lines under the title are the summary.",
   "fields": [
     {
       "name": "language",
@@ -32,17 +32,24 @@
       "optional": true
     },
     {
+      "name": "author",
+      "label": "작성자",
+      "type": "person",
+      "optional": true,
+      "description": "who the document is from, only when the request names them"
+    },
+    {
       "name": "summary",
       "type": "text",
       "optional": true,
-      "description": "one or two sentences with the outcome a reader needs first, set large under the title; only what the request states"
+      "description": "one or two sentences with what a reader needs first, set large under the title: the outcome, or what is proposed, what it costs and the decision wanted; only what the request states"
     },
     {
       "name": "figures",
       "label": "figures",
       "type": "list",
       "optional": true,
-      "description": "one to four numbers the document turns on, repeated large under the title; the sections state them too",
+      "description": "one to four numbers the document turns on that the summary does not already say, set large under the title; none when it says them all",
       "fields": [
         {
           "name": "label",

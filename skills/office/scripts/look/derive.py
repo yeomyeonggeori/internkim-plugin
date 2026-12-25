@@ -7,7 +7,7 @@ from core.css_color import relative_luminance
 from core.office_theme import THEME_SLOTS
 from fonts.registry import bundled_family
 from look.palette import print_palette, screen_palette
-from look.seeds import Seeds
+from look.seeds import LARGE_READING, REGULAR_READING, Seeds
 
 
 HEAVIEST_WEIGHT = 800
@@ -61,7 +61,11 @@ class PrintSizes:
 
 
 SLIDE_SIZES = {"quiet": SlideSizes(104, 50, 34, 120, 60), "firm": SlideSizes(128, 58, 38, 160, 72), "loud": SlideSizes(168, 66, 40, 224, 84)}
-PRINT_SIZES = {"quiet": PrintSizes(24, 13), "firm": PrintSizes(28, 14), "loud": PrintSizes(34, 15)}
+LARGE_TEXT = {"figure": 26, "lead": 16, "subheading": 14.5, "body": 14, "table": 13, "unit": 12, "caption": 12, "kind": 11, "label": 11}
+PRINT_SIZES = {
+    REGULAR_READING: {"quiet": PrintSizes(24, 13), "firm": PrintSizes(28, 14), "loud": PrintSizes(34, 15)},
+    LARGE_READING: {"quiet": PrintSizes(28, 17, **LARGE_TEXT), "firm": PrintSizes(32, 18, **LARGE_TEXT), "loud": PrintSizes(38, 19, **LARGE_TEXT)},
+}
 SLIDE_CORNERS = {"square": 0, "soft": 8, "round": 22}
 PRINT_CORNERS_MILLIMETERS = {"square": 0.0, "soft": 1.6, "round": 3.2}
 
@@ -89,7 +93,11 @@ class Look:
 
     @property
     def print_sizes(self) -> PrintSizes:
-        return PRINT_SIZES[self.seeds.contrast]
+        return PRINT_SIZES[self.seeds.reading][self.seeds.contrast]
+
+    @property
+    def reading_scale(self) -> float:
+        return self.print_sizes.body / PrintSizes.body
 
     @property
     def slide_corner(self) -> int:

@@ -151,6 +151,15 @@ class SeedsTest(unittest.TestCase):
             path.write_text("{", encoding="utf-8")
             self.assertIn("is not JSON", read_seeds(path)[1][0].message)
 
+    def test_a_large_reading_size_grows_the_text_more_than_the_titles_and_only_when_stated(self):
+        regular, large = (Look(seeds_of(HARBOR | reading, "look.json")[0]) for reading in ({}, {"reading": "large"}))
+        self.assertEqual((regular.reading_scale, large.seeds.to_json()["reading"], "reading" in regular.seeds.to_json()), (1, "large", False))
+        self.assertGreaterEqual(large.print_sizes.body, 14)
+        self.assertLess(large.print_sizes.title / regular.print_sizes.title, large.reading_scale)
+        self.assertEqual(large.slide_sizes, regular.slide_sizes)
+        self.assertIn("reading", self.problems(reading="huge"))
+        self.assertIn("reading", choose.schema()["required"])
+
     def test_the_plain_look_reads_and_takes_a_brand_color(self):
         self.assertEqual(contrast_problems(plain_look().seeds, "plain"), [])
         self.assertEqual(plain_look("0B5FFF").seeds.accent, "0B5FFF")

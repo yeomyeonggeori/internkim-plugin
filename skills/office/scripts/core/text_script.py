@@ -3,6 +3,8 @@ from __future__ import annotations
 
 HANGUL_RANGES = ((0x1100, 0x11FF), (0x3130, 0x318F), (0xAC00, 0xD7AF))
 NO_BREAK_SPACE = "\N{NO-BREAK SPACE}"
+EAST_ASIAN_LANGUAGES = ("ko", "ja", "zh")
+HANDLE_MARKS = "@_"
 EAST_ASIAN_RANGES = ((0x1100, 0x11FF), (0x2E80, 0x9FFF), (0xAC00, 0xD7AF), (0xF900, 0xFAFF), (0xFF00, 0xFFEF))
 
 
@@ -29,6 +31,12 @@ def has_hangul(text: str) -> bool:
 
 def has_east_asian(text: str) -> bool:
     return any(is_east_asian(character) for character in text)
+
+
+def reads_as_a_name(name: str, language: str) -> bool:
+    if not name.strip() or any(character.isdigit() or character in HANDLE_MARKS for character in name):
+        return False
+    return language in EAST_ASIAN_LANGUAGES if has_east_asian(name) else len(name.split()) > 1
 
 
 def is_breaking_space(text: str) -> bool:

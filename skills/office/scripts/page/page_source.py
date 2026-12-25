@@ -9,7 +9,10 @@ from core.office_result import Issue, OfficeFailure
 from core.text_checks import PLACEHOLDER_LEFT, PLACEHOLDER_PATTERN
 from deck.resource_inlining import resolve_resource_path
 from doc.blocks.pdf import uncovered_characters
-from doc.doc_definitions import GLYPH_NOT_COVERED
+from doc.doc_definitions import GLYPH_NOT_COVERED, TABLE_COLUMN_EMPTY
+from doc.model.table_columns import columns_without_content
+from look.derive import Look
+from page.page_charts import with_charts_drawn
 from page.page_definitions import CONTENT_OUTSIDE_PAGES, DRAWING_ORNAMENTAL, IMAGE_NOT_FOUND, NO_PAGE_SECTIONS, RESOURCE_NOT_LOADED
 from page.sheet import Sheet, page_declarations, sheet_of
 from page.source_tree import Element, find_all, normalized_text, parse_source, visible_text
@@ -23,6 +26,10 @@ UNPRINTED_TAGS = {"script", "style", "template", "link", "meta", "title", "base"
 LOADED_BY = {"script": "src", "iframe": "src", "video": "src", "object": "data", "embed": "src", "canvas": "id"}
 LABELS_MINIMUM = 2
 DRAWN_TAGS = {"path", "line", "polyline", "polygon", "rect", "circle", "ellipse"}
+WRITE_IN_CELL = re.compile(r"(<td\b[^>]*)>\s*_{3,}\s*</td>", re.IGNORECASE)
+WRITE_IN_ATTRIBUTE = "data-write-in"
+SPAN_ATTRIBUTES = ("colspan", "rowspan")
+SHOWN_TAGS = ("img", "svg", "input")
 JOINERS_AND_VARIATION_SELECTORS = {0x200D: None, 0xFE0E: None, 0xFE0F: None}
 
 
@@ -54,8 +61,9 @@ def complete_document(html: str) -> str:
     return f"{opening.group(0) if opening else '<html>'}<head></head><body>{SKELETON_TAGS.sub('', html)}</body></html>"
 
 
-def read_page_source(path: Path) -> PageSource:
-    html = complete_document(read_text_input(str(path)))
+def read_page_source(path: Path, look: Look | None) -> PageSource:
+    html = with_charts_drawn(complete_document(read_text_input(str(path))), look, path.name)
+    html = WRITE_IN_CELL.sub(rf"\1 {WRITE_IN_ATTRIBUTE}></td>", html)
     root = parse_source(html)
     stylesheet = "\n".join(child for style in find_all(root, "style") for child in style.children if isinstance(child, str))
     declarations = page_declarations(stylesheet)
@@ -93,7 +101,7 @@ def resource_issues(source: PageSource) -> list[Issue]:
 
 def section_issues(section: Element, location: str, directory: Path) -> list[Issue]:
     text = normalized_text(visible_text(section))
-    return image_issues(section, location, directory) + drawing_issues(section, location) + placeholder_issues(text, location) + glyph_issues(text, location)
+    return image_issues(section, location, directory) + drawing_issues(section, location) + empty_column_issues(section, location) + placeholder_issues(text, location) + glyph_issues(text, location)
 
 
 def drawn_shapes(drawing: Element) -> list[Element]:
@@ -111,6 +119,24 @@ def drawn_outline(drawing: Element) -> tuple:
 def drawing_issues(section: Element, location: str) -> list[Issue]:
     unnamed = [drawing for drawing in find_all(section, "svg") if len(labels(drawing)) < LABELS_MINIMUM]
     return [DRAWING_ORNAMENTAL.issue(f"{location} holds {len(unnamed)} <svg> that names fewer than {LABELS_MINIMUM} of its parts", location)] if unnamed else []
+
+
+def empty_column_issues(section: Element, location: str) -> list[Issue]:
+    empty = [name for table in find_all(section, "table") for name in empty_columns(table)]
+    return [TABLE_COLUMN_EMPTY.issue(f"{location}: no row of its table has anything under {', '.join(map(repr, empty))}", location)] if empty else []
+
+
+def empty_columns(table: Element) -> list[str]:
+    rows = [[cell for cell in row.child_elements() if cell.tag in ("td", "th")] for row in find_all(table, "tr")]
+    if not rows or len({len(row) for row in rows}) > 1 or any(name in cell.attributes for row in rows for cell in row for name in SPAN_ATTRIBUTES):
+        return []
+    texts = [[cell_content(cell) for cell in row] for row in rows]
+    return [texts[0][index] or f"column {index + 1}" for index in columns_without_content(texts)]
+
+
+def cell_content(cell: Element) -> str:
+    shown = [part.tag for part in cell.descendants() if part.tag in SHOWN_TAGS]
+    return normalized_text(visible_text(cell)) or "".join(shown) or (WRITE_IN_ATTRIBUTE if WRITE_IN_ATTRIBUTE in cell.attributes else "")
 
 
 def repeated_drawing_issues(source: PageSource) -> list[Issue]:

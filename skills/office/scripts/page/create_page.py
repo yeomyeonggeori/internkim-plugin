@@ -16,6 +16,7 @@ from core.text_checks import text_presence_issues
 from deck.deck_kit import KIT_MARKER
 from deck.layout_thresholds import large_text_thresholds, renderer_thresholds
 from deck.review.geometry_checks import geometry_warnings
+from doc.blocks.design import WRITING_ROW, WRITING_WIDTH
 from doc.blocks.pdf import draw
 from fonts.registry import CSS_GENERIC_FAMILIES, SANS_BODY, default_family, drawn_family_names
 from look.charts import SERIES_TONES, series_color
@@ -25,7 +26,7 @@ from look.palette import WHITE, filled_palette, inverse_palette
 from look.requested_look import read_requested_look
 from look.variables import color_declarations, font_declarations, rule
 from page.page_definitions import CSS_NOT_DRAWN, UNREADABLE_KINDS
-from page.page_source import PageSource, read_page_source, source_issues
+from page.page_source import WRITE_IN_ATTRIBUTE, PageSource, read_page_source, source_issues
 from page.sheet import Sheet
 from pdf.drawn_text import text_not_drawn_issues
 from pdf.render_pdf import DEFAULT_SCALE, render_pages
@@ -35,12 +36,15 @@ from render.renderer import PrintStyles, RenderedPages, RenderRequest, render_ht
 PAGE_SELECTOR = "body > section"
 BASE_STYLESHEET_PATH = ASSETS_PATH / "page" / "page.css"
 IMAGE_UPSCALE_MAXIMUM = 1
+TEXT_SIZE_MEASURE = "textSize"
+TEXT_SIZE_LIMITS = ("bodyMinimum", "captionMinimum")
 
 
 def base_styles(sheet: Sheet, look: Look | None) -> tuple[str, ...]:
     default = f'html {{ font-family: "{default_family(SANS_BODY).name}"; }}'
+    writing = f"td[{WRITE_IN_ATTRIBUTE}] {{ height: {WRITING_ROW:g}mm; min-width: {WRITING_WIDTH:g}mm; }}"
     page_box = f"{PAGE_SELECTOR} {{ width: {sheet.width}px !important; height: {sheet.height}px !important; }}"
-    return BASE_STYLESHEET_PATH.read_text(encoding="utf-8"), default, *look_styles(look), page_box
+    return BASE_STYLESHEET_PATH.read_text(encoding="utf-8"), default, *look_styles(look), writing, page_box
 
 
 def look_styles(look: Look | None) -> tuple[str, ...]:
@@ -69,7 +73,14 @@ def look_colors(look: Look) -> list[str]:
 
 def page_thresholds(sheet: Sheet, look: Look | None) -> dict[str, object]:
     limits = {"lookColors": [*look_colors(look), WHITE]} if look else {}
-    return renderer_thresholds() | large_text_thresholds(sheet.width) | {"imageUpscaleMaximum": IMAGE_UPSCALE_MAXIMUM, "designRules": render_rule_requests(limits)}
+    return renderer_thresholds() | large_text_thresholds(sheet.width) | {"imageUpscaleMaximum": IMAGE_UPSCALE_MAXIMUM, "designRules": [read_at(request, look) for request in render_rule_requests(limits)]}
+
+
+def read_at(request: dict, look: Look | None) -> dict:
+    if look is None or request["measure"] != TEXT_SIZE_MEASURE:
+        return request
+    sizes = {name: value * look.reading_scale for name, value in request["threshold"].items() if name in TEXT_SIZE_LIMITS}
+    return request | {"threshold": request["threshold"] | sizes}
 
 
 def render_request(source: PageSource, look: Look | None, html_path: Path, pdf_path: Path, geometry_path: Path) -> RenderRequest:
@@ -128,9 +139,9 @@ def summary_text(source: PageSource, output_path: Path, issues: list[Issue]) -> 
 
 def main() -> Result:
     arguments = route_arguments("create", "page")
-    source = read_page_source(Path(arguments.source).expanduser())
     output_path = Path(arguments.output).expanduser().resolve()
     look, look_issues = page_look(output_path)
+    source = read_page_source(Path(arguments.source).expanduser(), look)
     rendered, geometry = draw_pages(source, look, output_path)
     issues = look_issues + source_issues(source) + css_issues(source, rendered) + list(render_issues(rendered, str(source.path)))
     issues += [issue for number, measured in enumerate(geometry, start=1) for issue in measured_issues(measured, f"page {number}")]

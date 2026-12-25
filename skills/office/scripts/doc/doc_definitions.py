@@ -13,6 +13,7 @@ from core.template_merge import LIST_NEEDS_A_ROW, MERGE_VALUES, TEMPLATE_SYNTAX_
 from core.table_labels import CELL_ADDRESS_FIELDS
 from core.text_checks import FORBIDDEN_TEXT_PRESENT, PLACEHOLDER_LEFT, REQUIRED_TEXT_MISSING
 from core.image_formats import PICTURE_FORMATS_TEXT
+from look.derive import LARGE_TEXT
 
 
 DOCUMENT_FONT = default_family(SANS_BODY).name
@@ -62,7 +63,8 @@ DOCUMENT_SPECIFICATION = Record("document", "the JSON spec office create builds 
 
 DOCUMENT_EMPTY = IssueKind("DOCUMENT_EMPTY", ERROR, "the document has no visible paragraph text", "add the content blocks, then rebuild")
 DOCUMENT_SPARSE = IssueKind("DOCUMENT_SPARSE", WARNING, "the document has fewer than three visible paragraphs", "check that every section of the source made it in")
-BODY_SIZE_UNUSUAL = IssueKind("BODY_SIZE_UNUSUAL", WARNING, "normal text is outside 9-12.5 pt", "set the body size to about 10-11 pt")
+BODY_SIZE_MINIMUM, BODY_SIZE_MAXIMUM = 9.0, LARGE_TEXT["body"]
+BODY_SIZE_UNUSUAL = IssueKind("BODY_SIZE_UNUSUAL", WARNING, f"normal text is outside {BODY_SIZE_MINIMUM:g}-{BODY_SIZE_MAXIMUM:g} pt", f"set the body size to about 10-11 pt, or {BODY_SIZE_MAXIMUM:g} pt for readers who see poorly")
 LINE_SPACING_UNUSUAL = IssueKind("LINE_SPACING_UNUSUAL", WARNING, "normal line spacing is outside 1.0-1.6", "set line spacing to about 1.15-1.4")
 MARGIN_TOO_NARROW = IssueKind("MARGIN_TOO_NARROW", WARNING, "a section margin is under 0.5 inch", "widen the margin to 0.7-1 inch")
 MARGIN_TOO_WIDE = IssueKind("MARGIN_TOO_WIDE", WARNING, "a section margin is over 1.25 inches", "narrow the margin to 0.7-1 inch")
@@ -465,13 +467,19 @@ CHECK_ISSUE_KINDS = (
 
 MERGE_ISSUE_KINDS = (UNRESOLVED_PLACEHOLDER, UNUSED_VALUE, LIST_NEEDS_A_ROW, TEMPLATE_SYNTAX_ERROR)
 
-CHART_BLOCK_INVALID = IssueKind("CHART_BLOCK_INVALID", ERROR, "a ```chart block in the Markdown does not parse or its numbers do not line up, so nothing was written", "fix the line the message names: type:, labels: and values: (or series: name: 1, 2; other: 3, 4) with plain numbers")
+CHART_BLOCK_INVALID = IssueKind("CHART_BLOCK_INVALID", ERROR, "a chart's lines do not parse or its numbers do not line up, so nothing was written", "fix the line the message names: type:, labels: and values: (or series: name: 1, 2; other: 3, 4) with plain numbers")
 FIGURES_BLOCK_INVALID = IssueKind("FIGURES_BLOCK_INVALID", ERROR, "a ```figures block does not hold one to four lines of label | figure, so nothing was written", "change only the lines named: shorten that figure without altering its number, date or unit, or leave the line out and state it in the text")
+TABLE_COLUMN_EMPTY = IssueKind("TABLE_COLUMN_EMPTY", ERROR, "a column of a table is empty in every row, so nothing was written", "leave the column out; when a person is to write in it by hand, put ___ in its cells")
+FIGURES_BELOW_A_HEADING = IssueKind("FIGURES_BELOW_A_HEADING", ERROR, "large figures stand under a heading, so nothing was written", "move them up under the title, before the first heading, and leave out the ones the document does not turn on")
+FACT_REPEATED = IssueKind("FACT_REPEATED", ERROR, "the title block and what follows it give the same labeled facts, so nothing was written", "keep each fact where it is and take the repeated lines out; a section that held only them goes too")
+VALUE_REPEATED = IssueKind("VALUE_REPEATED", WARNING, "a section gives values the title block already gives, under labels of its own", "take the lines out that tell the reader the same thing again; harmless where the value means something else there")
+OPENING_WITHOUT_LEAD = IssueKind("OPENING_WITHOUT_LEAD", WARNING, "the document starts on its sections without saying what it comes to", "write one short paragraph under the title: the outcome, or what is proposed, what it costs and the decision wanted; harmless for a contract, a form or a list")
 IMAGE_UNAVAILABLE = IssueKind("IMAGE_UNAVAILABLE", WARNING, "a Markdown image is not a readable local file, so its alt text was written instead", "fix the image path relative to the Markdown file, or save a remote image locally first")
 GLYPH_NOT_COVERED = IssueKind("GLYPH_NOT_COVERED", WARNING, "some characters have no glyph in any font the PDF carries, so they print as empty boxes", "replace those characters, such as an emoji or a rare Hanja, with words")
 
 MATH_NOT_CONVERTED = IssueKind("MATH_NOT_CONVERTED", WARNING, "a $...$ or $$...$$ formula is not LaTeX the converter reads, so its source text was written as it is", "fix the LaTeX with standard commands such as \\frac, \\sqrt, \\sum, ^ and _, or write the formula in words")
-EXPORT_ISSUE_KINDS = (CHART_BLOCK_INVALID, FIGURES_BLOCK_INVALID, IMAGE_UNAVAILABLE, MATH_NOT_CONVERTED, RENDERER_UNAVAILABLE, RENDER_FAILED, GLYPH_NOT_COVERED)
+AUTHORED_ISSUE_KINDS = (TABLE_COLUMN_EMPTY, FIGURES_BELOW_A_HEADING, FACT_REPEATED, VALUE_REPEATED, OPENING_WITHOUT_LEAD)
+EXPORT_ISSUE_KINDS = (CHART_BLOCK_INVALID, FIGURES_BLOCK_INVALID, *AUTHORED_ISSUE_KINDS, IMAGE_UNAVAILABLE, MATH_NOT_CONVERTED, RENDERER_UNAVAILABLE, RENDER_FAILED, GLYPH_NOT_COVERED)
 
 CHART_FENCE_KEYS = {
     "type": f"one of {', '.join(DOCUMENT_CHART_KINDS)}; the deck's stacked and donut work too",
@@ -509,7 +517,7 @@ GUIDE_INPUTS = (
 GUIDE_ISSUES = (
     ("create", "md", EXPORT_ISSUE_KINDS),
     ("check", "docx", CHECK_ISSUE_KINDS + tuple(kind for kind in QUALITY_ISSUE_KINDS + (EAST_ASIA_FONT_MISSING,) if kind not in CHECK_ISSUE_KINDS)),
-    ("apply", "docx", OPERATION_ISSUE_KINDS),
+    ("apply", "docx", (*OPERATION_ISSUE_KINDS, TABLE_COLUMN_EMPTY)),
     ("merge", "docx", MERGE_ISSUE_KINDS),
     ("render", "docx", PREVIEW_ISSUE_KINDS),
 )

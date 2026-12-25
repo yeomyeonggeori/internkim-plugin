@@ -207,12 +207,20 @@ function printOptions(document, print) {
   return { metadata: { title: document.title || print.title }, uncoveredText: "placeholder", ...(lang ? { lang } : {}) };
 }
 
+function hideDrawnText(pages) {
+  const texts = pages.flatMap((page) => Array.from(page.querySelectorAll("svg text"))).map((text) => ({ text, visibility: text.getAttribute("visibility") }));
+  texts.forEach(({ text }) => text.setAttribute("visibility", "hidden"));
+  return () => texts.forEach(({ text, visibility }) => (visibility === null ? text.removeAttribute("visibility") : text.setAttribute("visibility", visibility)));
+}
+
 async function backdropSamplers(renderer, layout, inlineStyles, pages, css, images) {
+  const showDrawnText = hideDrawnText(pages);
   const samplers = [];
   for (const page of pages) {
     const { node, size, options } = await pageDrawing(layout, inlineStyles, page, [...css, hiddenTextStyle], images);
     samplers.push(createBackdropSampler(await renderer.render(node, { ...options, format: "raw" }), size));
   }
+  showDrawnText();
   return samplers;
 }
 

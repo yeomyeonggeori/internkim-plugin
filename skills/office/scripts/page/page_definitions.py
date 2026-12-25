@@ -7,8 +7,8 @@ from core.office_result import ERROR, WARNING, IssueKind
 from core.page_sizes import DEFAULT_PAPER, PAPER_NAMES
 from core.text_checks import PLACEHOLDER_LEFT, TEXT_CHECK_ISSUE_KINDS
 from core.units import PIXELS_PER_POINT
-from deck.deck_definitions import DRAWING_DISTORTED, IMAGE_LOW_RESOLUTION, TEXT_COVERED, TEXT_LOW_CONTRAST
-from doc.doc_definitions import GLYPH_NOT_COVERED
+from deck.deck_definitions import IMAGE_LOW_RESOLUTION, TEXT_COVERED, TEXT_LOW_CONTRAST
+from doc.doc_definitions import CHART_BLOCK_INVALID, CHART_FENCE_KEYS, GLYPH_NOT_COVERED, TABLE_COLUMN_EMPTY
 from fonts.registry import FAMILIES, SANS_BODY, default_family
 from look.requested_look import REQUESTED_FONT_UNAVAILABLE
 from look.seeds import LOOK_ISSUE_KINDS
@@ -27,8 +27,8 @@ RESOURCE_NOT_LOADED = IssueKind("RESOURCE_NOT_LOADED", WARNING, "the page asks f
 
 UNREADABLE_KINDS = {check.kind.code: replace(check.kind, severity=ERROR) for check in (TEXT_COVERED, TEXT_LOW_CONTRAST)}
 
-SOURCE_ISSUE_KINDS = (NO_PAGE_SECTIONS, CONTENT_OUTSIDE_PAGES, PAGE_SIZE_UNKNOWN, RESOURCE_NOT_LOADED, IMAGE_NOT_FOUND, DRAWING_ORNAMENTAL, PLACEHOLDER_LEFT, GLYPH_NOT_COVERED, *TEXT_CHECK_ISSUE_KINDS, *LOOK_ISSUE_KINDS, REQUESTED_FONT_UNAVAILABLE)
-DRAWN_ISSUE_KINDS = (CSS_NOT_DRAWN, *DESIGN_RULE_KINDS.values(), *UNREADABLE_KINDS.values(), *(check.kind for check in (IMAGE_DISTORTED, IMAGE_LOW_RESOLUTION, DRAWING_DISTORTED)), TEXT_NOT_DRAWN, LAYOUT_NOT_MAPPED, RENDERER_UNAVAILABLE, RENDER_FAILED)
+SOURCE_ISSUE_KINDS = (NO_PAGE_SECTIONS, CONTENT_OUTSIDE_PAGES, PAGE_SIZE_UNKNOWN, RESOURCE_NOT_LOADED, IMAGE_NOT_FOUND, DRAWING_ORNAMENTAL, CHART_BLOCK_INVALID, TABLE_COLUMN_EMPTY, PLACEHOLDER_LEFT, GLYPH_NOT_COVERED, *TEXT_CHECK_ISSUE_KINDS, *LOOK_ISSUE_KINDS, REQUESTED_FONT_UNAVAILABLE)
+DRAWN_ISSUE_KINDS = (CSS_NOT_DRAWN, *DESIGN_RULE_KINDS.values(), *UNREADABLE_KINDS.values(), *(check.kind for check in (IMAGE_DISTORTED, IMAGE_LOW_RESOLUTION)), TEXT_NOT_DRAWN, LAYOUT_NOT_MAPPED, RENDERER_UNAVAILABLE, RENDER_FAILED)
 
 
 def minimum_size(name: str) -> str:
@@ -47,6 +47,13 @@ def page_lines() -> list[str]:
     ]
 
 
+def chart_lines() -> list[str]:
+    return [
+        '  <pre class="chart" style="width: 120mm; height: 50mm; color: #0F766E"> holds one key: value per line and is drawn to scale at that size, in the look\'s colors or, without a look, around that color:',
+        *(f"    {key}: {meaning}" for key, meaning in CHART_FENCE_KEYS.items()),
+    ]
+
+
 def font_lines() -> list[str]:
     weights = {family.name: " ".join(str(font.weight) for font in bundled_fonts() if font.family == family.name) for family in FAMILIES}
     return [
@@ -57,6 +64,7 @@ def font_lines() -> list[str]:
 
 GUIDE_SECTIONS = (
     ("page", "Pages", page_lines),
+    ("page", "Charts", chart_lines),
     ("page", "Fonts", font_lines),
 )
 GUIDE_ISSUES = (("create", "page", SOURCE_ISSUE_KINDS + DRAWN_ISSUE_KINDS),)

@@ -6,6 +6,7 @@ from xml.sax.saxutils import escape
 
 from docx import Document
 from docx.enum.section import WD_ORIENT
+from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT, WD_ROW_HEIGHT_RULE
 from docx.image.exceptions import UnrecognizedImageError
 from docx.opc.constants import RELATIONSHIP_TYPE
 from docx.oxml import OxmlElement, parse_xml
@@ -17,7 +18,7 @@ from core.office_result import Issue
 from core.office_theme import HYPERLINK_COLOR
 from doc.blocks.charts import Chart
 from doc.blocks.composition import Caption, FieldStrip, FigureRow, Kind, Lead, Section, Title, document_title, introduces, running_kind, running_title
-from doc.blocks.design import POINTS_PER_MILLIMETRE, WIDTHS, Design, Page
+from doc.blocks.design import POINTS_PER_MILLIMETRE, WIDTHS, WRITING_ROW, Design, Page
 from doc.blocks.grids import field_grid, figure_grid, number_width, table_grid, unit_gap
 from doc.blocks.latex_math import OMML_NAMESPACE, LatexNotReadable, latex_omml
 from doc.blocks.markdown import CodeBlock, Equation, Image, ListItem, PageBreak, Paragraph, Quote, Table, ThematicBreak, inline_segments, link_parts, local_image_problem, math_latex
@@ -284,6 +285,8 @@ def add_table(writer: WordWriter, block: Table) -> None:
             cell.paragraphs[0].alignment = ALIGNMENTS.get(alignment)
             if writer.has_look and voice != "cell":
                 insert_in_order(cell._tc.get_or_add_tcPr(), cell_borders_xml(writer.design, voice), CELL_PROPERTIES_AFTER_BORDERS)
+        if voice != "header" and block.write_in_columns:
+            leave_room_to_write(row)
     if writer.has_look:
         show_conditions(table, has_total=block.has_total)
         for row in table.rows:
@@ -292,6 +295,12 @@ def add_table(writer: WordWriter, block: Table) -> None:
         format_plain_table(table)
     repeat_header_row(table)
     keep_rows_together(table)
+
+
+def leave_room_to_write(row) -> None:
+    row.height, row.height_rule = Mm(WRITING_ROW), WD_ROW_HEIGHT_RULE.AT_LEAST
+    for cell in row.cells:
+        cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
 
 
 def add_grid(writer: WordWriter, style: str, row_count: int, widths: tuple[float, ...], indent: float, hides_top: bool = False, hides_bottom: bool = False):
@@ -323,7 +332,7 @@ def picture_width(writer: WordWriter) -> int:
 
 def add_chart(writer: WordWriter, chart: Chart) -> None:
     width = picture_width(writer)
-    relationship_id = add_chart_part(writer.document, specification(chart.specification), writer.has_look)
+    relationship_id = add_chart_part(writer.document, specification(chart.specification, writer.design.look.reading_scale), writer.has_look)
     drawing_id = next_drawing_id(writer.document)
     writer.paragraph("Picture")._p.append(drawing_run(relationship_id, width, int(width * CHART_HEIGHT_RATIO), drawing_id, f"Chart {drawing_id}"))
 

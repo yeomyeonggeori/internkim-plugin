@@ -146,9 +146,10 @@ class MarkdownDocument:
             self.add(f"*{block['caption']}*", "")
         self.add("| " + " | ".join(column_header(column) for column in columns) + " |")
         self.add("|" + "|".join("---:" if column.get("type") in NUMBER_TYPES else "---" for column in columns) + "|")
+        unfilled = [index for index in range(len(columns)) if rows and all(index >= len(row) or row[index] is None for row in rows)]
         for row_index, row in enumerate(rows):
             cells = [self.cell(columns[index], row[index] if index < len(row) else None, f"{location}.rows[{row_index}][{index}]", row, decimals[index]) for index in range(len(columns))]
-            self.add("| " + " | ".join(cells) + " |")
+            self.add("| " + " | ".join(BLANK if index in unfilled else cell for index, cell in enumerate(cells)) + " |")
         if any(column.get("summed") or column.get("overall") is not None for column in columns):
             self.add("| " + " | ".join(self.total_cell(index, column, rows, location, decimals[index]) for index, column in enumerate(columns)) + " |")
         self.add("")

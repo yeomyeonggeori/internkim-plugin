@@ -10,7 +10,7 @@ from doc.blocks.charts import Chart
 from doc.blocks.figures import Figures
 from doc.blocks.markdown import CodeBlock, Equation, Heading, Image, ListItem, Paragraph, Quote, Table, ThematicBreak, emphasized_whole, strip_inline_markers
 from doc.blocks.stationery import LetterheadBlock, SignatureBlock
-from doc.model.table_columns import cell_figure, with_figures_aligned
+from doc.model.table_columns import cell_figure, ready_to_write_in, with_figures_aligned, write_in_columns
 from schemas.text_blanks import display_width
 
 
@@ -26,6 +26,7 @@ SUMMED_ROWS_MINIMUM = 3
 SUMMED_COLUMNS_MINIMUM = 2
 FIELD_PAIR = re.compile(r"\*\*(?P<label>[^*\n]+?)\s*(?:[:：]\*\*|\*\*\s*[:：])[ \t]*(?P<value>[^\n]*)")
 FIELD_SEPARATOR = re.compile(r"\s*[\n·|/,]\s*(?=\*\*)")
+PLAIN_FIELD_PAIR = re.compile(r"(?P<label>[^:：*\n]{1,24}?)\s*[:：][ \t]+(?P<value>\S[^\n]*)")
 ORDINAL = re.compile(r"(\d+)[.)]\s+")
 ENUMERATION_LETTER = re.compile(r"(\w)[.)]\s")
 
@@ -134,7 +135,9 @@ def aligned(table: Table) -> Table:
     rows = [[*row, *[""] * (width - len(row))] for row in table.rows]
     has_total = len(rows) > 2 and (is_bold_row(rows[-1]) or sums_the_rows_above(rows))
     rows = [[strip_inline_markers(cell) if index == 0 or (has_total and index == len(rows) - 1) else cell for cell in row] for index, row in enumerate(rows)]
-    return replace(table, rows=rows, alignments=with_figures_aligned(rows, (*table.alignments, *[""] * (width - len(table.alignments)))), has_total=has_total)
+    to_write_in = write_in_columns(rows)
+    rows = [rows[0], *([(ready_to_write_in(cell) if index in to_write_in else cell) for index, cell in enumerate(row)] for row in rows[1:])]
+    return replace(table, rows=rows, write_in_columns=to_write_in, alignments=with_figures_aligned(rows, (*table.alignments, *[""] * (width - len(table.alignments)))), has_total=has_total)
 
 
 def is_bold_row(row: list[str]) -> bool:
@@ -206,7 +209,7 @@ def taken_fields(blocks: list) -> tuple[list[FieldPair], list]:
     pairs, rest = [], []
     for is_list, run in groupby(blocks, key=lambda block: isinstance(block, ListItem)):
         members = list(run)
-        read = [field_pairs(block.text) if isinstance(block, Paragraph) or isinstance(block, ListItem) and not block.is_numbered else [] for block in members]
+        read = [title_field_pairs(block.text) if isinstance(block, Paragraph) else field_pairs(block.text) if isinstance(block, ListItem) and not block.is_numbered else [] for block in members]
         for block, block_pairs in zip(members, read):
             is_field = bool(block_pairs) and (not is_list or all(read))
             pairs.extend(block_pairs if is_field else [])
@@ -214,8 +217,17 @@ def taken_fields(blocks: list) -> tuple[list[FieldPair], list]:
     return pairs, rest
 
 
+def title_field_pairs(text: str) -> list[FieldPair]:
+    lines = text.strip().split("\n")
+    return field_pairs(text) or (pairs_read(PLAIN_FIELD_PAIR, lines) if len(lines) > 1 else [])
+
+
 def field_pairs(text: str) -> list[FieldPair]:
-    matches = [FIELD_PAIR.fullmatch(part.strip()) for part in FIELD_SEPARATOR.split(text.strip())]
+    return pairs_read(FIELD_PAIR, FIELD_SEPARATOR.split(text.strip()))
+
+
+def pairs_read(shape: re.Pattern, parts: list[str]) -> list[FieldPair]:
+    matches = [shape.fullmatch(part.strip()) for part in parts]
     return [FieldPair(match["label"].strip(), match["value"].strip()) for match in matches] if all(matches) else []
 
 

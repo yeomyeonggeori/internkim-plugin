@@ -44,6 +44,11 @@ class Sheet:
         return Sheet(self.height, self.width, self.paper) if is_turned else self
 
 
+def length_in_pixels(text: str) -> float | None:
+    length = LENGTH.fullmatch(text.casefold())
+    return float(length.group(1)) * PIXELS_PER_UNIT[length.group(2)] if length else None
+
+
 def page_declarations(stylesheet: str) -> dict[str, str]:
     bodies = PAGE_RULE.findall(CSS_COMMENT.sub("", stylesheet))
     declarations = [declaration.partition(":") for body in bodies for declaration in MARGIN_BOX.sub("", body).split(";")]
@@ -58,13 +63,11 @@ def sheet_of(size: str | None) -> Sheet:
     words = (size or AUTOMATIC).casefold().split()
     orientation = next((word for word in words if word in (PORTRAIT, LANDSCAPE)), None)
     named = [word for word in words if word not in (PORTRAIT, LANDSCAPE, AUTOMATIC)]
-    lengths = [LENGTH.fullmatch(word) for word in named]
+    lengths = [length_in_pixels(word) for word in named]
     if not named:
         return paper_sheet(DEFAULT_PAPER).turned(orientation)
     if len(named) <= 2 and all(lengths):
-        sides = [float(length.group(1)) * PIXELS_PER_UNIT[length.group(2)] for length in lengths]
-        if min(sides) > 0:
-            return Sheet(sides[0], sides[-1]).turned(orientation)
+        return Sheet(lengths[0], lengths[-1]).turned(orientation)
     paper = next((paper for paper in PAPERS if [paper.name.casefold()] == named), None)
     if paper is None:
         raise OfficeFailure(PAGE_SIZE_UNKNOWN.issue(f"@page size is {size!r}, which is neither {', '.join(PAPER_NAMES)} nor two lengths", "@page"))

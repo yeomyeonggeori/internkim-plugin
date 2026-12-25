@@ -203,7 +203,17 @@ class RewriteTest(unittest.TestCase):
             outcome = treat(Sources(), judge(Sources(), [claim(text) for text in (partly, wholly, stubborn)]))
         self.assertEqual([replaced.text for replaced in outcome.replaced], ["10월 20일 이전합니다"])
         self.assertEqual({verdict.claim.text for verdict in outcome.blank}, {wholly, stubborn})
-        self.assertEqual(len(host.requests_to("generate")), 1)
+        self.assertEqual(len(host.requests_to("generate")), 2)
+
+    def test_a_cut_that_is_flagged_again_is_shown_and_cut_once_more_before_the_statement_is_given_up(self):
+        written, first, second = "10월 20일 이전하고 전 직원이 크게 반깁니다", "10월 20일 이전하고 직원이 반깁니다", "10월 20일 이전합니다"
+
+        def generate(body: dict) -> dict:
+            return {"answer": {"units": [{"key": "claim0", "text": second if first in body["prompt"] else first}]}}
+
+        with FakeHost(decide=kind_answers(dict.fromkeys((written, first), "claim")), generate=generate):
+            outcome = treat(Sources(), judge(Sources(), [claim(written)]))
+        self.assertEqual(([replaced.text for replaced in outcome.replaced], outcome.blank), ([second], []))
 
     def test_a_rewrite_that_quotes_the_source_stays_in_the_place_it_was_written_for(self):
         kinds = {"이전하면 매출이 두 배가 됩니다": "claim", "사무실을 이전하고 상을 받았습니다": "claim"}

@@ -24,25 +24,26 @@ CHART_TITLE_POINTS = 10.5
 CHART_HEIGHT_RATIO = 0.42
 
 
-def chart_in_look(chart: ChartLook, palette: dict[str, str], slice_count: int = 0) -> ChartLook:
+def chart_in_look(chart: ChartLook, palette: dict[str, str], slice_count: int = 0, text_scale: float = 1.0) -> ChartLook:
+    text_size = points_to_pixels(CHART_TEXT_POINTS * text_scale)
     colors = tuple(f"#{series_color(palette, index).lower()}" for index in range(len(SERIES_TONES)))
     return replace(
         chart,
         series_colors=colors,
         slice_colors=colors,
-        text=TextLook(css_color(palette, TEXT_NAME), points_to_pixels(CHART_TEXT_POINTS)),
-        title=TextLook(css_color(palette, TITLE_NAME), points_to_pixels(CHART_TITLE_POINTS), bold=True),
+        text=TextLook(css_color(palette, TEXT_NAME), text_size),
+        title=TextLook(css_color(palette, TITLE_NAME), points_to_pixels(CHART_TITLE_POINTS * text_scale), bold=True),
         title_is_leading=True,
         gridlines=css_color(palette, GRIDLINE_NAME) if chart.gridlines else None,
         axis_line=css_color(palette, TITLE_NAME),
         frame=None,
-        labels=tuple(labels_in_look(labels, palette, index, slice_count) if labels else None for index, labels in enumerate(chart.labels)),
+        labels=tuple(labels_in_look(labels, palette, index, slice_count, text_size) if labels else None for index, labels in enumerate(chart.labels)),
     )
 
 
-def labels_in_look(labels: LabelLook, palette: dict[str, str], series: int, slice_count: int) -> LabelLook:
+def labels_in_look(labels: LabelLook, palette: dict[str, str], series: int, slice_count: int, text_size: float) -> LabelLook:
     def label_on(name: str):
-        return replace(labels.default, text=TextLook(css_color(palette, name), points_to_pixels(CHART_TEXT_POINTS), bold=labels.default.is_inside))
+        return replace(labels.default, text=TextLook(css_color(palette, name), text_size, bold=labels.default.is_inside))
 
     if not labels.default.is_inside:
         return LabelLook(label_on(TITLE_NAME))

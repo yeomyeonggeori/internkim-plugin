@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from core.office_result import BOLD_FONT_UNAVAILABLE, DEPENDENCIES_UNAVAILABLE, ERROR, WARNING, IssueKind
-from doc.doc_definitions import GLYPH_NOT_COVERED
+from doc.doc_definitions import AUTHORED_ISSUE_KINDS, GLYPH_NOT_COVERED
 from render.renderer import RENDER_FAILED, RENDERER_UNAVAILABLE
 from core.office_schema import Boolean, CellValue, Choice, Field, ListOf, Number, Record, Text, Variant
 from fonts.font_files import FONT_NAME_MEANING, FONT_PATH_MEANING
@@ -84,7 +84,7 @@ GUIDE_INPUTS = (
     ("apply", "pdf", "the operations", ListOf(OPERATIONS, non_empty=True)),
 )
 GUIDE_ISSUES = (
-    ("create", "pdf", WRITE_ISSUE_KINDS),
+    ("create", "pdf", WRITE_ISSUE_KINDS + AUTHORED_ISSUE_KINDS),
     ("apply", "pdf", WRITE_ISSUE_KINDS + OPERATION_ISSUE_KINDS),
     ("read", "pdf", READ_ISSUE_KINDS),
     ("render", "pdf", RENDER_ISSUE_KINDS),
