@@ -54,6 +54,7 @@ class Placed:
     finding_rows: list = field(default_factory=list)
     found: dict = field(default_factory=dict)
     plot: Callable | None = None
+    period_choices: dict = field(default_factory=dict)
 
     @property
     def width(self) -> int:

@@ -4,12 +4,14 @@ from dataclasses import dataclass
 from decimal import Decimal
 from functools import cached_property
 
-from schemas.expression import Binary, Call, Negate, Path, Scope, evaluate, parse_comparison, parse_expression, referenced_paths
+from openpyxl.utils import get_column_letter
+
+from schemas.expression import PERIOD_FUNCTIONS, Binary, Call, Negate, Path, Scope, evaluate, parse_comparison, parse_expression, referenced_paths
 from sheet.declared.assumptions import Assumptions
 from sheet.declared.periods import period_labels
 from sheet.declared.placed import TOTAL_WORDS, Mark, Placed, cell_name
 from sheet.declared.plots import Plot, Series
-from sheet.declared.source_tables import distinct, invalid
+from sheet.declared.source_tables import distinct, invalid, quoted
 from sheet.declared.units import Unit, computed_decimals, declared_unit, given_decimals, header_with_unit, number_format, projected_amount_format, projected_decimals
 from sheet.declared.view_formulas import SHEET_FUNCTIONS, denominators, excel_text, guarded, result_unit
 from sheet.declared.vocabulary import EXTREMES, SUMMED
@@ -17,7 +19,7 @@ from sheet.declared.vocabulary import EXTREMES, SUMMED
 
 MOST_PERIODS_ACROSS = 13
 FEWEST_EMPHASIZED_LINES = 3
-SCHEDULE_FUNCTIONS = (*SHEET_FUNCTIONS, "previous")
+SCHEDULE_FUNCTIONS = (*SHEET_FUNCTIONS, "previous", "first", *PERIOD_FUNCTIONS)
 SCHEDULE_WORDS = {
     "ko": {"line": "항목", "period": "기간", "lowest": "{line} 최저", "highest": "{line} 최고"},
     "en": {"line": "Item", "period": "Period", "lowest": "Lowest {line}", "highest": "Highest {line}"},
@@ -31,6 +33,19 @@ class Line:
     expression: object
     entry: dict
     location: str
+
+    def expression_at(self, period: int):
+        return in_period(self.expression, period == 0)
+
+
+def in_period(expression, is_first: bool):
+    if isinstance(expression, Call) and expression.function == "first":
+        return in_period(expression.arguments[0 if is_first else 1], is_first)
+    if isinstance(expression, Call):
+        return Call(expression.function, tuple(in_period(argument, is_first) for argument in expression.arguments))
+    if isinstance(expression, Binary):
+        return Binary(expression.operator, in_period(expression.left, is_first), in_period(expression.right, is_first))
+    return Negate(in_period(expression.operand, is_first)) if isinstance(expression, Negate) else expression
 
 
 def compiled_schedule(entry: dict, assumptions: Assumptions, first_row: int, language: str, location: str) -> Placed:
@@ -73,18 +88,29 @@ class ScheduleContext:
         self.write()
 
     def line(self, entry: dict, location: str) -> Line:
-        expression = parse_expression(entry["formula"], f"{location}.formula", self.names + self.assumptions.names)
+        expression = parse_expression(entry["formula"], f"{location}.formula", self.names + self.assumptions.names + self.assumptions.period_names)
         misplaced = next((call.function for call in calls_in(expression) if call.function not in SCHEDULE_FUNCTIONS), None)
         if misplaced is not None:
             raise invalid(f"{location}.formula: {misplaced}() does not belong in a schedule, which takes {', '.join(SCHEDULE_FUNCTIONS)}", f"{location}.formula")
+        for call in calls_in(expression):
+            if call.function in PERIOD_FUNCTIONS:
+                self.require_period(call, f"{location}.formula")
         unnamed = next((call for call in calls_in(expression) if call.function == "previous" and not (isinstance(call.arguments[0], Path) and call.arguments[0].name in self.names)), None)
         unknown = next((name for name in referenced_paths(expression) if name not in self.names and name not in self.assumptions.names), None)
         if unknown is not None or unnamed is not None:
             raise invalid(f"{location}.formula: {f'{unknown!r} is neither a row of this schedule nor an assumption' if unknown else 'previous() takes a row of this schedule'}; the rows are {', '.join(self.names)} and the assumptions {', '.join(self.assumptions.names) or 'none'}", f"{location}.formula")
         return Line(entry["name"], expression, entry, location)
 
+    def require_period(self, call: Call, location: str) -> None:
+        name = call.arguments[0].name if isinstance(call.arguments[0], Path) else None
+        if name not in self.assumptions.period_names:
+            raise invalid(f"{location}: {call.function}() reads its period from an assumption of type period first; those are {', '.join(self.assumptions.period_names) or 'none'}", location, 'declare the period as an assumption, such as {"name": "Tax month", "type": "period", "value": "2027-04"}, and write in(Tax month, Tax payment)')
+        value = self.assumptions.value(name)
+        if value is not None and value not in self.periods:
+            raise invalid(f"{location}: {name} is {value}, and the periods of this schedule run from {self.periods[0]} to {self.periods[-1]}", location, "write the period the way firstPeriod is written, and leave out what falls outside the schedule")
+
     def require_distinct_names(self) -> None:
-        shared = next((name for name in self.names if self.names.count(name) > 1 or name in self.assumptions.names), None)
+        shared = next((name for name in self.names if self.names.count(name) > 1 or name in self.assumptions.entries), None)
         if shared is not None:
             raise invalid(f"{self.location}.rows: {shared!r} names two rows, or a row and an assumption", f"{self.location}.rows", "give each row and each assumption a name of its own")
 
@@ -105,9 +131,15 @@ class ScheduleContext:
         def value_of(other: str) -> Decimal | None:
             return self.compute(other, period, values, (*waiting, name)) if other in self.lines else self.assumptions.value(other)
 
-        scope = Scope(value_of=value_of, previous_of=(lambda other: values[(other, period - 1)]) if period else None)
-        values[(name, period)] = evaluate(self.lines[name].expression, scope)
+        scope = Scope(value_of=value_of, previous_of=(lambda other: values[(other, period - 1)]) if period else None, is_reached=lambda function, other: self.is_reached(function, other, period))
+        values[(name, period)] = evaluate(self.lines[name].expression_at(period), scope)
         return values[(name, period)]
+
+    def is_reached(self, function: str, name: str, period: int) -> bool | None:
+        if self.assumptions.value(name) is None:
+            return None
+        start = self.periods.index(self.assumptions.value(name))
+        return period == start if function == "in" else period >= start
 
     @cached_property
     def units(self) -> dict[str, Unit]:
@@ -185,12 +217,24 @@ class ScheduleContext:
     def period_place(self, period: int) -> tuple[int, int]:
         return (self.placed.header_row, 2 + period) if self.runs_across else (self.placed.header_row + 1 + period, 1)
 
+    def period_cell(self, period: int, is_fixed: bool = False) -> str:
+        row, column = self.period_place(period)
+        letter = get_column_letter(column)
+        return f"${letter}${row}" if is_fixed else f"{letter}${row}" if self.runs_across else f"${letter}{row}"
+
+    def reached_text(self, function: str, name: str, period: int) -> str:
+        address = self.assumptions.address(name)
+        self.placed.period_choices[name] = f"{quoted(self.entry['sheet'])}!{self.period_cell(0, True)}:{self.period_cell(len(self.periods) - 1, True)}"
+        if function == "in":
+            return f"{self.period_cell(period)}={address}"
+        return f"ISNUMBER(MATCH({address},{self.period_cell(0, True)}:{self.period_cell(period)},0))"
+
     def name_place(self, name: str) -> tuple[int, int]:
         line = self.names.index(name)
         return (self.placed.header_row + 1 + line, 1) if self.runs_across else (self.placed.header_row, 2 + line)
 
     def formula(self, name: str, period: int) -> str | None:
-        expression = self.lines[name].expression
+        expression = self.lines[name].expression_at(period)
         if period == 0 and any(call.function == "previous" and len(call.arguments) == 1 for call in calls_in(expression)):
             return None
         read_cells: dict[str, Decimal | None] = {}
@@ -201,6 +245,8 @@ class ScheduleContext:
             return cell
 
         def call_text(call: Call) -> str | None:
+            if call.function in PERIOD_FUNCTIONS:
+                return f"IF({self.reached_text(call.function, call.arguments[0].name, period)},{excel_text(call.arguments[1], call_text, cell_of)},0)"
             if call.function != "previous":
                 return None
             if period == 0:
@@ -212,7 +258,9 @@ class ScheduleContext:
         body = excel_text(expression, call_text, cell_of)
         zero_cells = [excel_text(denominator, call_text, cell_of) for denominator in denominators(expression) if any(other in self.lines for other in referenced_paths(denominator))]
         blank_cells = [cell for cell, value in read_cells.items() if value is None]
-        return guarded(body, zero_cells, [f"COUNT({','.join(blank_cells)})<{len(blank_cells)}"] if blank_cells else [])
+        unnamed_periods = distinct(call.arguments[0].name for call in calls_in(expression) if call.function in PERIOD_FUNCTIONS and self.assumptions.value(call.arguments[0].name) is None)
+        blank_conditions = [f'{self.assumptions.address(other)}=""' for other in unnamed_periods] + ([f"COUNT({','.join(blank_cells)})<{len(blank_cells)}"] if blank_cells else [])
+        return guarded(body, zero_cells, blank_conditions)
 
     def write_totals(self) -> None:
         placed = self.placed

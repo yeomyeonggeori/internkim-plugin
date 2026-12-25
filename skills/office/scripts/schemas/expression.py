@@ -22,12 +22,13 @@ COMPARISONS = {
 ROW_FUNCTIONS = ("floor", "round", "if", "min", "max", "words", "money", "addDays")
 LIST_FUNCTIONS = ("sum", "count")
 VIEW_FUNCTIONS = ("change", "percentChange", "share")
-SCHEDULE_FUNCTIONS = ("previous", "payment")
+PERIOD_FUNCTIONS = ("in", "from")
+SCHEDULE_FUNCTIONS = ("previous", "payment", "first", *PERIOD_FUNCTIONS)
 FUNCTIONS = ROW_FUNCTIONS + LIST_FUNCTIONS + VIEW_FUNCTIONS + SCHEDULE_FUNCTIONS
 ANY_COUNT = 99
 ARGUMENT_COUNTS = {
     "if": (3, 3), "min": (2, ANY_COUNT), "max": (2, ANY_COUNT), "round": (1, 2), "addDays": (2, 2),
-    **dict.fromkeys(VIEW_FUNCTIONS, (2, 2)), "previous": (1, 2), "payment": (3, 3),
+    **dict.fromkeys(VIEW_FUNCTIONS, (2, 2)), "previous": (1, 2), "payment": (3, 3), "first": (2, 2), **dict.fromkeys(PERIOD_FUNCTIONS, (2, 2)),
 }
 ONE_ARGUMENT = (1, 1)
 NUMBER_TEXT = re.compile(r"[\d.,%\s]+")
@@ -197,7 +198,8 @@ def referenced_paths(expression) -> list[str]:
     if isinstance(expression, Negate):
         return referenced_paths(expression.operand)
     if isinstance(expression, Call):
-        return [path for argument in expression.arguments for path in referenced_paths(argument)]
+        read = expression.arguments[1:] if expression.function in PERIOD_FUNCTIONS else expression.arguments
+        return [path for argument in read for path in referenced_paths(argument)]
     return []
 
 
@@ -212,6 +214,7 @@ class Scope:
     rounded: Callable[[Decimal], Decimal] = Decimal
     words: Callable[[Decimal], str] = str
     previous_of: Callable[[str], object] | None = None
+    is_reached: Callable[[str, str], bool | None] | None = None
 
 
 def evaluate(expression, scope: Scope):
@@ -274,6 +277,9 @@ def call(expression: Call, scope: Scope):
         return evaluate(arguments[1] if condition else arguments[2], scope)
     if function == "previous":
         return previous_value(arguments, scope)
+    if function in PERIOD_FUNCTIONS and scope.is_reached is not None:
+        amount, is_reached = evaluate(arguments[1], scope), scope.is_reached(function, arguments[0].name)
+        return None if amount is None or is_reached is None else amount if is_reached else Decimal(0)
     if function in ("min", "max", "payment"):
         numbers = [evaluate(argument, scope) for argument in arguments]
         if any(number is None for number in numbers):

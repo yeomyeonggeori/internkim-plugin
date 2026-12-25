@@ -81,7 +81,7 @@ One small expression language serves schema `derived` fields, workbook views and
 | row | `floor`, `round`, `if`, `min`, `max`, `money`, `words`, `addDays`, `+ - * /`, parentheses |
 | list | `sum`, `count` over a list field such as `items.amount` |
 | view | `change`, `percentChange`, `share` over a dimension |
-| schedule | `previous(row, first value)`, `payment(rate, periods, principal)` |
+| schedule | `previous(row, first value)`, `in(period, x)`, `from(period, x)`, `first(x, y)`, `payment(rate, periods, principal)` |
 | mark | one comparison, `<`, `<=`, `>`, `>=` or `=`, between two expressions |
 
 `money` rounds the way the schema's jurisdiction rounds, and `words` writes the jurisdiction's amount in words. A `null` stays `null` through every function, so a missing price leaves its line, the total and the amount in words blank. A schema must not turn a missing input into a number: the evaluation caught `intl/invoice` computing tax as `if(taxRatePercent, …, 0)`, which printed "Tax 0" on every invoice whose request named no rate. The rate is now a required given field, and an unstated rate leaves tax and total blank.
@@ -156,7 +156,7 @@ A new workbook is declared, never hand-written. The model writes `<title>.workbo
 - orders members that name or count periods in time and other members by size, unless the column says `ordered`;
 - gives each column one number format, with the decimals its values and totals need and at least the currency's own once any value has a fraction (`core/currencies.py`, ISO 4217), and shows a value written in another unit, such as `4%` among dollars, in its own; amounts of one currency in one table share their decimals, and a schedule shows its amounts with the decimals its assumptions carry unless that rounds one by more than 1%;
 - colors the cells a view's `marks` name through a live conditional format, and lists them in `details.views`;
-- writes a schedule's rows as one formula per period over the assumptions sheet, across the page up to a year of months and down it beyond that, and names the lowest or highest period `find` asks for;
+- writes a schedule's rows as one formula per period over the assumptions sheet, where an assumption of type `period` names the month a payment falls in or a change starts and offers the schedule's periods to choose from, across the page up to a year of months and down it beyond that, and names the lowest or highest period `find` asks for;
 - sets every sheet up for paper: one page wide at 9 points or, failing that, 8, in landscape when that keeps it readable, with header rows repeated and long text wrapped;
 - puts one merged group header over a computed column added for several members, with the members as its sub-headers, and wraps a header at its spaces instead of widening the column the views above share;
 - breaks a page before a view or chart that would not fit on the rest of it, so no printed page cuts one;

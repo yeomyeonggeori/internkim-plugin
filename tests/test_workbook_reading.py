@@ -183,6 +183,67 @@ class ScheduleTest(CompiledOnce):
         self.assertIn("Interest → Debt → Interest", issue["message"])
 
 
+class PeriodInputTest(CompiledOnce):
+    declaration = {
+        "kind": "workbook", "language": "en",
+        "assumptions": [
+            {"name": "Opening sales", "value": 1000, "type": "amount", "unit": "USD"}, {"name": "Growth", "value": "10%"},
+            {"name": "Base wages", "value": 400, "type": "amount", "unit": "USD"}, {"name": "New hire", "value": 150, "type": "amount", "unit": "USD"}, {"name": "Hiring month", "type": "period", "value": "2027-03"},
+            {"name": "Van", "value": 900, "type": "amount", "unit": "USD"}, {"name": "Purchase month", "type": "period", "value": "2027-02"},
+        ],
+        "schedules": [{"sheet": "Plan", "title": "Year plan", "firstPeriod": "2027-01", "periods": 4, "rows": [
+            {"name": "Sales", "formula": "first(Opening sales, previous(Sales) * (1 + Growth))"},
+            {"name": "Wages", "formula": "Base wages + from(Hiring month, New hire)", "total": True},
+            {"name": "Equipment", "formula": "in(Purchase month, Van)", "total": True},
+            {"name": "Left over", "formula": "Sales - Wages - Equipment"},
+        ]}],
+    }
+
+    def row(self, name):
+        return next(row[1:] for row in self.shown("Year plan")["rows"] if row[0].startswith(name))
+
+    def test_a_one_off_falls_in_its_period_and_a_change_holds_from_its_period_on(self):
+        self.assertEqual(self.row("Sales")[:4], ["$1,000", "$1,100", "$1,210", "$1,331"])
+        self.assertEqual(self.row("Wages"), ["$400", "$400", "$550", "$550", "$1,900"])
+        self.assertEqual(self.row("Equipment"), ["–", "$900", "–", "–", "$900"])
+        self.assertEqual(self.row("Left over")[:4], ["$600", "-$200", "$660", "$781"])
+
+    def test_the_period_is_an_input_the_formulas_read_and_offers_the_periods_of_the_schedule(self):
+        plan, inputs = self.workbook["Plan"], self.workbook["Assumptions"]
+        self.assertEqual(plan["C5"].value, "=IF(C$2='Assumptions'!$B$9,'Assumptions'!$B$8,0)")
+        self.assertEqual(plan["C4"].value, "='Assumptions'!$B$5+IF(ISNUMBER(MATCH('Assumptions'!$B$7,$B$2:C$2,0)),'Assumptions'!$B$6,0)")
+        self.assertEqual((inputs["B9"].value, inputs["B9"].number_format), ("2027-02", "@"))
+        offered = {str(choice.sqref): choice.formula1 for choice in inputs.data_validations.dataValidation}
+        self.assertEqual(offered, {"B7": "='Plan'!$B$2:$E$2", "B9": "='Plan'!$B$2:$E$2"})
+
+    def test_moving_the_period_moves_the_amount(self):
+        edited = load_workbook(self.directory / "book.xlsx")
+        edited["Assumptions"]["B9"], edited["Assumptions"]["B7"] = "2027-04", "2027-02"
+        edited.save(self.directory / "moved.xlsx")
+        write_json(self.directory / "note.json", [{"op": "set_cell", "sheet": "Assumptions", "cell": "E1", "value": "moved"}])
+        result = run_office(["apply", "moved.xlsx", "note.json"], self.directory)
+        self.assertNotEqual(result["status"], "error", result)
+        moved = load_workbook(Path(self.directory, "moved.xlsx"), data_only=True)["Plan"]
+        self.assertEqual([moved.cell(5, column).value for column in range(2, 6)], [0, 0, 0, 900])
+        self.assertEqual([moved.cell(4, column).value for column in range(2, 6)], [400, 550, 550, 550])
+
+    def test_a_period_the_schedule_does_not_have_and_a_period_used_as_an_amount_are_refused(self):
+        def refused(assumption, formula):
+            schedule = {"sheet": "Plan", "title": "Plan", "firstPeriod": "2027-01", "periods": 4, "rows": [{"name": "Tax", "formula": formula}]}
+            return self.create({"kind": "workbook", "language": "en", "assumptions": [assumption], "schedules": [schedule]}, "refused")["issues"][0]["message"]
+
+        due = {"name": "Tax month", "type": "period", "value": "2028-04"}
+        self.assertIn("run from 2027-01 to 2027-04", refused(due, "in(Tax month, 5)"))
+        self.assertIn("Tax month", refused({**due, "value": "2027-04"}, "Tax month * 2"))
+        self.assertIn("of type period", refused({"name": "Tax", "value": 5}, "in(Tax, 5)"))
+
+    def test_a_period_nobody_gave_leaves_its_row_blank(self):
+        assumptions = [{**entry, "value": None} if entry["name"] == "Purchase month" else entry for entry in self.declaration["assumptions"]]
+        result = self.create({**self.declaration, "assumptions": assumptions}, "unknown")
+        self.assertEqual(result["details"]["blanks"], [{"field": "Assumptions!B9", "label": "Purchase month"}])
+        self.assertEqual(result["details"]["views"][0]["rows"][3][1:5], [""] * 4)
+
+
 class SourceCellTest(CompiledOnce):
     declaration = {
         "kind": "workbook", "language": "en",
