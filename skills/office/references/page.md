@@ -16,26 +16,26 @@ section { padding: 18mm; display: flex; flex-direction: column }
 ```
 
 3. Run `<skill>/scripts/office create ~/documents/<title>.pdf ~/documents/<title>.html` with each fact as its own `--required-text`. `office guide page` lists the paper sizes, fonts and weights, icons and issue codes.
-4. Look at every image in `details.pages`, not only at the issues. Fix the HTML and run it again until every error is gone and each warning is fixed or judged harmless.
+4. Look at every image in `details.pages`. Fix the HTML and run it again until every error is gone and each warning is fixed or judged harmless.
 5. Keep the `.html` and its pictures beside the PDF. For a later change, edit that file and run the command again; `office read <title>.pdf` names it as `source`.
 
 ## What this renderer draws
 
 - Layout: flexbox, grid with numbered lines and spans, tables with `colspan` and `rowspan`, floats, and `position: absolute` inside a positioned parent.
 - Paint: linear, radial and conic gradients, `border-radius`, solid, dashed, dotted and double borders, `box-shadow`, `clip-path`, `transform`, `opacity`, `object-fit`, inline SVG, `::before` and `::after`.
-- Units: mm, pt, px, em, %, `calc()`, and `var()`.
 - Not drawn, and reported when used: `columns` (use grid), `grid-template-areas`, `writing-mode`, CSS counters, italics, blur filters, web fonts, scripts and other files' styles. The message names what to write instead.
 - A page is as tall as its sheet. Content that does not fit is cut off and reported, never moved to the next page: shorten it, or add a `<section>`.
 - No font here has emoji. Use an icon, `<i data-icon="calendar"></i>`, or a word.
 
 ## Design
 
-The design is yours each time; take it from the subject, the reader and the place the page will hang or lie.
+Take the design from the subject, the reader and the place the page will hang or lie.
 
-- **One thing first.** The title or the one fact people came for is clearly the largest thing. A reader two steps away should know what the page is about from it alone.
-- **Few sizes, far apart.** Three or four text sizes, each plainly larger than the next. Weight and space separate groups before lines and boxes do.
-- **One accent color.** Dark ink, one or two neutrals and a single accent kept for what matters most. Text over a photo needs a dark or light layer between them.
-- **Shared edges.** Give the page a wide, even margin and a column grid, and start text, tables and pictures on the same few lines. Numbers align right.
-- **Fill the sheet by scale.** When the content is short, make it larger, open the space between groups, or choose a smaller sheet. When it is long, cut words before you cut size.
+- **One thing first.** The title or the one fact people came for is clearly the largest thing. From two steps away it alone says what the page is about.
+- **Few sizes, far apart.** Three or four, each plainly larger than the next. Weight and space separate groups before lines and boxes do.
+- **One accent color.** Dark ink, a neutral or two and one accent kept for what matters most. Text over a photo needs a dark or light layer between them.
+- **One look for files that belong together.** With a `<title>.look.json` beside it (`references/look.md`), a page takes the look's faces, and its colors as `var(--paper)`, `--ink`, `--muted`, `--line`, `--surface`, `--accent`, `--on-accent`; others are reported.
+- **Shared edges.** A wide, even margin and a few lines on which text, tables and pictures start. Numbers align right.
+- **Fill the sheet by scale.** Short content gets larger, or a smaller sheet; long content loses words before size.
 - **Only what is true.** No invented slogans, figures, logos, QR codes or quotes, and no picture that says nothing about the subject.
-- Avoid the marks of a template: a thick stripe on one side of a card, a row of identical icon cards where a sentence would do, everything centered, a gradient on every surface.
+- Avoid the marks of a template: a thick stripe on one side of a card, a row of identical icon cards, everything centered, a gradient on every surface.
