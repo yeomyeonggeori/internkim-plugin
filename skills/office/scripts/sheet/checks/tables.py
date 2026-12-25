@@ -6,7 +6,7 @@ from openpyxl.utils.cell import range_boundaries
 
 from core.office_result import Issue
 from sheet.sheet_definitions import AUTO_FILTER_MISSING, BLANK_HEADER_CELLS, HEADER_NOT_FROZEN
-from sheet.operations.styling import MINIMUM_DATA_ROWS, MINIMUM_TABLE_COLUMNS, header_row_index, is_filled, non_blank_count
+from sheet.operations.styling import MINIMUM_DATA_ROWS, MINIMUM_TABLE_COLUMNS, STYLES_ABOVE_A_TABLE, header_row_index, is_filled, non_blank_count
 
 
 FORMULA_CELL_LIMIT = 50
@@ -46,7 +46,7 @@ def summarize_sheet(worksheet) -> dict:
     header_row = header_row_index(worksheet)
     is_table_sheet = worksheet.max_row >= header_row and not holds_only_pivots(worksheet)
     hidden = hidden_columns(worksheet)
-    header_values = filled_span([cell.value for cell in first_block(worksheet, header_row, hidden)]) if is_table_sheet else []
+    header_values = filled_span([cell.value for cell in first_block(worksheet, header_row, hidden) if cell.style not in STYLES_ABOVE_A_TABLE]) if is_table_sheet else []
     row_counts = [non_blank_count(cell.value for cell in row) for row in worksheet.iter_rows(min_row=header_row + 1)]
     data_rows = sum(1 for count in row_counts if count > 0)
     is_one_block = not any(count == 0 for count in trimmed(row_counts))
