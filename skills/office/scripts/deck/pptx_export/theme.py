@@ -9,6 +9,7 @@ from core.office_theme import THEME_SLOTS
 from fonts.pptx_embedding import RunFont, run_font
 from fonts.registry import REGULAR_WEIGHT
 from look.derive import TITLE_WEIGHT, Look, SlideSizes
+from look.theme_part import theme_xml
 
 
 SCHEME_NAMES = {"lt1": "bg1", "dk1": "tx1", "lt2": "bg2", "dk2": "tx2"}
@@ -21,6 +22,7 @@ MAJOR, MINOR = "mj", "mn"
 @dataclass(frozen=True)
 class DeckTheme:
     title: str
+    part: bytes
     colors: dict[str, str]
     major: RunFont
     minor: RunFont
@@ -50,4 +52,5 @@ def face_reference(match: re.Match, fonts: tuple[tuple[str, RunFont], ...]) -> s
 
 
 def deck_theme(look: Look, title: str) -> DeckTheme:
-    return DeckTheme(title, look.theme_colors(look.screen), run_font(look.seeds.display, TITLE_WEIGHT), run_font(look.seeds.text, REGULAR_WEIGHT), look.slide_sizes)
+    major, minor = run_font(look.seeds.display, TITLE_WEIGHT), run_font(look.seeds.text, REGULAR_WEIGHT)
+    return DeckTheme(title, theme_xml(look, look.screen, major.latin, minor.latin), look.theme_colors(look.screen), major, minor, look.slide_sizes)

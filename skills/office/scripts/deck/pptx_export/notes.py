@@ -4,7 +4,6 @@ import html
 import zipfile
 
 from deck.pptx_export.canvas import xml_document
-from deck.pptx_export.package import theme_xml
 from deck.pptx_export.theme import DeckTheme
 
 
@@ -46,7 +45,7 @@ def write_notes_parts(archive: zipfile.ZipFile, notes: list[str], theme: DeckThe
         return
     archive.writestr("ppt/notesMasters/notesMaster1.xml", notes_master_xml())
     archive.writestr("ppt/notesMasters/_rels/notesMaster1.xml.rels", notes_master_relationships_xml())
-    archive.writestr("ppt/theme/theme2.xml", theme_xml(theme))
+    archive.writestr("ppt/theme/theme2.xml", theme.part)
     for number in noted:
         archive.writestr(f"ppt/notesSlides/notesSlide{number}.xml", notes_slide_xml(notes[number - 1]))
         archive.writestr(f"ppt/notesSlides/_rels/notesSlide{number}.xml.rels", notes_slide_relationships_xml(number))

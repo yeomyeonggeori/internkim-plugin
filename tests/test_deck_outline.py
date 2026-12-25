@@ -85,28 +85,29 @@ class OutlineContentTest(unittest.TestCase):
     def test_the_requested_page_count_is_enforced(self):
         self.assertIn(("SLIDE_COUNT_MISMATCH", "outline"), codes(outline_issues(outline(page("Cover", "cover"), page("Close", "closing")), set(), 5)))
 
-    def test_every_figure_states_its_label_a_plain_number_and_its_unit(self):
+    def test_every_figure_has_a_label_and_one_number_read_with_its_unit(self):
         entry = outline_page({"title": "Results", "type": "data", "brief": ["Pilot results"], "figures": [
-            {"label": "Farms", "value": "64", "unit": "farms"},
-            {"label": "Yield", "value": "17%"},
-            {"label": "", "value": 11, "unit": "%"},
-            {"label": "Farms", "value": "70", "unit": "farms"},
-            {"label": "Grant", "value": "60000", "unit": "pounds"},
-            {"label": "Budget", "value": "2억 4,000", "unit": "만 원"},
-            {"label": "Founded", "value": "1998", "unit": "년"},
-            {"label": "Stops", "value": "1150", "unit": "stops"},
-            {"label": "Opens", "value": "05:30", "unit": ""},
-            {"label": "Ticket", "value": "12", "unit": "euros a head"},
-            {"label": "Angle", "value": "90", "unit": "°"},
+            {"label": "Farms", "value": "64 farms"},
+            {"label": "Yield", "value": "between 17 and 20%"},
+            {"label": "", "value": "11%"},
+            {"label": "Farms", "value": "70 farms"},
+            {"label": "Grant", "value": "60000 pounds"},
+            {"label": "Budget", "value": "2억 4,000만 원"},
+            {"label": "Founded", "value": "1998년"},
+            {"label": "Stops", "value": "1150 stops"},
+            {"label": "Opens", "value": "05:30"},
+            {"label": "Ticket", "value": "about 12 euros a head"},
+            {"label": "Angle", "value": "90°"},
+            {"label": "Rent", "value": "-$2,400.50 a year"},
+            {"label": "Riders", "value": "38", "unit": "riders"},
         ]})
         messages = [issue.message for issue in outline_issues(outline(page("Cover", "cover"), entry), set(), None) if issue.kind.code == "FIGURE_INVALID"]
-        self.assertEqual(len(messages), 5, messages)
-        self.assertEqual(entry.figures[9].amount, "€12 a head")
-        self.assertTrue(any('unit "pounds" is written "£" for money or "lb" for weight' in message for message in messages), messages)
-        self.assertTrue(any('"60000" has no thousands separator' in message for message in messages), messages)
-        self.assertTrue(any('"17%" is not a number' in message and 'no "unit"' in message for message in messages), messages)
-        self.assertTrue(any("no label" in message for message in messages), messages)
-        self.assertTrue(any('"Farms" twice' in message for message in messages), messages)
+        self.assertEqual(len(messages), 6, messages)
+        self.assertEqual([figure.phrase for figure in entry.figures if figure.label in ("Ticket", "Budget", "Angle", "Opens")], ["2억 4,000만 원", "05:30", "about €12 a head", "90°"])
+        rent = next(figure for figure in entry.figures if figure.label == "Rent")
+        self.assertEqual((rent.number, rent.unit), (-2400.5, "$ a year"))
+        for expected in ('"pounds" is written "£" for money or "lb" for weight', '"60000" has no thousands separator', '"between 17 and 20%" is not one number', "no label", '"Farms" twice', "unit given apart"):
+            self.assertTrue(any(expected in message for message in messages), (expected, messages))
 
     def test_figures_are_judged_as_shown_with_their_unit(self):
         self.assertEqual(OutlineFigure("Planning time", "10", "minutes", qualifier="under").shown(), "Planning time under 10 minutes")

@@ -202,7 +202,7 @@ class PageCheckTest(unittest.TestCase):
             return check_page(deck_path / "pages" / f"{number:02d}.html")
 
     def test_a_chart_plots_only_its_own_entrys_figures_as_they_are_stated(self):
-        figures = [{"label": "1Q", "value": "96", "unit": "억"}, {"label": "2Q", "value": "104", "unit": "억"}]
+        figures = [{"label": "1Q", "value": "96억"}, {"label": "2Q", "value": "104억"}]
         foreign = '<section><h2 data-title></h2><figure style="width: 1200px; height: 600px" data-chart="column" data-labels="1Q, 3Q" data-values="96, 128" data-unit="억"></figure></section>'
         changed = foreign.replace('data-labels="1Q, 3Q" data-values="96, 128"', 'data-labels="1Q, 2Q" data-values="96, 140"')
         messages = [issue.message for issue in self.with_figures([COVER, CHART, CLOSING], 2, figures, foreign).issues if issue.kind.code == "CHART_NOT_FROM_FIGURES"]
@@ -211,7 +211,7 @@ class PageCheckTest(unittest.TestCase):
         self.assertTrue(any("plots 140, but its figure is 104" in message for message in messages), messages)
 
     def test_one_axis_whose_figures_have_different_units_is_refused(self):
-        figures = [{"label": "도입 농가", "value": "64", "unit": "곳"}, {"label": "수확량 증가", "value": "17", "unit": "%"}]
+        figures = [{"label": "도입 농가", "value": "64곳"}, {"label": "수확량 증가", "value": "17%"}]
         mixed = '<section><h2 data-title></h2><figure style="width: 1200px; height: 600px" data-chart="column" data-labels="도입 농가, 수확량 증가" data-values="64, 17" data-unit="%"></figure></section>'
         result = self.with_figures([COVER, CHART, CLOSING], 2, figures, mixed)
         messages = [issue.message for issue in result.issues if issue.kind.code == "CHART_MIXED_UNITS"]
@@ -219,7 +219,7 @@ class PageCheckTest(unittest.TestCase):
         self.assertEqual(result.status, "error")
 
     def test_a_chart_unit_other_than_its_figures_unit_is_refused(self):
-        figures = [{"label": "1Q", "value": "96", "unit": "억"}]
+        figures = [{"label": "1Q", "value": "96억"}]
         relabeled = '<section><h2 data-title></h2><figure style="width: 1200px; height: 600px" data-chart="column" data-labels="1Q" data-values="96" data-unit="%"></figure></section>'
         messages = [issue.message for issue in self.with_figures([COVER, CHART, CLOSING], 2, figures, relabeled).issues if issue.kind.code == "CHART_NOT_FROM_FIGURES"]
         self.assertTrue(any('data-unit gives "%"' in message for message in messages), messages)

@@ -169,7 +169,7 @@ def plotted_figure_problems(entry: OutlinePage, attributes: dict[str, str]) -> t
             elif chart_number(value) != figure.number:
                 problems.append(f'"{label}" plots {value}, but its figure is {figure.value}')
             else:
-                units_by_axis.setdefault(axis, {})[figure.shown()] = figure.unit or ""
+                units_by_axis.setdefault(axis, {})[figure.shown()] = figure.unit
     return problems, units_by_axis
 
 
@@ -183,9 +183,13 @@ def axis_unit_issues(page: Page, attributes: dict[str, str], units_by_axis: dict
     for axis, units in sorted(units_by_axis.items()):
         if len(set(units.values())) > 1:
             issues.append(CHART_MIXED_UNITS.issue(f"{page.location}: one axis plots {', '.join(units)}", page.location))
-        elif written[axis] != next(iter(units.values())):
+        elif without_spaces(written[axis]) != without_spaces(next(iter(units.values()))):
             issues.append(CHART_NOT_FROM_FIGURES.issue(f'{page.location}: data-unit gives "{written[axis]}", but the figures it plots are in "{next(iter(units.values()))}"', page.location))
     return issues
+
+
+def without_spaces(text: str) -> str:
+    return "".join(text.split())
 
 
 def repeated_chart_issues(page: Page) -> list[Issue]:

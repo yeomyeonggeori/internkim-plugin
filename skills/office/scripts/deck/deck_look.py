@@ -6,6 +6,7 @@ from pathlib import Path
 from core.office_result import ERROR, Issue, IssueKind
 from core.office_routing import LOOK_FILE_NAME
 from deck.deck_kit import KIT_PATH
+from look.charts import SERIES_TONES, series_color
 from look.derive import Look
 from look.palette import filled_palette, inverse_palette
 from look.requested_look import read_requested_look
@@ -36,9 +37,17 @@ def look_style(look: Look) -> str:
     return "\n".join([*look_rules(look), LOOK_STYLESHEET_PATH.read_text(encoding="utf-8")])
 
 
+def series_declarations(palette: dict[str, str]) -> dict[str, str]:
+    return {f"series-{index + 1}": f"#{series_color(palette, index)}" for index in range(len(SERIES_TONES))}
+
+
+def look_palettes(look: Look) -> tuple[dict[str, str], ...]:
+    return look.screen, inverse_palette(look.screen), filled_palette(look.screen)
+
+
 def look_rules(look: Look) -> list[str]:
-    panel = panel_declarations(look.seeds.grouping)
-    rules = [rule("section", slide_declarations(look) | panel), rule(".inverse", inverse_declarations(look) | panel), rule(".fill", fill_declarations(look) | panel)]
+    panel, (screen, inverse, filled) = panel_declarations(look.seeds.grouping), look_palettes(look)
+    rules = [rule("section", slide_declarations(look) | series_declarations(screen)), rule(".inverse", inverse_declarations(look) | panel | series_declarations(inverse)), rule(".fill", fill_declarations(look) | panel | series_declarations(filled))]
     if look.seeds.grouping != BLOCK:
         return rules
     ink, paper = f"#{look.screen['ink']}", f"#{look.screen['paper']}"
@@ -47,8 +56,7 @@ def look_rules(look: Look) -> list[str]:
 
 
 def look_colors(look: Look) -> list[str]:
-    palettes = (look.screen, inverse_palette(look.screen), filled_palette(look.screen))
-    return sorted({color for palette in palettes for color in palette.values()})
+    return sorted({color for palette in look_palettes(look) for color in (*palette.values(), *(series_color(palette, index) for index in range(len(SERIES_TONES))))})
 
 
 def look_families(look: Look) -> list[str]:

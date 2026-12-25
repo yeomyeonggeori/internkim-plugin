@@ -142,7 +142,7 @@ def bound_markup(section: str, node: Node, figure: OutlineFigure) -> str:
         return standing_markup(figure)
     before, after = section[:node.start].rstrip(), section[node.end:].lstrip()
     qualifier = "" if ends_with_word(before, figure.qualifier) else figure.qualifier
-    prefix, unit = currency_prefix(figure.unit or ""), unit_after(figure.unit or "")
+    prefix, unit = currency_prefix(figure.unit), unit_after(figure.unit)
     is_unit_written = bool(unit) and starts_with_word(after, unit.strip())
     amount = f"{'' if names_currency(before) else prefix}{figure.value}{'' if is_unit_written else unit}"
     return html.escape(" ".join(part for part in (qualifier, amount) if part), quote=False)
@@ -166,7 +166,7 @@ def starts_with_word(text: str, word: str) -> bool:
 
 
 def standing_markup(figure: OutlineFigure) -> str:
-    unit = figure.unit or ""
+    unit = figure.unit
     sign = joined_sign(unit)
     number = html.escape(f"{currency_prefix(unit)}{figure.value}{sign}", quote=False)
     return f"{part('qualifier', f'{figure.qualifier} ' if figure.qualifier else '')}{number}{part('unit', unit_after(unit.strip().removeprefix(sign)))}"

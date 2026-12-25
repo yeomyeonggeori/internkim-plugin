@@ -3,20 +3,14 @@ from __future__ import annotations
 import html
 import zipfile
 
-from core.office_theme import THEME_SLOTS
-from core.units import EMU_PER_POINT
 from deck.pptx_export.canvas import PRESENTATION_HEIGHT_EMU, PRESENTATION_WIDTH_EMU, xml_document
 from deck.pptx_export.layouts import LAYOUTS, slide_layout_xml, slide_master_xml
-from fonts.pptx_embedding import EmbeddedFont, RunFont, embedded_font_list_xml, embedded_fonts, font_relationships_xml
+from fonts.pptx_embedding import EmbeddedFont, embedded_font_list_xml, embedded_fonts, font_relationships_xml
 from deck.pptx_export.theme import DeckTheme
 from fonts.truetype import TrueTypeFace, embedded_open_type
 
 
 SLIDE_MASTER_RELATIONSHIP_ID = 2147483648
-# ECMA-376 part 1, 20.1.4.1: each style list of a format scheme holds at least three entries
-STYLES_PER_LIST = 3
-PLACEHOLDER_FILL = '<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>'
-PLACEHOLDER_LINE = f'<a:ln w="{EMU_PER_POINT}">{PLACEHOLDER_FILL}</a:ln>'
 
 
 def write_pptx_static_files(archive: zipfile.ZipFile, slide_count: int, noted_slides: tuple[int, ...], theme: DeckTheme, embedded_faces: tuple[TrueTypeFace, ...] = (), chart_count: int = 0, has_vector_pictures: bool = False) -> None:
@@ -32,7 +26,7 @@ def write_pptx_static_files(archive: zipfile.ZipFile, slide_count: int, noted_sl
     for number, (name, kind, placeholders) in enumerate(LAYOUTS, start=1):
         archive.writestr(f"ppt/slideLayouts/slideLayout{number}.xml", slide_layout_xml(name, kind, placeholders, theme))
         archive.writestr(f"ppt/slideLayouts/_rels/slideLayout{number}.xml.rels", slide_layout_relationships_xml())
-    archive.writestr("ppt/theme/theme1.xml", theme_xml(theme))
+    archive.writestr("ppt/theme/theme1.xml", theme.part)
     for font in fonts:
         archive.writestr(font.part_name, embedded_open_type(font.face))
 
@@ -137,23 +131,6 @@ def slide_layout_relationships_xml() -> str:
         '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="../slideMasters/slideMaster1.xml"/>'
         "</Relationships>"
     )
-
-
-def theme_xml(theme: DeckTheme) -> str:
-    colors = "".join(f'<a:{slot}><a:srgbClr val="{theme.colors[slot]}"/></a:{slot}>' for slot in ("dk1", "lt1", "dk2", "lt2", *THEME_SLOTS[4:]))
-    return xml_document(
-        '<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="internkim">'
-        f'<a:themeElements><a:clrScheme name="internkim">{colors}</a:clrScheme>'
-        f'<a:fontScheme name="internkim"><a:majorFont>{typefaces_xml(theme.major)}</a:majorFont><a:minorFont>{typefaces_xml(theme.minor)}</a:minorFont></a:fontScheme>'
-        f'<a:fmtScheme name="internkim"><a:fillStyleLst>{PLACEHOLDER_FILL * STYLES_PER_LIST}</a:fillStyleLst>'
-        f'<a:lnStyleLst>{PLACEHOLDER_LINE * STYLES_PER_LIST}</a:lnStyleLst>'
-        f'<a:effectStyleLst>{"<a:effectStyle><a:effectLst/></a:effectStyle>" * STYLES_PER_LIST}</a:effectStyleLst><a:bgFillStyleLst>{PLACEHOLDER_FILL * STYLES_PER_LIST}</a:bgFillStyleLst></a:fmtScheme>'
-        "</a:themeElements><a:objectDefaults/><a:extraClrSchemeLst/></a:theme>"
-    )
-
-
-def typefaces_xml(font: RunFont) -> str:
-    return f'<a:latin typeface="{html.escape(font.latin)}"/><a:ea typeface="{html.escape(font.east_asian)}"/><a:cs typeface="{html.escape(font.latin)}"/>'
 
 
 def core_properties_xml(title: str) -> str:

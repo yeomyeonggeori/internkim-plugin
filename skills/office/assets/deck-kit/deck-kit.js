@@ -16,7 +16,7 @@
   const belowLabelShare = 0.12;
   const insideLabelSeries = 3;
   const insideLabelInks = ["var(--on-accent)", "var(--ink)", "var(--paper)"];
-  const seriesInks = ["var(--ink)", "var(--support)", "var(--accent-soft)", "var(--muted)", "var(--faint)", "var(--support-tint)", "var(--line)"];
+  const seriesInks = [2, 3, 4, 5, 6, 7, 8].map((place) => `var(--series-${place})`);
   const restInk = "var(--accent-soft)";
   const labelSizes = ["heading", "table", "small"];
   const barLabelShare = 1 - barScaleShare;
@@ -129,7 +129,7 @@
 
   function seriesColors(count, lead = 0) {
     const others = Array.from({ length: count }, (_, index) => seriesInks[index % seriesInks.length]);
-    return [...others.slice(0, lead), "var(--accent)", ...others.slice(lead)].slice(0, count);
+    return [...others.slice(0, lead), "var(--series-1)", ...others.slice(lead)].slice(0, count);
   }
 
   function leadSeries(figure, series) {

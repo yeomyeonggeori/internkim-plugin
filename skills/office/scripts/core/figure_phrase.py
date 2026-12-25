@@ -11,7 +11,8 @@ CURRENCY = rf"(?:[A-Z]{{0,3}}(?:{'|'.join(map(re.escape, WRITTEN_CURRENCIES))}))
 DIGITS = r"\d[\d,]*(?:\.\d+)?"
 SINGLE_NUMBER = rf"[-+−±]?\s*{CURRENCY}\s*{DIGITS}"
 CONTINUED_NUMBER = rf"(?:\s?[조억만천]\s?{DIGITS}|\s?[:~–/-]\s?{DIGITS})*"
-PHRASE = re.compile(rf"(?:(?P<qualifier>[^\W\d_]\D*?)\s+)?(?P<number>{SINGLE_NUMBER}{CONTINUED_NUMBER})(?P<unit>\D*(?:\([^()]*\))?)")
+NUMBER = re.compile(rf"{SINGLE_NUMBER}{CONTINUED_NUMBER}")
+PHRASE = re.compile(rf"(?:(?P<qualifier>[^\W\d_]\D*?)\s+)?(?P<number>{NUMBER.pattern})(?P<unit>\D*(?:\([^()]*\))?)")
 AMOUNT = re.compile(rf"(?P<sign>[-+−]?)\s*{CURRENCY}\s*(?P<digits>{DIGITS})")
 MINUS_SIGNS = ("-", "−")
 
