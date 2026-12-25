@@ -20,6 +20,9 @@ AS_MEASURED = "asMeasured"
 SHARE_OF_BASE = "shareOfBase"
 CHANGE_FROM_BASE = "changeFromBase"
 DIFFERENCE_FROM_BASE = "differenceFromBase"
+TIMES_BASE = "timesBase"
+MULTIPLE_TOLERANCE = 0.1
+MULTIPLE_DECIMALS = 1
 HIGHEST = "highest"
 LOWEST = "lowest"
 
@@ -46,12 +49,12 @@ MEASURE = closed({
 FIGURE_SCHEMA = closed({"units": {"type": "array", "items": closed({
     "key": text_field("the unit's key"),
     "figures": {"type": "array", "description": "every number of the unit that is a count, total, average, rate or change over the rows of a table", "items": closed({
-        "stated": text_field("the number as the unit writes it, digits and separators only, such as 1,204.5"),
+        "stated": text_field("the number as the unit writes it, digits and separators only, such as 1,204.5; for a multiple written as a word, its number: 2 for doubled or 두 배, 3 for tripled, 0.5 for halved or 절반"),
         "multiplier": {"type": "number", "description": "what one stated unit is worth: 1, or 1000 for a figure in thousands, 10000 for 만, 1000000 for millions"},
         "table": text_field("the table's name exactly as listed"),
         "measure": MEASURE,
         "filters": FILTERS,
-        "relation": {"type": "string", "enum": [AS_MEASURED, SHARE_OF_BASE, CHANGE_FROM_BASE, DIFFERENCE_FROM_BASE], "description": "asMeasured: the measure itself. shareOfBase: the measure over filters divided by the same measure over baseFilters. changeFromBase: how much it changed from baseFilters, relative to them. differenceFromBase: the measure minus the same over baseFilters"},
+        "relation": {"type": "string", "enum": [AS_MEASURED, SHARE_OF_BASE, CHANGE_FROM_BASE, DIFFERENCE_FROM_BASE, TIMES_BASE], "description": "asMeasured: the measure itself. shareOfBase: the measure over filters divided by the same measure over baseFilters. changeFromBase: how much it changed from baseFilters, relative to them. differenceFromBase: the measure minus the same over baseFilters. timesBase: how many times the same measure over baseFilters it is, for a multiple in digits or as a word"},
         "baseFilters": FILTERS,
     })},
     "rankings": {"type": "array", "description": "every statement of the unit that one group is the highest or lowest among all groups of a column", "items": closed({
@@ -67,7 +70,7 @@ FIGURE_SCHEMA = closed({"units": {"type": "array", "items": closed({
 INSTRUCTIONS = (
     "Each unit below stands in a business document written from the attached tables. For every unit, say how each of its figures and rankings would be calculated from a table, so that a program can calculate it and compare. "
     "Do not calculate anything yourself and do not say whether a figure is right. "
-    "Leave out a number that is not calculated from table rows, such as a date, a target, a limit, a name or a figure the request or a note gives, and leave out a figure these fields cannot express. "
+    "Leave out a number that is not calculated from table rows, such as a date, a target, a limit, a name or a figure the request or a note gives, and leave out a figure these fields cannot express or a multiple said to be only nearly, more than or less than reached. "
     "Read at, the place the unit stands in, to know what a bare number measures. Never invent a column or a value the table does not list."
 )
 
@@ -78,6 +81,7 @@ class Calculation:
     result: str = ""
     is_right: bool = False
     stated: str = ""
+    selected_by: tuple[str, ...] = ()
 
     @property
     def is_settled(self) -> bool:
@@ -128,7 +132,7 @@ def check_figures(sources: Sources, claims: list[Claim]) -> FigureCheck:
 
 
 def whole_result(result: FigureResult, claim: Claim, given: set[str]) -> FigureResult:
-    accounted = given | {written_value(calculation.stated) for calculation in result.calculations}
+    accounted = given | {number for calculation in result.calculations for text in (calculation.stated, *calculation.selected_by) for number in numbers_in(text)}
     if result.status == VERIFIED and not numbers_in(claim.text) <= accounted:
         return FigureResult(UNSETTLED, result.calculations)
     return result
@@ -194,10 +198,22 @@ def figure_calculation(tables: dict[str, DataTable], figure: dict) -> Calculatio
     try:
         multiplier = float(figure["multiplier"])
         number, decimals = stated_number(stated)
-        value = min((reading / multiplier for reading in readings(related(tables[str(figure["table"])], figure))), key=lambda reading: abs(reading - number))
+        result = related(tables[str(figure["table"])], figure)
+        is_multiple = figure["relation"] == TIMES_BASE
+        value = result if is_multiple else min((reading / multiplier for reading in readings(result)), key=lambda reading: abs(reading - number))
     except (NotCalculable, KeyError, TypeError, ValueError, ZeroDivisionError):
         return Calculation(statement, stated=stated)
-    return Calculation(statement, f"the calculation gives {value:,.{decimals}f}", math.isclose(number, value, abs_tol=0.5000001 * 10 ** -decimals), stated)
+    tolerance = min(rounding_of(decimals), number * MULTIPLE_TOLERANCE) if is_multiple else rounding_of(decimals)
+    shown = f"{value:,.{max(decimals, MULTIPLE_DECIMALS) if is_multiple else decimals}f}"
+    return Calculation(statement, f"the calculation gives {shown}{' times' if is_multiple else ''}", math.isclose(number, value, abs_tol=tolerance), stated, selected_values(figure))
+
+
+def selected_values(figure: dict) -> tuple[str, ...]:
+    return tuple(str(test["value"]) for test in [*figure["filters"], *figure["baseFilters"]])
+
+
+def rounding_of(decimals: int) -> float:
+    return 0.5000001 * 10 ** -decimals
 
 
 def stated_number(stated: str) -> tuple[float, int]:
