@@ -12,6 +12,8 @@ export function parseColor(text) {
   return { red, green, blue, alpha };
 }
 
+const hexOf = (color) => `#${["red", "green", "blue"].map((channel) => Math.round(color[channel]).toString(16).padStart(2, "0")).join("").toUpperCase()}`;
+
 const isVisibleColor = (color) => Boolean(color) && color.alpha > 0;
 
 const pixels = (value) => parseFloat(value) || 0;
@@ -23,6 +25,8 @@ const tableParts = new Set(["TABLE", "THEAD", "TBODY", "TFOOT", "TR", "TD", "TH"
 import { measureInkBoxes } from "./ink_boxes.mjs";
 import { measureBrokenWords, measureLineRunts, notesSelector } from "./inline_text.mjs";
 import { nativeChartOf } from "./native_charts.mjs";
+
+const frameSelector = ".kit-foot";
 
 const sameColor = (first, second) => ["red", "green", "blue"].every((channel) => Math.abs(first[channel] - second[channel]) < 2);
 
@@ -70,7 +74,7 @@ function boxReader(page, tools) {
     return isFilled(element) || hasFullBorder(style);
   };
 
-  const shownParts = () => tools.elementsOf(page).slice(1).filter((element) => !element.closest(notesSelector));
+  const shownParts = () => tools.elementsOf(page).slice(1).filter((element) => !element.closest(`${notesSelector}, ${frameSelector}`));
 
   return { styleOf, rectOf, backgroundOf, isPainted, readsAsBox, isCard, shownParts };
 }
@@ -159,10 +163,12 @@ export function measureDesignRules(page, rules, tools) {
   const describeBoundingBox = (box, frame) =>
     `; it all sits in ${describe(box).selector}, whose height is set to ${Math.round(setHeightOf(box))}px, so its content ends at ${Math.round(innerBottomOf(box) - frame.top)}px and nothing inside it reaches lower until that box is taller`;
 
-  const describeBand = (band, height) => {
-    const share = `${Math.round(((band.bottom - band.top) / height) * 100)}%`;
-    if (band.bottom >= height) return `everything drawn ends ${Math.round(band.top)}px down the ${Math.round(height)}px page, so its lowest ${Math.round(band.bottom - band.top)}px (${share}) hold nothing`;
-    return `nothing is drawn from ${Math.round(band.top)}px to ${Math.round(band.bottom)}px down the ${Math.round(height)}px page, a ${Math.round(band.bottom - band.top)}px band (${share}) empty across its whole width`;
+  const paintedColors = (element) => {
+    const style = styleOf(element);
+    const borders = sides.filter((side, index) => borderWidths(style)[index] > 0).map((side) => style[`border${side}Color`]);
+    const drawn = element.closest("svg") ? ["fill", "stroke", "stop-color"].map((name) => element.getAttribute(name) || "") : [];
+    const text = ownTextRects(element).length > 0 ? [style.color] : [];
+    return [...text, style.backgroundColor, ...borders, ...drawn].map(parseColor).filter(Boolean);
   };
 
   const measures = {
@@ -203,29 +209,89 @@ export function measureDesignRules(page, rules, tools) {
         return box.height < minimumHeight || box.width < minimumWidth ? [finding(figure, `a chart drawn ${Math.round(box.width)}x${Math.round(box.height)}px, too small to show its marks`)] : [];
       }),
 
-    lowerBand: ({ maximumImbalance, pageTypes }) => {
-      if (!pageTypes.includes(page.dataset.type || "")) return [];
-      const pageRect = rectOf(page);
-      const shown = shownParts();
-      const textRects = shown.flatMap((element) => ownTextRects(element));
-      const mediaRects = shown.filter((element) => element.matches("img, canvas, video, figure, table")).map(rectOf);
-      const drawn = [...textRects, ...mediaRects].filter((rect) => rect.width > 0 && rect.height > 0);
-      if (drawn.length === 0) return [];
-      const top = Math.max(0, Math.min(...drawn.map((rect) => rect.top - pageRect.top)));
-      const lowest = Math.min(pageRect.height, Math.max(...drawn.map((rect) => rect.bottom - pageRect.top)));
-      const band = pageRect.height - lowest;
-      const boxesEnd = Math.max(lowest, ...drawnBoxes().map((rect) => rect.bottom - pageRect.top));
-      const isBandBoxed = boxesEnd - lowest > band / 2;
-      return band - top > maximumImbalance && isBandBoxed ? [finding(page, `the last text or picture ends ${Math.round(lowest)}px down the ${Math.round(pageRect.height)}px page, so the ${Math.round(band)}px under it hold nothing to read, against ${Math.round(top)}px above the first`)] : [];
-    },
-
-    verticalFill: ({ maximumEmptyShare, ruleMaximum, pageTypes }) => {
+    footReached: ({ maximumEmptyShare, maximumBandShare, ruleMaximum, pageTypes }) => {
       if (!pageTypes.includes(page.dataset.type || "")) return [];
       const frame = rectOf(page);
+      const spans = spansWithin(fillingRects(ruleMaximum), frame);
+      if (spans.length === 0) return [];
+      const lowest = Math.max(...spans.map((span) => span.bottom));
       const band = widestEmptyBand(fillingRects(ruleMaximum), frame);
-      if (!band || band.bottom - band.top <= frame.height * maximumEmptyShare) return [];
-      const box = band.bottom >= frame.height ? boxBoundingTheContent(band.top, frame) : undefined;
-      return [finding(page, describeBand(band, frame.height) + (box ? describeBoundingBox(box, frame) : ""))];
+      if (band.bottom < lowest && band.bottom - band.top > frame.height * maximumBandShare) return [finding(page, `nothing is drawn between ${Math.round(band.top)}px and ${Math.round(band.bottom)}px of the ${Math.round(frame.height)}px page`)];
+      if (frame.height - lowest <= frame.height * maximumEmptyShare) return [];
+      const box = boxBoundingTheContent(lowest, frame);
+      return [finding(page, `everything drawn ends ${Math.round(lowest)}px down the ${Math.round(frame.height)}px page${box ? describeBoundingBox(box, frame) : ""}`)];
+    },
+
+    widthReached: ({ minimumShare, ruleMaximum, pageTypes }) => {
+      if (!pageTypes.includes(page.dataset.type || "")) return [];
+      const frame = rectOf(page);
+      const [left, right] = [frame.left + pixels(styleOf(page).paddingLeft), frame.right - pixels(styleOf(page).paddingRight)];
+      const isFrame = (element) => element.closest("[data-title], .kit-logo");
+      const rects = [...shownParts().filter((element) => !isFrame(element)).flatMap((element) => ownTextRects(element)), ...fillingBoxes(ruleMaximum)];
+      const reached = (Math.max(...rects.map((rect) => rect.right)) - left) / (right - left);
+      return rects.length && reached < minimumShare ? [finding(page, `what stands under the title ends ${Math.round(reached * 100)}% of the way across`)] : [];
+    },
+
+    centredText: ({ minimumInset, tolerance }) => {
+      const isSetByItsHost = (element) => element.closest("table, svg, [data-native-chart], .kit-drawing-label, .kit-node, .kit-mark, .kit-foot");
+      const inside = (element) => {
+        const [box, style] = [rectOf(element), styleOf(element)];
+        return { left: box.left + pixels(style.paddingLeft), right: box.right - pixels(style.paddingRight) };
+      };
+      return textElements().filter((element) => !isSetByItsHost(element)).flatMap((element) => {
+        const rects = ownTextRects(element);
+        const ink = { left: Math.min(...rects.map((rect) => rect.left)), right: Math.max(...rects.map((rect) => rect.right)), top: Math.min(...rects.map((rect) => rect.top)), bottom: Math.max(...rects.map((rect) => rect.bottom)) };
+        let holder = element;
+        while (holder !== page && inside(holder).right - inside(holder).left - (ink.right - ink.left) <= 2 * minimumInset) holder = holder.parentElement;
+        const [before, after] = [ink.left - inside(holder).left, inside(holder).right - ink.right];
+        const standsAlone = !contentRects(holder).some((rect) => rect.top < ink.bottom && rect.bottom > ink.top && (rect.right <= ink.left || rect.left >= ink.right));
+        return standsAlone && before > minimumInset && Math.abs(before - after) <= tolerance ? [finding(element, "stands centred in its part")] : [];
+      });
+    },
+
+    insideMargins: ({ tolerance }) => {
+      const frame = rectOf(page);
+      const style = styleOf(page);
+      const [right, bottom] = [frame.right - pixels(style.paddingRight), frame.bottom - pixels(style.paddingBottom)];
+      const isPlacedApart = (element) => {
+        for (let current = element; current && current !== page; current = current.parentElement) if (styleOf(current).position === "absolute" && !current.closest("[data-native-chart]")) return true;
+        return false;
+      };
+      return elementsOf(page).filter((element) => !element.closest(`.kit-foot, .kit-logo, ${notesSelector}`) && !isPlacedApart(element)).flatMap((element) => {
+        const rects = ownTextRects(element);
+        if (!rects.length) return [];
+        const lineHeight = pixels(styleOf(element).lineHeight) || Infinity;
+        const footOf = (rect) => rect.bottom - Math.max(0, rect.height - lineHeight) / 2;
+        const [beyond, below] = [Math.max(...rects.map((rect) => rect.right)) - right, Math.max(...rects.map(footOf)) - bottom];
+        const crossed = [beyond > tolerance ? `${Math.round(beyond)}px past the right margin` : "", below > tolerance ? `${Math.round(below)}px below the foot line` : ""].filter(Boolean);
+        return crossed.length ? [finding(element, crossed.join(" and "))] : [];
+      });
+    },
+
+    lookSizes: ({ allowed, tolerance }) => {
+      const isSetByItsHost = (element) => element.closest("svg, [data-native-chart], sup, sub, .unit, .qualifier, [data-kit-fitted]");
+      const nearest = (size) => Object.entries(allowed).sort((first, second) => Math.abs(first[1] - size) - Math.abs(second[1] - size))[0];
+      return textElements().filter((element) => !isSetByItsHost(element)).flatMap((element) => {
+        const [name, size] = nearest(fontSize(element));
+        return Math.abs(size - fontSize(element)) > tolerance ? [finding(element, `${Math.round(fontSize(element) * 10) / 10}px; the nearest style is ${name}, ${size}px`)] : [];
+      });
+    },
+
+    lookColors: ({ allowed, tolerance }) => {
+      const known = allowed.map((color) => parseColor(`#${color}`));
+      const isKnown = (color) => known.some((one) => ["red", "green", "blue"].every((channel) => Math.abs(one[channel] - color[channel]) <= tolerance));
+      return elementsOf(page).filter((element) => !element.closest(`[data-native-chart], .kit-logo, ${notesSelector}`)).flatMap((element) => {
+        const outside = paintedColors(element).filter((color) => isVisibleColor(color) && !isKnown(color));
+        return outside.length ? [finding(element, `painted ${[...new Set(outside.map(hexOf))].join(", ")}`)] : [];
+      });
+    },
+
+    lookFamilies: ({ allowed }) => {
+      const known = new Set(allowed.map((name) => name.toLowerCase()));
+      return textElements().flatMap((element) => {
+        const family = styleOf(element).fontFamily.split(",")[0].trim().replace(/^["']|["']$/g, "");
+        return known.has(family.toLowerCase()) ? [] : [finding(element, `set in ${family}`)];
+      });
     },
 
     cardFill: ({ maximumEmptyShare, minimumEmptyHeight, minimumGap, pageTypes }) => {
@@ -244,6 +310,46 @@ export function measureDesignRules(page, rules, tools) {
     },
 
     inkBoxes: (threshold) => measureInkBoxes(page, { describe, elementsOf, ownTextRects, isPainted, paintsAbove }, threshold),
+
+    emptyPaint: ({ minimumArea }) => {
+      const holdsSomething = (element) => descendantTextRects(element).length > 0 || Boolean(element.querySelector("img, svg, canvas, video, table, figure")) || element.matches("img, svg, canvas, video, hr, td, th, col, input");
+      const isWriteInLine = (element) => !isVisibleColor(backgroundOf(element)) && borderWidths(styleOf(element)).filter((width) => width >= 0.5).length === 1;
+      const paintsNothing = (style) => !isVisibleColor(parseColor(style.backgroundColor)) && (!style.backgroundImage || style.backgroundImage === "none") && !borderWidths(style).some((width) => width >= 0.5);
+      const emptyBoxes = shownParts().filter((element) => !element.closest("svg, figure[data-chart], table") && isPainted(element) && !holdsSomething(element) && !isWriteInLine(element) && areaOf(rectOf(element)) >= minimumArea);
+      const ornaments = shownParts().flatMap((element) => ["::before", "::after"].filter((side) => {
+        const style = getComputedStyle(element, side);
+        return /^["']\s*["']$/.test(style.content || "") && style.display !== "none" && !paintsNothing(style);
+      }).map((side) => finding(element, `its ${side} is painted and holds no word`)));
+      return [...emptyBoxes.map((element) => finding(element, "painted, with nothing in it")), ...ornaments];
+    },
+
+    marginOverrun: ({ tolerance }) => {
+      const frame = rectOf(page);
+      const foot = frame.bottom - pixels(styleOf(page).paddingBottom);
+      const isPlaced = (element) => {
+        for (let current = element; current && current !== page; current = current.parentElement) if (["absolute", "fixed"].includes(styleOf(current).position)) return true;
+        return false;
+      };
+      const over = shownParts().filter((element) => (isPainted(element) || ownTextRects(element).length > 0) && !isPlaced(element) && rectOf(element).bottom > foot + tolerance && rectOf(element).bottom < frame.bottom - 1);
+      const outermost = over.filter((element) => !over.some((other) => other !== element && other.contains(element)));
+      return outermost.map((element) => finding(element, `ends ${Math.round(rectOf(element).bottom - foot)}px inside the page's bottom margin`));
+    },
+
+    sharedColumns: ({ minimumRows, tolerance }) => {
+      const columnsOf = (row) => {
+        const cells = Array.from(row.children).filter((cell) => !cell.closest("aside") && styleOf(cell).position !== "absolute").map(rectOf).filter((rect) => rect.width > 0 && rect.height > 0).sort((first, second) => first.left - second.left);
+        const isAcross = cells.length > 1 && cells.every((cell, index) => index === 0 || cell.left >= cells[index - 1].right - tolerance);
+        return isAcross && Math.max(...cells.map((cell) => cell.top)) < Math.min(...cells.map((cell) => cell.bottom)) ? cells.map((cell) => cell.left) : null;
+      };
+      return shownParts().filter((list) => !list.closest("table, svg, figure") && list.children.length >= minimumRows).flatMap((list) => {
+        const rows = Array.from(list.children).map((row) => (descendantTextRects(row).length > 0 ? columnsOf(row) : null));
+        const tops = Array.from(list.children).map((row) => rectOf(row).top);
+        const isStacked = tops.every((top, index) => index === 0 || top > tops[index - 1] + tolerance);
+        if (!isStacked || rows.some((row) => !row || row.length !== rows[0].length)) return [];
+        const drift = Math.max(...rows[0].map((_, column) => Math.max(...rows.map((row) => row[column])) - Math.min(...rows.map((row) => row[column]))));
+        return drift > tolerance ? [finding(list, `the same column starts up to ${Math.round(drift)}px apart from row to row`)] : [];
+      });
+    },
 
     lineRunt: (threshold) => measureLineRunts(page, { describe, elementsOf }, threshold),
 

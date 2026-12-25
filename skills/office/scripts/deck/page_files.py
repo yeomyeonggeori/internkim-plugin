@@ -5,19 +5,22 @@ import pathlib
 import re
 
 from core.office_routing import PAGES_DIRECTORY_NAME
-from deck.outline import Outline
+from deck.drawings import fitted_drawings
+from deck.outline import ASKS_ATTRIBUTE, Outline, OutlinePage
+from deck.page_figures import with_figures
 
 
 PAGE_FILE_PATTERN = re.compile(r"(\d+)\.html?$", re.IGNORECASE)
 SECTION_PATTERN = re.compile(r"<section\b[^>]*>.*?</section\s*>", re.IGNORECASE | re.DOTALL)
 OPENING_PATTERN = re.compile(r"<section\b([^>]*)>", re.IGNORECASE)
-OWNED_ATTRIBUTE_PATTERN = re.compile(r"\s(?:id|data-type|data-layout|data-page)\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s>]+)", re.IGNORECASE)
+OWNED_ATTRIBUTE_PATTERN = re.compile(r"\s(?:id|data-type|data-page)\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s>]+)", re.IGNORECASE)
 STYLE_BLOCK_PATTERN = re.compile(r"(<style\b[^>]*>)(.*?)(</style\s*>)", re.IGNORECASE | re.DOTALL)
 COMMENT_PATTERN = re.compile(r"/\*.*?\*/", re.DOTALL)
 DOCUMENT_SELECTOR_PATTERN = re.compile(r"(?::root|html|body)(?![-\w])")
 SECTION_SELECTOR_PATTERN = re.compile(r"section(?![-\w])", re.IGNORECASE)
 HANGUL_PATTERN = re.compile(r"[가-힣]")
 TITLE_ELEMENT_PATTERN = re.compile(r"(<(?P<tag>[a-zA-Z][\w-]*)\b[^>]*\sdata-title\b[^>]*>)(?P<inner>.*?)(</(?P=tag)\s*>)", re.IGNORECASE | re.DOTALL)
+ASKS_ELEMENT_PATTERN = re.compile(rf"(<ol\b[^>]*\s{ASKS_ATTRIBUTE}\b[^>]*>)(.*?)(</ol\s*>)", re.IGNORECASE | re.DOTALL)
 NESTED_AT_RULES = ("@media", "@supports")
 SELF_SELECTOR_STARTS = ".[:#"
 
@@ -114,11 +117,20 @@ def section_title(section: str) -> str | None:
     return html.unescape(re.sub(r"<[^>]+>", "", match.group("inner"))).strip() if match else None
 
 
-def scoped_page(section: str, number: int, page_type: str, layout: str) -> tuple[str, str]:
+def filled_section(section: str, entry: OutlinePage) -> str:
+    return fitted_drawings(with_asks(with_figures(titled_section(section, entry.title), entry), entry.asks or ()), entry.drawing)
+
+
+def with_asks(section: str, asks: tuple[str, ...]) -> str:
+    items = "".join(f"<li>{html.escape(ask, quote=False)}</li>" for ask in asks)
+    return ASKS_ELEMENT_PATTERN.sub(lambda match: f"{match.group(1)}{items}{match.group(3)}", section, count=1)
+
+
+def scoped_page(section: str, number: int, entry: OutlinePage) -> tuple[str, str]:
     scope = page_identifier(number)
     opening = OPENING_PATTERN.match(section)
     attributes = OWNED_ATTRIBUTE_PATTERN.sub("", opening.group(1))
-    owned = f' id="{scope}" data-page="{number}" data-type="{html.escape(page_type)}" data-layout="{html.escape(layout)}"'
+    owned = f' id="{scope}" data-page="{number}" data-type="{html.escape(entry.type)}"'
     inner = section[opening.end():]
     styles = "\n".join(scoped_stylesheet(block.group(2), scope) for block in STYLE_BLOCK_PATTERN.finditer(inner))
     return f"<section{owned}{attributes}>{STYLE_BLOCK_PATTERN.sub('', inner)}", styles
@@ -130,7 +142,7 @@ def deck_language(outline: Outline) -> str:
 
 
 def assembled_deck(outline: Outline, sections: dict[int, str]) -> str:
-    pages = [scoped_page(titled_section(section, outline.pages[number - 1].title), number, outline.pages[number - 1].type, outline.pages[number - 1].layout) for number, section in sorted(sections.items())]
+    pages = [scoped_page(filled_section(section, outline.pages[number - 1]), number, outline.pages[number - 1]) for number, section in sorted(sections.items())]
     styles = "\n".join(style for _, style in pages if style.strip())
     body = "\n".join(markup for markup, _ in pages)
     title = html.escape(outline.pages[0].title if outline.pages else "")

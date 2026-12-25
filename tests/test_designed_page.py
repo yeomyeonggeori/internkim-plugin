@@ -85,7 +85,10 @@ class DesignedPageTest(unittest.TestCase):
             "IMAGE_NOT_FOUND": f'<h1>봄 숲 캠프</h1><img src="missing.png" style="width: 90px; height: 60px">{FOOTER}',
             "IMAGE_LOW_RESOLUTION": f'<h1>봄 숲 캠프</h1><img src="small.png" style="width: 300px; height: 200px">{FOOTER}',
             "IMAGE_DISTORTED": f'<h1>봄 숲 캠프</h1><img src="small.png" style="width: 28px; height: 28px">{FOOTER}',
-            "ICON_UNKNOWN": f'<h1><i data-icon="robot-arm"></i> 봄 숲 캠프</h1>{FOOTER}',
+            "PAINT_WITHOUT_CONTENT": f'<div style="display: flex; gap: 8px"><div style="width: 32px; height: 32px; border-radius: 50%; background: #0a6"></div><h1>봄 숲 캠프</h1></div>{FOOTER}',
+            "DRAWING_ORNAMENTAL": f'<h1><svg viewBox="0 0 24 24" width="32" height="32"><path d="M4 12h16" stroke="#0a6"/></svg> 봄 숲 캠프</h1>{FOOTER}',
+            "MARGIN_OVERRUN": f'<h1>봄 숲 캠프</h1><div style="background: #eef; margin-bottom: -24px; padding: 16px">{FOOTER}</div>',
+            "COLUMNS_DRIFT": f'<h1>봄 숲 캠프</h1><div>{"".join(f'<div style="display: flex; gap: 16px"><p>{when}</p><p>{what}</p></div>' for when, what in (("오전", "텐트 치기"), ("점심을 먹고 나서", "숲길 걷기"), ("오후 네 시", "불 피우기")))}</div>{FOOTER}',
             "PLACEHOLDER_LEFT": f"<h1>{{{{제목}}}}</h1>{FOOTER}",
         }
         envelope = draw_page(self.directory, designed(*defects.values(), FILLED))
@@ -96,6 +99,11 @@ class DesignedPageTest(unittest.TestCase):
         self.assertNotIn(f"page {len(defects) + 1}", found)
         self.assertEqual(len(envelope["details"]["pages"]), len(defects) + 1)
         self.assertTrue(all(issue["suggestion"] for issue in envelope["issues"]))
+
+    def test_a_diagram_that_names_its_parts_a_line_to_write_on_and_a_painted_group_are_no_ornament(self):
+        diagram = '<svg viewBox="0 0 200 60" width="400" height="120"><path d="M20 40h160" stroke="#0a6" fill="none"/><text x="20" y="30">입구</text><text x="150" y="30">야영장</text></svg>'
+        body = f'<h1>봄 숲 캠프</h1>{diagram}<div style="background: #eef; padding: 12px"><p>4월 10일 토요일 오전 10시</p></div><div style="border-bottom: 1px solid #333; height: 28px; width: 240px"></div>{FOOTER}'
+        self.assertFalse({"PAINT_WITHOUT_CONTENT", "DRAWING_ORNAMENTAL"} & codes_by_page(draw_page(self.directory, designed(body))).get("page 1", set()))
 
     def test_a_picture_sized_by_its_width_alone_is_measured_at_its_real_height(self):
         write_png(self.directory / "photo.png", 900, 600, [[(90, 120, 110, 255)] * 900] * 600)

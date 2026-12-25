@@ -7,12 +7,12 @@ import re
 from core.office_inputs import read_text_input
 from core.office_result import Issue, OfficeFailure
 from core.text_checks import PLACEHOLDER_LEFT, PLACEHOLDER_PATTERN
-from deck.deck_kit import icon_script, kit_script_element
 from deck.deck_source import Element, find_all, normalized_text, parse_source, visible_text
-from deck.page_checks import IMAGE_NOT_FOUND, icon_issues, image_problem
+from deck.drawings import drawn_outline, drawn_shapes, labels
+from deck.page_checks import IMAGE_NOT_FOUND, image_problem
 from doc.blocks.pdf import uncovered_characters
 from doc.doc_definitions import GLYPH_NOT_COVERED
-from page.page_definitions import CONTENT_OUTSIDE_PAGES, NO_PAGE_SECTIONS, RESOURCE_NOT_LOADED
+from page.page_definitions import CONTENT_OUTSIDE_PAGES, DRAWING_ORNAMENTAL, NO_PAGE_SECTIONS, RESOURCE_NOT_LOADED
 from page.sheet import Sheet, page_declarations, sheet_of
 from render.renderer import bundled_fonts
 
@@ -22,6 +22,7 @@ HTML_OPENING = re.compile(r"<html\b[^>]*>", re.IGNORECASE)
 SKELETON_TAGS = re.compile(r"<!doctype[^>]*>|</?(?:html|head)\b[^>]*>", re.IGNORECASE)
 UNPRINTED_TAGS = {"script", "style", "template", "link", "meta", "title", "base", "noscript"}
 LOADED_BY = {"script": "src", "iframe": "src", "video": "src", "object": "data", "embed": "src", "canvas": "id"}
+LABELS_MINIMUM = 2
 JOINERS_AND_VARIATION_SELECTORS = {0x200D: None, 0xFE0E: None, 0xFE0F: None}
 
 
@@ -44,10 +45,6 @@ class PageSource:
     def text(self) -> str:
         return normalized_text(" ".join(visible_text(section) for section in self.sections))
 
-    def drawable_html(self) -> str:
-        icons = f"{icon_script(self.html)}{kit_script_element('window.drawKitIcons();')}"
-        body, closing, rest = self.html.rpartition("</body>")
-        return f"{body}{icons}{closing}{rest}" if closing else self.html + icons
 
 
 def complete_document(html: str) -> str:
@@ -73,7 +70,7 @@ def nonzero_margins(declarations: dict[str, str]) -> tuple[str, ...]:
 
 
 def source_issues(source: PageSource) -> list[Issue]:
-    return outside_issues(source) + resource_issues(source) + [
+    return outside_issues(source) + resource_issues(source) + repeated_drawing_issues(source) + [
         issue
         for number, section in enumerate(source.sections, start=1)
         for issue in section_issues(section, f"page {number}", source.path.parent)
@@ -96,7 +93,18 @@ def resource_issues(source: PageSource) -> list[Issue]:
 
 def section_issues(section: Element, location: str, directory: Path) -> list[Issue]:
     text = normalized_text(visible_text(section))
-    return image_issues(section, location, directory) + icon_issues(section, location) + placeholder_issues(text, location) + glyph_issues(text, location)
+    return image_issues(section, location, directory) + drawing_issues(section, location) + placeholder_issues(text, location) + glyph_issues(text, location)
+
+
+def drawing_issues(section: Element, location: str) -> list[Issue]:
+    unnamed = [drawing for drawing in find_all(section, "svg") if len(labels(drawing)) < LABELS_MINIMUM]
+    return [DRAWING_ORNAMENTAL.issue(f"{location} holds {len(unnamed)} <svg> that names fewer than {LABELS_MINIMUM} of its parts", location)] if unnamed else []
+
+
+def repeated_drawing_issues(source: PageSource) -> list[Issue]:
+    drawn = [(number, drawn_outline(drawing)) for number, section in enumerate(source.sections, start=1) for drawing in find_all(section, "svg") if drawn_shapes(drawing)]
+    repeated = [number for index, (number, outline) in enumerate(drawn) if any(outline == earlier for _, earlier in drawn[:index])]
+    return [DRAWING_ORNAMENTAL.issue(f"page {number} repeats a drawing of an earlier place", f"page {number}") for number in dict.fromkeys(repeated)]
 
 
 def image_issues(section: Element, location: str, directory: Path) -> list[Issue]:
@@ -113,4 +121,4 @@ def glyph_issues(text: str, location: str) -> list[Issue]:
     missing = uncovered_characters(text.translate(JOINERS_AND_VARIATION_SELECTORS), list(bundled_fonts()))
     if not missing:
         return []
-    return [GLYPH_NOT_COVERED.issue(f"{location}: no font the skill ships draws {' '.join(missing)}; each shows as an empty box", location, suggestion="write a word instead, or use an icon from office guide page")]
+    return [GLYPH_NOT_COVERED.issue(f"{location}: no font the skill ships draws {' '.join(missing)}; each shows as an empty box", location, suggestion="write a word instead")]

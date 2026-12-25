@@ -5,7 +5,7 @@ from functools import cached_property
 
 from core.css_color import relative_luminance
 from core.office_theme import THEME_SLOTS
-from fonts.registry import shipped_family
+from fonts.registry import bundled_family
 from look.palette import print_palette, screen_palette
 from look.seeds import Seeds
 
@@ -97,6 +97,6 @@ class Look:
 
 
 def heaviest_weight(family_name: str, wanted: int) -> int:
-    family = shipped_family(family_name)
+    family = bundled_family(family_name)
     weights = sorted(face.weight for face in family.faces) if family is not None else []
     return max((weight for weight in weights if weight <= wanted), default=wanted)

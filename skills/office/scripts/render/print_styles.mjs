@@ -38,7 +38,7 @@ const unreadPropertyAdvice = [
   { matches: /-(inline|block)(-(start|end))?(-(width|style|color))?$|^(inline|block)-size$/, advice: "write the physical property, such as border-left or width" },
 ];
 
-export function createPrintStyles({ document, renderer, viewport, bytesOf, families, defaultFamily }) {
+export function createPrintStyles({ document, renderer, viewport, bytesOf, baseCss, families, defaultFamily }) {
   const verdicts = new Map();
   const pictures = new Map();
   const undrawn = new Map();
@@ -224,7 +224,8 @@ export function createPrintStyles({ document, renderer, viewport, bytesOf, famil
     const asWritten = writtenRules(styles);
     const inPixels = measuredFrom(rootFontSize(asWritten));
     const rules = asWritten.map((rule) => ({ ...rule, declarations: rule.declarations.map(inPixels) }));
-    const customProperties = customPropertiesOf(rules, styled);
+    const baseRules = baseCss.flatMap((text) => parseStylesheet(text, matchesPrint));
+    const customProperties = customPropertiesOf([...baseRules, ...rules], styled);
     const printed = await printedRules(rules, customProperties);
     for (const element of styled) element.setAttribute("style", declarationsText(await drawable(parseDeclarations(element.getAttribute("style")).map(inPixels), customProperties, `<${element.localName} style>`)));
     for (const element of document.querySelectorAll("svg [font-family], svg[font-family]")) element.setAttribute("font-family", familyStack(element.getAttribute("font-family")));

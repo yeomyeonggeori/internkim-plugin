@@ -8,6 +8,7 @@ import { Renderer } from "@takumi-rs/core";
 import { fromHtml } from "@takumi-rs/helpers/html";
 import { render as renderPdf } from "takumi-pdf";
 import { createBackdropSampler, hiddenTextStyle } from "./backdrop_pixels.mjs";
+import { withUnshrinkingFlex } from "./css_parse.mjs";
 import { snapBorderWidths } from "./border_widths.mjs";
 import { exportedAfterShapeAttribute, exportedBeforeShapeAttribute, exportedShapeAttribute, extractBoxLayout, hideExportedBoxes } from "./box_layout.mjs";
 import { writeContactSheets } from "./contact_sheets.mjs";
@@ -18,7 +19,7 @@ import { generatedContentStyle, materializeGeneratedContent } from "./generated_
 import { createInlineStyleFilter } from "./inline_styles.mjs";
 import { createLayout, documentFragmentHtml } from "./layout_shim.mjs";
 import { extractNativeCharts } from "./native_charts.mjs";
-import { extractNativeIcons } from "./native_icons.mjs";
+import { extractNativeDrawings } from "./native_drawings.mjs";
 import { attachConnectorShapes, extractNativeConnectors } from "./native_connectors.mjs";
 import { extractNativeTables, hideNativeTables, nativeCellAttribute, nativeTableAttribute } from "./native_tables.mjs";
 import { foldOpacityIntoPaint } from "./pdf_opacity.mjs";
@@ -48,7 +49,7 @@ function createTimer() {
 function collectStyles(document, excludedSelector) {
   return Array.from(document.querySelectorAll("style"))
     .filter((style) => !excludedSelector || !style.matches(excludedSelector))
-    .map((style) => style.textContent);
+    .map((style) => withUnshrinkingFlex(style.textContent));
 }
 
 async function loadFonts(fontRequests) {
@@ -240,7 +241,7 @@ async function writeLayers(request, renderer, layout, inlineStyles, document, pa
   const chartLayouts = extractNativeCharts({ pages });
   const tableLayouts = extractNativeTables({ pages });
   const pageConnectors = extractNativeConnectors({ pages });
-  const iconLayouts = await extractNativeIcons({ pages, renderer, directory: request.layers });
+  const drawingLayouts = await extractNativeDrawings({ pages, renderer, directory: request.layers });
   insertMarkerProbes({ ...textAttributes, pages });
   const probeHost = document.getElementById(markerProbeHostId);
   if (probeHost) await layout.layOut(probeHost);
@@ -248,7 +249,7 @@ async function writeLayers(request, renderer, layout, inlineStyles, document, pa
   const textLayout = extractTextLayout({ ...textAttributes, pages });
   const boxLayouts = extractBoxLayout({ ...boxAttributes, pages });
   const connectorLayouts = attachConnectorShapes(pageConnectors, exportedShapeAttribute);
-  const slides = textLayout.slides.map((slide, index) => ({ ...slide, ...boxLayouts[index], ...chartLayouts[index], ...tableLayouts[index], ...connectorLayouts[index], ...iconLayouts[index] }));
+  const slides = textLayout.slides.map((slide, index) => ({ ...slide, ...boxLayouts[index], ...chartLayouts[index], ...tableLayouts[index], ...connectorLayouts[index], ...drawingLayouts[index] }));
   hideExportedText(textAttributes);
   hideExportedBoxes(boxAttributes);
   hideNativeTables();

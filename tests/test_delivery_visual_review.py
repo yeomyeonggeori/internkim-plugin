@@ -247,7 +247,7 @@ class FixLoopTest(unittest.TestCase):
         deck = FakeDeck(sample_manifest(2, section("BAD<table><tr><td>1</td></tr></table>")))
         report, _, _ = run_loop(deck, slide_decider(distribution_by_content), fixer(lambda original: repair(section('BAD<div data-chart="bar"></div>'), "chart")))
         self.assertEqual((deck.rebuilds, report["fixed"]), ([], []))
-        self.assertIn("tables, images and charts", report["slides"][0]["error"])
+        self.assertIn("tables, images, charts", report["slides"][0]["error"])
 
     def test_rejection_reason(self):
         table = section('<table></table><img src="a"><div data-chart="bar"></div>')
@@ -353,7 +353,7 @@ class FixLoopTest(unittest.TestCase):
 
 
     def test_a_fix_that_clears_a_measured_defect_is_kept_when_the_reviewer_sees_it_no_worse(self):
-        before = visual_review.Assessment(probabilities={"wasted_space": 0.6}, findings=[{"kind": "wasted_space", "probability": 0.6}], measured=({"code": "EMPTY_LOWER_BAND"},))
+        before = visual_review.Assessment(probabilities={"wasted_space": 0.6}, findings=[{"kind": "wasted_space", "probability": 0.6}], measured=({"code": "FOOT_NOT_REACHED"},))
         same = visual_review.Assessment(probabilities={"wasted_space": 0.6}, findings=[{"kind": "wasted_space", "probability": 0.6}])
         worse = visual_review.Assessment(probabilities={"wasted_space": 0.7}, findings=[{"kind": "wasted_space", "probability": 0.7}])
         self.assertTrue(visual_review.is_improved(before, same))

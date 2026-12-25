@@ -7,39 +7,40 @@ import re
 
 from charts.kinds import KIT_STACKED_CHARTS, is_round_kind, single_slice_problem
 from charts.numbers import chart_number, split_chart_list
-from core.css_color import parse_css_color
 from core.office_result import ERROR, WARNING, Issue, IssueKind
 from core.office_schema import closest_name, names_suggestion
 from core.text_checks import PLACEHOLDER_LEFT, PLACEHOLDER_PATTERN
 from deck.chart_data import axis_unit_texts, chart_series, series_axes
-from deck.deck_kit import chart_types, icon_names
+from deck.deck_claims import FIGURE_ATTRIBUTE
+from deck.deck_kit import chart_types
 from deck.deck_source import Element, find_all, normalized_text, visible_text
-from deck.design_system import DesignSystem, palette_of
 from deck.outline import OutlinePage
+from deck.page_styles import STYLE_NOT_ARRANGEMENT, arrangement_issues
 from deck.resource_inlining import resolve_resource_path
+from deck.wording import words_of
 
 
 DONUT_SLICE_MAXIMUM = 8
-ALWAYS_ALLOWED_COLORS = {"FFFFFF", "000000"}
-COLOR_LITERAL_PATTERN = re.compile(r"#[0-9A-Fa-f]{3,8}\b|(?:rgba?|hsla?)\([^)]*\)")
-DECLARATION_PATTERN = re.compile(r"([-\w]+)\s*:\s*([^;{}]+)")
 CONTENT_TAGS = {"img", "figure", "svg", "table"}
-WORD_PATTERN = re.compile(r"\w+(?:[.,]\d+)*")
 REPEATED_WORDS_MINIMUM = 4
+CHART_VALUES_MINIMUM = 3
+AXIS_START = 0.0
+NUMBER_PATTERN = re.compile(r"\d[\d,.]*")
 REPEATED_SHARE = 0.75
 COMPARABLE_LENGTH_SHARE = 0.5
 
 SLIDE_WITHOUT_CONTENT = IssueKind("SLIDE_WITHOUT_CONTENT", ERROR, "a page has no visible text, image or chart", "give the page the content its outline entry names")
 CHART_DATA_INVALID = IssueKind("CHART_DATA_INVALID", ERROR, "a chart's data attributes do not parse or do not line up", "give data-labels and data-values (or data-series) the same number of plain numbers")
 IMAGE_NOT_FOUND = IssueKind("IMAGE_NOT_FOUND", ERROR, "an image is remote or its file does not exist, so the page would show an empty box", "point src at an image office guide design lists, or remove the image")
-ICON_UNKNOWN = IssueKind("ICON_UNKNOWN", ERROR, "a data-icon names an icon the kit does not ship", "use a name office guide slides lists under Icons, or drop the data-icon")
-OFF_PALETTE_COLOR = IssueKind("OFF_PALETTE_COLOR", WARNING, "the page paints with a color the style sheet does not name", "use the style sheet's colors through var(--accent), var(--text) and the other tokens, or add the color to DESIGN.md")
+FIGURE_NOT_IN_OUTLINE = IssueKind("FIGURE_NOT_IN_OUTLINE", ERROR, "a data-figure names no figure of the page's outline entry", "write the figure's place in the entry's figures, starting at 1, or add the figure to outline.json and check it again")
 CHART_NOT_FROM_FIGURES = IssueKind("CHART_NOT_FROM_FIGURES", ERROR, "a chart plots a value that is not one of its page's outline figures, or not as the figure states it", "plot the page's outline figures: each data-labels entry is a figure's label, each value that figure's value, data-unit its unit, and a data-series name its series")
 CHART_MIXED_UNITS = IssueKind("CHART_MIXED_UNITS", ERROR, "one chart axis plots figures whose units differ, so a count and a share read as one kind of number", "keep one unit per axis: chart the figures that share a unit and show the other apart, such as a KPI for the count beside a chart of the percentages")
-PAGE_TITLE_UNBOUND = IssueKind("PAGE_TITLE_UNBOUND", ERROR, "the page does not hold exactly one element with data-title, where the build writes its outline entry's title", "write the title as one empty element, such as <h1 data-title></h1>; the build fills in the outline entry's title")
-PAGE_DIFFERS_FROM_OUTLINE = IssueKind("PAGE_DIFFERS_FROM_OUTLINE", WARNING, "the page does not show the photo its outline entry plans", "compose the page from its outline entry in its layout")
+PAGE_TITLE_UNBOUND = IssueKind("PAGE_TITLE_UNBOUND", ERROR, "the page does not hold exactly one element with data-title directly in its <section>, where the build writes and places its outline entry's title", "write the title as one empty element directly in the <section>, <h1 data-title></h1>; the build fills in the outline entry's title and sets it where every page has it")
+PAGE_DIFFERS_FROM_OUTLINE = IssueKind("PAGE_DIFFERS_FROM_OUTLINE", WARNING, "the page does not show the photo its outline entry plans", "show the photo the entry plans, or take it out of the entry")
 TEXT_REPEATED = IssueKind("TEXT_REPEATED", WARNING, "two texts of a page say the same thing in nearly the same words", "keep the one that stands better and drop the other, or let it say what the first does not: the change, the reason or what follows from it, from the outline entry")
-PAGE_CHECK_ISSUE_KINDS = (SLIDE_WITHOUT_CONTENT, CHART_DATA_INVALID, CHART_NOT_FROM_FIGURES, CHART_MIXED_UNITS, PAGE_TITLE_UNBOUND, IMAGE_NOT_FOUND, ICON_UNKNOWN, OFF_PALETTE_COLOR, PAGE_DIFFERS_FROM_OUTLINE, TEXT_REPEATED)
+CHART_REPEATED = IssueKind("CHART_REPEATED", ERROR, "the title, the text or a table states every value the chart or the measured drawing already writes on itself", "keep the one that shows the point better and take the other out; what stands beside a chart is what its values mean, such as a change, a share or a reason")
+CHART_ADDS_NOTHING = IssueKind("CHART_ADDS_NOTHING", ERROR, "a chart of one or two values plots only what the page already states", "take the chart out and give the entry another arrangement: the two numbers beside each other, the one the title is about large, with what made the difference; or the steps, the table or the facts behind it")
+PAGE_CHECK_ISSUE_KINDS = (SLIDE_WITHOUT_CONTENT, CHART_DATA_INVALID, CHART_NOT_FROM_FIGURES, CHART_MIXED_UNITS, PAGE_TITLE_UNBOUND, IMAGE_NOT_FOUND, FIGURE_NOT_IN_OUTLINE, CHART_REPEATED, CHART_ADDS_NOTHING, STYLE_NOT_ARRANGEMENT, PAGE_DIFFERS_FROM_OUTLINE, TEXT_REPEATED)
 
 
 @dataclass(frozen=True)
@@ -53,7 +54,7 @@ class Page:
         return f"page {self.number}"
 
     def text(self) -> str:
-        return normalized_text(visible_text(self.element))
+        return normalized_text(" ".join((visible_text(self.element), *(self.entry.asks or ()), *(self.entry.drawing.parts if self.entry.drawing else ()))))
 
     def images(self) -> list[Element]:
         return [image for image in find_all(self.element, "img") if "data-logo" not in image.attributes]
@@ -62,16 +63,17 @@ class Page:
         return [figure for figure in find_all(self.element, "figure") if "data-chart" in figure.attributes]
 
 
-def page_issues(page: Page, directory: pathlib.Path, system: DesignSystem) -> list[Issue]:
+def page_issues(page: Page, directory: pathlib.Path) -> list[Issue]:
     return (
         empty_page_issues(page)
         + chart_issues(page)
         + chart_figure_issues(page)
         + title_issues(page)
-        + icon_issues(page.element, page.location)
         + image_issues(page, directory)
         + placeholder_issues(page)
-        + palette_issues(page, system)
+        + figure_binding_issues(page)
+        + repeated_chart_issues(page)
+        + arrangement_issues(page.element, page.location)
         + agreement_warnings(page)
         + repetition_warnings(page)
     )
@@ -81,11 +83,6 @@ def empty_page_issues(page: Page) -> list[Issue]:
     if page.text() or any(element.tag in CONTENT_TAGS for element in page.element.descendants()):
         return []
     return [SLIDE_WITHOUT_CONTENT.issue(f"{page.location} shows nothing", page.location)]
-
-
-def icon_issues(element: Element, location: str) -> list[Issue]:
-    names = [descendant.attributes["data-icon"].strip() for descendant in element.descendants() if "data-icon" in descendant.attributes]
-    return [ICON_UNKNOWN.issue(f'{location}: data-icon="{name}" is not an icon the kit ships', location, suggestion=names_suggestion(name, icon_names())) for name in names if name not in icon_names()]
 
 
 def chart_issues(page: Page) -> list[Issue]:
@@ -128,8 +125,9 @@ def thousands_hint(values: list[str]) -> str:
 
 def shape_problems(chart_type: str, labels: list[str], series: list[tuple[str, list[str]]], highlight: str | None) -> list[str]:
     problems = []
-    if highlight is not None and highlight.strip() not in labels:
-        problems.append(f'data-highlight="{highlight}" is not one of the labels')
+    names = [name for name, _ in series if name]
+    if highlight is not None and highlight.strip() not in (*labels, *names):
+        problems.append(f'data-highlight="{highlight}" is not one of the labels or series')
     if chart_type == "combo" and len(series) < 2:
         problems.append("a combo chart takes data-series with the column series first and the line series last")
     if chart_type == "scatter" and len(series) != 2:
@@ -172,12 +170,12 @@ def plotted_figure_problems(entry: OutlinePage, attributes: dict[str, str]) -> t
             elif chart_number(value) != figure.number:
                 problems.append(f'"{label}" plots {value}, but its figure is {figure.value}')
             else:
-                units_by_axis.setdefault(axis, {})[figure.shown()] = figure.unit or ""
+                units_by_axis.setdefault(axis, {})[figure.shown()] = figure.unit
     return problems, units_by_axis
 
 
 def listed_figures(entry: OutlinePage) -> str:
-    return ", ".join(figure.shown() for figure in entry.figures) or "none"
+    return ", ".join(f"{place} {figure.shown()}" for place, figure in enumerate(entry.figures, start=1)) or "none"
 
 
 def axis_unit_issues(page: Page, attributes: dict[str, str], units_by_axis: dict[int, dict[str, str]]) -> list[Issue]:
@@ -186,14 +184,45 @@ def axis_unit_issues(page: Page, attributes: dict[str, str], units_by_axis: dict
     for axis, units in sorted(units_by_axis.items()):
         if len(set(units.values())) > 1:
             issues.append(CHART_MIXED_UNITS.issue(f"{page.location}: one axis plots {', '.join(units)}", page.location))
-        elif written[axis] != next(iter(units.values())):
+        elif without_spaces(written[axis]) != without_spaces(next(iter(units.values()))):
             issues.append(CHART_NOT_FROM_FIGURES.issue(f'{page.location}: data-unit gives "{written[axis]}", but the figures it plots are in "{next(iter(units.values()))}"', page.location))
     return issues
 
 
+def without_spaces(text: str) -> str:
+    return "".join(text.split())
+
+
+def repeated_chart_issues(page: Page) -> list[Issue]:
+    stated = values_beside_charts(page)
+    plotted = [[chart_number(value) for _, values in series for value in values] for figure in page.charts() if not isinstance(series := chart_series(figure.attributes), str)]
+    plotted += [[chart_number(position.at) for position in page.entry.drawing.positions]] if page.entry.drawing and page.entry.drawing.positions else []
+    doubled = [values for values in plotted if set(values) - {AXIS_START} <= stated]
+    return [(CHART_REPEATED if len(values) >= CHART_VALUES_MINIMUM else CHART_ADDS_NOTHING).issue(f"{page.location}: it plots {listed_values(values)}, and the page states each of them again", page.location) for values in doubled]
+
+
+def listed_values(values: list[float | None]) -> str:
+    return ", ".join(f"{value:g}" for value in values if value is not None)
+
+
+def numbers_written(text: str) -> set[float]:
+    return {value for token in NUMBER_PATTERN.findall(text) if (value := chart_number(token.rstrip(".,"))) is not None}
+
+
+def values_beside_charts(page: Page) -> set[float]:
+    places = {element.attributes[FIGURE_ATTRIBUTE].strip() for element in page.element.descendants() if FIGURE_ATTRIBUTE in element.attributes}
+    bound = [figure.number for place, figure in enumerate(page.entry.figures, start=1) if str(place) in places]
+    typed = numbers_written(page.entry.title) | numbers_written(visible_text(page.element))
+    return typed | {value for value in bound if value is not None}
+
+
 def title_issues(page: Page) -> list[Issue]:
     count = sum(1 for element in (page.element, *page.element.descendants()) if "data-title" in element.attributes)
-    return [] if count == 1 else [PAGE_TITLE_UNBOUND.issue(f"{page.location} has {count} elements with data-title", page.location)]
+    if count != 1:
+        return [PAGE_TITLE_UNBOUND.issue(f"{page.location} has {count} elements with data-title", page.location)]
+    if not any("data-title" in element.attributes for element in page.element.child_elements()):
+        return [PAGE_TITLE_UNBOUND.issue(f"{page.location} sets its title inside another part, so the frame cannot place it", page.location)]
+    return []
 
 
 def numbers_in(values: list[str]) -> list[float]:
@@ -227,34 +256,10 @@ def placeholder_issues(page: Page) -> list[Issue]:
     return [PLACEHOLDER_LEFT.issue(f"{page.location} still shows {', '.join(sorted(set(found)))}", page.location, suggestion="replace it with the real value from the outline entry, or leave it out")]
 
 
-def palette_issues(page: Page, system: DesignSystem) -> list[Issue]:
-    palette = {normalized_color(f"#{value}") for value in palette_of(system).values()} - {""}
-    off_palette = colors_in(page_style_texts(page.element)) - palette - ALWAYS_ALLOWED_COLORS
-    if not off_palette:
-        return []
-    listed = ", ".join(f"#{color}" for color in sorted(off_palette))
-    palette_listed = ", ".join(sorted(f"#{color}" for color in palette))
-    return [OFF_PALETTE_COLOR.issue(f"{page.location} uses {listed}, outside the style sheet", page.location, suggestion=f"{OFF_PALETTE_COLOR.default_suggestion()}; its colors are {palette_listed}")]
-
-
-def page_style_texts(section: Element) -> list[str]:
-    blocks = ["".join(child for child in style.children if isinstance(child, str)) for style in find_all(section, "style")]
-    return blocks + [element.attributes["style"] for element in (section, *section.descendants()) if "style" in element.attributes]
-
-
-def colors_in(style_texts: list[str]) -> set[str]:
-    colors = set()
-    for style_text in style_texts:
-        for _, value in DECLARATION_PATTERN.findall(style_text):
-            colors |= {normalized_color(literal) for literal in COLOR_LITERAL_PATTERN.findall(value) if parse_css_color(literal).alpha > 0}
-    return colors - {""}
-
-
-def normalized_color(literal: str) -> str:
-    try:
-        return parse_css_color(literal).hex_value
-    except (ValueError, IndexError):
-        return ""
+def figure_binding_issues(page: Page) -> list[Issue]:
+    places = [str(place) for place in range(1, len(page.entry.figures) + 1)]
+    written = [element.attributes[FIGURE_ATTRIBUTE].strip() for element in page.element.descendants() if FIGURE_ATTRIBUTE in element.attributes]
+    return [FIGURE_NOT_IN_OUTLINE.issue(f'{page.location}: data-figure="{place}"; the entry\'s figures are {listed_figures(page.entry)}', page.location) for place in written if place not in places]
 
 
 def agreement_warnings(page: Page) -> list[Issue]:
@@ -266,7 +271,7 @@ def agreement_warnings(page: Page) -> list[Issue]:
 
 def repetition_warnings(page: Page) -> list[Issue]:
     lines = [page.entry.title, *(normalized_text(line) for line in visible_text(page.element).split("\n"))]
-    words = [(line, tuple(word.casefold() for word in WORD_PATTERN.findall(line))) for line in lines]
+    words = [(line, tuple(words_of(line))) for line in lines]
     sentences = [(line, found) for line, found in words if len(found) >= REPEATED_WORDS_MINIMUM]
     pairs = [(first, second) for index, (first, first_words) in enumerate(sentences) for second, second_words in sentences[index + 1:] if says_the_same(first_words, second_words)]
     return [TEXT_REPEATED.issue(f'{page.location}: "{first}" and "{second}" say the same thing', page.location) for first, second in pairs]

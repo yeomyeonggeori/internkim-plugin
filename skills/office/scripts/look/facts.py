@@ -33,6 +33,11 @@ def brand_color() -> str:
     return (logo.brand_color or "").lstrip("#").upper() if logo else ""
 
 
+def brand_font() -> str:
+    context = load_runtime_context()
+    return context.brand_font() if context else ""
+
+
 def recent_looks(beside: Path, excluded: Path | None = None) -> list[RecentLook]:
     found = [path for path in look_files(beside) if excluded is None or path != excluded]
     newest = sorted(found, key=lambda path: path.stat().st_mtime, reverse=True)[:RECENT_LOOKS]

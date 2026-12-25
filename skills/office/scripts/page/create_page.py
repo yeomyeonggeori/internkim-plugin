@@ -9,15 +9,21 @@ import tempfile
 from core.design_rules import PAGE_RULE_KINDS, PAGE_RULES, render_rule_issues, render_rule_requests
 from core.office_arguments import route_arguments
 from core.office_outputs import preview_directory
-from core.office_result import ERROR, Issue, Result, run_command
+from core.office_result import ERROR, Issue, OfficeFailure, Result, run_command
 from core.skill_paths import ASSETS_PATH
 from core.source_snapshot import write_source
 from core.text_checks import text_presence_issues
-from deck.deck_kit import ICON_STYLESHEET_PATH, KIT_MARKER
+from deck.deck_kit import KIT_MARKER
+from deck.deck_look import look_colors
 from deck.layout_thresholds import large_text_thresholds, renderer_thresholds
 from deck.review.geometry_checks import geometry_warnings
 from doc.blocks.pdf import draw
 from fonts.registry import CSS_GENERIC_FAMILIES, SANS_BODY, default_family, drawn_family_names
+from look.choose import look_path_for
+from look.derive import Look
+from look.palette import WHITE
+from look.requested_look import read_requested_look
+from look.variables import color_declarations, font_declarations, rule
 from page.page_definitions import CSS_NOT_DRAWN, UNREADABLE_KINDS
 from page.page_source import PageSource, read_page_source, source_issues
 from page.sheet import Sheet
@@ -31,17 +37,37 @@ BASE_STYLESHEET_PATH = ASSETS_PATH / "page" / "page.css"
 IMAGE_UPSCALE_MAXIMUM = 1
 
 
-def base_styles(sheet: Sheet) -> tuple[str, ...]:
+def base_styles(sheet: Sheet, look: Look | None) -> tuple[str, ...]:
     default = f'html {{ font-family: "{default_family(SANS_BODY).name}"; }}'
     page_box = f"{PAGE_SELECTOR} {{ width: {sheet.width}px !important; height: {sheet.height}px !important; }}"
-    return ICON_STYLESHEET_PATH.read_text(encoding="utf-8"), BASE_STYLESHEET_PATH.read_text(encoding="utf-8"), default, page_box
+    return BASE_STYLESHEET_PATH.read_text(encoding="utf-8"), default, *look_styles(look), page_box
 
 
-def page_thresholds(sheet: Sheet) -> dict[str, object]:
-    return renderer_thresholds() | large_text_thresholds(sheet.width) | {"imageUpscaleMaximum": IMAGE_UPSCALE_MAXIMUM, "designRules": render_rule_requests(PAGE_RULES)}
+def look_styles(look: Look | None) -> tuple[str, ...]:
+    if look is None:
+        return ()
+    return (
+        rule("html", color_declarations(look.screen) | font_declarations(look) | {"corner": f"{look.print_corner:g}mm"}),
+        f"html {{ font-family: var(--text-font); color: var(--ink); }} {PAGE_SELECTOR} {{ background: var(--paper); }} h1, h2, h3 {{ font-family: var(--display-font); }}",
+    )
 
 
-def render_request(source: PageSource, html_path: Path, pdf_path: Path, geometry_path: Path) -> RenderRequest:
+def page_look(output_path: Path) -> tuple[Look | None, list[Issue]]:
+    path = look_path_for(output_path)
+    if not path.is_file():
+        return None, []
+    look, issues = read_requested_look(path)
+    if look is None:
+        raise OfficeFailure(*issues)
+    return look, issues
+
+
+def page_thresholds(sheet: Sheet, look: Look | None) -> dict[str, object]:
+    limits = {"lookColors": [*look_colors(look), WHITE]} if look else {}
+    return renderer_thresholds() | large_text_thresholds(sheet.width) | {"imageUpscaleMaximum": IMAGE_UPSCALE_MAXIMUM, "designRules": render_rule_requests(PAGE_RULES, limits)}
+
+
+def render_request(source: PageSource, look: Look | None, html_path: Path, pdf_path: Path, geometry_path: Path) -> RenderRequest:
     return RenderRequest(
         html_path=html_path,
         base_path=source.path,
@@ -49,18 +75,18 @@ def render_request(source: PageSource, html_path: Path, pdf_path: Path, geometry
         viewport=source.sheet.viewport,
         pdf_path=pdf_path,
         geometry_path=geometry_path,
-        geometry_thresholds=page_thresholds(source.sheet),
+        geometry_thresholds=page_thresholds(source.sheet, look),
         script_selector=f"script[{KIT_MARKER}]",
-        print_styles=PrintStyles(source.path.stem, base_styles(source.sheet), drawn_family_names(), default_family(SANS_BODY).name),
+        print_styles=PrintStyles(source.path.stem, base_styles(source.sheet, look), drawn_family_names(), default_family(SANS_BODY).name),
     )
 
 
-def draw_pages(source: PageSource, output_path: Path) -> tuple[RenderedPages, list[dict]]:
+def draw_pages(source: PageSource, look: Look | None, output_path: Path) -> tuple[RenderedPages, list[dict]]:
     with tempfile.TemporaryDirectory(prefix="office-page-") as scratch:
         html_path, geometry_path = Path(scratch) / "page.html", Path(scratch) / "geometry.json"
-        html_path.write_text(source.drawable_html(), encoding="utf-8")
+        html_path.write_text(source.html, encoding="utf-8")
         rendered: list[RenderedPages] = []
-        draw(output_path, lambda pdf_path: rendered.append(render_html(render_request(source, html_path, pdf_path, geometry_path))))
+        draw(output_path, lambda pdf_path: rendered.append(render_html(render_request(source, look, html_path, pdf_path, geometry_path))))
         return rendered[0], json.loads(geometry_path.read_text(encoding="utf-8"))["slides"]
 
 
@@ -99,8 +125,9 @@ def main() -> Result:
     arguments = route_arguments("create", "page")
     source = read_page_source(Path(arguments.source).expanduser())
     output_path = Path(arguments.output).expanduser().resolve()
-    rendered, geometry = draw_pages(source, output_path)
-    issues = source_issues(source) + css_issues(source, rendered) + list(render_issues(rendered, str(source.path)))
+    look, look_issues = page_look(output_path)
+    rendered, geometry = draw_pages(source, look, output_path)
+    issues = look_issues + source_issues(source) + css_issues(source, rendered) + list(render_issues(rendered, str(source.path)))
     issues += [issue for number, measured in enumerate(geometry, start=1) for issue in measured_issues(measured, f"page {number}")]
     issues += text_not_drawn_issues(output_path) + text_presence_issues(source.text(), arguments.required_text, arguments.forbidden_text)
     images = page_images(output_path, len(source.sections))

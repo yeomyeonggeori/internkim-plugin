@@ -158,7 +158,7 @@ class WithoutRendererTest(unittest.TestCase):
 
 class RuleDefectsTest(unittest.TestCase):
     def test_a_render_rule_a_remake_demoted_to_a_warning_is_still_a_defect_to_report(self):
-        for code in ("ONE_SIDED_ACCENT_BAR", "TEXT_TOO_SMALL", "BROKEN_WORD", "CONTENT_OVERFLOW", "TEXT_LOW_CONTRAST"):
+        for code in ("ONE_SIDED_ACCENT_BAR", "SIZE_OUTSIDE_LOOK", "BROKEN_WORD", "CONTENT_OVERFLOW", "TEXT_LOW_CONTRAST"):
             with self.subTest(code=code):
                 self.assertIn(code, OBJECTIVE_DEFECT_CODES)
 

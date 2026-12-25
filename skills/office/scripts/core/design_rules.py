@@ -36,8 +36,13 @@ def threshold_of(code: str) -> dict:
     return RULES_BY_CODE[code]["threshold"]
 
 
-def render_rule_requests(rules: tuple[dict, ...] = DESIGN_RULES) -> list[dict]:
-    return [{"code": rule["code"], "measure": rule["measure"], "threshold": rule["threshold"], "supersedes": rule.get("supersedes", [])} for rule in rules]
+def render_rule_requests(rules: tuple[dict, ...] = DESIGN_RULES, limits: dict[str, object] = {}) -> list[dict]:
+    drawn = [rule for rule in rules if "limit" not in rule or rule["limit"] in limits]
+    return [{"code": rule["code"], "measure": rule["measure"], "threshold": rule["threshold"] | limit_of(rule, limits), "supersedes": rule.get("supersedes", [])} for rule in drawn]
+
+
+def limit_of(rule: dict, limits: dict[str, object]) -> dict[str, object]:
+    return {"allowed": limits[rule["limit"]]} if "limit" in rule else {}
 
 
 def deck_rule_requests() -> dict[str, dict]:

@@ -60,8 +60,13 @@ export function splitWords(text) {
   return words;
 }
 
+// @takumi-rs/core 2.14 lays an item with "flex: none" out as "0 1 auto".
+export function withUnshrinkingFlex(text) {
+  return text.replace(/\bflex(\s*:\s*)none\b/gi, (_, colon) => `flex${colon}0 0 auto`);
+}
+
 export function parseDeclarations(text) {
-  return splitTopLevel(text, ";").flatMap((part) => {
+  return splitTopLevel(withUnshrinkingFlex(text), ";").flatMap((part) => {
     const colon = part.indexOf(":");
     if (colon < 0) return [];
     const property = part.slice(0, colon).trim();

@@ -10,17 +10,17 @@ DECK = """<!doctype html>
 <html lang="ko">
 <head><meta charset="utf-8"><title>견본테크 투자 제안</title></head>
 <body data-theme="corporate">
-<section data-layout="cover">
+<section data-type="cover">
   <h1>견본테크, 3년 만에 매출 <em>4.5배</em></h1>
   <p class="lead">검증된 수요 위에서 성장합니다. 2025년 흑자를 달성했습니다.</p>
   <aside class="notes">매출 10억에서 45억.</aside>
 </section>
-<section data-layout="chart">
+<section data-type="data">
   <h2>매출이 3년 연속 늘었습니다</h2>
   <figure data-chart="column" data-labels="2023, 2024, 2025" data-values="10, 21, 45" data-unit="억"><figcaption>연도별 매출</figcaption></figure>
-  <div class="insight"><p class="value">92%</p><p>재계약률</p></div>
+  <div class="insight"><p class="figure-medium">92%</p><p>재계약률</p></div>
 </section>
-<section data-layout="closing">
+<section data-type="closing">
   <h2>50억으로 다음 성장을 엽니다</h2>
   <ol><li>R&amp;D 30억</li><li>국내 시장 점유율 1위</li></ol>
   <table><tr><th>용도</th><td>영업 20억</td></tr></table>
@@ -88,14 +88,14 @@ class DeckClaimTest(unittest.TestCase):
         paths = [claim_at(text)["path"] for text in ("국내 시장 점유율 1위", "92%", "영업 20억", "50억으로 다음 성장을 엽니다")]
         result = blanked_deck(DECK, paths)
         self.assertIn("<ol><li>R&amp;D 30억</li></ol>", result)
-        self.assertIn('<p class="value"></p>', result)
+        self.assertIn('<p class="figure-medium"></p>', result)
         self.assertIn("<td></td>", result)
         self.assertIn("<h2></h2>", result)
 
     def test_an_unsupported_chart_takes_its_slide_with_it(self):
         paths = [claim_at("2024 21억")["path"], claim_at("92%")["path"]]
         result = blanked_deck(DECK, paths)
-        self.assertNotIn('data-layout="chart"', result)
+        self.assertNotIn('data-type="data"', result)
         self.assertEqual(result.count("<section"), 2)
         self.assertIn("국내 시장 점유율 1위", result)
 

@@ -5,7 +5,7 @@ const layoutRounding = 1;
 const hidingOpacity = 0.5;
 
 export function measurePageGeometry(pages, thresholds, backdropSamplers = null) {
-  const { overlapRatioMinimum, aspectRatioTolerance, imageUpscaleMaximum, textPreviewLength, backgroundShareOfSlide, textContrastMinimum, largeTextContrastMinimum, iconContrastMinimum, faintInkMaximum, largeTextShareOfWidth, largeBoldTextShareOfWidth, slideSize, designRules = [], composition = null } = thresholds;
+  const { overlapRatioMinimum, aspectRatioTolerance, imageUpscaleMaximum, textPreviewLength, backgroundShareOfSlide, textContrastMinimum, largeTextContrastMinimum, faintInkMaximum, largeTextShareOfWidth, largeBoldTextShareOfWidth, slideSize, designRules = [], composition = null } = thresholds;
 
   const isMeasurable = (element) => {
     const style = getComputedStyle(element);
@@ -268,20 +268,6 @@ export function measurePageGeometry(pages, thresholds, backdropSamplers = null) 
     return color && { ...color, alpha: color.alpha * opacityOf(element) };
   };
 
-  const lowContrastIcons = (page) => {
-    const order = paintOrder(page);
-    return Array.from(page.querySelectorAll("[data-icon]"))
-      .filter((host) => host.querySelector("svg") && isMeasurable(host))
-      .flatMap((host) => {
-        const drawing = host.querySelector("svg");
-        const ink = inkOf(drawing);
-        if (!ink || ink.alpha <= faintInkMaximum) return [];
-        const ratio = styledContrast(page, host, ink, order, drawing.getBoundingClientRect());
-        if (ratio === null || ratio >= iconContrastMinimum) return [];
-        return [{ ...describe(host), text: host.getAttribute("data-icon"), ratio: Math.round(ratio * 100) / 100, minimum: iconContrastMinimum }];
-      });
-  };
-
   const lowContrastText = (page, sampleBackdrop) => {
     const slideWidth = page.getBoundingClientRect().width;
     const order = paintOrder(page);
@@ -307,7 +293,6 @@ export function measurePageGeometry(pages, thresholds, backdropSamplers = null) 
     distortedDrawings: distortedDrawings(page),
     coveredText: coveredText(page),
     lowContrastText: lowContrastText(page, backdropSamplers?.[index]),
-    lowContrastIcons: lowContrastIcons(page),
     designFindings: measureDesignRules(page, designRules, { describe, isMeasurable, elementsOf, ownTextRects, descendantTextRects, unionRect, slideSize, backgroundShareOfSlide, paintsAbove: paintsAboveOn(page) }),
     ...(composition ? { composition: measureComposition(page, composition, { describe, elementsOf, descendantTextRects }) } : {}),
   }));

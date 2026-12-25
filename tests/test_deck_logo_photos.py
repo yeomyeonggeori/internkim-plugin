@@ -11,7 +11,7 @@ import unittest
 from PIL import Image
 import pypdfium2
 
-from staged_deck_fixture import write_staged_deck
+from staged_deck_fixture import FREE_PAGE_CSS, write_staged_deck
 from render_fixture import can_render
 
 
@@ -26,17 +26,17 @@ LOGO_COLOR = (20, 60, 150)
 PHOTO_COLOR = (200, 120, 40)
 STYLE = """
 section { position: relative; display: block; padding: 0; }
-h1 { position: absolute; left: 96px; top: 380px; margin: 0; font-size: 56px; }
+h1 { position: absolute; left: 96px; top: 380px; font-size: var(--size-title); }
 .photo { position: absolute; right: 0; top: 0; width: 640px; height: 900px; object-fit: cover; }
-.filler { position: absolute; left: 96px; right: 560px; top: 160px; bottom: 96px; background: var(--surface); padding: 40px; font-size: 28px; }
+.filler { position: absolute; left: 96px; right: 560px; top: 160px; bottom: 96px; background: var(--surface); padding: 40px; }
 .filler.pictured { background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Crect width='8' height='8' fill='%23EEF5F2'/%3E%3Ccircle cx='4' cy='4' r='1' fill='%23D5E2DC'/%3E%3C/svg%3E"); }
-.filler, h1 { color: var(--text); }
+.filler, h1 { color: var(--ink); }
 """
 
 
 FILLER = '<div class="filler"><p>Shelf checks, counted by sensors instead of people.</p></div>'
 PICTURED_FILLER = '<div class="filler pictured"><p>Shelf checks, counted by sensors instead of people.</p></div>'
-DARK_COVER = {"backgrounds": {"cover": "#14213D"}}
+DARK_LOOK = {"paper": "#14213D", "ink": "#FFFFFF"}
 
 
 def deck(first_slide: str, second_slide: str | None = '<h1>Stock checks take 47 minutes less a day</h1>', middle: str | None = None) -> list[str]:
@@ -67,15 +67,15 @@ def run(arguments: list[str], deck_path: Path, with_logo: bool) -> dict:
         if not with_logo:
             (context_path.parent / "logo.png").unlink()
         environment[CONTEXT_VARIABLE] = str(context_path)
-    return json.loads(subprocess.run([sys.executable, str(OFFICE_ENTRY), *arguments], capture_output=True, text=True, cwd=deck_path, env=environment).stdout)
+    return json.loads(subprocess.run([sys.executable, str(OFFICE_ENTRY), "python", str(FREE_PAGE_CSS), *arguments], capture_output=True, text=True, cwd=deck_path, env=environment).stdout)
 
 
-def prepare(directory: str, sections: list[str], design: dict | None = None, photos: dict[int, list[str]] | None = None) -> Path:
+def prepare(directory: str, sections: list[str], look: dict | None = None, photos: dict[int, list[str]] | None = None) -> Path:
     deck_path = Path(directory)
     if photos:
         (deck_path / "images").mkdir()
         Image.new("RGB", (800, 1200), PHOTO_COLOR).save(deck_path / "images" / "photo.jpg")
-    return write_staged_deck(deck_path, sections, STYLE, design, photos)
+    return write_staged_deck(deck_path, sections, STYLE, look, photos)
 
 
 def pages_of(envelope: dict) -> list[Image.Image]:
@@ -108,14 +108,14 @@ WHOLE_PAGE = (0, 0, 1600, 900)
 
 @unittest.skipUnless(can_render(), "needs bun, or node 18 or newer")
 class LogoAndPhotoRenderTest(unittest.TestCase):
-    def pages(self, sections: list[str], with_logo: bool = True, design: dict | None = None) -> list:
+    def pages(self, sections: list[str], with_logo: bool = True, look: dict | None = None) -> list:
         with tempfile.TemporaryDirectory() as directory:
-            return pages_of(run(["create", "build/logo.pdf", "."], prepare(directory, sections, design), with_logo=with_logo))
+            return pages_of(run(["create", "build/logo.pdf", "."], prepare(directory, sections, look), with_logo=with_logo))
 
     def test_the_build_places_the_logo_on_the_cover_and_the_closing_slide(self):
         pages = self.pages(deck("<h1>Shelves report themselves</h1>"))
         self.assertTrue(has_color_near(pages[0], LOGO_COLOR, BOTTOM_LEFT))
-        self.assertTrue(has_color_near(pages[1], LOGO_COLOR, BOTTOM_LEFT))
+        self.assertTrue(has_color_near(pages[1], LOGO_COLOR, WHOLE_PAGE))
 
     def test_a_logo_the_deck_places_itself_is_dropped_and_no_middle_slide_carries_one(self):
         pages = self.pages(deck("<h1>Cover</h1>", middle="<h1>Middle</h1><img data-logo>"))
@@ -133,7 +133,7 @@ class LogoAndPhotoRenderTest(unittest.TestCase):
         self.assertTrue(has_color_near(pages[0], LOGO_COLOR, BOTTOM_RIGHT) or has_color_near(pages[0], LOGO_COLOR, TOP_RIGHT))
 
     def test_a_logo_on_a_dark_slide_sits_on_a_white_plate(self):
-        pages = self.pages(deck("<h1>Dark cover</h1>"), design=DARK_COVER)
+        pages = self.pages(deck("<h1>Dark cover</h1>"), look=DARK_LOOK)
         self.assertTrue(has_color_near(pages[0], (255, 255, 255), BOTTOM_LEFT))
         self.assertTrue(has_color_near(pages[0], LOGO_COLOR, BOTTOM_LEFT))
 

@@ -9,7 +9,8 @@ from charts.look import PERCENT_FORMAT
 from core.excel_limits import DEFAULT_SHEET_NAME
 from deck.pptx_export.chart_workbook import cell_reference, chart_workbook_bytes, number_text
 from core.css_color import most_contrasting, parse_css_color
-from deck.pptx_export.package import xml_document
+from deck.pptx_export.canvas import xml_document
+from deck.pptx_export.theme import DeckTheme
 from core.xml_text import text_content
 from deck.pptx_export.text import SlideScale, TextContext, attribute, color_xml, run_properties_xml
 
@@ -26,8 +27,7 @@ BAR_DIRECTIONS = {"column": "col", "stacked": "col", "stacked100": "col", "bar":
 BAR_GROUPINGS = {"column": "clustered", "bar": "clustered", "stacked": "stacked", "stacked100": "percentStacked"}
 NATIVE_CHART_TYPES = (*BAR_DIRECTIONS, "line", "area", "combo", "scatter", "donut", "pie")
 LABEL_POSITIONS = {"column": "outEnd", "stacked": "ctr", "stacked100": "ctr", "bar": "outEnd", "line": "t", "area": "", "scatter": "r", "pie": "ctr"}
-GRIDDED_CHART_TYPES = {"line", "area"}
-GRID_INTERVALS = 2
+WHOLE_CHART = {"left": 0, "top": 0, "width": 1, "height": 1}
 DONUT_HOLE_PERCENT = 60
 LINE_WIDTH_PIXELS = 5
 MARKER_PIXELS = 16
@@ -77,9 +77,9 @@ def chart_relationships_xml(parts: list[ChartPart]) -> str:
     )
 
 
-def write_chart_parts(archive: zipfile.ZipFile, parts: list[ChartPart], context: TextContext) -> None:
+def write_chart_parts(archive: zipfile.ZipFile, parts: list[ChartPart], context: TextContext, theme: DeckTheme) -> None:
     for part in parts:
-        archive.writestr(part.part_name, chart_space_xml(part.layout, context))
+        archive.writestr(part.part_name, theme.referenced(chart_space_xml(part.layout, context)))
         archive.writestr(f"ppt/charts/_rels/chart{part.number}.xml.rels", xml_document(
             '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
             f'<Relationship Id="rId1" Type="{PACKAGE_RELATIONSHIP_TYPE}" Target="../{part.workbook_name.removeprefix("ppt/")}"/>'
@@ -106,7 +106,7 @@ def graphic_frame_xml(shape_id: int, part: ChartPart, scale: SlideScale) -> str:
 
 def chart_space_xml(layout: dict, context: TextContext) -> str:
     is_round = is_round_kind(layout["type"])
-    plot_layout = manual_layout_xml(0, 0, 1, 1, inner=True) if is_round else ""
+    plot_layout = manual_layout_xml(WHOLE_CHART if is_round else layout["plot"], inner=True)
     return xml_document(
         f'<c:chartSpace {CHART_NAMESPACES}><c:date1904 val="0"/><c:lang val="{context.language}"/><c:roundedCorners val="0"/>'
         f'<c:chart><c:autoTitleDeleted val="1"/><c:plotArea>{plot_layout}{plot_xml(layout, context)}{axes_xml(layout, context)}{NO_FILL}</c:plotArea>'
@@ -351,25 +351,23 @@ def category_axis_xml(layout: dict, context: TextContext) -> str:
     kind = layout["type"]
     horizontal = kind == "bar"
     orientation = "maxMin" if horizontal else "minMax"
-    axis_line = layout["colors"]["grid"] if kind in GRIDDED_CHART_TYPES else text_style(layout, "base")["color"]
     return (
         f'<c:catAx><c:axId val="{CATEGORY_AXIS_ID}"/><c:scaling><c:orientation val="{orientation}"/></c:scaling><c:delete val="0"/>'
         f'<c:axPos val="{"l" if horizontal else "b"}"/><c:numFmt formatCode="General" sourceLinked="1"/>'
         '<c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="low"/>'
-        f"<c:spPr>{line_xml(axis_line, AXIS_LINE_PIXELS, context.scale)}</c:spPr>{text_properties_xml(text_style(layout, 'category'), context)}"
+        f"<c:spPr>{line_xml(layout['colors']['axis'], AXIS_LINE_PIXELS, context.scale)}</c:spPr>{text_properties_xml(text_style(layout, 'category'), context)}"
         f'<c:crossAx val="{VALUE_AXIS_ID}"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>'
     )
 
 
 def value_axis_xml(layout: dict, context: TextContext) -> str:
     horizontal = layout["type"] == "bar"
-    gridded = layout["type"] in GRIDDED_CHART_TYPES
     value_range = layout.get("valueRange")
     return (
         f'<c:valAx><c:axId val="{VALUE_AXIS_ID}"/><c:scaling><c:orientation val="minMax"/>{limits_xml(value_range)}</c:scaling><c:delete val="1"/>'
-        f'<c:axPos val="{"b" if horizontal else "l"}"/>{gridlines_xml(layout, context.scale) if gridded else ""}<c:numFmt formatCode="{attribute(number_format(layout, 0))}" sourceLinked="0"/>'
+        f'<c:axPos val="{"b" if horizontal else "l"}"/><c:numFmt formatCode="{attribute(number_format(layout, 0))}" sourceLinked="0"/>'
         '<c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>'
-        f'<c:crossAx val="{CATEGORY_AXIS_ID}"/><c:crosses val="autoZero"/><c:crossBetween val="between"/>{major_unit_xml(value_range) if gridded else ""}</c:valAx>'
+        f'<c:crossAx val="{CATEGORY_AXIS_ID}"/><c:crosses val="autoZero"/><c:crossBetween val="between"/></c:valAx>'
     )
 
 
@@ -413,11 +411,8 @@ def limits_xml(value_range: dict | None) -> str:
     return f'<c:max val="{number_text(value_range["maximum"])}"/><c:min val="{number_text(value_range["minimum"])}"/>'
 
 
-def major_unit_xml(value_range: dict | None) -> str:
-    if not value_range:
-        return ""
-    step = value_range.get("step") or (value_range["maximum"] - value_range["minimum"]) / GRID_INTERVALS
-    return f'<c:majorUnit val="{number_text(step)}"/>'
+def major_unit_xml(value_range: dict) -> str:
+    return f'<c:majorUnit val="{number_text(value_range["step"])}"/>'
 
 
 def tick_format(layout: dict, index: int, value_range: dict) -> str:
@@ -435,14 +430,15 @@ def gridlines_xml(layout: dict, scale: SlideScale) -> str:
 def legend_xml(layout: dict, context: TextContext) -> str:
     if is_round_kind(layout["type"]) or layout["type"] == "scatter" or len(layout["series"]) < 2:
         return ""
-    return f'<c:legend><c:legendPos val="t"/><c:overlay val="0"/>{text_properties_xml(text_style(layout, "legend"), context)}</c:legend>'
+    return f'<c:legend><c:legendPos val="t"/>{manual_layout_xml(layout["legend"], inner=False)}<c:overlay val="0"/>{text_properties_xml(text_style(layout, "legend"), context)}</c:legend>'
 
 
-def manual_layout_xml(left: float, top: float, width: float, height: float, inner: bool) -> str:
+def manual_layout_xml(share: dict[str, float], inner: bool) -> str:
     target = '<c:layoutTarget val="inner"/>' if inner else ""
     return (
         f'<c:layout><c:manualLayout>{target}<c:xMode val="edge"/><c:yMode val="edge"/>'
-        f'<c:x val="{left}"/><c:y val="{top}"/><c:w val="{width}"/><c:h val="{height}"/></c:manualLayout></c:layout>'
+        + "".join(f'<c:{name} val="{share[side]}"/>' for name, side in (("x", "left"), ("y", "top"), ("w", "width"), ("h", "height")))
+        + "</c:manualLayout></c:layout>"
     )
 
 

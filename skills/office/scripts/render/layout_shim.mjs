@@ -282,6 +282,17 @@ export function createLayout({ window, document, renderer, styleTexts, viewport,
     return isLowered && measured.children.length === 1 && !measured.runs.length ? measured.children[0] : measured;
   }
 
+  // @takumi-rs/core 2.14 measures the text of a list item from the edge of its padding and draws it inside.
+  function runsInsidePadding(measured, element, layout) {
+    if (displayOf(element) !== "list-item" || !measured.runs.length) return measured;
+    const style = styles.getComputedStyle(element);
+    const [left, top] = [parseFloat(style.paddingLeft) || 0, parseFloat(style.paddingTop) || 0];
+    const content = contentRect(element, layout.boxes.get(element));
+    const [firstLeft, firstTop] = [Math.min(...measured.runs.map((run) => run.x)), Math.min(...measured.runs.map((run) => run.y))];
+    const [across, down] = [firstLeft < content.left - left / 2 ? left : 0, firstTop < content.top - top / 2 ? top : 0];
+    return across || down ? { ...measured, runs: measured.runs.map((run) => ({ ...run, x: run.x + across, y: run.y + down })) } : measured;
+  }
+
   function mapElement(outer, element, layout, isInlineLevel = false) {
     if (isHidden(element)) return;
     layout.boxes.set(element, rectFromMeasured(outer, isInlineLevel ? marginsOf(element) : noInset));
@@ -293,7 +304,7 @@ export function createLayout({ window, document, renderer, styleTexts, viewport,
       layout.unmapped.push(`${describeElement(element)}: predicted ${entries.length} boxes, measured ${children.length}`);
       return;
     }
-    if (ownsText) assignRuns(measured, inlineTextNodes(Array.from(element.childNodes)), layout, element);
+    if (ownsText) assignRuns(runsInsidePadding(measured, element, layout), inlineTextNodes(Array.from(element.childNodes)), layout, element);
     entries.forEach((entry, index) => {
       if (entry.element) mapElement(children[index], entry.element, layout, entry.isInlineLevel);
       else mapAnonymous(children[index], entry.anonymous, layout, element);
@@ -523,12 +534,13 @@ function installOn(prototype, layout) {
 }
 
 function installRange(document, textRects) {
+  const textNodesUnder = (node) => (node.nodeType === 3 ? [node] : Array.from(node.childNodes).flatMap(textNodesUnder));
   document.createRange = () => {
     const range = { node: null, start: 0, end: Infinity };
     range.selectNodeContents = (node) => Object.assign(range, { node, start: 0, end: Infinity });
     range.setStart = (node, offset) => Object.assign(range, { node, start: offset });
     range.setEnd = (node, offset) => Object.assign(range, { node, end: offset });
-    range.getClientRects = () => (range.node && range.node.nodeType === 3 ? textRects(range.node, range.start, range.end).map(domRect) : []);
+    range.getClientRects = () => (range.node ? textNodesUnder(range.node).flatMap((node) => textRects(node, range.start, range.end)).map(domRect) : []);
     range.getBoundingClientRect = () => domRect(union(range.getClientRects()) || emptyRect);
     range.detach = () => {};
     return range;

@@ -15,11 +15,11 @@ figure[data-chart] { width: 1400px; height: 560px; margin: 0; }
 .cards > .card { flex: 1; }
 table { flex: 1; }
 """
-DARK = {"colors": {"text": "#F2F4F7", "surface": "#1E2A3A", "line": "#3A4A5E"}, "backgrounds": {"cover": "#0B1320", "content": "#0B1320", "data": "#0B1320", "closing": "#0B1320"}}
+DARK = {"paper": "#0B1320", "ink": "#F2F4F7", "accent": "#5BC0A6"}
 
 COVER = '<h1>물류 자동화로 출고 시간을 줄입니다</h1><p>주식회사 예시랩 · 2026년 3분기</p>'
 CLOSING = '<h2>세 가지를 오늘 승인해 주십시오</h2><ol><li>예산 6억원</li><li>협력사 두 곳 계약</li><li>11월 착공</li></ol>'
-ICON_PAGE = '<h2>두 가지 기능을 먼저 만듭니다</h2><p><i data-icon="lightbulb"></i> 연구개발</p><p><i data-icon="megaphone"></i> 영업</p>'
+POINTS_PAGE = '<h2>두 가지 기능을 먼저 만듭니다</h2><p>연구개발</p><p>영업</p>'
 
 
 def cards(paragraph_style: str = "") -> str:
@@ -68,9 +68,9 @@ def located(envelope: dict, code: str) -> set[str]:
 
 @unittest.skipUnless(can_render(), "needs bun, or node 18 or newer")
 class PageContrastTest(unittest.TestCase):
-    def build(self, sections: list, design: dict | None = None) -> dict:
+    def build(self, sections: list, look: dict | None = None) -> dict:
         with tempfile.TemporaryDirectory() as directory:
-            write_staged_deck(Path(directory), sections, STYLE, design)
+            write_staged_deck(Path(directory), sections, STYLE, look)
             return build_deck(Path(directory), extension="pdf", environment=context_environment(Path(directory), False))
 
     def test_text_too_faint_for_its_background_is_refused_on_its_page(self):
@@ -78,22 +78,22 @@ class PageContrastTest(unittest.TestCase):
         self.assertEqual(envelope["status"], "error")
         self.assertEqual(located(envelope, "TEXT_LOW_CONTRAST"), {"page 2"})
 
-    def test_a_light_and_a_dark_style_sheet_draw_their_chart_and_table_above_the_contrast_floor(self):
-        for design in (None, DARK):
-            with self.subTest(dark=bool(design)):
-                envelope = self.build([COVER, chart_page(), table(), CLOSING], design)
+    def test_a_light_and_a_dark_look_draw_their_chart_and_table_above_the_contrast_floor(self):
+        for look in (None, DARK):
+            with self.subTest(dark=bool(look)):
+                envelope = self.build([COVER, chart_page(), table(), CLOSING], look)
                 self.assertEqual(located(envelope, "TEXT_LOW_CONTRAST"), set(), envelope["summary"])
 
-    def test_an_off_palette_color_is_named_on_its_page_without_stopping_the_build(self):
+    def test_a_color_outside_the_look_is_refused_on_its_page(self):
         envelope = self.build([COVER, cards(), table(title_style="color:#D81B60"), CLOSING])
-        self.assertEqual(located(envelope, "OFF_PALETTE_COLOR"), {"page 3"})
-        self.assertNotEqual(envelope["status"], "error", envelope["summary"])
+        self.assertEqual(located(envelope, "COLOR_OUTSIDE_LOOK"), {"page 3"})
+        self.assertEqual(envelope["status"], "error", envelope["summary"])
 
 
 @unittest.skipUnless(can_render(), "needs bun, or node 18 or newer")
 class VisualReviewManifestTest(unittest.TestCase):
     def build(self, directory: Path, has_context: bool) -> dict:
-        write_staged_deck(directory, [COVER, cards(), ICON_PAGE], STYLE)
+        write_staged_deck(directory, [COVER, cards(), POINTS_PAGE], STYLE)
         return build_deck(directory, environment=context_environment(directory, has_context))
 
     def test_a_build_without_a_script_host_writes_no_visual_review(self):
@@ -124,12 +124,11 @@ class VisualReviewManifestTest(unittest.TestCase):
         second = review["slides"][1]
         self.assertEqual(Path(second["source"]).name, "02.html")
         self.assertEqual(second["section"], second_page.strip())
-        self.assertEqual(second["state"]["page"]["layout"], outline["pages"][1]["layout"])
+        self.assertEqual(second["state"]["page"]["arrangement"], outline["pages"][1]["arrangement"])
         self.assertEqual(second["state"]["page"]["title"], "세 기능이 재고 업무를 줄입니다")
         self.assertEqual(second["state"]["design"]["colors"]["accent"], "#0E7C66")
         self.assertNotIn("edits", second)
         self.assertNotIn("recompose", second)
-        self.assertEqual([icon["icon"] for icon in review["slides"][2]["state"]["icons"]], ["lightbulb", "megaphone"])
 
 
 if __name__ == "__main__":

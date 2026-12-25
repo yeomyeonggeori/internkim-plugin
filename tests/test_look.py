@@ -9,6 +9,7 @@ import doc_fixture  # noqa: F401
 from core.css_color import contrast_ratio, hex_oklch
 from look import choose
 from look.charts import SERIES_TONES, series_color
+from look.common_looks import common_look_issues
 from look.derive import Look
 from look.palette import filled_palette, inverse_palette, print_palette, screen_palette
 from look.plain import PLAIN, plain_look
@@ -129,6 +130,9 @@ class SeedsTest(unittest.TestCase):
         self.assertIn("Comic Sans", self.problems(display="Comic Sans"))
         self.assertIn("contrast", self.problems(contrast="shouting"))
         self.assertIn("paper", self.problems(paper="cream"))
+
+    def test_a_look_every_file_could_have_is_named(self):
+        self.assertEqual([issue.kind.code for issue in common_look_issues(seeds_of(HARBOR | {"paper": "#FFFFFF"}, "look.json")[0], "look.json")], ["LOOK_COMMON"])
 
     def test_a_font_the_person_asked_for_is_known(self):
         self.assertEqual(seeds_of({**HARBOR, "display": "Sample Sans"}, "look.json", ("Sample Sans",))[1], [])

@@ -14,8 +14,8 @@ def chart_section(title: str, figure: str) -> str:
     return f"<h2>{title}</h2>{figure}"
 
 
-def write_free_deck(directory: Path, sections: list, style: str = "", design: dict | None = None) -> Path:
-    return write_staged_deck(directory, sections, CHART_STYLE + style, design)
+def write_free_deck(directory: Path, sections: list, style: str = "", look: dict | None = None) -> Path:
+    return write_staged_deck(directory, sections, CHART_STYLE + style, look)
 
 
 def run_office_json(arguments: list[str], working_directory: Path) -> dict:

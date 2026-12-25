@@ -38,17 +38,17 @@ class ScopedStyleTest(unittest.TestCase):
 
 class AssembledDeckTest(unittest.TestCase):
     def test_pages_are_assembled_with_their_styles_in_the_head_and_their_outline_entry_on_the_section(self):
-        outline = Outline("hook", (OutlinePage("Cover", "cover", ("a",), ()), OutlinePage("Revenue grew", "content", ("b",), (), "hero_big_number")))
+        outline = Outline("hook", (OutlinePage("Cover", "cover", ("a",), ()), OutlinePage("Revenue grew", "content", ("b",), (), "one large figure leads")))
         document = assembled_deck(outline, {2: PAGE})
         head, body = document.split("</head>")
         self.assertIn("section#page-02 { padding: 96px; }", head)
         self.assertNotIn("<style", body)
-        self.assertIn('<section id="page-02" data-page="2" data-type="content" data-layout="hero_big_number" class="hero">', body)
+        self.assertIn('<section id="page-02" data-page="2" data-type="content" class="hero">', body)
         self.assertIn("<title>Cover</title>", head)
         self.assertIn('<html lang="en">', document)
 
     def test_the_bound_title_element_takes_its_entrys_title(self):
-        outline = Outline("hook", (OutlinePage("Cover", "cover", ("a",), ()), OutlinePage("사업비 & 기간", "data", ("b",), (), "kpi_cards_row")))
+        outline = Outline("hook", (OutlinePage("Cover", "cover", ("a",), ()), OutlinePage("사업비 & 기간", "data", ("b",), (), "a table with its total")))
         document = assembled_deck(outline, {2: '<section><h1 class="t" data-title>이 사업으로 달성할 목표</h1><p>6억</p></section>'})
         self.assertIn('<h1 class="t" data-title>사업비 &amp; 기간</h1>', document)
         self.assertNotIn("달성할 목표", document)

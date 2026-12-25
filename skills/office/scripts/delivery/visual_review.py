@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 import html
@@ -35,6 +36,7 @@ SECTION_CLOSING = re.compile(r"</section\s*>", re.IGNORECASE)
 TABLE_PATTERN = re.compile(r"<table[\s>]", re.IGNORECASE)
 IMAGE_PATTERN = re.compile(r"<img[\s>]", re.IGNORECASE)
 CHART_PATTERN = re.compile(r'data-chart="([^"]*)"')
+FIGURE_PATTERN = re.compile(r'data-figure="([^"]*)"')
 NOTES_PATTERN = re.compile(r'<aside\b[^>]*class="[^"]*\bnotes\b[^"]*"[^>]*>.*?</aside>', re.IGNORECASE | re.DOTALL)
 TAG_PATTERN = re.compile(r"<[^>]*>", re.DOTALL)
 
@@ -441,7 +443,7 @@ def rejection_reason(original: str, rewrite: str) -> str:
     if rewrite.strip() == original.strip():
         return "the rewrite changes nothing"
     if content_kinds(original) != content_kinds(rewrite):
-        return "the rewrite does not keep the original's tables, images and charts"
+        return "the rewrite does not keep the original's tables, images, charts and data-figure elements"
     return ""
 
 
@@ -454,9 +456,8 @@ def is_one_section(source: str) -> bool:
 
 def content_kinds(section: str) -> dict[str, int]:
     kinds = {"table": len(TABLE_PATTERN.findall(section)), "image": len(IMAGE_PATTERN.findall(section))}
-    for chart in CHART_PATTERN.findall(section):
-        kinds["chart:" + chart] = kinds.get("chart:" + chart, 0) + 1
-    return kinds
+    bound = [f"chart:{chart}" for chart in CHART_PATTERN.findall(section)] + [f"figure:{figure}" for figure in FIGURE_PATTERN.findall(section)]
+    return kinds | Counter(bound)
 
 
 def visible_text(section: str) -> str:
