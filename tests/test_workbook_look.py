@@ -13,7 +13,6 @@ from look.seeds import seeds_of
 from sheet.declared.pages import SHAPES, page_plan
 from sheet.declared.styles import mark_colors, workbook_styles
 from sheet.preview.colors import css_color
-from sheet.preview.formula_rules import cells_matching_formula_rules
 from test_workbook_declaration import DeclaredWorkbookFixture
 
 
@@ -46,7 +45,7 @@ class WorkbookLookTest(DeclaredWorkbookFixture):
         return result, load_workbook(Path(self.directory.name, "book.xlsx"))
 
     def styles_by_label(self, sheet):
-        return {row[0].value: row[1].style for row in sheet.iter_rows() if row[1].value is not None}
+        return {row[0].value: row[1].style for row in sheet.iter_rows() if row[1].value is not None and row[1].style != "Input"}
 
     def test_details_subtotals_and_results_are_told_apart_by_their_formulas(self):
         _, workbook = self.build(schedule(3, ROWS))
@@ -63,19 +62,8 @@ class WorkbookLookTest(DeclaredWorkbookFixture):
         self.assertEqual(re.findall(r'<(?:color|fgColor|bgColor) rgb="[^"]*"', parts["xl/styles.xml"]), [])
         chart = next(text for name, text in parts.items() if name.startswith("xl/charts/chart"))
         self.assertNotIn("srgbClr", chart)
-        self.assertEqual((workbook["Plan"]["A1"].style, workbook["Assumptions"]["B3"].style), ("Title", "Input"))
-
-    def test_a_figure_warns_only_when_it_meets_a_mark_declared_a_problem(self):
-        def figures_warned(*marks):
-            find = [{"find": "lowest", "row": "u"}, {"find": "first", "when": "u > 0"}, {"find": "highest", "row": "s"}]
-            _, workbook = self.build(schedule(3, ROWS, marks=list(marks), find=find))
-            sheet = workbook["Plan"]
-            matched = cells_matching_formula_rules(workbook, Path(self.directory.name, "book.xlsx"))
-            return {sheet.cell(row - 1, column).value for cells in matched.values() for row, column in cells if sheet.cell(row, column).style.endswith("Key Figure")}
-
-        self.assertEqual(figures_warned({"when": "u < 1000"}), set())
-        self.assertEqual(figures_warned({"when": "u < 1000", "means": "problem"}), {"Lowest u", "First period with u > 0"})
-        self.assertEqual(figures_warned({"when": "u < 0", "means": "problem"}), set())
+        plan = workbook["Plan"]
+        self.assertEqual((plan["A1"].style, plan["B3"].style), ("Title", "Input"))
 
     def test_a_highlight_never_looks_like_a_warning(self):
         def colors(accent, means):
@@ -104,7 +92,7 @@ class WorkbookLookTest(DeclaredWorkbookFixture):
         write_json(Path(self.directory.name, "orchard.json"), {**ORCHARD, "display": "NanumMyeongjo"})
         _, workbook = self.build({**schedule(3, ROWS), "charts": [{"view": "Plan", "type": "line", "title": "Balance"}]}, "--look", "orchard.json")
         title = workbook["Plan"]["A1"].font
-        self.assertEqual((title.name, title.scheme, workbook["Plan"]["A4"].font.scheme), ("NanumMyeongjo", "major", "minor"))
+        self.assertEqual((title.name, title.scheme, workbook["Plan"]["A3"].font.scheme), ("NanumMyeongjo", "major", "minor"))
         with ZipFile(Path(self.directory.name, "book.xlsx")) as package:
             self.assertRegex(package.read("xl/theme/theme1.xml").decode("utf-8"), r'majorFont>\s*<a:latin typeface="NanumMyeongjo"')
         rendered = run_office(["render", "book.xlsx", "--sheet", "Plan"], self.directory.name)
@@ -117,7 +105,7 @@ class WorkbookLookTest(DeclaredWorkbookFixture):
         self.assertEqual(result["details"]["look"], {"source": "plain"})
         sheet = workbook["Plan"]
         self.assertFalse(sheet.sheet_view.showGridLines)
-        self.assertEqual({(cell.border.left.style, cell.fill.fill_type) for row in sheet.iter_rows() for cell in row}, {(None, None)})
+        self.assertEqual({(cell.border.left.style, cell.fill.fill_type) for row in sheet.iter_rows() for cell in row if cell.style != "Input"}, {(None, None)})
 
     def test_a_two_year_schedule_with_its_chart_prints_on_one_page(self):
         _, workbook = self.build({**schedule(24, ROWS), "charts": [{"view": "Plan", "type": "line"}]})
@@ -134,12 +122,15 @@ class WorkbookLookTest(DeclaredWorkbookFixture):
     def test_a_table_too_wide_for_any_page_splits_into_even_parts_that_repeat_its_first_column(self):
         columns = [{"name": "Site"}, *({"name": f"Reading {letter}", "type": "quantity"} for letter in "ABCDEFGHIJKLMNOPQRSTUVWX")]
         table = {"name": "Readings", "columns": columns, "rows": [["North", *range(1000, 1024)]]}
-        _, workbook = self.build({"kind": "workbook", "language": "en", "tables": [table]})
-        sheet = workbook["Readings"]
-        breaks = [entry.id for entry in sheet.col_breaks.brk]
-        self.assertEqual(len(breaks), 1)
-        self.assertLess(abs(breaks[0] - len(columns) / 2), 2)
-        self.assertEqual(sheet.print_title_cols, "$A:$A")
+        view = {"title": "By site", "rows": ["Site"], "measures": [column["name"] for column in columns[1:]]}
+        _, workbook = self.build({"kind": "workbook", "language": "en", "tables": [table], "views": [view]})
+        for sheet in workbook.worksheets:
+            with self.subTest(sheet=sheet.title):
+                breaks = [entry.id for entry in sheet.col_breaks.brk]
+                self.assertEqual(len(breaks), 1)
+                self.assertLess(abs(breaks[0] - len(columns) / 2), 2)
+                self.assertEqual(sheet.print_title_cols, "$A:$A")
+                self.assertGreaterEqual(sheet.page_setup.scale, 60)
 
 
 class PagePlanTest(unittest.TestCase):

@@ -28,9 +28,8 @@ LEFT_OUT_ROWS = "…"
 def declared_workbook(compiler: Compiler, look: Look) -> tuple[Workbook, list[dict]]:
     workbook = styled_workbook(compiler.declaration.get("title"), look)
     for view_sheet in compiler.sheets:
-        views = [placed for placed in compiler.views if placed.sheet == view_sheet.name]
-        sheet = write_view_sheet(workbook, view_sheet, views)
-        fit_view_pages(sheet, view_sheet, views, [chart for chart in compiler.charts if chart.sheet == view_sheet.name])
+        sheet = write_view_sheet(workbook, view_sheet, compiler)
+        fit_view_pages(sheet, view_sheet, [chart for chart in compiler.charts if chart.sheet == view_sheet.name])
     operations = chart_operations(workbook, compiler) + mark_operations(compiler, look)
     write_assumptions(workbook, compiler)
     for table in compiler.tables:
@@ -59,14 +58,14 @@ def open_on_first_sheet(workbook: Workbook) -> None:
 def compiled_ranges(compiler: Compiler) -> list[dict]:
     ranges = [{"sheet": table.sheet, "range": f"A1:{get_column_letter(len(table.columns))}{table.last_row}"} for table in compiler.tables]
     if compiler.assumptions.entries:
-        ranges.append({"sheet": compiler.assumptions.sheet, "range": f"A1:{'C' if compiler.assumptions.has_notes else 'B'}{FIRST_ROW + len(compiler.assumptions.entries) - 1}"})
-    ranges += [{"sheet": sheet.name, "range": "A1:A1"} for sheet in compiler.sheets if sheet.title]
+        ranges.append({"sheet": compiler.assumptions.sheet, "range": f"A1:{'C' if compiler.assumptions.has_notes else 'B'}{max(entry.row for entry in compiler.assumptions.entries.values())}"})
+    ranges += [{"sheet": sheet.name, "range": f"A1:A{sheet.first_rows[0]}"} for sheet in compiler.sheets]
     ranges += [{"sheet": placed.sheet, "range": f"{get_column_letter(placed.first_column)}{placed.first_row}:{get_column_letter(placed.last_column)}{placed.last_row}"} for placed in compiler.views]
     return ranges + [{"sheet": sheet, "range": block} for sheet, block in compiler.chart_blocks]
 
 
 def chart_operations(workbook: Workbook, compiler: Compiler) -> list[dict]:
-    next_block = {sheet.name: sheet.lanes[-1].last_column + COLUMNS_BEFORE_BLOCKS for sheet in compiler.sheets}
+    next_block = {sheet.name: sheet.last_column + COLUMNS_BEFORE_BLOCKS for sheet in compiler.sheets}
     operations = []
     for chart in compiler.charts:
         block, operation = written_chart(workbook[chart.sheet], chart, next_block[chart.sheet])
@@ -119,7 +118,7 @@ def shown_assumptions(workbook: Workbook, compiler: Compiler) -> list[dict]:
     assumptions = compiler.assumptions
     return [{
         "name": entry.name, "value": shown_cell(workbook[assumptions.sheet].cell(entry.row, 2)),
-        "changesWhenEdited": [placed.title for placed in compiler.views if reads(placed, assumptions.address(entry.name))],
+        "changesWhenEdited": [placed.title for placed in compiler.views if any(reads(placed, address) for address in compiler.addresses_behind(entry.name))],
     } for entry in assumptions.entries.values()]
 
 
@@ -138,9 +137,8 @@ def shown_view(sheet, placed: Placed) -> dict:
     view = {"title": placed.title, "sheet": placed.sheet, **({"unit": placed.unit} if placed.unit else {}), "rows": shortened_rows([[shown((row, column)) for column in columns] for row in rows])}
     if placed.note_rows:
         view["notes"] = [placed.cells[(row, placed.first_column)] for row in placed.note_rows]
-    found = [f"{shown(finding.label)}: {shown(finding.period)}, {shown(finding.value)}" for finding in placed.findings if finding.period in placed.texts]
-    if placed.findings:
-        view["found"] = found
+    if placed.sentences:
+        view["says"] = [sheet.cell(placed.spot.first_sentence_row + index, placed.first_column).value for index in range(len(placed.sentences))]
     if placed.marks:
         view["marked"] = [{"mark": mark.text, "means": mark.means, "cells": mark.marked} for mark in placed.marks]
     return view

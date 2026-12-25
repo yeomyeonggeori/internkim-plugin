@@ -23,6 +23,7 @@ class Measure:
     table: SourceTable
     column: Column
     assumptions: Assumptions
+    combined_by: str | None = None
 
     @property
     def name(self) -> str:
@@ -30,11 +31,11 @@ class Measure:
 
     @property
     def combine(self) -> str:
-        return self.column.combine or (SUMMED if self.column.adds_up else AVERAGED)
+        return self.combined_by or self.column.combine or (SUMMED if self.column.adds_up else AVERAGED)
 
     @property
     def ratio(self) -> object | None:
-        return None if self.column.combine else self.column.ratio
+        return None if self.combined_by or self.column.combine else self.column.ratio
 
     @property
     def has_a_total(self) -> bool:
@@ -57,9 +58,20 @@ class Measure:
     def has_mixed_units(self) -> bool:
         return self.combine != COUNTED and self.table.has_mixed_units(self.column)
 
+    @property
+    def summed_parts(self) -> list[Measure]:
+        return [leaf for part in self.parts.values() for leaf in (part.summed_parts if part.ratio is not None else [part])]
+
     def given(self, members: dict) -> list[int]:
+        return self.given_among(self.table.rows_where(members))
+
+    def given_among(self, positions: list[int]) -> list[int]:
         index = self.table.index(self.name)
-        return [position for position in self.table.rows_where(members) if self.table.rows[position][index] is not None]
+        return [position for position in positions if self.table.rows[position][index] is not None]
+
+    def unevenly_given_parts(self, members: dict) -> list[Measure]:
+        positions = self.table.rows_where(members)
+        return [part for part in self.summed_parts if len(part.given_among(positions)) < len(positions)]
 
     def is_partial(self, members: dict) -> bool:
         return self.combine != COUNTED and self.table.is_partial_at(self.name, self.table.rows_where(members))
@@ -71,19 +83,24 @@ class Measure:
         return next(iter(units)) if len(units) == 1 else None
 
     def value(self, members: dict) -> Decimal | None:
-        given = self.given(members)
-        if not given or self.unit_of(members) is None:
-            return None
+        return None if self.unit_of(members) is None else self.combined_over(self.table.rows_where(members))
+
+    def combined_over(self, positions: list[int]) -> Decimal | None:
         if self.ratio is not None:
-            return self.ratio_value(members)
+            return self.ratio_over(positions)
+        given = self.given_among(positions)
+        if not given:
+            return None
         if self.combine == COUNTED:
             return Decimal(len(given))
         index = self.table.index(self.name)
         return COMBINING[self.combine]([exact_number(self.table.rows[position][index]) for position in given])
 
-    def ratio_value(self, members: dict) -> Decimal | None:
+    def ratio_over(self, positions: list[int]) -> Decimal | None:
         parts = self.parts
-        return evaluate(self.ratio, Scope(value_of=lambda name: parts[name].value(members) if name in parts else self.assumptions.value(name)))
+        for part in self.summed_parts:
+            positions = part.given_among(positions)
+        return evaluate(self.ratio, Scope(value_of=lambda name: parts[name].combined_over(positions) if name in parts else self.assumptions.value(name)))
 
     def decimals(self, unit: Unit, values: list[Decimal]) -> int:
         if self.combine == COUNTED:

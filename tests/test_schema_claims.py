@@ -117,7 +117,7 @@ class DeclarationClaimsTest(unittest.TestCase):
             "title": "지역별 매출",
             "tables": [{"name": "Data", "columns": [{"name": "Year", "type": "date"}, {"name": "Region"}, {"name": "Revenue", "type": "amount"}],
                         "rows": [["2025", "수도권", 820], ["2026", "호남", None]]}],
-            "views": [{"sheet": "Summary", "title": "By quarter", "rows": ["Region"]}],
+            "views": [{"title": "By quarter", "rows": ["Region"]}],
             "charts": [{"view": "By quarter", "type": "line", "title": "호남 실적은 시스템 장애로 지연되었습니다."}],
         }
         claims = declaration_claims(declaration)
@@ -140,12 +140,22 @@ class DeclarationClaimsTest(unittest.TestCase):
         declaration = {
             "kind": "workbook",
             "assumptions": [{"name": "Growth", "value": "3%", "note": "As agreed in May"}, {"name": "Rent", "value": None}],
-            "views": [{"sheet": "Summary", "title": "By room", "rows": ["Room"], "marks": [{"when": "Temperature > 8"}]}],
+            "views": [{"title": "By room", "rows": ["Room"], "marks": [{"when": "Temperature > 8"}]}],
         }
         claims = declaration_claims(declaration)
         self.assertEqual([(claim["path"], claim["text"]) for claim in claims], [("assumptions[0].value", "3%"), ("assumptions[0].note", "As agreed in May"), ("views[0].marks[0].when", "Temperature > 8")])
         withdrawn = {**declaration, "views": [{**declaration["views"][0], "marks": [{"when": None}]}]}
         self.assertEqual(without_withdrawn_marks(withdrawn)["views"][0]["marks"], [])
+
+    def test_a_zero_for_none_and_a_limit_of_zero_claim_nothing(self):
+        from sheet.declaration_claims import declaration_claims
+        declaration = {
+            "kind": "workbook",
+            "tables": [{"name": "Costs", "columns": [{"name": "Trip"}, {"name": "Toll", "type": "amount"}], "rows": [["North", 0], ["South", 12]]}],
+            "views": [{"title": "By trip", "rows": ["Trip"], "marks": [{"when": "Balance < 0"}, {"when": "Toll > 10"}]}],
+            "notes": ["Tolls are paid by card."],
+        }
+        self.assertEqual([claim["text"] for claim in declaration_claims(declaration)], ["North", "South", "12", "Toll > 10", "Tolls are paid by card."])
 
 
 class BlankedRemergeTest(unittest.TestCase):
@@ -210,7 +220,7 @@ class BlankedRecreateTest(unittest.TestCase):
             "kind": "workbook",
             "tables": [{"name": "Data", "columns": [{"name": "Region"}, {"name": "Note"}, {"name": "Revenue", "type": "amount", "unit": "KRW"}],
                         "rows": [["수도권", "목표 초과", 820], ["호남", "집계 지연은 시스템 장애 때문", 230]]}],
-            "views": [{"sheet": "Summary", "title": "By region", "rows": ["Region"], "measures": ["Revenue"], "totals": True}],
+            "views": [{"title": "By region", "rows": ["Region"], "measures": ["Revenue"], "totals": True}],
         }
         write_json(Path(directory, "book.workbook.json"), declaration)
         write_json(Path(directory, "context.json"), runtime_context())

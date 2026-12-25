@@ -15,7 +15,7 @@ from sheet.declared.assumptions import Assumptions
 from sheet.declared.column_behavior import behavior_of, multiplied_names, nodes_in
 from sheet.declared.declared_names import DeclaredNames, lookup_keys, matching_keys
 from sheet.declared.formula_language import parse_formula
-from sheet.declared.row_formulas import AGGREGATES, Gaps, RowWriter, missed_rows, per_row_parts, rewritten, without_fallbacks
+from sheet.declared.row_formulas import AGGREGATES, FALLBACK_FUNCTIONS, Gaps, RowWriter, missed_rows, per_row_parts, rewritten, without_fallbacks
 from sheet.declared.source_tables import Column, SourceTable, invalid, plain_number
 from sheet.declared.units import DATE, TEXT, Unit, declared_unit
 from sheet.declared.view_formulas import denominators, result_unit
@@ -39,6 +39,7 @@ class ComputedColumn:
 class CalculatedTables:
     tables: list[SourceTable]
     read_columns: frozenset[tuple[str, str]]
+    singles_behind: dict[tuple[str, str], frozenset[str]]
     blanks: list[dict]
 
 
@@ -66,7 +67,15 @@ class Calculation:
             actual = self.actual_gaps()
             self.write_formulas(actual, tests_zero=lambda column: column.key in actual.open_columns)
             self.mark_partial_values()
-        return CalculatedTables(list(self.tables.values()), frozenset(self.read_columns), self.missed_values())
+        return CalculatedTables(list(self.tables.values()), frozenset(self.read_columns), self.singles_behind(), self.missed_values())
+
+    def singles_behind(self) -> dict[tuple[str, str], frozenset[str]]:
+        behind: dict[tuple[str, str], frozenset[str]] = {}
+        for column in self.computed:
+            table = self.tables[column.table]
+            own = {name for name in referenced_paths(column.expression) if table.named(name) is None and self.names.is_single(name)}
+            behind[column.key] = frozenset(own.union(*(behind.get(key, frozenset()) for key in self.columns_read_by(column, column.expression))))
+        return behind
 
     @cached_property
     def read_columns(self) -> set[tuple[str, str]]:
@@ -128,13 +137,13 @@ class Calculation:
         return found.unit if found.type in NUMBER_TYPES else DATE if found.type == "date" else TEXT
 
     def settle_behaviors(self) -> None:
-        for key in self.columns_per_unit():
+        per_unit = self.columns_per_unit()
+        for key in per_unit:
             self.replace_column(key, behavior=STANDS_ALONE)
         for column in self.computed:
-            if self.tables[column.table].named(column.name).behavior == STANDS_ALONE:
-                continue
-            behavior = behavior_of(column.expression, partial(self.behavior_of_name, column), lambda name: self.tables[column.table].named(name) is not None)
-            self.replace_column(column.key, behavior=behavior, ratio=column.expression if behavior == RATIO else None)
+            expression = without_fallback(column.expression)
+            behavior = STANDS_ALONE if column.key in per_unit else behavior_of(expression, partial(self.behavior_of_name, column), lambda name: self.tables[column.table].named(name) is not None)
+            self.replace_column(column.key, behavior=behavior, expression=expression)
 
     def columns_per_unit(self) -> set[tuple[str, str]]:
         found = set()
@@ -150,7 +159,8 @@ class Calculation:
         table = self.tables[column.table]
         own = table.named(name)
         if own is None:
-            return FIXED if self.names.is_single(name) else STANDS_ALONE
+            is_fixed = self.names.is_single(name) or len(self.names.column(name, table, column.location)[0].rows) == 1
+            return FIXED if is_fixed else STANDS_ALONE
         return own.behavior if own.type in ("amount", "quantity") or own.behavior == RATIO else STANDS_ALONE
 
     def possible_gaps(self) -> Gaps:
@@ -235,7 +245,7 @@ class Calculation:
 
     def settle_text(self, column: ComputedColumn, declared: Column, found: list) -> None:
         if declared.type in NUMBER_TYPES and any(isinstance(value, str) for value in found):
-            self.replace_column(column.key, type="text", unit=TEXT, role="dimension", behavior=STANDS_ALONE, ratio=None)
+            self.replace_column(column.key, type="text", unit=TEXT, role="dimension", behavior=STANDS_ALONE)
 
     def actual_gaps(self) -> Gaps:
         blank = {column.key for column in self.computed if any(row[self.tables[column.table].index(column.name)] is None for row in self.tables[column.table].rows)}
@@ -279,6 +289,10 @@ class Calculation:
 
 def tuple_of_paths(names: set[str]):
     return Call("paths", tuple(Path(name) for name in sorted(names)))
+
+
+def without_fallback(expression):
+    return expression.arguments[0] if isinstance(expression, Call) and expression.function in FALLBACK_FUNCTIONS else expression
 
 
 def without_earlier_rows(expression):

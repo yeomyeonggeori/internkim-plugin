@@ -5,18 +5,16 @@ from datetime import date
 from decimal import Decimal
 
 from schemas.typed_values import parse_number
+from sheet.column_fit import FittedCell
 from sheet.declared.periods import period_labels
-from sheet.declared.source_tables import FIRST_ROW, invalid, quoted
+from sheet.declared.source_tables import invalid, quoted
 from sheet.declared.units import Unit, declared_unit, given_decimals, labelled_format, written_number
 from sheet.declared.vocabulary import PERIOD
 
 
 PERIOD_FORMATS = {date: "yyyy-mm-dd", int: "0"}
 TEXT_FORMAT = "@"
-ASSUMPTION_WORDS = {
-    "ko": {"sheet": "가정", "name": "항목", "value": "값", "note": "비고"},
-    "en": {"sheet": "Assumptions", "name": "Assumption", "value": "Value", "note": "Note"},
-}
+INPUT_WORDS = {"ko": {"name": "항목", "value": "값", "note": "비고"}, "en": {"name": "Input", "value": "Value", "note": "Note"}}
 
 
 @dataclass(frozen=True)
@@ -41,15 +39,12 @@ class Assumption:
 @dataclass(frozen=True)
 class Assumptions:
     language: str
+    sheet: str
     entries: dict[str, Assumption] = field(default_factory=dict)
 
     @property
     def words(self) -> dict[str, str]:
-        return ASSUMPTION_WORDS[self.language]
-
-    @property
-    def sheet(self) -> str:
-        return self.words["sheet"]
+        return INPUT_WORDS[self.language]
 
     @property
     def names(self) -> tuple[str, ...]:
@@ -76,6 +71,10 @@ class Assumptions:
     def address(self, name: str) -> str:
         return f"{quoted(self.sheet)}!$B${self.entries[name].row}"
 
+    @property
+    def fitted_cells(self) -> list[FittedCell]:
+        return [cell for entry in self.entries.values() for cell in (FittedCell(entry.row, 1, entry.name, None, None), FittedCell(entry.row, 2, entry.cell_value, None, self.number_format(entry.name)))]
+
     def number_format(self, name: str) -> str:
         entry = self.entries[name]
         if entry.is_period:
@@ -93,10 +92,10 @@ def compiled_assumption(entry: dict, row: int, location: str) -> Assumption:
     return Assumption(entry["name"], value, own_unit or declared, entry.get("note"), row)
 
 
-def compiled_assumptions(entries: list[dict], language: str, location: str) -> Assumptions:
+def compiled_assumptions(entries: list[dict], language: str, location: str, sheet: str, first_row: int) -> Assumptions:
     compiled = {}
     for index, entry in enumerate(entries):
         if entry["name"] in compiled:
             raise invalid(f"{location}[{index}].name: {entry['name']!r} is declared twice", f"{location}[{index}].name", "give each assumption a name of its own")
-        compiled[entry["name"]] = compiled_assumption(entry, FIRST_ROW + index, f"{location}[{index}]")
-    return Assumptions(language, compiled)
+        compiled[entry["name"]] = compiled_assumption(entry, first_row + index, f"{location}[{index}]")
+    return Assumptions(language, sheet, compiled)

@@ -8,13 +8,12 @@ from functools import cached_property
 from openpyxl.utils import get_column_letter
 
 from core.units import PIXELS_PER_CENTIMETRE
-from schemas.expression import Binary, Number
 from sheet.cell_room import column_pixels
 from sheet.column_fit import FittedCell, HeaderFit, fitted_widths
 from sheet.declared.hierarchy import LINE, TOTAL, LineLevel
 from sheet.declared.plots import Point
 from sheet.declared.styles import BODY_POINTS, HEADER_POINTS
-from sheet.declared.units import NumberFormat
+from sheet.declared.units import NumberFormat, Unit
 from sheet.declared.vocabulary import COUNTED, PARTIAL_MARK, SUMMED
 
 
@@ -22,9 +21,7 @@ TOTAL_WORDS = {
     "ko": {SUMMED: "합계", COUNTED: "합계", "average": "평균", "minimum": "최소", "maximum": "최대", "several": "전체"},
     "en": {SUMMED: "Total", COUNTED: "Total", "average": "Average", "minimum": "Minimum", "maximum": "Maximum", "several": "Overall"},
 }
-CAPTION_WORDS = {"ko": {"unit": "단위: {unit}", "marks": "표시: {marks}"}, "en": {"unit": "Unit: {unit}", "marks": "Marked: {marks}"}}
-CAPTION_SEPARATOR = " · "
-COMPARISON_SIGNS = {">=": "≥", "<=": "≤"}
+UNIT_WORDS = {"ko": "단위: {unit}", "en": "Unit: {unit}"}
 MORE_LABELS = {"ko": " 외 {count}개", "en": " and {count} more"}
 SHOWN_LABELS = 6
 ROWS_BETWEEN_PARTS = 1
@@ -36,11 +33,25 @@ class Spot:
     row: int = 1
     column: int = 1
     has_heading: bool = True
+    sentences_apart: int | None = None
+    sentence_count: int = 0
     rows_for_charts: int = 0
 
     @property
+    def first_sentence_row(self) -> int:
+        return self.sentences_apart or self.row + int(self.has_heading)
+
+    @property
+    def rows_above(self) -> int:
+        own_sentences = 0 if self.sentences_apart else self.sentence_count
+        return int(self.has_heading) + own_sentences + int(own_sentences > 0)
+
+    @property
     def caption_row(self) -> int:
-        return self.row + int(self.has_heading)
+        return self.row + self.rows_above
+
+    def header_row(self, has_caption: bool) -> int:
+        return self.caption_row + int(has_caption) + self.rows_for_charts
 
 
 @dataclass(frozen=True)
@@ -52,22 +63,10 @@ class Mark:
     means: str
 
 
-@dataclass(frozen=True)
-class Finding:
-    label: tuple[int, int]
-    figure: tuple[int, int]
-    detail: tuple[int, int]
-    period: tuple[int, int]
-    value: tuple[int, int]
-    last_column: int
-    problem_conditions: list[str]
-
-
 @dataclass
 class Placed:
     spot: Spot
     title: str
-    caption: str
     unit: str
     header_row: int
     body_rows: list
@@ -85,18 +84,22 @@ class Placed:
     marks: list = field(default_factory=list)
     groups: list = field(default_factory=list)
     has_even_columns: bool = False
-    findings: list = field(default_factory=list)
+    sentences: list = field(default_factory=list)
     row_levels: dict[int, LineLevel] = field(default_factory=dict)
     column_levels: dict[int, LineLevel] = field(default_factory=dict)
     plot: Callable | None = None
     period_choices: dict = field(default_factory=dict)
     text_columns: set[int] = field(default_factory=set)
+    text_cells: set[tuple[int, int]] = field(default_factory=set)
+    added_columns: dict[str, int] = field(default_factory=dict)
+    units: dict[int, Unit] = field(default_factory=dict)
+    language: str = "en"
 
     def __post_init__(self):
         if self.spot.has_heading:
             self.cells[(self.spot.row, self.spot.column)] = self.title
-        if self.caption:
-            self.cells[(self.spot.caption_row, self.spot.column)] = self.caption
+        if self.unit:
+            self.cells[(self.spot.caption_row, self.spot.column)] = UNIT_WORDS[self.language].format(unit=self.unit)
 
     @property
     def sheet(self) -> str:
@@ -199,18 +202,6 @@ class Placed:
         if self.cells.get((row, column)) is None:
             return Point()
         return Point(cell_name(row, column), self.values.get((row, column)), self.formats.get((row, column)), (row, column) in self.partial)
-
-
-def caption_text(language: str, unit: str, marks: list[str]) -> str:
-    words = CAPTION_WORDS[language]
-    return CAPTION_SEPARATOR.join([*([words["unit"].format(unit=unit)] if unit else []), *([words["marks"].format(marks=", ".join(marks))] if marks else [])])
-
-
-def comparison_label(text: str, comparison: Binary) -> str:
-    left, _, right = text.partition(comparison.operator)
-    is_plain_number = isinstance(comparison.right, Number) and right.strip().isdigit()
-    limit = f"{comparison.right.value:,}" if is_plain_number else right.strip()
-    return f"{left.strip()} {COMPARISON_SIGNS.get(comparison.operator, comparison.operator)} {limit}"
 
 
 def centimetres_across(widths: Iterable[float]) -> float:

@@ -117,9 +117,17 @@ class WrittenFormulaTest(unittest.TestCase):
                 for value, expected in zip(found, values):
                     self.assertAlmostEqual(value, expected) if isinstance(expected, float) else self.assertEqual(value, expected)
 
+    def test_a_table_of_one_row_adds_up_whole_tables_and_is_read_from_anywhere(self):
+        lines = table_of(ITEM, QUANTITY, rows=[["Rope", 2], ["Tar", 3]])
+        totals = table_of({"name": "Case"}, {"name": "Pieces", "formula": "sum(Lines.Quantity)"}, rows=[["All"]], name="Totals")
+        shares = table_of(ITEM, {"name": "Share", "formula": "Lines.Quantity / Totals.Pieces"}, rows=[["Rope"], ["Tar"]], name="Shares")
+        declaration = workbook_of(lines, totals, shares)
+        self.assertEqual(compiled_table(declaration, "Totals").rows, [["All", 5]])
+        self.assertEqual([round(float(row[1]), 2) for row in compiled_table(declaration, "Shares").rows], [0.4, 0.6])
+
     def test_a_running_balance_reads_the_row_above(self):
         formulas, values, table = computed("previous(Result, Opening) + Quantity", ITEM, QUANTITY, rows=[["Mon", 5], ["Tue", -2]], assumptions=[{"name": "Opening", "value": 10}])
-        self.assertEqual((formulas, values), (["='Assumptions'!$B$3+B3", "=C3+B4"], [15, 13]))
+        self.assertEqual((formulas, values), (["='Shown'!$B$3+B3", "=C3+B4"], [15, 13]))
         self.assertFalse(table.named("Result").adds_up)
 
     def test_a_table_with_two_keys_is_read_by_both(self):
@@ -141,6 +149,12 @@ class WorkedOutTypeTest(unittest.TestCase):
         _, values, table = computed(formula, *columns, rows=[["2027-03-01", "2027-03-31", 4, 2.5]], result=result)
         column = table.named("Result")
         return column.type, column.unit.name, values[0]
+
+    def test_a_header_names_its_unit_unless_the_name_says_it_as_a_word(self):
+        won = {"type": "amount", "unit": "KRW"}
+        lines = table_of({"name": "과정"}, {"name": "1인 원가", **won}, {"name": "수강료 (원)", **won}, {"name": "강사료", **won}, rows=[["물레", 3, 5, 1]])
+        table = compiled_table({**workbook_of(lines), "language": "ko"})
+        self.assertEqual([table.header(column) for column in table.columns], ["과정", "1인 원가 (원)", "수강료 (원)", "강사료 (원)"])
 
     def test_the_type_and_unit_of_a_result_follow_from_what_it_reads(self):
         cases = {
@@ -199,6 +213,14 @@ class ComputedColumnInAViewTest(CompiledOnce):
         with self.assertRaises(OfficeFailure) as raised:
             compile_declaration(declaration)
         self.assertIn("'Day' has several values for one Worker", raised.exception.issues[0].message)
+
+    def test_a_ratio_leaves_out_the_rows_that_miss_one_of_its_sides(self):
+        rate = {"name": "Rate", "formula": "Paid / Billed"}
+        lines = table_of(ITEM, {"name": "Billed", "type": "amount", "unit": "USD"}, {"name": "Paid", "type": "amount", "unit": "USD"}, rate, rows=[["Rope", 100, 80], ["Tar", 900, None]])
+        view = {"title": "Shown", "rows": ["Item"], "measures": ["Billed", "Paid", "Rate"], "totals": True}
+        self.create({**workbook_of(lines), "views": [view]}, "rates")
+        shown = run_office(["read", "rates.xlsx", "--sheet", "Shown"], self.directory)["details"]["range"]["values"]
+        self.assertEqual(next(row for row in shown if row[0] == "Total")[:4], ["Total", 1000, 80, 0.8])
 
     def test_a_price_per_unit_is_not_added_up(self):
         shown = compile_declaration({**PAY, "views": [{"title": "Rates", "table": "Crew", "rows": ["Worker"], "measures": ["Hourly rate"], "totals": True}]}).views[0]

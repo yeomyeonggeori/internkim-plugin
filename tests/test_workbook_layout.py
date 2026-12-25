@@ -3,8 +3,9 @@ import unittest
 
 from openpyxl import load_workbook
 
-from doc_fixture import run_office
+from doc_fixture import run_office, write_json
 from render_fixture import can_render
+from sheet.column_fit import title_width
 from test_workbook_declaration import DeclaredWorkbookFixture
 
 
@@ -26,7 +27,7 @@ def declaration(data, views, charts=()):
 
 
 def view(title, rows, columns, add=(), measure="Units"):
-    return {"sheet": "Summary", "title": title, "rows": rows, "columns": columns, "measure": measure, "totals": True, "add": list(add)}
+    return {"title": title, "rows": rows, "columns": columns, "measure": measure, "totals": True, "add": list(add)}
 
 
 STORES = ["North store", "South store", "Harbor store"]
@@ -39,7 +40,7 @@ class LayoutFixture(DeclaredWorkbookFixture):
     def build(self, content):
         envelope = self.create(content)
         self.assertEqual(envelope["status"], "ok", envelope)
-        return load_workbook(Path(self.directory.name) / "book.xlsx")["Summary"]
+        return load_workbook(Path(self.directory.name) / "book.xlsx").worksheets[0]
 
     def render_pages(self):
         envelope = run_office(["render", "book.xlsx"], self.directory.name)
@@ -135,8 +136,8 @@ class HeaderWidthTest(LayoutFixture):
     LONG = "Change against the same period of the previous year"
 
     def with_added_column(self, header):
-        data = {"name": "Data", "columns": [{"name": "Month"}, {"name": "Units", "type": "quantity"}, {"name": "Plan", "type": "quantity"}], "rows": [[month, 10 + index, 12] for index, month in enumerate(MONTHS)]}
-        sheet = self.build(declaration(data, [{"sheet": "Summary", "title": "Units", "rows": ["Month"], "measures": ["Units", "Plan"], "add": [{"name": header, "expression": "Units - Plan"}]}]))
+        data = {"name": "Data", "columns": [{"name": "Month"}, {"name": "Units", "type": "quantity"}, {"name": "Plan", "type": "quantity"}, {"name": header, "type": "quantity", "formula": "Units - Plan"}], "rows": [[month, 10 + index, 12] for index, month in enumerate(MONTHS)]}
+        sheet = self.build(declaration(data, [{"title": "Units", "rows": ["Month"], "measures": ["Units", "Plan", header]}]))
         return sheet, sheet.row_dimensions[self.header_rows(sheet)[1]].height
 
     def test_a_long_header_wraps_instead_of_widening_its_column(self):
@@ -148,44 +149,54 @@ class HeaderWidthTest(LayoutFixture):
         self.assertIsNone(self.with_added_column("Gap")[1])
 
     def test_a_single_long_word_is_never_cut(self):
-        word = "Extraordinarily"
-        self.assertGreaterEqual(self.with_added_column(word)[0].column_dimensions["D"].width, len(word) + 2)
+        sheet, _ = self.with_added_column("Extraordinarily")
+        header = sheet.cell(self.header_rows(sheet)[1], 4)
+        self.assertGreaterEqual(sheet.column_dimensions["D"].width, title_width(header))
 
     def test_body_text_still_sets_the_width_of_its_column(self):
         data = {"name": "Data", "columns": [{"name": "Department"}, {"name": "Units", "type": "quantity"}], "rows": [["Customer relationship management", 3], ["Legal", 4]]}
-        sheet = self.build(declaration(data, [{"sheet": "Summary", "title": "By department", "rows": ["Department"], "measures": ["Units"]}]))
+        sheet = self.build(declaration(data, [{"title": "By department", "rows": ["Department"], "measures": ["Units"]}]))
         self.assertGreaterEqual(sheet.column_dimensions["A"].width, len("Customer relationship management") + 2)
 
 
 class LongNoteTest(LayoutFixture):
     def test_a_note_takes_the_width_the_page_leaves_before_it_wraps(self):
-        notes = {"One": "The rate the landlord wrote in the signed offer", "Two": "The landlord may raise this once a year, by no more than the published index, and has to say so in writing three months before"}
+        notes = {**{f"Fee {letter}": "" for letter in "ABCDE"}, "One": "The rate the landlord wrote in the signed offer", "Two": "The landlord may raise this once a year, by no more than the published index, and has to say so in writing three months before"}
         assumptions = [{"name": name, "value": 5, "note": note} for name, note in notes.items()]
-        self.create({"kind": "workbook", "language": "en", "assumptions": assumptions, "schedules": [{"sheet": "Summary", "title": "Plan", "firstPeriod": "2027-01", "periods": 3, "rows": [{"name": "Sum", "formula": "One + Two"}]}]})
-        sheet = load_workbook(Path(self.directory.name) / "book.xlsx")["Assumptions"]
+        self.create({"kind": "workbook", "language": "en", "assumptions": assumptions, "schedules": [{"title": "Plan", "firstPeriod": "2027-01", "periods": 3, "rows": [{"name": "Sum", "formula": "One + Two"}]}]})
+        sheet = load_workbook(Path(self.directory.name) / "book.xlsx")["Inputs"]
         self.assertGreater(sheet.column_dimensions["C"].width, len(notes["One"]))
-        self.assertIsNone(sheet.row_dimensions[3].height)
-        self.assertGreater(sheet.row_dimensions[4].height, 30)
+        self.assertIsNone(sheet.row_dimensions[8].height)
+        self.assertGreater(sheet.row_dimensions[9].height, 30)
         self.assertEqual(sheet.page_setup.orientation, "portrait")
 
 
-class UnevenLanesTest(LayoutFixture):
-    def test_a_view_that_needs_more_than_half_the_page_is_not_squeezed_to_half(self):
-        measures = ["Items to order", "Packs needed", "Units to order", "Units on hand"]
-        columns = [{"name": "Site"}, {"name": "State"}] + [{"name": name, "type": "quantity"} for name in measures]
-        rows = [[site, state, 3, 4, 5, 6] for site in ("North", "South") for state in ("Ready", "Unknown, count is missing")]
-        narrow = {"title": "Short", "sheet": "Summary", "rows": ["Site"], "measures": measures[:1], "totals": True}
-        wide = {"title": "Long", "sheet": "Summary", "rows": ["Site", "State"], "measures": measures, "totals": True}
-        sheet = self.build(declaration({"name": "Data", "columns": columns, "rows": rows}, [narrow, wide]))
-        labelled = [cell for row in sheet.iter_rows() for cell in row if cell.value == "Unknown, count is missing"]
-        self.assertGreater(labelled[0].column, 2)
-        self.assertEqual([sheet.row_dimensions[cell.row].height for cell in labelled], [None, None])
+class SheetOfItsOwnTest(LayoutFixture):
+    MEASURES = [f"Count {letter}" for letter in "ABCDEFGHI"]
+    DATA = {"name": "Data", "columns": [{"name": "Site"}, {"name": "Shift"}, *({"name": name, "type": "quantity"} for name in MEASURES)], "rows": [[f"Site {number}", shift, *range(1, 10)] for number in range(1, 21) for shift in ("Day", "Night")]}
+
+    def sheets_of(self, *views):
+        self.build(declaration(self.DATA, [{"rows": ["Shift"], "measures": self.MEASURES[:2], "title": "By shift"}, *views]))
+        workbook = load_workbook(Path(self.directory.name) / "book.xlsx")
+        return [sheet.title for sheet in workbook.worksheets if sheet.title != "Data"]
+
+    def test_small_views_stand_under_one_another_and_a_wide_or_long_one_takes_its_own_sheet(self):
+        small = {"rows": ["Shift"], "measures": self.MEASURES[2:4], "title": "More by shift"}
+        wide = {"rows": ["Shift"], "measures": self.MEASURES, "title": "Every count"}
+        long = {"rows": ["Site", "Shift"], "measures": self.MEASURES[:2], "title": "By site"}
+        self.assertEqual(self.sheets_of(small), ["By shift"])
+        self.assertEqual(self.sheets_of(wide, long), ["By shift", "Every count", "By site"])
+
+    def test_one_table_is_never_shown_twice(self):
+        again = {"rows": ["Shift"], "measures": self.MEASURES[1::-1], "title": "By shift again"}
+        issue = self.create(declaration(self.DATA, [{"rows": ["Shift"], "measures": self.MEASURES[:2], "title": "By shift"}, again]))["issues"][0]
+        self.assertEqual((issue["code"], issue["location"]), ("DECLARATION_INVALID", "declaration.views[1]"))
 
 
 class ChartUnitTest(LayoutFixture):
     def chart_of_two_units(self, **chosen):
         data = {"name": "Data", "columns": [{"name": "Store"}, {"name": "Packs", "type": "quantity", "unit": "packs"}, {"name": "Cost", "type": "amount", "unit": "USD"}], "rows": [["Alpha", 3, 120], ["Beta", 4, 90]]}
-        return self.create(declaration(data, [{"sheet": "Summary", "title": "By store", "rows": ["Store"], "measures": ["Packs", "Cost"]}], [{"view": "By store", "type": "column", "title": "Cost by store", **chosen}]))
+        return self.create(declaration(data, [{"title": "By store", "rows": ["Store"], "measures": ["Packs", "Cost"]}], [{"view": "By store", "type": "column", "title": "Cost by store", **chosen}]))
 
     def test_a_chart_of_measures_in_two_units_says_which_it_draws(self):
         issue = self.chart_of_two_units()["issues"][0]
@@ -195,22 +206,31 @@ class ChartUnitTest(LayoutFixture):
 
     def test_only_the_incomplete_bar_of_a_chart_is_marked(self):
         data = table([["Alpha", None], ["Alpha", 5], ["Beta", 4]], ["Store"])
-        sheet = self.build(declaration(data, [{"sheet": "Summary", "title": "By store", "rows": ["Store"], "measures": ["Units"]}], [{"view": "By store", "type": "column"}]))
+        sheet = self.build(declaration(data, [{"title": "By store", "rows": ["Store"], "measures": ["Units"]}], [{"view": "By store", "type": "column"}]))
         self.assertNotIn("*", sheet._charts[0].dLbls.numFmt)
         marked = [cell.value for row in sheet.iter_rows() for cell in row if isinstance(cell.value, str) and cell.value.endswith('"*"')]
         self.assertEqual(len(marked), 1)
 
 
 class SourceTableTest(LayoutFixture):
+    def test_a_list_asked_for_as_a_list_is_a_whole_workbook_and_two_tables_without_an_answer_are_not(self):
+        data = table([["North", 3], ["South", 4]], ["Store"])
+        write_json(Path(self.directory.name, "list.json"), {"kind": "workbook", "language": "en", "title": "Stores we count", "tables": [data], "notes": ["Counted by hand."]})
+        self.assertEqual(run_office(["create", "list.xlsx", "list.json"], self.directory.name)["status"], "ok")
+        sheet = load_workbook(Path(self.directory.name, "list.xlsx"))["Data"]
+        self.assertEqual((sheet["A1"].value, sheet["A6"].value), ("Stores we count", "Counted by hand."))
+        write_json(Path(self.directory.name, "two.json"), {"kind": "workbook", "tables": [data, {**data, "name": "More"}]})
+        self.assertIn("nothing answers", run_office(["create", "two.xlsx", "two.json"], self.directory.name)["issues"][0]["message"])
+
     def source_sheet(self, rows, view_measure="Units"):
         data = {"name": "Data", "columns": [{"name": "Store"}, {"name": "Units", "type": "quantity"}, {"name": "Pack size (units per pack)", "type": "quantity"}, {"name": "Remark"}], "rows": rows}
-        self.build(declaration(data, [{"sheet": "Summary", "title": "By store", "rows": ["Store"], "measures": [view_measure]}]))
+        self.build(declaration(data, [{"title": "By store", "rows": ["Store"], "measures": [view_measure]}]))
         return load_workbook(Path(self.directory.name) / "book.xlsx")["Data"]
 
     def inputs(self, sheet):
         return [cell.coordinate for row in sheet.iter_rows() for cell in row if cell.style == "Input"]
 
-    def test_only_a_blank_a_formula_reads_is_tinted_and_the_sheet_says_what_the_tint_means(self):
+    def test_a_blank_a_figure_needs_is_an_input_and_the_sheet_says_what_the_tint_means(self):
         sheet = self.source_sheet([["Alpha", None, None, None], ["Beta", 4, 12, None]])
         self.assertEqual(self.inputs(sheet), ["B3"])
         self.assertEqual(sheet["A6"].style, "Explanatory Text")
@@ -220,6 +240,13 @@ class SourceTableTest(LayoutFixture):
     def test_blanks_no_formula_reads_leave_no_mark_and_no_note(self):
         sheet = self.source_sheet([["Alpha", 3, None, None], ["Beta", 4, 12, None]])
         self.assertEqual((self.inputs(sheet), sheet["A6"].value), ([], None))
+
+    def test_a_typed_number_a_formula_reads_is_an_input_and_a_computed_one_never_is(self):
+        data = {"name": "Data", "columns": [{"name": "Store"}, {"name": "Units", "type": "quantity"}, {"name": "Price", "type": "amount", "unit": "USD"}, {"name": "Floor area", "type": "quantity"}, {"name": "Sales", "type": "amount", "unit": "USD", "formula": "Units * Price"}], "rows": [["Alpha", 2, 3, 40], ["Beta", 4, 5, 60]]}
+        self.build(declaration(data, [{"title": "By store", "rows": ["Store"], "measures": ["Sales", "Floor area"]}]))
+        workbook = load_workbook(Path(self.directory.name) / "book.xlsx")
+        self.assertEqual(self.inputs(workbook["Data"]), ["B3", "C3", "B4", "C4"])
+        self.assertIn("on: Data", " ".join(str(cell.value) for row in workbook["By store"].iter_rows() for cell in row))
 
     def test_a_long_header_takes_no_more_width_than_its_own_words_need(self):
         sheet = self.source_sheet([["Alpha", 3, 20, "Counted twice by two people on the same afternoon"], ["Beta", 4, 12, "ok"]])

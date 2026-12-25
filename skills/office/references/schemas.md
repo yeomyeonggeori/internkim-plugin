@@ -23,7 +23,9 @@ When the person sends a missing value or a correction, change only those fields 
 
 ## Workbooks
 
-A new workbook is a declaration at `~/documents/<title>.workbook.json`, built with `<skill>/scripts/office create ~/documents/<title>.xlsx ~/documents/<title>.workbook.json`. `office guide create xlsx` lists its fields. You never write a cell reference, a number format, a color or a page setting: the compiler writes them, sets small views two across on one summary page with each chart under its view, and puts the views first, then the assumptions, then the source tables. Leave `sheet` out unless the request names one. Labels are for the reader: words with spaces, no code names, no units.
+A new workbook is a declaration at `~/documents/<title>.workbook.json`, built with `<skill>/scripts/office create ~/documents/<title>.xlsx ~/documents/<title>.workbook.json`. `office guide create xlsx` lists its fields. You never write a cell reference, a number format, a color or a page setting: the compiler writes them. The first view or schedule opens the workbook, under its title, its sentences and up to six inputs; small views stand under it, a wide or long one takes its own sheet, and the tables follow. Labels are for the reader: words with spaces, no code names, no units.
+
+The first view holds the columns the request asks for, and its `says` answers the request in one to three sentences whose figures are formulas: `{count(Margin rate < Target margin)} of {count()} boats are under the target: {which(Margin rate < Target margin)}.`
 
 Declare each table's columns with a type and a unit. An attached CSV or TSV is read through `csvPath`, the attachment's path, never typed into rows; `create` refuses typed rows while an attached table is unread. Rows from the request's own text are given exactly as it writes them, with `null` for a value it leaves unknown and 0 for none.
 

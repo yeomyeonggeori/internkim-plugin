@@ -16,12 +16,13 @@ from core.office_inputs import read_text_input
 from core.office_result import OfficeFailure
 from schemas.typed_values import NUMBER_TYPES, parse_number
 from sheet.declared.units import NumberFormat, Unit, computed_decimals, declared_unit, given_decimals, header_with_unit, labelled_format, number_format, written_number
-from sheet.declared.vocabulary import ADDS_UP, COUNTED
+from sheet.declared.vocabulary import ADDS_UP, COUNTED, RATIO
 from sheet.workbook.cell_values import ISO_DATE, MAXIMUM_SIGNIFICANT_DIGITS, count_significant_digits, typed_date
 from sheet.workbook_declaration import DECLARATION_INVALID
 
 
 HEADER_ROW = 2
+ROWS_BEFORE_NOTES = 2
 FIRST_ROW = HEADER_ROW + 1
 WHOLE_NUMBER = re.compile(r"-?(0|[1-9][0-9]*)")
 
@@ -61,11 +62,15 @@ class Column:
     letter: str
     formula: str | None = None
     behavior: str = ADDS_UP
-    ratio: object = None
+    expression: object = None
 
     @property
     def is_computed(self) -> bool:
         return self.formula is not None
+
+    @property
+    def ratio(self) -> object | None:
+        return self.expression if self.behavior == RATIO else None
 
     @property
     def holds_numbers(self) -> bool:
@@ -83,7 +88,7 @@ class SourceTable:
     rows: list[list]
     language: str
     cell_units: dict = field(default_factory=dict)
-    note_row: int | None = None
+    notes: list[str] = field(default_factory=list)
     location: str = ""
     is_attached: bool = False
     formulas: dict[tuple[int, str], str] = field(default_factory=dict)
@@ -105,6 +110,9 @@ class SourceTable:
     def cell(self, name: str, position: int) -> str:
         return f"{self.named(name).letter}{FIRST_ROW + position}"
 
+    def fixed_cell(self, name: str, position: int) -> str:
+        return f"{quoted(self.sheet)}!${self.named(name).letter}${FIRST_ROW + position}"
+
     def content(self, position: int, column: Column) -> object:
         return self.formulas.get((position, column.name)) if column.is_computed else self.rows[position][self.index(column.name)]
 
@@ -116,6 +124,15 @@ class SourceTable:
     def is_partial_at(self, name: str, positions: list[int]) -> bool:
         given = [self.rows[position][self.index(name)] is not None for position in positions]
         return any(given) and not all(given) or any((position, name) in self.partial for position in positions)
+
+    @property
+    def last_printed_row(self) -> int:
+        return max(self.last_row, *self.note_rows) if self.notes else self.last_row
+
+    @property
+    def note_rows(self) -> range:
+        first = self.last_row + ROWS_BEFORE_NOTES
+        return range(first, first + len(self.notes))
 
     @property
     def dimensions(self) -> list[Column]:

@@ -7,32 +7,23 @@ from functools import cached_property
 
 from openpyxl.utils import get_column_letter
 
-from core.number_format import displayed
-from schemas.expression import PERIOD_FUNCTIONS, Binary, Call, Negate, Path, Scope, evaluate, parse_comparison, parse_expression, referenced_paths
-from sheet.column_fit import WIDEST_FONT_SHARE
-from sheet.declared.assumptions import Assumptions
+from schemas.expression import PERIOD_FUNCTIONS, Binary, Call, Negate, Path, Scope, evaluate, parse_expression, referenced_paths
+from sheet.declared.formula_language import parse_mark
 from sheet.declared.hierarchy import DETAIL, LINE, RESULT, TOTAL, LineLevel, line_levels
-from sheet.declared.layout import LANE_CENTIMETRES, MOST_COLUMNS_BESIDE, MOST_ROWS_BESIDE, PAGE_CENTIMETRES
 from sheet.declared.periods import period_labels
-from sheet.declared.placed import TOTAL_WORDS, Finding, Mark, Placed, Spot, caption_text, cell_name, comparison_label
+from sheet.declared.placed import TOTAL_WORDS, Mark, Placed, Spot, cell_name
 from sheet.declared.plots import Plot, Series
+from sheet.declared.sentences import Figures, SpokenView
 from sheet.declared.source_tables import distinct, invalid, quoted
-from sheet.declared.styles import BODY_POINTS, FIGURE_POINTS, NOTE_POINTS
 from sheet.declared.units import NumberFormat, Unit, computed_decimals, declared_unit, given_decimals, header_with_unit, number_format, projected_amount_format, projected_decimals, shared_unit, unit_label
 from sheet.declared.view_formulas import SHEET_FUNCTIONS, denominators, excel_text, guarded, result_unit
-from sheet.declared.vocabulary import EXTREMES, FIRST, NOTICE, PROBLEM, SUMMED
-from sheet.workbook.display_width import display_width
+from sheet.declared.view_marks import report_mark_of_most
+from sheet.declared.vocabulary import NOTICE, SUMMED
 
 
 MOST_PERIODS_ACROSS = 13
-FINDING_ROWS = 3
-SPACE_BETWEEN_FINDINGS = 4
 SCHEDULE_FUNCTIONS = (*SHEET_FUNCTIONS, "previous", "first", *PERIOD_FUNCTIONS)
-SCHEDULE_WORDS = {
-    "ko": {"line": "항목", "period": "기간", "lowest": "{line} 최저", "highest": "{line} 최고", "first": "{line} 첫 기간", "never": "기간 안에 없음"},
-    "en": {"line": "Item", "period": "Period", "lowest": "Lowest {line}", "highest": "Highest {line}", "first": "First period with {line}", "never": "Not in these periods"},
-}
-LOWEST = "lowest"
+SCHEDULE_WORDS = {"ko": {"line": "항목", "period": "기간"}, "en": {"line": "Item", "period": "Period"}}
 
 
 @dataclass(frozen=True)
@@ -56,36 +47,6 @@ def in_period(expression, is_first: bool):
     return Negate(in_period(expression.operand, is_first)) if isinstance(expression, Negate) else expression
 
 
-@dataclass(frozen=True)
-class Found:
-    row: str
-    label: str
-    names_a_period: bool
-    period_formula: str
-    value_formula: str
-    number_format: NumberFormat
-    period: str | None
-    value: Decimal | None
-
-    @property
-    def needed_width(self) -> float:
-        value = displayed(float(self.value), self.number_format.code).text if self.value is not None else ""
-        figure, detail = (self.period or "", value) if self.names_a_period else (value, self.period or "")
-        sizes = ((self.label, NOTE_POINTS), (figure, FIGURE_POINTS), (detail, BODY_POINTS))
-        return max(display_width(text) * points for text, points in sizes) / BODY_POINTS * WIDEST_FONT_SHARE + SPACE_BETWEEN_FINDINGS
-
-
-@dataclass(frozen=True)
-class FindingSpan:
-    strip: int
-    first_column: int
-    last_column: int
-
-
-def compiled_schedule(entry: dict, assumptions: Assumptions, language: str, location: str, spot: Spot) -> Placed:
-    return ScheduleContext(entry, assumptions, language, location, spot).placed
-
-
 def calls_in(expression) -> list[Call]:
     if isinstance(expression, Call):
         return [expression, *(call for argument in expression.arguments for call in calls_in(argument))]
@@ -105,11 +66,12 @@ def same_period_names(expression) -> list[str]:
 
 
 class ScheduleContext:
-    def __init__(self, entry: dict, assumptions: Assumptions, language: str, location: str, spot: Spot):
+    def __init__(self, compiler, entry: dict, location: str, spot: Spot):
         self.entry = entry
-        self.assumptions = assumptions
-        self.language = language
-        self.words = SCHEDULE_WORDS[language]
+        self.assumptions = compiler.assumptions
+        self.language = compiler.language
+        self.issues = compiler.issues
+        self.words = SCHEDULE_WORDS[self.language]
         self.location = location
         self.periods = period_labels(entry["firstPeriod"], entry["periods"], f"{location}.firstPeriod")
         self.names = tuple(line["name"] for line in entry["rows"])
@@ -121,9 +83,8 @@ class ScheduleContext:
         self.shared_unit = shared_unit(self.units.values())
         self.levels = line_levels({name: line.expression_at(1) for name, line in self.lines.items()}, self.units, {name: {other for other in same_period_names(line.expression_at(1)) if other in self.lines} for name, line in self.lines.items()})
         self.marked = [(mark, *self.row_comparison(mark["when"], f"{location}.marks[{index}].when")) for index, mark in enumerate(entry.get("marks") or [])]
-        self.written(finding_strips=0)
-        if entry.get("find"):
-            self.place_findings()
+        self.placed = self.placement()
+        self.write()
 
     def line(self, entry: dict, location: str) -> Line:
         expression = parse_expression(entry["formula"], f"{location}.formula", self.names + self.assumptions.names + self.assumptions.period_names)
@@ -210,46 +171,22 @@ class ScheduleContext:
         values = [value for (other, _), value in self.values.items() if other == name and value is not None]
         return number_format(unit, computed_decimals(unit, values, 0 if unit.type == "percent" else given))
 
-    def place_findings(self) -> None:
-        spans = finding_spans([found.needed_width for found in self.every_found()], self.widths_on_the_page)
-        self.written(finding_strips=spans[-1].strip + 1)
-        for found, span in zip(self.every_found(), spans):
-            self.write_finding(found, self.first_finding_row + span.strip * (FINDING_ROWS + 1), span)
-
-    @property
-    def widths_on_the_page(self) -> dict[int, float]:
-        stands_alone = self.placed.column_count > MOST_COLUMNS_BESIDE or len(self.placed.body_rows) > MOST_ROWS_BESIDE
-        share = max(1.0, (PAGE_CENTIMETRES if stands_alone else LANE_CENTIMETRES) / self.placed.centimetres)
-        return {column: width * share for column, width in self.placed.widths.items()}
-
-    @property
-    def first_finding_row(self) -> int:
-        return self.spot.caption_row + 2
-
-    def every_found(self) -> list[Found]:
-        return [self.found(finding, f"{self.location}.find[{index}]") for index, finding in enumerate(self.entry["find"])]
-
-    def written(self, finding_strips: int) -> None:
-        self.placed = self.placement(finding_strips)
-        self.write()
-
-    def placement(self, finding_strips: int) -> Placed:
-        header_row = self.spot.rows_for_charts + (self.first_finding_row + finding_strips * (FINDING_ROWS + 1) if finding_strips else self.spot.caption_row + 1)
+    def placement(self) -> Placed:
+        unit = unit_label(self.shared_unit, self.language) if self.shared_unit else ""
+        header_row = self.spot.header_row(bool(unit))
         across, down = (self.periods, self.names) if self.runs_across else (self.names, self.periods)
         body_rows = [header_row + 1 + index for index in range(len(down))]
         has_total = any(line.entry.get("total") for line in self.lines.values())
         total_row = body_rows[-1] + 1 if has_total and not self.runs_across else None
-        unit = unit_label(self.shared_unit, self.language) if self.shared_unit else ""
         levels = [self.levels[name] for name in self.names]
         return Placed(
-            self.spot, self.entry["title"],
-            caption_text(self.language, unit, [comparison_label(mark["when"], comparison) for mark, comparison, _ in self.marked]), unit,
-            header_row, body_rows, total_row,
+            self.spot, self.entry["title"], unit, header_row, body_rows, total_row,
             label_count=1, base_columns=list(across),
             total_column=self.spot.column + len(across) + 1 if has_total and self.runs_across else None,
             has_even_columns=self.runs_across,
             row_levels=dict(zip(body_rows, levels)) if self.runs_across else {total_row: TOTAL} if total_row else {},
             column_levels={} if self.runs_across else {self.spot.column + 1 + line: down_the_sheet(level) for line, level in enumerate(levels)},
+            language=self.language,
         )
 
     def place(self, name: str, period: int) -> tuple[int, int]:
@@ -342,74 +279,8 @@ class ScheduleContext:
             else:
                 placed.put(*place, None)
 
-    def found(self, finding: dict, location: str) -> Found:
-        needed, other = ("when", "row") if finding["find"] == FIRST else ("row", "when")
-        if not finding.get(needed) or finding.get(other):
-            raise invalid(f"{location}: {finding['find']} takes {needed} and not {other}", location, 'write {"find": "lowest", "row": "Closing cash"} or {"find": "first", "when": "Closing cash < 0"}')
-        if finding["find"] == FIRST:
-            return self.first_period(finding["when"], f"{location}.when")
-        return self.extreme(finding["row"], finding["find"], f"{location}.row")
-
-    def write_finding(self, found: Found, row: int, span: FindingSpan) -> None:
-        label, figure, detail = ((row + offset, span.first_column) for offset in range(FINDING_ROWS))
-        period, value = (figure, detail) if found.names_a_period else (detail, figure)
-        self.placed.put(*label, found.label)
-        self.placed.put(*period, found.period_formula)
-        self.placed.put(*value, found.value_formula, found.number_format, found.value)
-        if found.period is not None:
-            self.placed.texts[period] = found.period
-        self.placed.findings.append(Finding(label, figure, detail, period, value, span.last_column, self.problem_conditions(found.row, cell_name(*period))))
-
-    def problem_conditions(self, row: str, period_cell: str) -> list[str]:
-        position = f"MATCH({period_cell},{self.period_range},0)"
-        return [
-            self.condition(comparison, lambda name: f"INDEX({self.line_range(name)},{position})")
-            for declared, comparison, marked_name in self.marked
-            if declared.get("means") == PROBLEM and marked_name == row
-        ]
-
-    @property
-    def period_range(self) -> str:
-        return f"{cell_name(*self.period_place(0))}:{cell_name(*self.period_place(len(self.periods) - 1))}"
-
-    def extreme(self, name: str, kind: str, location: str) -> Found:
-        if name not in self.lines:
-            raise invalid(f"{location}: {name!r} is not a row of this schedule; the rows are {', '.join(self.names)}", location)
-        function, line = EXTREMES[kind], self.line_range(name)
-        values = [self.values[(name, period)] for period in range(len(self.periods))]
-        present = [value for value in values if value is not None]
-        found = (min if kind == LOWEST else max)(present) if present else None
-        return Found(
-            name, self.words[kind].format(line=name), False,
-            f'=IF(COUNT({line})=0,"",INDEX({self.period_range},MATCH({function}({line}),{line},0)))',
-            f'=IF(COUNT({line})=0,"",{function}({line}))',
-            self.number_format(name), None if found is None else str(self.periods[values.index(found)]), found,
-        )
-
-    def first_period(self, text: str, location: str) -> Found:
-        comparison, name = self.row_comparison(text, location)
-        if calls_in(comparison):
-            raise invalid(f"{location}: a first period is found by comparing rows, assumptions and numbers, without {calls_in(comparison)[0].function}()", location, "give the calculation a row of its own and compare that row")
-        names = distinct(referenced_paths(comparison))
-        start = max(int(self.placed.cells.get(self.place(other, 0)) is None) for other in names if other in self.lines)
-        searched = range(start, len(self.periods))
-        cells = {other: self.line_range(other, start) if other in self.lines else self.assumptions.address(other) for other in names}
-        is_partly_blank = ",".join(f"COUNT({cell})<{len(searched) if other in self.lines else 1}" for other, cell in cells.items())
-        place = f"MATCH(TRUE,INDEX({excel_text(comparison, lambda call: None, cells.get)},0),0)"
-        holds = [evaluate(comparison, Scope(value_of=self.value_in(period))) for period in searched]
-        first = next((period for period, value in zip(searched, holds) if value), None) if None not in holds else None
-        periods = f"{cell_name(*self.period_place(start))}:{cell_name(*self.period_place(len(self.periods) - 1))}"
-        return Found(
-            name, self.words[FIRST].format(line=comparison_label(text, comparison)), True,
-            f'=IF(OR({is_partly_blank}),"",IFERROR(INDEX({periods},{place}),"{self.words["never"]}"))',
-            f'=IF(OR({is_partly_blank}),"",IFERROR(INDEX({cells[name]},{place}),""))',
-            self.number_format(name),
-            None if None in holds else self.words["never"] if first is None else str(self.periods[first]),
-            None if first is None else self.values[(name, first)],
-        )
-
     def row_comparison(self, text: str, location: str) -> tuple[Binary, str]:
-        comparison = parse_comparison(text, location, self.names + self.assumptions.names)
+        comparison = parse_mark(text, location, self.names + self.assumptions.names)
         compared = next(iter(referenced_paths(comparison.left)), None)
         unknown = next((name for name in referenced_paths(comparison) if name not in self.lines and name not in self.assumptions.names), None)
         if unknown is not None or compared not in self.lines:
@@ -421,6 +292,7 @@ class ScheduleContext:
 
     def mark(self, declared: dict, comparison: Binary, marked_name: str) -> Mark:
         marked = [f"{marked_name} {self.periods[period]}" for period in range(len(self.periods)) if evaluate(comparison, Scope(value_of=self.value_in(period)))]
+        report_mark_of_most(self.issues, self.entry["title"], declared, len(marked), len(self.periods))
         return Mark(declared["when"], self.line_range(marked_name), f"={self.condition(comparison, lambda name: self.cell(name, 0))}", marked, declared.get("means", NOTICE))
 
     def condition(self, comparison: Binary, cell_of: Callable[[str], str]) -> str:
@@ -435,6 +307,16 @@ class ScheduleContext:
         results = self.result_names() or list(self.names)
         return tuple(name for name in results if self.units[name] == self.units[results[0]])
 
+    def spoken(self) -> SpokenView:
+        labels = [cell_name(*self.period_place(period)) for period in range(len(self.periods))]
+        return SpokenView([labels], [str(period) for period in self.periods], {name: self.figures(name) for name in self.names})
+
+    def figures(self, name: str) -> Figures:
+        places = [self.place(name, period) for period in range(len(self.periods))]
+        row, column = self.name_place(name)
+        total = (row, self.placed.total_column) if self.runs_across else (self.placed.total_row, column)
+        return Figures([cell_name(*place) for place in places], [self.values[(name, period)] for period in range(len(self.periods))], self.units[name], self.number_format(name), (cell_name(*total), self.placed.values[total]) if total in self.placed.values else None)
+
     def plot(self, kind: str) -> Plot:
         categories = [cell_name(*self.period_place(period)) for period in range(len(self.periods))]
         series = [Series(name, cell_name(*self.name_place(name)), [self.placed.point(*self.place(name, period)) for period in range(len(self.periods))], self.units[name]) for name in self.names]
@@ -443,25 +325,3 @@ class ScheduleContext:
 
 def down_the_sheet(level: LineLevel) -> LineLevel:
     return {DETAIL: DETAIL, RESULT: RESULT, TOTAL: RESULT}.get(level, LINE)
-
-
-def finding_spans(needed_widths: list[float], widths: dict[int, float]) -> list[FindingSpan]:
-    leftmost, rightmost = min(widths), max(widths)
-    spans, strip, first = [], 0, leftmost
-    for needed in needed_widths:
-        last = spanned_to(first, needed, widths)
-        if last is None and first > leftmost:
-            strip, first = strip + 1, leftmost
-            last = spanned_to(first, needed, widths)
-        spans.append(FindingSpan(strip, first, last or rightmost))
-        first = spans[-1].last_column + 1
-    return spans
-
-
-def spanned_to(first: int, needed: float, widths: dict[int, float]) -> int | None:
-    covered = 0.0
-    for column in range(first, max(widths) + 1):
-        covered += widths[column]
-        if covered >= needed:
-            return column
-    return None

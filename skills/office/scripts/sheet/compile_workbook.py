@@ -7,33 +7,40 @@ import json
 import os
 from pathlib import Path as FilePath
 
-from core.excel_limits import fitting_sheet_name
 from core.office_result import Issue
 from core.office_schema import require_valid
 from core.text_script import has_hangul
 from sheet.declared.assumptions import Assumptions, compiled_assumptions
 from sheet.declared.calculated_tables import Calculation
+from sheet.declared.declared_names import DeclaredNames
 from sheet.declared.layout import Part, ViewSheet, view_sheets
+from sheet.declared.opening import inputs_place, legend, opening_of
 from sheet.declared.placed import ROWS_BETWEEN_PARTS, Placed, Spot
 from sheet.declared.plots import ChartSpot, PlacedChart, charts_beside, placed_chart
-from sheet.declared.schedules import compiled_schedule
-from sheet.declared.source_tables import SourceTable, distinct, invalid, source_table
+from sheet.declared.schedules import ScheduleContext
+from sheet.declared.sentences import SentenceReader, sentences_of
+from sheet.declared.source_tables import SourceTable, invalid, source_table
 from sheet.declared.views import ViewContext
 from sheet.workbook_declaration import WORKBOOK_DECLARATION
 
 
 TABLE_EXTENSIONS = (".csv", ".tsv")
 MOST_ROWS_ABOVE_A_CHART = 32
+MOST_TINTED_ROWS = 40
 
 
 class Compiler:
     def __init__(self, declaration: dict):
         self.declaration = declaration
         self.language = declaration.get("language") or ("ko" if has_hangul(json.dumps(declaration, ensure_ascii=False)) else "en")
-        self.assumptions: Assumptions = compiled_assumptions(declaration.get("assumptions") or [], self.language, "declaration.assumptions")
         declared_tables = [source_table(entry, f"declaration.tables[{index}]", self.language) for index, entry in enumerate(declaration.get("tables") or [])]
+        self.require_an_answer()
+        self.opening = opening_of(declaration, self.language, [table.sheet for table in declared_tables])
+        self.assumptions: Assumptions = compiled_assumptions(declaration.get("assumptions") or [], self.language, "declaration.assumptions", *inputs_place(self.opening, self.language))
+        self.require_free_sheets(declared_tables)
         calculated = Calculation(declared_tables, self.assumptions).calculated()
-        self.tables, self.computed_from = calculated.tables, calculated.read_columns
+        self.tables, self.computed_from, self.singles_behind = calculated.tables, calculated.read_columns, calculated.singles_behind
+        self.names = DeclaredNames(tuple(self.tables), self.assumptions)
         self.sheets: list[ViewSheet] = []
         self.views: list[Placed] = []
         self.charts: list[PlacedChart] = []
@@ -42,18 +49,18 @@ class Compiler:
         self.issues: list[Issue] = []
 
     def compile(self) -> None:
-        if not self.tables and not self.declaration.get("schedules"):
-            raise invalid("declaration: it declares neither a source table nor a schedule, so the workbook would be empty", "declaration.tables")
-        entries = [*(self.declaration.get("views") or []), *(self.declaration.get("schedules") or [])]
-        self.require_known_charts([entry["title"] for entry in entries])
-        self.require_free_sheets([entry["sheet"] for entry in entries if entry.get("sheet")])
-        self.sheets = view_sheets(self.parts(), self.declaration.get("title"), self.source_sheets, self.language)
+        self.require_known_charts([entry["title"] for entry in self.entries])
+        self.sheets = view_sheets(self.parts(), self.opening, {*(table.sheet for table in self.tables), self.assumptions.sheet}, self.assumptions.fitted_cells)
         self.issues.clear()
         for sheet in self.sheets:
-            for part, spot, lane in zip(sheet.parts, sheet.spots, sheet.lane_of_part):
-                placed = part.compile(spot)
-                self.views.append(placed)
-                self.charts += charts_of_view(placed, part.charts, sheet.lanes[lane].last_column if sheet.is_side_by_side else placed.last_column)
+            sheet.settle_columns([part.compile(spot) for part, spot in zip(sheet.parts, sheet.spots)])
+            self.views += sheet.placed
+            for part, placed in zip(sheet.parts, sheet.placed):
+                self.charts += charts_of_view(placed, part.charts, sheet.last_column)
+
+    @property
+    def entries(self) -> list[dict]:
+        return [*(self.declaration.get("views") or []), *(self.declaration.get("schedules") or [])]
 
     def parts(self) -> list[Part]:
         drawn, parts = set(), []
@@ -65,15 +72,62 @@ class Compiler:
 
     def compilers(self) -> list[tuple[dict, Callable[[Spot], Placed]]]:
         views = [(entry, partial(self.compile_view, entry, f"declaration.views[{index}]")) for index, entry in enumerate(self.declaration.get("views") or [])]
-        schedules = [(entry, partial(compiled_schedule, entry, self.assumptions, self.language, f"declaration.schedules[{index}]")) for index, entry in enumerate(self.declaration.get("schedules") or [])]
+        schedules = [(entry, partial(self.compile_schedule, entry, f"declaration.schedules[{index}]")) for index, entry in enumerate(self.declaration.get("schedules") or [])]
+        self.require_distinct_views()
         return views + schedules
 
     def charts_of(self, title: str) -> tuple[tuple[str, dict], ...]:
         return tuple((f"declaration.charts[{index}]", chart) for index, chart in enumerate(self.declaration.get("charts") or []) if chart["view"] == title)
 
+    def compile_view(self, entry: dict, location: str, spot: Spot) -> Placed:
+        context = ViewContext(self, entry, location, spot, has_group_row=False)
+        if context.write().groups:
+            context = ViewContext(self, entry, location, spot, has_group_row=True)
+            context.write()
+        context.finish()
+        return self.explained(context, entry, location)
+
+    def compile_schedule(self, entry: dict, location: str, spot: Spot) -> Placed:
+        return self.explained(ScheduleContext(self, entry, location, spot), entry, location)
+
+    def explained(self, context, entry: dict, location: str) -> Placed:
+        placed = context.placed
+        placed.sentences = sentences_of(entry.get("says") or [], SentenceReader(self.names, self.language, f"{location}.says", context.spoken()))
+        for position, note in enumerate(self.first_notes if entry is self.entries[0] else []):
+            row = placed.last_row + (1 if position else 1 + ROWS_BETWEEN_PARTS)
+            placed.note_rows.append(row)
+            placed.put(row, placed.first_column, note)
+        return placed
+
     @property
-    def source_sheets(self) -> list[str]:
-        return [table.sheet for table in self.tables] + ([self.assumptions.sheet] if self.assumptions.entries else [])
+    def is_one_table(self) -> bool:
+        return not self.entries and len(self.tables) == 1
+
+    @property
+    def notes_under_the_table(self) -> list[str]:
+        return self.declaration.get("notes") or []
+
+    @cached_property
+    def first_notes(self) -> list[str]:
+        told = legend(self.language, self.tinted_sheets, is_beside_inputs=False)
+        return [*(self.declaration.get("notes") or []), *([told] if told and not self.opening.has_inputs else [])]
+
+    @property
+    def input_sheets(self) -> list[str]:
+        return [self.assumptions.sheet] if self.assumptions.entries and not self.opening.has_inputs else []
+
+    @property
+    def tinted_sheets(self) -> list[str]:
+        return self.input_sheets + [table.sheet for table in self.tables if self.input_columns(table)]
+
+    def input_columns(self, table: SourceTable) -> set[str]:
+        if table.is_attached or len(table.rows) > MOST_TINTED_ROWS:
+            return set()
+        return {column.name for column in table.typed_columns if column.holds_numbers and (table.name, column.name) in self.computed_from}
+
+    def addresses_behind(self, name: str) -> list[str]:
+        columns = [key for key, singles in self.singles_behind.items() if name in singles]
+        return [self.assumptions.address(name), *(next(table for table in self.tables if table.name == owner).range(column) for owner, column in columns)]
 
     @cached_property
     def written_formulas(self) -> str:
@@ -82,56 +136,58 @@ class Compiler:
     def columns_read(self, table: SourceTable) -> set[str]:
         return {column.name for column in table.columns if (table.name, column.name) in self.computed_from or table.range(column.name) in self.written_formulas}
 
+    def require_an_answer(self) -> None:
+        count = len(self.declaration.get("tables") or [])
+        if not self.entries and count != 1:
+            raise invalid(f"declaration: {count} tables and no view or schedule, so nothing answers the request", "declaration.views", "add a view with the columns the request asks for, or a schedule")
+
     def require_known_charts(self, titles: list[str]) -> None:
         for index, chart in enumerate(self.declaration.get("charts") or []):
             if chart["view"] not in titles:
                 location = f"declaration.charts[{index}].view"
                 raise invalid(f"{location}: no view titled {chart['view']!r}; the views are {', '.join(titles)}", location)
 
-    def require_free_sheets(self, view_sheets: list[str]) -> None:
-        every_sheet = [name.casefold() for name in [*self.source_sheets, *distinct(view_sheets)]]
-        shared = next((name for name in [*view_sheets, *self.source_sheets] if every_sheet.count(name.casefold()) > 1), None)
+    def require_free_sheets(self, tables: list[SourceTable]) -> None:
+        names = [name.casefold() for name in [*(table.sheet for table in tables), *self.input_sheets]]
+        shared = next((table.name for table in tables if names.count(table.sheet.casefold()) > 1), None)
         if shared is not None:
-            raise invalid(f"declaration: two of its parts share the sheet {shared!r}, and a source table and the assumptions each take a sheet of their own", "declaration", "give the table or the view another sheet name")
+            raise invalid(f"declaration.tables: two sheets would be named {shared!r}, and each table and the inputs take a sheet of their own", "declaration.tables", "give the table another name")
+
+    def require_distinct_views(self) -> None:
+        seen: dict[tuple, str] = {}
+        for index, entry in enumerate(self.declaration.get("views") or []):
+            shown = [entry["measure"]] if entry.get("measure") else entry.get("measures") or []
+            key = (self.table_for(entry, f"declaration.views[{index}]").name, tuple(entry.get("rows") or []), entry.get("columns"), frozenset(shown))
+            if key in seen:
+                raise invalid(f"declaration.views[{index}]: it shows the same rows and measures as {seen[key]!r}", f"declaration.views[{index}]", "leave one of the two out; one view says it once")
+            seen[key] = entry["title"]
 
     def table_for(self, entry: dict, location: str) -> SourceTable:
         if not self.tables:
-            raise invalid(f"{location}: a view sums a source table and the declaration has none", location)
+            raise invalid(f"{location}: a view reads a table and the declaration has none", location)
         if entry.get("table"):
             found = next((table for table in self.tables if table.name == entry["table"]), None)
             if found is None:
                 raise invalid(f"{location}.table: no table {entry['table']!r}; the tables are {', '.join(table.name for table in self.tables)}", f"{location}.table")
             return found
-        dimensions = [*entry["rows"], *([entry["columns"]] if entry.get("columns") else [])]
-        measures = [entry["measure"]] if entry.get("columns") and entry.get("measure") else entry.get("measures") or []
+        dimensions = [*(entry.get("rows") or []), *([entry["columns"]] if entry.get("columns") else [])]
+        measures = [*([entry["measure"]] if entry.get("measure") else []), *(entry.get("measures") or [])]
         having_rows = [table for table in self.tables if all(table.named(name) for name in dimensions)]
         return next((table for holds in (all, any) for table in having_rows if holds(table.named(name) for name in measures)), self.tables[0])
 
-    def compile_view(self, entry: dict, location: str, spot: Spot) -> Placed:
-        placed = self.place_view(entry, location, spot, has_group_row=False)
-        return placed if not placed.groups else self.place_view(entry, location, spot, has_group_row=True)
-
-    def place_view(self, entry: dict, location: str, spot: Spot, has_group_row: bool) -> Placed:
-        context = ViewContext(self, entry, location, spot, has_group_row)
-        context.write()
-        for index, added in enumerate(entry.get("add") or []):
-            context.add_column(added, f"{location}.add[{index}]")
-        if has_group_row or not context.placed.groups:
-            context.finish()
-        return context.placed
-
 
 def measured_part(entry: dict, compile_at: Callable[[Spot], Placed], charts: tuple[tuple[str, dict], ...]) -> Part:
-    measured = compile_at(Spot())
+    sentence_count = len(entry.get("says") or [])
+    measured = compile_at(Spot(sentence_count=sentence_count))
     drawn = charts_of_view(measured, charts, measured.last_column)
     last_row = max((chart.last_row for chart in drawn), default=measured.last_row)
     if not drawn or len(measured.body_rows) <= MOST_ROWS_ABOVE_A_CHART:
-        return Part(entry["title"], entry.get("sheet"), compile_at, measured, charts, last_row)
+        return Part(entry["title"], compile_at, measured, charts, last_row, sentence_count)
 
     def compile_under_charts(spot: Spot) -> Placed:
         return compile_at(replace(spot, rows_for_charts=last_row - measured.last_row))
 
-    return Part(entry["title"], entry.get("sheet"), compile_under_charts, compile_under_charts(Spot()), charts, last_row)
+    return Part(entry["title"], compile_under_charts, compile_under_charts(Spot(sentence_count=sentence_count)), charts, last_row, sentence_count)
 
 
 def charts_of_view(placed: Placed, charts: tuple[tuple[str, dict], ...], last_column: int) -> list[PlacedChart]:
@@ -162,14 +218,9 @@ def is_same_file(first: str, second: str) -> bool:
     return first_path.resolve() == second_path.resolve()
 
 
-def with_fitting_sheet_names(declaration: dict) -> dict:
-    fitted = {name: [{**entry, "sheet": fitting_sheet_name(entry["sheet"])} if entry.get("sheet") else entry for entry in declaration.get(name) or []] for name in ("views", "schedules")}
-    return declaration | fitted
-
-
 def compile_declaration(declaration: object, attachments: tuple = ()) -> Compiler:
     require_valid(WORKBOOK_DECLARATION, declaration, "declaration")
     require_attached_tables_read(declaration, attachments)
-    compiler = Compiler(with_fitting_sheet_names(declaration))
+    compiler = Compiler(declaration)
     compiler.compile()
     return compiler

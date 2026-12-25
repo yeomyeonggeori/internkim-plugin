@@ -76,6 +76,8 @@ class RowWriter:
 
     def lookup(self, other: SourceTable, column: Column) -> str:
         keys = lookup_keys(other, self.table, self.location)
+        if not keys:
+            return other.fixed_cell(column.name, 0)
         if len(keys) == 1:
             return f"INDEX({other.range(column.name)},MATCH({self.table.cell(keys[0], self.position)},{other.range(keys[0])},0))"
         if column.type not in NUMBER_TYPES:
@@ -136,7 +138,7 @@ class RowWriter:
         is_own, is_missed = other.name == self.table.name, (self.table.name, other.name) in self.gaps.missed_lookups
         if column.type == "text" or (other.name, column.name) not in self.gaps.open_columns and not is_missed:
             return [], []
-        if is_own or len(lookup_keys(other, self.table, self.location)) == 1:
+        if is_own or len(lookup_keys(other, self.table, self.location)) <= 1:
             return [self.cell_of(name)], []
         return [], [f"COUNTIFS({criteria_text(self.criteria(other, lookup_keys(other, self.table, self.location)))})=0"]
 

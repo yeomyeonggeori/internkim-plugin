@@ -35,7 +35,9 @@ NARROWEST_TABLE_CENTIMETRES = 11
 WIDEST_TITLE_CENTIMETRES = 17
 TITLE_LINE_SHARE = 1.35
 PAGE_COUNT_RANKS = 4
-SPACE_BETWEEN_LANES = 4
+MOST_ROWS_WITHOUT_FREEZING = 28
+MOST_COLUMNS_WITHOUT_FREEZING = 12
+LOWEST_FROZEN_ROW = 6
 NARROWEST_TEXT_COLUMN = 18
 NARROWING_STEP = 2
 FOOTER_POINTS = 8
@@ -155,60 +157,44 @@ def stretched(widths: dict[int, float], wanted_pixels: float) -> dict[int, float
     return {column: int(column_pixels(width) * share) / MAXIMUM_DIGIT_PIXELS for column, width in widths.items()}
 
 
-def fit_view_pages(sheet, view_sheet: ViewSheet, views: list[Placed], charts: list[PlacedChart]) -> None:
-    natural, tight = (fitted_plan(sheet, view_sheet, views, charts, is_tight) for is_tight in (False, True))
+def fit_view_pages(sheet, view_sheet: ViewSheet, charts: list[PlacedChart]) -> None:
+    natural, tight = (fitted_plan(sheet, view_sheet, charts, is_tight) for is_tight in (False, True))
     is_natural = natural.rank[:PAGE_COUNT_RANKS] <= tight.rank[:PAGE_COUNT_RANKS]
-    plan = fitted_plan(sheet, view_sheet, views, charts, is_tight=False) if is_natural else tight
-    spread_over_the_page(sheet, view_sheet, plan, views, charts)
-    fit_view_rows(sheet, views)
-    last_row, last_column = last_cell(view_sheet, views, charts)
-    wrap_long_title(sheet, last_column)
-    set_page(sheet, plan, last_column, last_row)
-    if len(views) == 1 and plan.pages.count > 1:
-        sheet.print_title_rows = f"{first_header_row(views[0])}:{views[0].header_row}"
+    plan = fitted_plan(sheet, view_sheet, charts, is_tight=False) if is_natural else tight
+    if not view_sheet.has_margin_column:
+        spread_columns(sheet, view_sheet.last_column, plan.width, [placed.header_row for placed in view_sheet.placed], narrowest_pixels(sheet, view_sheet, charts))
+    fit_view_rows(sheet, view_sheet)
+    wrap_long_title(sheet, view_sheet.last_column)
+    set_page(sheet, plan, view_sheet.last_column, last_printed_row(view_sheet, charts))
+    if len(view_sheet.placed) == 1:
+        repeat_header(sheet, view_sheet.placed[0], plan)
+
+
+def repeat_header(sheet, placed: Placed, plan: PagePlan) -> None:
+    if plan.pages.count > 1:
+        sheet.print_title_rows = f"{first_header_row(placed)}:{placed.header_row}"
+    is_long = len(placed.body_rows) > MOST_ROWS_WITHOUT_FREEZING and placed.header_row <= LOWEST_FROZEN_ROW
+    is_wide = placed.column_count > MOST_COLUMNS_WITHOUT_FREEZING
+    if is_long or is_wide:
+        sheet.freeze_panes = f"{'B' if is_wide else 'A'}{placed.header_row + 1 if is_long else 1}"
 
 
 def first_header_row(placed: Placed) -> int:
     return placed.group_row or placed.header_row
 
 
-def last_cell(view_sheet: ViewSheet, views: list[Placed], charts: list[PlacedChart]) -> tuple[int, int]:
-    return max(part.last_row for part in [*views, *charts]), view_sheet.lanes[-1].last_column
+def last_printed_row(view_sheet: ViewSheet, charts: list[PlacedChart]) -> int:
+    return max(part.last_row for part in [*view_sheet.placed, *charts])
 
 
-def fitted_plan(sheet, view_sheet: ViewSheet, views: list[Placed], charts: list[PlacedChart], is_tight: bool) -> PagePlan:
-    fit_view_columns(sheet, view_sheet, views, is_tight)
-    last_row, last_column = last_cell(view_sheet, views, charts)
+def fitted_plan(sheet, view_sheet: ViewSheet, charts: list[PlacedChart], is_tight: bool) -> PagePlan:
+    set_widths(sheet, view_sheet.widths(is_tight))
+    fit_view_rows(sheet, view_sheet)
+    views, last_row = view_sheet.placed, last_printed_row(view_sheet, charts)
     heights = {row: sheet_row_pixels(sheet, row) for row in range(1, last_row + 1)}
     repeated = sum(heights[row] for row in range(first_header_row(views[0]), views[0].header_row + 1)) if len(views) == 1 else 0.0
-    width = max(pixels_across(widths_of(sheet, 1, last_column)), narrowest_pixels(sheet, view_sheet, charts))
-    return page_plan(width, view_blocks(view_sheet, views, charts, last_row), heights, repeated)
-
-
-def fit_view_columns(sheet, view_sheet: ViewSheet, views: list[Placed], is_tight: bool) -> None:
-    widths: dict[int, float] = {}
-    for placed in views:
-        for column, width in placed.widths_fitting(is_tight).items():
-            widths[column] = max(width, widths.get(column, 0))
-    for lane in view_sheet.lanes[:-1]:
-        widths[lane.last_column + 1] = SPACE_BETWEEN_LANES
-    set_widths(sheet, widths)
-    fit_view_rows(sheet, views)
-
-
-def spread_over_the_page(sheet, view_sheet: ViewSheet, plan: PagePlan, views: list[Placed], charts: list[PlacedChart]) -> None:
-    header_rows = [placed.header_row for placed in views]
-    if not view_sheet.is_side_by_side:
-        spread_columns(sheet, view_sheet.lanes[0].last_column, plan.width, header_rows, narrowest_pixels(sheet, view_sheet, charts))
-        return
-    lanes = [widths_of(sheet, lane.first_column, lane.last_column) for lane in view_sheet.lanes]
-    for widths, pixels in zip(lanes, shares_of(plan.width - column_pixels(SPACE_BETWEEN_LANES), list(map(pixels_across, lanes)))):
-        set_widths(sheet, with_parted_headers(sheet, header_rows, widths, stretched(widths, pixels), pixels))
-
-
-def shares_of(available: float, natural: list[float]) -> list[float]:
-    equal = available / len(natural)
-    return [equal] * len(natural) if max(natural) <= equal else [available * pixels / sum(natural) for pixels in natural]
+    width = max(pixels_across(widths_of(sheet, 1, view_sheet.last_column)), narrowest_pixels(sheet, view_sheet, charts))
+    return page_plan(width, view_blocks(views, charts), heights, repeated)
 
 
 def spread_columns(sheet, last_column: int, page_pixels: float, header_rows: list[int], narrowest: float = 0.0) -> None:
@@ -231,9 +217,8 @@ def with_parted_headers(sheet, header_rows: list[int], natural: dict[int, float]
 
 
 def narrowest_pixels(sheet, view_sheet: ViewSheet, charts: list[PlacedChart]) -> float:
-    centimetres = NARROWEST_CHART_CENTIMETRES if charts else NARROWEST_TABLE_CENTIMETRES
     title = column_pixels(title_width(sheet.cell(1, 1))) if view_sheet.title else 0
-    return max(centimetres * PIXELS_PER_CENTIMETRE * len(view_sheet.lanes), min(title, WIDEST_TITLE_CENTIMETRES * PIXELS_PER_CENTIMETRE))
+    return max((NARROWEST_CHART_CENTIMETRES if charts else NARROWEST_TABLE_CENTIMETRES) * PIXELS_PER_CENTIMETRE, min(title, WIDEST_TITLE_CENTIMETRES * PIXELS_PER_CENTIMETRE))
 
 
 def wrap_long_title(sheet, last_column: int) -> None:
@@ -246,10 +231,7 @@ def wrap_long_title(sheet, last_column: int) -> None:
     sheet.row_dimensions[1].height = ceil(title_width(title) / across) * title.font.size * TITLE_LINE_SHARE
 
 
-def view_blocks(view_sheet: ViewSheet, views: list[Placed], charts: list[PlacedChart], last_row: int) -> list[tuple[int, int]]:
-    if view_sheet.is_side_by_side:
-        starts = [1, *view_sheet.page_starts]
-        return [(start, following - 1) for start, following in zip(starts, [*view_sheet.page_starts, last_row + 1])]
+def view_blocks(views: list[Placed], charts: list[PlacedChart]) -> list[tuple[int, int]]:
     rows_of_charts: dict[int, int] = {}
     for chart in charts:
         if any(placed.spot.rows_for_charts and placed.first_row <= chart.spot.row <= placed.last_row for placed in views):
@@ -277,18 +259,16 @@ def set_up_pages(workbook, compiler: Compiler, look: Look) -> None:
     for table in compiler.tables:
         sheet = workbook[table.sheet]
         narrow_text_columns(sheet, [index for index, column in enumerate(table.columns, start=1) if column.role == "dimension"], len(table.columns), table.last_row)
-        set_up_table_page(sheet, len(table.columns), table.last_row, table.note_row)
-    if compiler.assumptions.entries:
-        sheet = workbook[compiler.assumptions.sheet]
-        set_up_table_page(sheet, sheet.max_column, sheet.max_row)
+        set_up_table_page(sheet, len(table.columns), table.last_row, table.last_printed_row)
+    for sheet in (workbook[name] for name in compiler.input_sheets):
+        set_up_table_page(sheet, sheet.max_column, sheet.max_row, sheet.max_row)
     for sheet in workbook.worksheets:
         write_footer(sheet, look)
         for dimension in sheet.column_dimensions.values():
             dimension.reindex()
 
 
-def set_up_table_page(sheet, last_column: int, last_row: int, note_row: int | None = None) -> None:
-    printed_row = note_row or last_row
+def set_up_table_page(sheet, last_column: int, last_row: int, printed_row: int) -> None:
     heights = {row: sheet_row_pixels(sheet, row) for row in range(1, printed_row + 1)}
     width = pixels_across(widths_of(sheet, 1, last_column))
     plan = page_plan(width, [(1, printed_row)], heights, sum(heights[row] for row in range(1, HEADER_ROW + 1)))

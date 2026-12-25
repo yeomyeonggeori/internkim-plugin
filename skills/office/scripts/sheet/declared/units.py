@@ -8,7 +8,7 @@ import re
 
 from charts.numbers import UNICODE_MINUS
 from core.currencies import CURRENCY_SYMBOLS, SYMBOL_LOCALES, WRITTEN_CURRENCIES, currency_code, minor_unit_digits
-from schemas.typed_values import parse_number, with_unit
+from schemas.typed_values import NUMBER_TYPES, parse_number, with_unit
 from sheet.workbook.cell_values import DISPLAYED_NUMBER, MAXIMUM_SIGNIFICANT_DIGITS
 
 
@@ -18,6 +18,7 @@ UNNOTICED_ROUNDING = Decimal("0.01")
 NOTHING_DUE = "–"
 WON = "KRW"
 WON_SUFFIX = "원"
+LOCALE_SYMBOL = re.compile(r"\[\$([^\]-]+)-[^\]]*\]")
 LEADING_NUMBER = re.compile(r"-?\d[\d,]*(?:\.\d+)?")
 
 
@@ -25,6 +26,10 @@ LEADING_NUMBER = re.compile(r"-?\d[\d,]*(?:\.\d+)?")
 class Unit:
     type: str
     name: str = ""
+
+    @property
+    def is_number(self) -> bool:
+        return self.type in NUMBER_TYPES
 
     @property
     def currency(self) -> str | None:
@@ -49,6 +54,11 @@ class NumberFormat:
             return self.digits
         shown = f"{self.symbol}{self.digits}{self.suffix}{self.mark}"
         return ";".join(section for section in (shown, f'"{UNICODE_MINUS}"{shown}', self.nothing) if section)
+
+    @property
+    def spoken(self) -> str:
+        literal = LOCALE_SYMBOL.sub(lambda symbol: f'"{symbol.group(1)}"', self.symbol)
+        return replace(self, symbol=literal).code.replace('""', "")
 
     @property
     def bare(self) -> NumberFormat:
@@ -152,8 +162,12 @@ def shared_unit(units: Iterable[Unit]) -> Unit | None:
     return max(named, key=lambda unit: (named[unit], unit.type == "amount"), default=None)
 
 
+def names_unit(name: str, label: str) -> bool:
+    return re.search(rf"(?<!\w){re.escape(label)}(?!\w)", name, re.IGNORECASE) is not None
+
+
 def header_with_unit(name: str, unit: Unit, language: str) -> str:
     label = unit_label(unit, language)
-    if unit.type == "percent" or not label or label.casefold() in name.casefold():
+    if unit.type == "percent" or not label or names_unit(name, label):
         return name
     return f"{name} ({label})"

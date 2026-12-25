@@ -15,9 +15,7 @@ from sheet.declared.vocabulary import PROBLEM
 TITLE = "Title"
 HEADING = "Heading 2"
 NOTE = "Explanatory Text"
-FIGURE = "Key Figure"
-LEADING_FIGURE = "Leading Key Figure"
-FIGURE_NOTE = "Key Figure Note"
+ANSWER = "Answer"
 HEADER = "Column Header"
 LINE = "Row"
 DETAIL = "Detail"
@@ -30,8 +28,7 @@ ROW_POINTS = 20
 BODY_POINTS = 11
 HEADER_POINTS = 9
 NOTE_POINTS = 9.5
-FIGURE_POINTS = 16
-HEADING_POINTS = 12.5
+HEADING_POINTS = ANSWER_POINTS = 12.5
 SCREEN_TITLE_SHARE = 0.65
 TINT_STEPS = 20
 PALEST_TINT_STEP = 19
@@ -80,9 +77,7 @@ def workbook_styles(look: Look) -> list[NamedStyle]:
         named(TITLE, display_text(look, round(look.print_sizes.title * SCREEN_TITLE_SHARE))),
         named(HEADING, display_text(look, HEADING_POINTS)),
         named(NOTE, text("muted", NOTE_POINTS)),
-        named(FIGURE, figure_text(look, "ink")),
-        named(LEADING_FIGURE, figure_text(look, highlight_color(look))),
-        named(FIGURE_NOTE, text("muted")),
+        named(ANSWER, text("ink", ANSWER_POINTS)),
         named(HEADER, text("muted", HEADER_POINTS, bold=True), ruled(rule("ink"))),
         named(LINE, text("ink"), lined),
         named(DETAIL, text("muted"), lined),
@@ -129,12 +124,6 @@ def stand_in_kind(family_name: str) -> int:
 def display_text(look: Look, points: float, color: str = "ink") -> Font:
     family = title_family(look)
     return Font(name=family, family=stand_in_kind(family), scheme="major", sz=points, bold=True, color=painted(color))
-
-
-def figure_text(look: Look, color: str) -> Font:
-    if look.seeds.figures == look.seeds.display:
-        return display_text(look, FIGURE_POINTS, color)
-    return Font(name=look.seeds.figures, family=stand_in_kind(look.seeds.figures), sz=FIGURE_POINTS, bold=True, color=painted(color))
 
 
 def dress(cell, style: str, horizontal: str = "left", number_format: str | None = None, indent: int = 0, wraps: bool = False) -> None:

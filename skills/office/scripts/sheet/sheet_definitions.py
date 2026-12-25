@@ -9,7 +9,7 @@ from fonts.registry import OFFICE_KOREAN_FAMILY
 from render.office_preview import PREVIEW_ISSUE_KINDS
 from core.office_operations import OPERATION_ISSUE_KINDS
 from core.template_merge import MERGE_VALUES, PACKAGE_MERGE_ISSUE_KINDS
-from sheet.workbook_declaration import COMPILED_CELLS, WORKBOOK_DECLARATION, formula_lines
+from sheet.workbook_declaration import COMPILED_CELLS, WORKBOOK_DECLARATION, formula_lines, sentence_lines
 from core.office_result import ERROR, INVALID_VALUE, WARNING, WRONG_TYPE, Issue, IssueKind
 from core.excel_limits import CHART_TITLE_LIMIT, HEADER_FOOTER_LIMIT, MAXIMUM_SHEET_NAME_LENGTH
 from core.page_sizes import PAPER_NAMES
@@ -450,6 +450,7 @@ VALUE_STORED_AS_TEXT = IssueKind("VALUE_STORED_AS_TEXT", WARNING, "a cell holds 
 CHART_REFERENCE_BROKEN = IssueKind("CHART_REFERENCE_BROKEN", ERROR, "a chart series reads a sheet the workbook does not have, a range with no values, or values that hold no number, so the chart draws nothing for it", "read the sheet and point the chart at its data with edit_chart and range")
 CHART_COLUMN_LEFT_OUT = IssueKind("CHART_COLUMN_LEFT_OUT", WARNING, "a column of a chart's range, other than its first, holds no number, so the chart leaves it out instead of drawing an empty series", "apply the operations in fix: numbers stored as text are converted and the chart rebuilt, and a text column is left out of the range; or leave it as it is", suggestion_applies_fix=True)
 COMPARISON_LEFT_BLANK = IssueKind("COMPARISON_LEFT_BLANK", WARNING, "a declared change compares two members whose records cover different spans, such as a year of two quarters with a year of four, so its cell stays blank", "nothing in the workbook is wrong; say in the reply that the two are not comparable, or compare members that cover the same span")
+MARK_HOLDS_FOR_MOST = IssueKind("MARK_HOLDS_FOR_MOST", WARNING, "a mark colors more than three quarters of the cells it watches", "turn the comparison round when it colors the good cells, or leave the mark out; keep it when most really are over the limit")
 PIVOT_VALUES_EMPTY = IssueKind("PIVOT_VALUES_EMPTY", ERROR, "a pivot table's value cells are all empty, which is what summing a column of numbers stored as text gives", "convert the source column to numbers with the operations in its VALUE_STORED_AS_TEXT fix, delete the pivot's sheet with delete_sheet, and add the pivot again")
 READABLE_PRINT_POINTS = 8
 PRINT_LAYOUT_FIX = "apply the operations in fix: they move a chart that sits beside the data under it, then fit the columns onto the fewest pages wide, in landscape when that keeps fewer, at which body text prints at a readable size"
@@ -500,12 +501,13 @@ def behavior_lines() -> list[str]:
 GUIDE_SECTIONS = (
     ("xlsx", "How the commands treat a workbook", behavior_lines),
     ("create xlsx", "Formulas (a column's formula)", formula_lines),
+    ("create xlsx", "Sentences (says)", sentence_lines),
 )
 
 WRITE_ISSUE_KINDS = (FORMULA_SYNTAX, UNKNOWN_FUNCTION, MISSING_SHEET_REFERENCE, CIRCULAR_REFERENCE, FORMULA_NOT_EVALUATED, CHART_COLUMN_LEFT_OUT)
 EDIT_ISSUE_KINDS = (CONTENT_WOULD_BE_LOST, CONTENT_DROPPED)
 GUIDE_ISSUES = (
-    ("create", "xlsx", (COMPARISON_LEFT_BLANK,)),
+    ("create", "xlsx", (COMPARISON_LEFT_BLANK, MARK_HOLDS_FOR_MOST)),
     ("create", "csv", WRITE_ISSUE_KINDS + PRINT_LAYOUT_ISSUE_KINDS),
     ("apply", "xlsx", (COMPILED_CELLS,) + WRITE_ISSUE_KINDS + EDIT_ISSUE_KINDS + OPERATION_ISSUE_KINDS),
     ("check", "xlsx", CHECK_ISSUE_KINDS + TABLE_CHECK_ISSUE_KINDS + TEXT_CHECK_ISSUE_KINDS),

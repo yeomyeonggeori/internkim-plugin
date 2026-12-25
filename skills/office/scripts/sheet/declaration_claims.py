@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 from decimal import Decimal
+import re
 
 from schemas.claims import cell_place, listed, text_claims
+from schemas.typed_values import NUMBER_TYPES
 
 
 MARKED_PARTS = ("views", "schedules")
+TYPED_LIMIT = re.compile(r"(?<![\w.])\d+(?:\.\d+)?")
 
 
 def declaration_claims(declaration: dict) -> list[dict]:
@@ -17,10 +20,17 @@ def declaration_claims(declaration: dict) -> list[dict]:
     for name in MARKED_PARTS:
         for index, part in enumerate(listed(declaration.get(name))):
             for position, mark in enumerate(listed(part.get("marks"))):
-                claims += text_claims("text", mark.get("when"), f"{name}[{index}].marks[{position}].when", (str(part.get("title") or ""), "mark"))
+                claims += mark_claims(mark, f"{name}[{index}].marks[{position}].when", str(part.get("title") or ""))
+    for index, note in enumerate(listed(declaration.get("notes"))):
+        claims += text_claims("text", note, f"notes[{index}]", ("note",))
     for chart_index, chart in enumerate(listed(declaration.get("charts"))):
         claims += text_claims("text", chart.get("title"), f"charts[{chart_index}].title", ("chart title",))
     return claims
+
+
+def mark_claims(mark: dict, location: str, title: str) -> list[dict]:
+    limits = [Decimal(number) for number in TYPED_LIMIT.findall(str(mark.get("when") or ""))]
+    return list(text_claims("text", mark.get("when"), location, (title, "mark"))) if any(limits) else []
 
 
 def without_withdrawn_marks(declaration: dict) -> dict:
@@ -41,6 +51,8 @@ def table_cell_claims(table: dict, location: str) -> list[dict]:
         for cell_index, cell in enumerate(listed(row)):
             column = columns[cell_index] if cell_index < len(columns) else {}
             kind = column.get("type") or "text"
+            if kind in NUMBER_TYPES and cell == 0:
+                continue
             names = (str(table.get("name") or ""), *cell_place(listed(row), cell_index, column))
             claims += text_claims(kind, as_displayed(kind, cell), f"{location}.rows[{row_index}][{cell_index}]", names)
     return claims

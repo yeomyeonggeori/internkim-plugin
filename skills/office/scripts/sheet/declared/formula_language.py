@@ -15,7 +15,8 @@ SHEET_ARGUMENT_COUNTS = {
     "sum": (1, 1), "count": (1, 1), "average": (1, 1), "min": ANY_ARGUMENTS, "max": ANY_ARGUMENTS,
     "round": (1, 2), "floor": (1, 1), "if": (3, 3), "previous": (2, 2),
 }
-COLUMN_FUNCTIONS = tuple(SHEET_ARGUMENT_COUNTS)
+COLUMN_FUNCTIONS = SHEET_ARGUMENT_COUNTS
+SENTENCE_FUNCTIONS = {name: count for name, count in SHEET_ARGUMENT_COUNTS.items() if name != "previous"} | dict.fromkeys(("total", "lowest", "highest", "last", "whereLowest", "whereHighest", "whereFirst", "which"), (1, 1)) | {"count": (0, 1)}
 SAME_FUNCTION = {"COUNTA": "count"}
 SAME_ARGUMENTS = ("round", "if")
 POSITION_FUNCTIONS = frozenset(("INDIRECT", "OFFSET", "ADDRESS", "ROW", "ROWS", "COLUMN", "COLUMNS", "CELL", "INFO", "HYPERLINK", "RAND", "RANDBETWEEN", "RANDARRAY"))
@@ -25,9 +26,10 @@ NEVER_A_POSITION = "a formula names columns, inputs and rows, never a cell addre
 
 
 class SheetParser(Parser):
-    def __init__(self, text: str, location: str, names: tuple[str, ...], functions: tuple[str, ...]):
+    def __init__(self, text: str, location: str, names: tuple[str, ...], functions: dict[str, tuple[int, int]]):
         self.names = frozenset(names)
         self.functions = functions
+        self.own_names = {name.casefold(): name for name in functions} | {written.casefold(): name for written, name in SAME_FUNCTION.items() if name in functions}
         super().__init__(text.strip().removeprefix("=").replace("`", ""), location, names)
 
     def fail(self, message: str):
@@ -88,21 +90,21 @@ class SheetParser(Parser):
         return Call(self.known_function(function, len(arguments)), tuple(arguments))
 
     def known_function(self, written: str, count: int) -> str:
-        own, excel = SAME_FUNCTION.get(written.upper(), written.lower()), written.upper()
-        fewest, most = SHEET_ARGUMENT_COUNTS.get(own, ANY_ARGUMENTS)
-        if own in self.functions and fewest <= count <= most:
+        own, excel = self.own_names.get(written.casefold()), written.upper()
+        fewest, most = self.functions.get(own, ANY_ARGUMENTS)
+        if own is not None and fewest <= count <= most:
             return own
         if excel in POSITION_FUNCTIONS:
             self.fail(f"{excel}() works on cell positions or chance, which a declaration does not have")
         if excel in EXCEL_FUNCTIONS and own not in SAME_ARGUMENTS:
             return excel
-        if own in self.functions:
+        if own is not None:
             self.fail(f"{own}() takes {fewest if fewest == most else f'{fewest} to {most}'} arguments, not {count}")
         self.fail(f"{written!r} is neither one of {', '.join(self.functions)} nor an Excel function")
 
 
 def parse_mark(text: str, location: str, names: tuple[str, ...]) -> Binary:
-    parser = SheetParser(text, location, names, ())
+    parser = SheetParser(text, location, names, {})
     comparison = parser.condition()
     if parser.peek() is not None or not isinstance(comparison, Binary) or comparison.operator not in COMPARISONS:
         parser.fail(f"a mark is one comparison with {' '.join(COMPARISONS)}, such as Actual > Budget")
@@ -111,5 +113,5 @@ def parse_mark(text: str, location: str, names: tuple[str, ...]) -> Binary:
     return comparison
 
 
-def parse_formula(text: str, location: str, names: tuple[str, ...], functions: tuple[str, ...] = COLUMN_FUNCTIONS):
+def parse_formula(text: str, location: str, names: tuple[str, ...], functions: dict[str, tuple[int, int]] = COLUMN_FUNCTIONS):
     return SheetParser(text, location, names, functions).parse()
