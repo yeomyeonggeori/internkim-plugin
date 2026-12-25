@@ -26,6 +26,7 @@ SUMMED_ROWS_MINIMUM = 3
 SUMMED_COLUMNS_MINIMUM = 2
 FIELD_PAIR = re.compile(r"\*\*(?P<label>[^*\n]+?)\s*(?:[:：]\*\*|\*\*\s*[:：])[ \t]*(?P<value>[^\n]*)")
 FIELD_SEPARATOR = re.compile(r"\s*[\n·|/,]\s*(?=\*\*)")
+PLAIN_FIELD_PAIR = re.compile(r"(?P<label>[^:：*\n]{1,24}?)\s*[:：][ \t]+(?P<value>\S[^\n]*)")
 ORDINAL = re.compile(r"(\d+)[.)]\s+")
 ENUMERATION_LETTER = re.compile(r"(\w)[.)]\s")
 
@@ -208,7 +209,7 @@ def taken_fields(blocks: list) -> tuple[list[FieldPair], list]:
     pairs, rest = [], []
     for is_list, run in groupby(blocks, key=lambda block: isinstance(block, ListItem)):
         members = list(run)
-        read = [field_pairs(block.text) if isinstance(block, Paragraph) or isinstance(block, ListItem) and not block.is_numbered else [] for block in members]
+        read = [title_field_pairs(block.text) if isinstance(block, Paragraph) else field_pairs(block.text) if isinstance(block, ListItem) and not block.is_numbered else [] for block in members]
         for block, block_pairs in zip(members, read):
             is_field = bool(block_pairs) and (not is_list or all(read))
             pairs.extend(block_pairs if is_field else [])
@@ -216,8 +217,17 @@ def taken_fields(blocks: list) -> tuple[list[FieldPair], list]:
     return pairs, rest
 
 
+def title_field_pairs(text: str) -> list[FieldPair]:
+    lines = text.strip().split("\n")
+    return field_pairs(text) or (pairs_read(PLAIN_FIELD_PAIR, lines) if len(lines) > 1 else [])
+
+
 def field_pairs(text: str) -> list[FieldPair]:
-    matches = [FIELD_PAIR.fullmatch(part.strip()) for part in FIELD_SEPARATOR.split(text.strip())]
+    return pairs_read(FIELD_PAIR, FIELD_SEPARATOR.split(text.strip()))
+
+
+def pairs_read(shape: re.Pattern, parts: list[str]) -> list[FieldPair]:
+    matches = [shape.fullmatch(part.strip()) for part in parts]
     return [FieldPair(match["label"].strip(), match["value"].strip()) for match in matches] if all(matches) else []
 
 

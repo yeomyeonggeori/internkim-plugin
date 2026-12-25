@@ -49,7 +49,7 @@
       "label": "figures",
       "type": "list",
       "optional": true,
-      "description": "one to four numbers the document turns on, repeated large under the title; the sections state them too",
+      "description": "one to four numbers the document turns on and the summary does not say, set large under the title; the sections state them too",
       "fields": [
         {
           "name": "label",

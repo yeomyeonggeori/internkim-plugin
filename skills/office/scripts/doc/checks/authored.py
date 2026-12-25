@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from itertools import groupby
+import re
 
 from core.office_result import Issue, OfficeFailure
 from doc.blocks.composition import FieldStrip, FigureRow, Lead, Section, Title, field_pairs
@@ -75,8 +76,21 @@ def repeated_fact_issues(blocks: list) -> list[Issue]:
     repeated = [(heading, [label for block in body for label in labels_repeated_in(block, stated)]) for heading, body in sections]
     return [
         *([FACT_REPEATED.issue(f"the title block gives {', '.join(twice)} twice")] if twice else []),
+        *figures_said_already(opening),
         *(FACT_REPEATED.issue(f"the section {heading.text!r} gives {', '.join(labels)} again, which the title block already gives") for heading, labels in repeated if len(labels) >= REPEATED_FACTS_MINIMUM),
     ]
+
+
+def figures_said_already(opening: list) -> list[Issue]:
+    lead = unspaced(" ".join(block.text for block in opening if isinstance(block, (Lead, Paragraph))))
+    said = [figure for block in opening if isinstance(block, FigureRow) for figure in block.figures if is_number_said(figure.phrase.number, lead)]
+    if len(said) < REPEATED_FACTS_MINIMUM:
+        return []
+    return [FACT_REPEATED.issue(f"the paragraph under the title already says {', '.join(figure.phrase.text for figure in said)}, which stand again as large figures below it", suggestion="say each of them once: keep the paragraph and leave these figures out, or let the figures carry the numbers and the paragraph what they mean")]
+
+
+def is_number_said(number: str, unspaced_text: str) -> bool:
+    return re.search(rf"(?<![\d.,]){re.escape(unspaced(number))}(?![\d]|[.,]\d)", unspaced_text) is not None
 
 
 def labels_repeated_in(block, stated: list[Fact]) -> list[str]:

@@ -51,6 +51,9 @@ class AuthoredBlocksTest(unittest.TestCase):
             "**Cost:** $3,400\n\n```figures\nTotal | $3,400\n```": ["FACT_REPEATED"],
             "**Client:** Sample Hall\n**Site:** Yard\n**Client:** Sample Hall": ["FACT_REPEATED"],
             "**Written by:** Jordan Example\n**Approved by:** Jordan Example\n\n```figures\nCost | $3,400\n```": [],
+            "Two gutters cost $3,400, due 9 May.\n\n```figures\nCost | $3,400\nDue | 9 May\n```": ["FACT_REPEATED"],
+            "Two gutters cost $3,400.\n\n```figures\nCost | $3,400\nLeaks | 12\n```": [],
+            "Two gutters cost $13,400 and took 90 days.\n\n```figures\nCost | $3,400\nDays | 9\n```": [],
         }
         for block, codes in cases.items():
             with self.subTest(block):
@@ -58,7 +61,9 @@ class AuthoredBlocksTest(unittest.TestCase):
 
     def test_a_document_of_several_sections_says_first_what_it_comes_to(self):
         self.assertEqual(found_in(f"# Roof repair\n\n**Client:** Sample Hall{SECTIONS}"), ["OPENING_WITHOUT_LEAD"])
+        self.assertEqual(found_in(f"# Roof repair\n\nClient: Sample Hall\nPeriod: May 2027{SECTIONS}"), ["OPENING_WITHOUT_LEAD"])
         self.assertEqual(found_in(f"# Roof repair\n\nReplace two gutters for $3,400.{SECTIONS}"), [])
+        self.assertEqual(found_in(f"# Roof repair\n\nWhat we ask: two new gutters.{SECTIONS}"), [])
         self.assertEqual(found_in("# Roof repair\n\n## Need\n\nThe roof leaks.\n"), [])
 
     def test_nothing_is_written_while_a_refusal_stands_and_an_edit_is_held_to_the_same_rule(self):
