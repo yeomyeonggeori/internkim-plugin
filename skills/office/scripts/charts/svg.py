@@ -337,7 +337,7 @@ def axis_area(model: ChartModel, plot: Plot, look: ChartLook, horizontal: bool, 
     category_width = category_axis_width(model.categories, look.text) if horizontal else 0
     right_width = secondary_room if secondary_room is not None and look.secondary_axis_shown else end_label_room(look) if horizontal else 0
     bottom = CATEGORY_LABEL_HEIGHT if not horizontal or look.value_axis_shown else 0
-    top = 0 if horizontal and not look.value_axis_shown else look.text.size * (LABEL_ABOVE_BAR_SHARE if not horizontal and has_outside_labels(look) else 0.5)
+    top = 0 if horizontal and not look.value_axis_shown else max(outside_label_sizes(look)) * LABEL_ABOVE_BAR_SHARE if not horizontal and has_outside_labels(look) else look.text.size * 0.5
     return Plot(plot.left + value_width + category_width, plot.top + top, plot.width - value_width - category_width - right_width, plot.height - bottom - top)
 
 
@@ -346,7 +346,11 @@ def end_label_room(look: ChartLook) -> float:
 
 
 def has_outside_labels(look: ChartLook) -> bool:
-    return any(labels is not None and labels.default.shown and not labels.default.is_inside for labels in look.labels)
+    return bool(outside_label_sizes(look))
+
+
+def outside_label_sizes(look: ChartLook) -> list[float]:
+    return [label.text.size for labels in look.labels if labels is not None for label in (labels.default, *labels.points.values()) if label.shown and not label.is_inside]
 
 
 def category_axis_width(categories: tuple[str, ...], look: TextLook) -> float:

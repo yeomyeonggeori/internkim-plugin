@@ -44,17 +44,34 @@ export function extractNativeCharts({ pages }) {
       text: textStyleOf(label),
     }));
 
+  const shareOf = (chart, part) => {
+    if (!part) return null;
+    const [whole, inner] = [chart.getBoundingClientRect(), part.getBoundingClientRect()];
+    const share = (value) => Math.round(value * 10000) / 10000;
+    return { left: share((inner.left - whole.left) / whole.width), top: share((inner.top - whole.top) / whole.height), width: share(inner.width / whole.width), height: share(inner.height / whole.height) };
+  };
+
+  const plotOf = (chart, legend) => {
+    const plot = shareOf(chart, chart.querySelector(".kit-plot-area, .kit-bar-area"));
+    if (!plot || !["column", "stacked"].includes(chart.nativeChart.type)) return plot;
+    const top = legend ? legend.top + legend.height : 0;
+    return { ...plot, top, height: plot.top + plot.height - top };
+  };
+
   const ringOf = (chart) => chart.querySelector(".kit-donut-ring");
 
   const describe = (chart, origin) => {
     const { colors, text, ...data } = chart.nativeChart;
     const ring = ringOf(chart);
+    const legend = ring ? null : shareOf(chart, chart.querySelector(".kit-legend"));
     const rect = (ring || chart).getBoundingClientRect();
     return {
       ...data,
       box: { left: round(rect.left - origin.left), top: round(rect.top - origin.top), right: round(rect.right - origin.left), bottom: round(rect.bottom - origin.top) },
       colors: resolveColors(chart, colors || {}),
       text: { base: textStyleOf(chart), ...textStylesOf(chart, text) },
+      plot: ring ? null : plotOf(chart, legend),
+      legend,
       pointLabels: pointLabelsOf(chart),
     };
   };

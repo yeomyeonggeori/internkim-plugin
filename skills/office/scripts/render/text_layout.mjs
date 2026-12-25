@@ -453,6 +453,12 @@ export function extractTextLayout({ exportedTextAttribute, exportedListAttribute
     }
   };
 
+  const roleOf = (container, section) => {
+    if (container.closest("[data-title]")) return section.getAttribute("data-type") === "cover" ? "cover" : "title";
+    if (container.closest(".kit-foot-title")) return "footer";
+    return container.closest(".kit-page-number") ? "slideNumber" : "";
+  };
+
   const cellOf = (container) => (nativeCellAttribute && container.closest(`[${nativeCellAttribute}]`)?.getAttribute(nativeCellAttribute)) || null;
 
   const describeSlide = (section) => {
@@ -483,7 +489,7 @@ export function extractTextLayout({ exportedTextAttribute, exportedListAttribute
       }
       const isPure = !containers.some((other) => other !== container && container.contains(other));
       markExported(itemsByContainer.get(container));
-      blocks.push({ ...describeBlock(container, itemsByContainer.get(container), section, isPure), cell: cellOf(container) });
+      blocks.push({ ...describeBlock(container, itemsByContainer.get(container), section, isPure), cell: cellOf(container), role: roleOf(container, section) });
     }
     return {
       width: round(origin.width),

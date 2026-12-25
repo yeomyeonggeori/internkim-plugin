@@ -523,12 +523,13 @@ function installOn(prototype, layout) {
 }
 
 function installRange(document, textRects) {
+  const textNodesUnder = (node) => (node.nodeType === 3 ? [node] : Array.from(node.childNodes).flatMap(textNodesUnder));
   document.createRange = () => {
     const range = { node: null, start: 0, end: Infinity };
     range.selectNodeContents = (node) => Object.assign(range, { node, start: 0, end: Infinity });
     range.setStart = (node, offset) => Object.assign(range, { node, start: offset });
     range.setEnd = (node, offset) => Object.assign(range, { node, end: offset });
-    range.getClientRects = () => (range.node && range.node.nodeType === 3 ? textRects(range.node, range.start, range.end).map(domRect) : []);
+    range.getClientRects = () => (range.node ? textNodesUnder(range.node).flatMap((node) => textRects(node, range.start, range.end)).map(domRect) : []);
     range.getBoundingClientRect = () => domRect(union(range.getClientRects()) || emptyRect);
     range.detach = () => {};
     return range;
