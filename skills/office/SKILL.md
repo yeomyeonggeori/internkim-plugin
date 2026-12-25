@@ -32,7 +32,7 @@ A document the catalog has belongs to `merge <jurisdiction>/<form>` whatever for
 
 ## Rules for every format
 
-**Source truth.** Supplied files and pasted data are the source of truth. Preserve names, products, people, dates, amounts, IDs, and units exactly. A value the document needs that no source states is left blank, never invented: in a schema it is `null`. Deliver the document anyway; the reply names each blank field from the result's `details.blanks` and offers to complete the same file when the person sends the values.
+**Source truth.** Supplied files and pasted data are the source of truth. Preserve names, products, people, dates, amounts, IDs, and units exactly. A value the document needs that no source states is left blank, never invented: in a schema it is `null`. When the request asks to explain, teach or advise on a subject without supplying the content, write what people who know the subject agree on, specific enough to act on, and never as this company's own rule, tool or record or with a statistic nobody gave. Deliver the document anyway; the reply names each blank field from the result's `details.blanks` and offers to complete the same file when the person sends the values.
 
 **Totals.** Compute totals from the source numbers in code and check that they equal any total the source states before writing the file.
 

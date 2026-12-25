@@ -153,7 +153,7 @@ def narrowed_texts(answer: object) -> dict[str, str]:
 def narrowing_prompt(sources: Sources, units: dict[str, Verdict]) -> str:
     shown = json.dumps({key: {"at": verdict.place, "text": verdict.claim.text} for key, verdict in units.items()}, ensure_ascii=False, separators=(",", ":"))
     return ("Each unit below was written into a business document and says something its sources do not support. Cut each one back to what the sources support. "
-            "Take out the part no source holds; where a source says otherwise, say what the source says; where the writer's own reading, cause or plan is stated as settled, word it as a reading or a proposal. "
+            "Take out the part no source holds; general knowledge on the subject the request asks to have explained, taught or advised on may stay, and where it is wrong or unsafe, give the accepted advice instead; where a source says otherwise, say what the source says; where the writer's own reading, cause or plan is stated as settled, word it as a reading or a proposal. "
             "Keep the supported part, the language, the tone and the kind of unit, so a table cell stays a cell and a sentence stays a sentence. Add no fact. "
             "Answer with an empty text when nothing supported is left; never write that something is missing, unknown or to be confirmed. "
             f"Answer for every unit in units.\nSources: {sources_state(sources)}\nUnits: {shown}")

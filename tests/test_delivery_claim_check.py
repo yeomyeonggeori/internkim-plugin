@@ -120,10 +120,10 @@ class JudgeTest(unittest.TestCase):
                 judge(Sources(), [claim("x")])
 
     def test_each_defect_kind_is_routed_to_its_treatment(self):
-        kinds = {"c": "claim", "m": "mistake", "e": "error", "h": "hollow"}
+        kinds = {"c": "claim", "m": "mistake", "e": "error", "h": "hollow", "g": "general", "j": "judgment"}
         with FakeHost(decide=kind_answers(kinds)):
             judgment = judge(Sources(), [claim(text) for text in kinds])
-        self.assertEqual({verdict.claim.text: verdict.treatment for verdict in judgment.verdicts}, {"c": "blank", "m": "blank", "e": "", "h": "rewrite"})
+        self.assertEqual({verdict.claim.text: verdict.treatment for verdict in judgment.verdicts}, {"c": "blank", "m": "blank", "e": "", "h": "rewrite", "g": "", "j": ""})
         self.assertEqual([verdict.claim.text for verdict in judgment.verdicts if verdict.is_doubted], ["e"])
 
     def test_a_defect_split_across_kinds_is_flagged_as_the_strongest(self):

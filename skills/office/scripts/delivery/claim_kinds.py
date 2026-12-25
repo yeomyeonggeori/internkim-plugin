@@ -13,6 +13,7 @@ SOURCE = "source"
 DERIVED = "derived"
 EXPRESSION = "expression"
 JUDGMENT = "judgment"
+GENERAL = "general"
 CLAIM = "claim"
 MISTAKE = "mistake"
 ERROR = "error"
@@ -44,6 +45,11 @@ JUDGMENT_KIND = ("the writer's own reading of this document's facts, worded as o
                  "a priority, a recommendation, a proposed step, or the effect a proposed step is meant to have. It may bring in no new figure, name, date, event, price, obligation or commitment that the sources lack, "
                  "and it is claim when it reports as a fact what happened, what caused it, or what has been decided")
 
+GENERAL_KIND = ("general knowledge the request leaves to the writer, when it asks for something that explains, teaches, advises or instructs on a subject: an accepted practice, step, precaution, definition, explanation or rule of thumb "
+                "that people who know the subject agree with and that holds in any organization, worded as advice or as a plain fact, with the usual values that belong to it; or an example shown as an example. "
+                "It is claim when it tells what this company, its people, customers, products, places, systems or records have, do, did, promise or require (an internal rule, tool, contact, room, deadline or response time), "
+                "or when it leans on a statistic, study, survey, law or official body the sources do not name; and it is mistake when people who know the subject would call it wrong or unsafe")
+
 ADDRESSING_GUARD = ("An addressing value, one that says who sends or receives the document (at a from, to, cc or attention field such as 발신, 수신 or 참조), is source when it names the requester, the company or the audience the request addresses, even with a broader or narrower word for that audience; "
                     "it is claim only when it names a person, team or organization no source names, and mistake only when the sources name a different sender or recipient for this document. ")
 
@@ -54,6 +60,7 @@ GUARD_TODAY = ("Wording, tone, emphasis and formatting are never claim, and whet
                + ORIGIN_GUARD + ADDRESSING_GUARD + "Choose claim only for content the sources do not hold, or hold with a weaker status.")
 
 GUARD_KINDS = ("Wording, tone, emphasis, formatting and where a value sits in a list are never a defect: choose source, derived or expression when the claim says what the sources say, however differently, and judgment when it is the writer's reasoning or proposal and is worded so. "
+               "Choose general, not claim, for general knowledge on the subject of an explainer, training, guide or checklist the request asks for: that the sources do not hold it is why the writer was asked. "
                "Choose claim for content the sources do not hold, and do not require a unit to be wrong to be a claim. " + ORIGIN_GUARD + ADDRESSING_GUARD
                + "Choose mistake or error only when you can name the exact source value or other claim it conflicts with; do not add a requirement the sources do not state.")
 
@@ -126,9 +133,11 @@ COMPACT_PROFILE = Profile(
         DERIVED: DERIVED_KIND,
         EXPRESSION: EXPRESSION_KIND,
         JUDGMENT: JUDGMENT_KIND,
+        GENERAL: GENERAL_KIND,
         CLAIM: CLAIM_KIND,
         MISTAKE: ("restates something the sources give but gets it wrong: a number, date, name, amount, owner or party that differs from the source, "
-                  "or a status or scope the source does not give (a forecast stated as fact, a plan as done, some as all, an estimate as exact)"),
+                  "or a status or scope the source does not give (a forecast stated as fact, a plan as done, some as all, an estimate as exact); "
+                  "or gives general advice or an explanation that people who know the subject would call wrong or unsafe"),
         ERROR: ("derives or reasons from the sources and gets it wrong: a sum, share, date offset, unit conversion or conclusion that does not follow from the values the sources give, "
                 "or a claim that cannot be true together with another claim of the same document"),
         HOLLOW: HOLLOW_KIND,
