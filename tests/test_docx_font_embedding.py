@@ -13,7 +13,7 @@ OFFICE_SCRIPTS_PATH = Path(__file__).resolve().parents[1] / "skills" / "office" 
 sys.path.insert(0, str(OFFICE_SCRIPTS_PATH))
 
 from fonts.registry import SANS_BODY, default_family  # noqa: E402
-from doc.model.defaults import apply_korean_defaults  # noqa: E402
+from doc.model.defaults import name_fonts  # noqa: E402
 from fonts.docx_embedding import embed_named_fonts, obfuscated, save_document  # noqa: E402
 
 WORD = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
@@ -24,7 +24,8 @@ TEXT = "갑과 을은 다음과 같이 용역 계약을 체결한다. 뷁 똠양
 
 def written_document(path: Path, font_name: str) -> None:
     document = Document()
-    apply_korean_defaults(document, font_name)
+    for style_name in ("Normal", "Heading 1"):
+        name_fonts(document.styles[style_name].element.get_or_add_rPr(), font_name)
     document.add_heading("용역 계약서", 1)
     document.add_paragraph(TEXT)
     save_document(document, path)
@@ -77,6 +78,15 @@ class DocxFontEmbeddingTest(unittest.TestCase):
         before = path.read_bytes()
         embed_named_fonts(path)
         self.assertEqual(path.read_bytes(), before)
+
+    def test_a_font_only_an_unused_style_names_is_left_out(self):
+        document = Document()
+        name_fonts(document.styles["Normal"].element.get_or_add_rPr(), "맑은 고딕")
+        name_fonts(document.styles["Quote"].element.get_or_add_rPr(), BODY_FAMILY)
+        document.add_paragraph(TEXT)
+        path = self.directory / "본문.docx"
+        save_document(document, path)
+        self.assertIsNone(archive_parts(path).get("word/fontTable.xml") and font_entry(archive_parts(path), BODY_FAMILY))
 
     def test_a_docx_naming_only_fonts_the_skill_does_not_ship_carries_none(self):
         path = self.directory / "계약서.docx"
