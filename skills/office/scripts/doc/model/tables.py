@@ -5,6 +5,8 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Pt
 
+from doc.model.table_columns import column_shares
+
 
 HEADER_FILL_COLOR = "EAF1F8"
 BORDER_COLOR = "B7C3D0"
@@ -23,6 +25,17 @@ def format_table(table, space: float = 1.0) -> None:
     properties.insert_element_before(cell_margins(space), *TABLE_PROPERTIES_AFTER_MARGINS)
     format_header_row(table.rows[0])
     keep_rows_together(table)
+
+
+def share_width(table, rows: list[list[str]], width_points: float, font_points: float) -> None:
+    set_column_widths(table, [Pt(width_points * share) for share in column_shares(rows, width_points / (font_points / 2))])
+
+
+def set_column_widths(table, widths: list) -> None:
+    for column, width in zip(table.columns, widths):
+        column.width = width
+        for cell in column.cells:
+            cell.width = width
 
 
 def keep_rows_together(table) -> None:

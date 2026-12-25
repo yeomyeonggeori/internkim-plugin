@@ -42,7 +42,7 @@ BLOCK = Variant(
         Record("table", "a bordered table whose first row is the shaded header", (
             Field("rows", TABLE_ROWS, "every row the same width, header row first", required=True),
             Field("style", Text(), "Word table style name, default Table Grid"),
-            Field("columnWidthsInches", ListOf(Number(minimum=0)), "one width per column; ignored unless it matches the row width"),
+            Field("columnWidthsInches", ListOf(Number(minimum=0)), "one width per column; without it, or when it does not match the row width, columns are sized by what they hold"),
         )),
         Record("pageBreak", "start a new page", ()),
     ),
@@ -175,7 +175,7 @@ OPERATIONS = Variant(
             Field("replace", Text(), "replacement text", required=True),
             Field("block", BLOCK_INDEX, "only this block; default the whole body and every table"),
         )),
-        Record("set_text", "replace a paragraph's text, keeping its first run's formatting", (
+        Record("set_text", "replace a paragraph's text, keeping the formatting of the words that stay and giving new words that of the text they replace", (
             TARGET_BLOCK,
             Field("text", Text(), "new text", required=True),
         )),

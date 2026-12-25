@@ -11,9 +11,9 @@ from docx.shared import Inches, Pt, RGBColor
 
 from balance.rhythm import Rhythm
 from doc.doc_definitions import IMAGE_UNAVAILABLE
-from doc.model.defaults import CODE_FONT, DOCUMENT_FONT, HEADING_STYLE_NAMES, apply_korean_defaults, name_fonts, set_page
+from doc.model.defaults import CODE_FONT, DOCUMENT_FONT, HEADING_STYLE_NAMES, apply_korean_defaults, name_fonts, set_page, usable_width_inches
 from doc.operations.formats import ALIGNMENTS
-from doc.model.tables import add_space_after_table, format_table
+from doc.model.tables import add_space_after_table, format_table, share_width
 from doc.model.lists import add_list_paragraph, start_list
 from doc.model.charts import add_chart_part, drawing_run, next_drawing_id, specification
 from doc.blocks.charts import Chart
@@ -147,8 +147,7 @@ def add_rule(document: Document) -> None:
 
 
 def add_chart(document: Document, chart: Chart) -> None:
-    section = document.sections[-1]
-    width = int(section.page_width - section.left_margin - section.right_margin)
+    width = int(Inches(usable_width_inches(document.sections[-1])))
     relationship_id = add_chart_part(document, specification(chart.specification))
     drawing_id = next_drawing_id(document)
     document.add_paragraph()._p.append(drawing_run(relationship_id, width, int(width * CHART_HEIGHT_RATIO), drawing_id, f"Chart {drawing_id}"))
@@ -175,6 +174,7 @@ def add_table(document: Document, rows: list[list[str]], alignments: tuple[str, 
             alignment = alignments[column_index] if column_index < len(alignments) else ""
             if alignment:
                 paragraph.alignment = ALIGNMENTS[alignment]
+    share_width(table, rows, Inches(usable_width_inches(document.sections[-1])).pt, document.styles["Normal"].font.size.pt)
     format_table(table, space)
     add_space_after_table(document)
 
