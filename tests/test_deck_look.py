@@ -11,13 +11,13 @@ from deck.deck_look import STYLE_NAMES, look_limits, read_deck_look  # noqa: E40
 
 
 LOOK_STYLESHEET = SCRIPTS_PATH.parent / "assets" / "deck-kit" / "look.css"
-LAYOUT_ONLY_CLASSES = {"unit", "qualifier"}
+BUILD_CLASSES = {"unit", "qualifier"}
 
 
 class DeckLookTest(unittest.TestCase):
     def test_the_classes_the_guide_names_are_the_ones_the_stylesheet_draws(self):
         drawn = set(re.findall(r"\.([a-z][a-z-]*)", re.sub(r"\{[^}]*\}", "", LOOK_STYLESHEET.read_text(encoding="utf-8"))))
-        self.assertEqual(drawn - LAYOUT_ONLY_CLASSES, set(STYLE_NAMES) - {"body"} | (drawn & {"body"}))
+        self.assertEqual({name for name in drawn - BUILD_CLASSES if not name.startswith("kit-")}, set(STYLE_NAMES))
 
     def test_the_sizes_a_page_may_use_are_the_looks_and_grow_with_its_contrast(self):
         with tempfile.TemporaryDirectory() as directory:

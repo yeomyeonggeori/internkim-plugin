@@ -16,7 +16,7 @@ COVER = "<h1>샘플전자 3분기 매출이 늘었습니다</h1><p>이샘플</p>
 STATEMENT = f'<h2>배송이 빨라지면 재구매가 늘어납니다</h2>{PICTURE}'
 KPI = f'<h2>매출과 이익이 모두 늘었습니다</h2><div class="panel"><p>매출 128억</p><p>이익률 14%</p></div>{PICTURE}'
 CHART = '<h2>매출이 네 분기 연속 늘었습니다</h2><figure style="width: 1200px; height: 600px" data-chart="column" data-labels="1Q, 2Q, 3Q" data-values="96, 104, 128" data-unit="억"></figure>'
-TABLE = '<h2>수도권이 성장을 이끌었습니다</h2><table style="flex: 1"><tr><th>지역</th><th>매출</th></tr><tr><td>수도권</td><td>58억</td></tr></table>'
+TABLE = '<h2>수도권이 성장을 이끌었습니다</h2><table style="flex: 1"><tr><th>지역</th><th>매출</th></tr><tr><td>수도권</td><td>58억</td></tr><tr><td>영남</td><td>41억</td></tr><tr><td>호서</td><td>18억</td></tr><tr><td>강원</td><td>11억</td></tr></table>'
 CLOSING = "<h2>예산을 승인해 주십시오</h2><ol><li>예산 6억 원</li><li>11월 3일 출시</li></ol>"
 CLEAN = [COVER, STATEMENT, KPI, CHART, TABLE, CLOSING]
 
@@ -168,7 +168,7 @@ class PageCheckTest(unittest.TestCase):
         self.assertEqual([issue.kind.code for issue in result.issues], ["PAGE_NOT_IN_OUTLINE"])
 
     def test_a_planned_photo_missing_from_its_page_is_a_warning_and_no_refusal(self):
-        result = self.check_page([COVER, "<h2>매출이 늘었습니다</h2><p>수도권이 이끌었습니다</p>", CLOSING], 2, photos={2: ["photo.jpg"]})
+        result = self.check_page([COVER, TABLE, CLOSING], 2, photos={2: ["photo.jpg"]})
         self.assertEqual([issue.kind.severity for issue in result.issues if issue.kind.code == "PAGE_DIFFERS_FROM_OUTLINE"], ["warning"])
         self.assertEqual([issue.kind.code for issue in result.issues if issue.kind.severity == "error"], [])
 

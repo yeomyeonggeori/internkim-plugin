@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 from host_fixture import FakeHost
-from staged_deck_fixture import look_text
+from staged_deck_fixture import SIGNATURE, look_text
 from task_context_fixture import CONTEXT_VARIABLE, write_context_at
 
 from deck.check_deck import check_outline  # noqa: E402
@@ -14,7 +14,7 @@ from deck.outline import Outline, OutlineFigure, OutlinePage, outline_issues, ou
 
 
 def page(title: str, page_type: str, brief: tuple[str, ...] = ("a fact from the request",), photos: tuple[str, ...] = (), arrangement: str = "one figure leads, its context stands beside it") -> OutlinePage:
-    return OutlinePage(title, page_type, brief, photos, arrangement)
+    return OutlinePage(title, page_type, brief, photos, arrangement, mark="" if page_type == "closing" else "1")
 
 
 def outline(*pages: OutlinePage, core_hook: str = "Margins fell 40% while volume grew") -> Outline:
@@ -37,6 +37,11 @@ class OutlineContentTest(unittest.TestCase):
         issues = outline_issues(outline(page("Cover", "cover"), page("Point", "content", arrangement="")), set(), None)
         self.assertEqual(codes(issues), [("OUTLINE_INCOMPLETE", "outline page 2")])
 
+    def test_the_signature_carries_a_short_mark_on_every_page_but_the_last(self):
+        unmarked, long = (OutlinePage("Point", "content", ("a fact",), (), "steps across", mark=mark) for mark in ("", "Every morning"))
+        self.assertEqual(codes(outline_issues(outline(page("Cover", "cover"), unmarked, page("Close", "closing")), set(), None)), [("OUTLINE_INCOMPLETE", "outline page 2")])
+        self.assertEqual(codes(outline_issues(outline(page("Cover", "cover"), long, page("Close", "closing")), set(), None)), [("OUTLINE_INCOMPLETE", "outline page 2")])
+
     def test_placeholder_copy_is_refused(self):
         issues = outline_issues(outline(page("Cover", "cover"), page("Growth", "content", brief=("revenue grew XX% TBD",))), set(), None)
         self.assertIn(("PLACEHOLDER_LEFT", "outline page 2"), codes(issues))
@@ -57,9 +62,12 @@ class OutlineContentTest(unittest.TestCase):
             {"label": "Grant", "value": "60000", "unit": "pounds"},
             {"label": "Budget", "value": "2억 4,000", "unit": "만 원"},
             {"label": "Opens", "value": "05:30", "unit": ""},
+            {"label": "Ticket", "value": "12", "unit": "pounds"},
+            {"label": "Angle", "value": "90", "unit": "°"},
         ]})
         messages = [issue.message for issue in outline_issues(outline(page("Cover", "cover"), entry), set(), None) if issue.kind.code == "FIGURE_INVALID"]
-        self.assertEqual(len(messages), 4, messages)
+        self.assertEqual(len(messages), 5, messages)
+        self.assertTrue(any('unit "pounds" is written as a sign, "£" for money or "lb" for weight' in message for message in messages), messages)
         self.assertTrue(any('"60000" has no thousands separator' in message for message in messages), messages)
         self.assertTrue(any('"17%" is not a number' in message and 'no "unit"' in message for message in messages), messages)
         self.assertTrue(any("no label" in message for message in messages), messages)
@@ -93,9 +101,9 @@ class AnsweringHost:
 
 
 OUTLINE = {"core_hook": "Delivery got faster and repeat orders rose", "pages": [
-    {"title": "Faster delivery", "type": "cover", "brief": ["Third quarter review"], "photos": [], "arrangement": "one line leads and the rest stands under it"},
-    {"title": "Repeat orders rose", "type": "content", "brief": ["Repeat orders rose 12 percent", "A rival cut prices"], "photos": [], "arrangement": "one line leads and the rest stands under it"},
-    {"title": "Approve the budget", "type": "closing", "brief": ["Budget of 6 million"], "photos": [], "arrangement": "one line leads and the rest stands under it"},
+    {"title": "Faster delivery", "type": "cover", "brief": ["Third quarter review"], "photos": [], "arrangement": "one line leads and the rest stands under it", "mark": "3Q"},
+    {"title": "Repeat orders rose", "type": "content", "brief": ["Repeat orders rose 12 percent", "A rival cut prices"], "photos": [], "arrangement": "one line leads and the rest stands under it", "mark": "3Q"},
+    {"title": "Approve the budget", "type": "closing", "brief": ["Budget of 6 million"], "photos": [], "arrangement": "one line leads and the rest stands under it", "mark": "3Q"},
 ]}
 
 
@@ -105,6 +113,7 @@ class OutlineStageTest(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.directory = Path(self.temporary.name)
         (self.directory / "look.json").write_text(look_text(), encoding="utf-8")
+        (self.directory / "signature.svg").write_text(SIGNATURE, encoding="utf-8")
         (self.directory / "outline.json").write_text(json.dumps(OUTLINE), encoding="utf-8")
         context = write_context_at(self.directory / "task" / "task-context.json", {"today": "2026-10-05", "request": ["Third quarter review: delivery faster, repeat orders up 12 percent"]})
         previous = os.environ.get(CONTEXT_VARIABLE)

@@ -6,16 +6,19 @@ HEADING = "<h2>Revenue grew 18 percent in the third quarter</h2>"
 BODY = "<p>The logistics business closed the quarter above its plan in every region.</p>"
 
 SEEDED_STYLE = """
-.short { height: 700px; }
+.short { max-height: 700px; }
 .callout { border-left: 10px solid var(--accent); padding: 24px 28px; background: var(--surface); }
 .strip { position: relative; padding: 28px 40px; background: var(--surface); }
 .strip > i.bar { position: absolute; left: 0; top: 0; width: 8px; height: 100%; background: var(--accent); }
+.column { width: 560px; }
+.middle { text-align: center; }
+.wide-line { width: 1460px; text-align: right; }
 .narrow-cell { width: 110px; word-break: break-all; }
 .spill { position: absolute; left: 1200px; top: 400px; width: 700px; margin: 0; }
 .short-card { height: 70px; padding: 28px; background: var(--surface); border-radius: var(--corner); }
 .stacked-a { position: absolute; left: 96px; top: 300px; width: 700px; margin: 0; }
 .stacked-b { position: absolute; left: 160px; top: 312px; width: 700px; margin: 0; }
-.tall-number { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 28px; background: var(--surface); border-radius: var(--corner); }
+.tall-number { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 28px; background: var(--surface); border-radius: var(--corner); }
 .amount { width: 330px; font-size: var(--size-figure); line-height: 1; }
 .amount .unit { font-size: 0.3em; margin-left: 10px; }
 """
@@ -23,7 +26,7 @@ SEEDED_STYLE = """
 FOOT = PICTURE
 
 
-UNFOOTED = {"FOOT_NOT_REACHED", "CARD_NOT_FILLED"}
+UNFOOTED = {"FOOT_NOT_REACHED", "WIDTH_NOT_REACHED", "CARD_NOT_FILLED"}
 
 
 def footed(content):
@@ -39,6 +42,9 @@ SEEDED = {name: content if name in UNFOOTED else footed(content) for name, conte
     "CONTENT_OVERFLOW": f'{HEADING}<div><div class="short-card"><p>The logistics business closed the quarter above its plan in every region.</p><p>Costs fell in each of the four quarters while volume grew.</p></div></div>',
     "CONTENT_OVERLAP": f'{HEADING}<p class="stacked-a">The logistics business closed the quarter above its plan in every region.</p><p class="stacked-b">The logistics business closed the quarter above its plan in every region.</p>',
     "FOOT_NOT_REACHED": f'{HEADING}{BODY}',
+    "WIDTH_NOT_REACHED": f'{HEADING}<p class="column">The logistics business closed the quarter above its plan in every region.</p>{PICTURE.replace("width: 100%", "width: 560px")}',
+    "CENTRED_TEXT": f'{HEADING}<p class="middle">Every region is above its plan.</p>',
+    "OUTSIDE_MARGINS": f'{HEADING}<p class="wide-line">The logistics business closed the third quarter above its plan in every region it serves, and by the widest margin in the south.</p>',
     "CARD_NOT_FILLED": f'{HEADING}<div class="tall-number"><p class="big">18%</p></div>',
     "SIZE_OUTSIDE_LOOK": f'{HEADING}<p style="font-size: 27px">The logistics business closed the quarter above its plan in every region.</p>',
     "COLOR_OUTSIDE_LOOK": f'{HEADING}<p style="color: #7A00FF">The logistics business closed the quarter above its plan in every region.</p>',
@@ -48,15 +54,14 @@ SEEDED = {name: content if name in UNFOOTED else footed(content) for name, conte
 }.items()}
 
 CLEAN_STYLE = """
-.centered { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 24px; }
 .split { display: flex; gap: 64px; align-items: stretch; flex: 1; }
 .split.spread { flex: none; align-items: center; }
 .split > * { flex: 1; }
 .split > p, .split > div { align-self: center; }
 table { height: 560px; }
-.steps { display: flex; flex-direction: column; justify-content: space-between; flex: 1; list-style: none; padding: 0; margin: 0; }
-.steps li { display: flex; flex: 1; gap: 24px; align-items: center; border-bottom: 1px solid var(--line); }
-.steps b { width: 220px; color: var(--accent); }
+.stages { display: flex; flex-direction: column; justify-content: space-between; flex: 1; list-style: none; padding: 0; margin: 0; }
+.stages li { display: flex; flex: 1; gap: 24px; align-items: center; border-bottom: 1px solid var(--line); }
+.stages b { width: 220px; color: var(--accent); }
 .wide { flex: 2; }
 .narrow { flex: 1; }
 figure { width: 900px; height: 560px; }
@@ -67,18 +72,18 @@ figure { width: 900px; height: 560px; }
 
 CLEAN = [
     [
-        f'<div class="centered"><h1>Third quarter results beat the plan</h1>{BODY}</div>',
+        f'<h1>Third quarter results beat the plan</h1>{BODY}',
         f'{HEADING}<div class="split"><figure data-chart="bar" data-labels="Q1, Q2, Q3, Q4 plan" data-values="96, 110, 128, 140" data-unit="M"></figure><p>Q3 was the strongest quarter of the year, ahead of Q2 by 16 percent.</p></div>',
         f'<h2>Regional results</h2><table><tr><th>Region</th><th>Revenue</th><th>Plan</th></tr><tr><td>Seoul</td><td>52M</td><td>48M</td></tr><tr><td>Busan</td><td>41M</td><td>40M</td></tr><tr><td>Daegu</td><td>35M</td><td>33M</td></tr></table>',
-        '<h2>Four steps for the fourth quarter</h2><ol class="steps"><li><b>October</b><span>Open the Incheon depot</span></li><li><b>November</b><span>Move peak routes to night shifts</span></li><li><b>December</b><span>Review cost per parcel with the board</span></li><li><b>January</b><span>Publish the new route map</span></li></ol>',
+        '<h2>Four steps for the fourth quarter</h2><ol class="stages"><li><b>October</b><span>Open the Incheon depot</span></li><li><b>November</b><span>Move peak routes to night shifts</span></li><li><b>December</b><span>Review cost per parcel with the board</span></li><li><b>January</b><span>Publish the new route map</span></li></ol>',
     ],
     [
-        '<div class="centered"><h1>Cold chain readiness review</h1><p>Prepared for the operations committee</p></div>',
-        '<div class="split spread"><div class="wide"><h2>Spoilage fell to 0.8 percent</h2><p>Sensors on all 41 trucks report every minute, and alerts reach the dispatcher in under two.</p></div><div class="narrow"><div class="figure accent">0.8%</div><p>spoilage, down from 2.1%</p></div></div>' + PICTURE,
+        '<h1>Cold chain readiness review</h1><p>Prepared for the operations committee</p>',
+        '<h2>Spoilage fell to 0.8 percent</h2><div class="split spread"><div class="wide"><p>Sensors on all 41 trucks report every minute, and alerts reach the dispatcher in under two.</p></div><div class="narrow"><div class="figure accent">0.8%</div><p>spoilage, down from 2.1%</p></div></div>' + PICTURE,
         '<h2>Where the losses came from</h2><div class="row stretch"><div class="card" style="flex:2"><h3>Door openings</h3><p>Most losses followed long loading stops at two depots, which now have a second dock door and a fixed stop limit.</p></div><div class="card"><h3>Power cuts</h3><p>Two events, both covered by backup units.</p></div></div>',
     ],
     [
-        '<div class="centered"><h1>Hiring plan for the next two quarters</h1></div>',
+        '<h1>Hiring plan for the next two quarters</h1>',
         '<h2>Headcount by team</h2><div class="split"><figure data-chart="bar" data-labels="Operations, Sales, Support, Data" data-values="12, 8, 6, 4" data-unit=""></figure><p>Operations carries half of the plan because the new depot opens in October.</p></div>',
         '<h2>Costs and timing</h2><table><tr><th>Team</th><th>Start</th><th>Cost</th></tr><tr><td>Operations</td><td>October</td><td>$480k</td></tr><tr><td>Sales</td><td>January</td><td>$320k</td></tr></table>',
     ],

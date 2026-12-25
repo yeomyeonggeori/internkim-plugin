@@ -79,7 +79,8 @@ class JudgmentChoiceTest(unittest.TestCase):
     def test_the_fixer_rewrites_the_page_section_and_keeps_a_clean_page(self):
         instructions = REVIEW_DEFINITION["fixer"]["instructions"]
         self.assertIn("Answer with the whole corrected <section>", instructions)
-        self.assertIn("Keep the copy, the facts, the palette and the composition", instructions)
+        self.assertIn("Keep the copy, the facts and the arrangement the entry names", instructions)
+        self.assertIn("The build refuses a color, a font, a size, a border or a background of your own", instructions)
         self.assertIn("do not redesign a page that is clean", instructions)
         self.assertIn("add no words, numbers or claims of your own", instructions)
 

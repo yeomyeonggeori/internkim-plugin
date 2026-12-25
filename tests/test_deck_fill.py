@@ -40,7 +40,7 @@ STEPS_HELD_UP_BY_BARS = f'{HEADING}<div class="timeline"><div class="step"><p>Mo
 CARDS_FILLED_BY_WHAT_THEY_HOLD = f'{HEADING}<div class="fitted"><div><p>Farms in the pilot</p><b>64</b><p>Up from 12 in the first year, across three provinces.</p></div><div><p>Yield gain</p><b>17%</b><p>Average across the 64 farms over two seasons.</p></div></div>'
 TWO_LINES_PUSHED_APART = f'{HEADING}<div class="apart"><p>Losses fell by a third in the first season.</p><p>Measured on all 64 farms.</p></div>'
 ONE_NUMBER_CENTRED_IN_A_STRETCHED_CARD = f'{HEADING}<div class="centred"><b>64</b><p>farms in the pilot</p></div>'
-GROUP_ON_THE_FOOT_LINE = f'{HEADING}<div class="down">{LEAD}<div style="margin-top: auto"><h3>Next season</h3><p>Two hundred farms join in March.</p></div></div>'
+NOTE_AT_THE_FOOT = f'{HEADING}<div class="down">{LEAD}<div style="margin-top: auto"><h3>Next season</h3><p>Two hundred farms join in March.</p></div></div>'
 PHOTO_WITH_A_CAPTION =f'{HEADING}<div class="photo"><p>The Nonsan pilot greenhouse in its second season</p></div>'
 
 
@@ -51,9 +51,9 @@ class FootLineIgnoresRulesTest(unittest.TestCase):
         for page in ("page 2", "page 3"):
             self.assertIn("FOOT_NOT_REACHED", codes_at(envelope, page), envelope["summary"])
 
-    def test_space_left_open_above_a_group_on_the_foot_line_is_no_defect(self):
-        envelope = self.checked([GROUP_ON_THE_FOOT_LINE])
-        self.assertNotIn("FOOT_NOT_REACHED", codes_at(envelope, "page 2"), envelope["summary"])
+    def test_a_note_alone_at_the_foot_does_not_fill_the_page_above_it(self):
+        envelope = self.checked([NOTE_AT_THE_FOOT])
+        self.assertIn("FOOT_NOT_REACHED", codes_at(envelope, "page 2"), envelope["summary"])
 
     def checked(self, sections: list) -> dict:
         with tempfile.TemporaryDirectory() as directory:

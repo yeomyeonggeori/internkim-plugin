@@ -34,6 +34,8 @@ LOOK = {
     "density": "regular",
 }
 
+SIGNATURE = '<svg viewBox="0 0 184 88"><path class="solid accent" d="M4 4h136l40 40-40 40H4z"/></svg>'
+
 PAGE_STYLE = """
 section { gap: var(--s3); }
 .row { display: flex; gap: var(--s4); }
@@ -96,7 +98,7 @@ def page_type(number: int, count: int, markup: str) -> str:
 def outline_page(number: int, count: int, content, photos: list[str]) -> OutlinePage:
     _, markup = section_parts(content)
     visible = plain_text(re.sub(r"<aside\b.*?</aside>|<style\b.*?</style>", "", markup, flags=re.S)) or "the page"
-    return OutlinePage(page_title(markup, number), page_type(number, count, markup), (visible,), tuple(photos), "one part leads and the rest stands beside it", chart_figures(markup))
+    return OutlinePage(page_title(markup, number), page_type(number, count, markup), (visible,), tuple(photos), "one part leads and the rest stands beside it", chart_figures(markup), str(number))
 
 
 def chart_figures(markup: str) -> tuple[OutlineFigure, ...]:
@@ -122,6 +124,7 @@ def write_staged_deck(directory: Path, sections: list, style: str = "", look: di
     pages_directory = directory / "pages"
     pages_directory.mkdir(parents=True, exist_ok=True)
     (directory / "look.json").write_text(look_text(look), encoding="utf-8")
+    (directory / "signature.svg").write_text(SIGNATURE, encoding="utf-8")
     (directory / "outline.json").write_text(json.dumps(staged_outline(sections, photos).to_json(), ensure_ascii=False, indent=2), encoding="utf-8")
     for number, content in enumerate(sections, start=1):
         (pages_directory / f"{number:02d}.html").write_text(page_markup(content, style), encoding="utf-8")
