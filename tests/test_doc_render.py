@@ -201,9 +201,9 @@ print((section.page_width - section.left_margin - section.right_margin) / 635)
 """
 
 
-def page_number_gaps(pdf_path, page_widths):
+def page_number_gaps(pdf_path):
     with pypdfium2.PdfDocument(pdf_path) as document:
-        return [width - page_number_right_edge(page.get_textpage()) for page, width in zip(document, page_widths, strict=True)]
+        return [page.get_width() - page_number_right_edge(page.get_textpage()) for page in document]
 
 
 def page_number_right_edge(text_page):
@@ -226,8 +226,7 @@ class PageNumberPlaceTest(unittest.TestCase):
             write_json(Path(directory.name, "ops.json"), operations)
             self.assertEqual(run_office(["apply", path.name, "ops.json"], directory.name)["status"], "ok")
         run_office(["render", path.name], directory.name)
-        sections = Document(str(path)).sections
-        return page_number_gaps(Path(directory.name, "구역-preview", "구역.pdf"), [section.page_width.pt for section in sections]), sections
+        return page_number_gaps(Path(directory.name, "구역-preview", "구역.pdf")), Document(str(path)).sections
 
     def assert_at_the_margin(self, gaps, sections):
         for gap, section in zip(gaps, sections, strict=True):
