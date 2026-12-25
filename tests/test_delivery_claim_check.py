@@ -15,6 +15,7 @@ sys.path.insert(0, str(SCRIPTS_PATH))
 from delivery import claim_kinds  # noqa: E402
 from delivery.claim_kinds import COMPACT_PROFILE, TODAY_PROFILE, AttachmentText, Claim, Sources, judge  # noqa: E402
 from delivery.claim_rewrites import recompute, treat  # noqa: E402
+from delivery.settled_claims import settled  # noqa: E402
 from host import script_host  # noqa: E402
 
 REQUEST = "사무실 이전 안내문 만들어 줘. 10월 20일 새 사무실로 이전합니다."
@@ -96,11 +97,15 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual([len(body["questions"]) for body in host.requests_to("decide")], [claim_kinds.CLAIMS_PER_CALL, 5])
         self.assertEqual(judgment.calls, 2)
 
-    def test_an_attachment_is_shown_up_to_its_bound(self):
+    def test_attachments_share_one_bound_and_say_when_they_pass_it(self):
+        bound = claim_kinds.ATTACHMENTS_MAXIMUM_CHARACTERS
+        sources = Sources(attachments=(AttachmentText("a.txt", "가" * (bound - 10)), AttachmentText("b.txt", "나" * 30)))
         with FakeHost(decide=kind_answers({})) as host:
-            judge(Sources(attachments=(AttachmentText("a.txt", "가" * 9000),)), [claim("x")])
-        shown = host.requests_to("decide")[0]["state"]["attachments"][0]["text"]
-        self.assertEqual(len(shown), claim_kinds.ATTACHMENT_MAXIMUM_CHARACTERS)
+            judge(sources, [claim("x")])
+        shown = host.requests_to("decide")[0]["state"]["attachments"]
+        self.assertEqual([len(attachment["text"]) for attachment in shown], [bound - 10, 10])
+        self.assertFalse(sources.are_shown_whole)
+        self.assertTrue(Sources(attachments=(AttachmentText("a.txt", "가" * 9000),)).are_shown_whole)
 
     def test_a_missing_answer_is_an_error(self):
         with FakeHost(decide=lambda body: {"answers": {}}):
@@ -111,7 +116,8 @@ class JudgeTest(unittest.TestCase):
         kinds = {"c": "claim", "m": "mistake", "e": "error", "h": "hollow"}
         with FakeHost(decide=kind_answers(kinds)):
             judgment = judge(Sources(), [claim(text) for text in kinds])
-        self.assertEqual({verdict.claim.text: verdict.treatment for verdict in judgment.verdicts}, {"c": "blank", "m": "blank", "e": "blank", "h": "rewrite"})
+        self.assertEqual({verdict.claim.text: verdict.treatment for verdict in judgment.verdicts}, {"c": "blank", "m": "blank", "e": "", "h": "rewrite"})
+        self.assertEqual([verdict.claim.text for verdict in judgment.verdicts if verdict.is_doubted], ["e"])
 
     def test_a_defect_split_across_kinds_is_flagged_as_the_strongest(self):
         verdict = COMPACT_PROFILE.verdict_for(claim("x"), "source", {"source": 0.4, "claim": 0.25, "mistake": 0.35})
@@ -136,6 +142,13 @@ class RewriteTest(unittest.TestCase):
         with FakeHost(decide=kind_answers(kinds), generate=recompute_answers({"합계 300"})):
             judgment = recompute(Sources(), judge(Sources(), [claim(text) for text in kinds]))
         self.assertEqual({verdict.claim.text: verdict.defect for verdict in judgment.verdicts}, {"합계 300": "error", "합계 200": "", "인사": ""})
+
+    def test_a_derivation_the_judge_doubts_is_withdrawn_only_when_recomputing_it_disagrees(self):
+        kinds = {"합계 300": "error", "합계 200": "error"}
+        with FakeHost(decide=kind_answers(kinds), generate=recompute_answers({"합계 300"})):
+            judgment, problem = settled(Sources(), [claim(text) for text in kinds])
+        self.assertEqual({verdict.claim.text: verdict.treatment for verdict in judgment.verdicts}, {"합계 300": "blank", "합계 200": ""})
+        self.assertEqual(problem, "")
 
     def test_recompute_asks_nothing_when_no_unit_is_derived(self):
         with FakeHost(decide=kind_answers({}), generate=recompute_answers(set())) as host:

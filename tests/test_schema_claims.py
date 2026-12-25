@@ -43,9 +43,15 @@ class WrittenClaimsTest(unittest.TestCase):
         self.assertEqual(claims, [
             {"path": "buyer", "at": "Buyer", "text": "견본상사", "named": True},
             {"path": "lines[0].item", "at": "Lines", "text": "노트북"},
-            {"path": "lines[0].quantity", "at": "Lines", "text": "2"},
-            {"path": "lines[0].price", "at": "Lines", "text": "1000"},
+            {"path": "lines[0].quantity", "at": "Lines > 노트북", "text": "2"},
+            {"path": "lines[0].price", "at": "Lines > 노트북", "text": "1000"},
         ])
+
+    def test_a_table_cell_is_placed_by_its_row_and_column(self):
+        block = {"type": "table", "columns": [{"name": "Channel", "type": "text"}, {"name": "Wait", "type": "quantity", "unit": "h"}], "rows": [["Chat", 11.3]]}
+        claims = written_claims(load_schema("intl/report"), {"sections": [{"heading": "By channel", "blocks": [block]}]})
+        cell = next(claim for claim in claims if claim["text"] == "11.3")
+        self.assertTrue(cell["at"].endswith("By channel > Chat > Wait (h)"), cell["at"])
 
     def test_a_paragraph_is_one_claim_per_sentence(self):
         claims = written_claims(load_schema("intl/report"), POSTMORTEM)

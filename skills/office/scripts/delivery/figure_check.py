@@ -1,0 +1,181 @@
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import dataclass, field
+import json
+import math
+
+from delivery.claim_kinds import Claim, Sources
+from delivery.data_tables import AGGREGATES, COMPARISONS, COUNT, NO_DIVISOR, DataTable, NotCalculable, divided, measured
+from host import script_host
+
+
+VERIFIED = "verified"
+CONTRADICTED = "contradicted"
+UNSETTLED = "unsettled"
+
+AS_MEASURED = "asMeasured"
+SHARE_OF_BASE = "shareOfBase"
+CHANGE_FROM_BASE = "changeFromBase"
+DIFFERENCE_FROM_BASE = "differenceFromBase"
+HIGHEST = "highest"
+LOWEST = "lowest"
+
+
+def text_field(description: str) -> dict:
+    return {"type": "string", "description": description}
+
+
+def closed(properties: dict) -> dict:
+    return {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}
+
+
+FILTERS = {"type": "array", "description": "the rows that count, all tests together; empty for every row; a range of dates or numbers is two tests", "items": closed({
+    "column": text_field("a column name exactly as listed"),
+    "comparison": {"type": "string", "enum": list(COMPARISONS)},
+    "value": text_field("the value compared with, written as the table writes it; dates as YYYY-MM-DD; empty for a blank cell"),
+})}
+MEASURE = closed({
+    "aggregate": {"type": "string", "enum": [COUNT, *AGGREGATES]},
+    "column": text_field("the column aggregated; empty for count"),
+    "dividedByAggregate": {"type": "string", "enum": [NO_DIVISOR, COUNT, *AGGREGATES], "description": "for a rate made of two totals of the same rows, such as failures over inspections; otherwise none"},
+    "dividedByColumn": text_field("the column of the divisor; empty for none or count"),
+})
+FIGURE_SCHEMA = closed({"units": {"type": "array", "items": closed({
+    "key": text_field("the unit's key"),
+    "figures": {"type": "array", "description": "every number of the unit that is a count, total, average, rate or change over the rows of a table", "items": closed({
+        "stated": text_field("the number as the unit writes it, digits and separators only, such as 1,204.5"),
+        "multiplier": {"type": "number", "description": "what one stated unit is worth: 1, or 1000 for a figure in thousands, 10000 for 만, 1000000 for millions"},
+        "table": text_field("the table's name exactly as listed"),
+        "measure": MEASURE,
+        "filters": FILTERS,
+        "relation": {"type": "string", "enum": [AS_MEASURED, SHARE_OF_BASE, CHANGE_FROM_BASE, DIFFERENCE_FROM_BASE], "description": "asMeasured: the measure itself. shareOfBase: the measure over filters divided by the same measure over baseFilters. changeFromBase: how much it changed from baseFilters, relative to them. differenceFromBase: the measure minus the same over baseFilters"},
+        "baseFilters": FILTERS,
+    })},
+    "rankings": {"type": "array", "description": "every statement of the unit that one group is the highest or lowest among all groups of a column", "items": closed({
+        "table": text_field("the table's name exactly as listed"),
+        "groupColumn": text_field("the column whose values are ranked"),
+        "member": text_field("the value said to be highest or lowest"),
+        "place": {"type": "string", "enum": [HIGHEST, LOWEST]},
+        "measure": MEASURE,
+        "filters": FILTERS,
+    })},
+})}})
+
+INSTRUCTIONS = (
+    "Each unit below stands in a business document written from the attached tables. For every unit, say how each of its figures and rankings would be calculated from a table, so that a program can calculate it and compare. "
+    "Do not calculate anything yourself and do not say whether a figure is right. "
+    "Leave out a number that is not calculated from table rows, such as a date, a target, a limit, a name or a figure the request or a note gives, and leave out a figure these fields cannot express. "
+    "Read at, the place the unit stands in, to know what a bare number measures. Never invent a column or a value the table does not list."
+)
+
+
+@dataclass(frozen=True)
+class Calculation:
+    statement: str
+    calculated: float | None
+    is_right: bool
+
+
+@dataclass(frozen=True)
+class FigureResult:
+    status: str
+    calculations: tuple[Calculation, ...] = ()
+
+
+@dataclass
+class FigureCheck:
+    results: dict = field(default_factory=dict)
+    cost: float = 0.0
+    calls: int = 0
+
+    def status(self, claim: Claim) -> str:
+        found = self.results.get(claim.path)
+        return found.status if found else UNSETTLED
+
+
+def check_figures(sources: Sources, claims: list[Claim]) -> FigureCheck:
+    check = FigureCheck()
+    tables = {table.name: table for attachment in sources.attachments for table in attachment.tables}
+    units = {f"unit{index}": claim for index, claim in enumerate(claims) if any(character.isdigit() for character in claim.text) or claim.is_free}
+    if not tables or not units:
+        return check
+    first = calculated_units(check, sources, tables, units, "")
+    doubted = {key: units[key] for key, result in first.items() if result.status == CONTRADICTED}
+    second = calculated_units(check, sources, tables, doubted, second_look(first, doubted)) if doubted else {}
+    check.results = {units[key].path: second.get(key, result) if key in doubted else result for key, result in first.items()}
+    return check
+
+
+def second_look(first: dict[str, FigureResult], doubted: dict[str, Claim]) -> str:
+    differences = {key: [f"{calculation.statement} but the calculation gave {calculation.calculated:g}" for calculation in first[key].calculations if not calculation.is_right and calculation.calculated is not None] for key in doubted}
+    return ("\nA first description of these units gave a different result. Describe again, from the unit's own words and place, the calculation the unit means; keep the first description when it was already what the unit means.\nFirst results: "
+            + json.dumps(differences, ensure_ascii=False))
+
+
+def calculated_units(check: FigureCheck, sources: Sources, tables: dict[str, DataTable], units: dict[str, Claim], addition: str) -> dict[str, FigureResult]:
+    shown = {key: ({"at": claim.at} if claim.at else {}) | {"text": claim.text} for key, claim in units.items()}
+    prompt = (INSTRUCTIONS + "\nRequest: " + "\n\n".join(sources.request) + "\nTables: " + json.dumps([table.described() for table in tables.values()], ensure_ascii=False)
+              + "\nUnits: " + json.dumps(shown, ensure_ascii=False) + addition)
+    answer = script_host.generate(prompt, FIGURE_SCHEMA)
+    check.cost += script_host.cost_of(answer)
+    check.calls += 1
+    described = (answer.get("answer") or {}).get("units") if isinstance(answer.get("answer"), dict) else None
+    if not isinstance(described, list):
+        raise script_host.HostFailure(f"figures: the answer {answer!r} does not fit the schema")
+    return {str(unit.get("key")): unit_result(tables, unit) for unit in described if isinstance(unit, dict) and str(unit.get("key")) in units}
+
+
+def unit_result(tables: dict[str, DataTable], unit: dict) -> FigureResult:
+    calculations = tuple(calculation for calculation in [*(figure_calculation(tables, figure) for figure in unit.get("figures") or ()), *(ranking_calculation(tables, ranking) for ranking in unit.get("rankings") or ())])
+    settled = [calculation for calculation in calculations if calculation.calculated is not None]
+    if any(not calculation.is_right for calculation in settled):
+        return FigureResult(CONTRADICTED, calculations)
+    if settled and len(settled) == len(calculations):
+        return FigureResult(VERIFIED, calculations)
+    return FigureResult(UNSETTLED, calculations)
+
+
+def figure_calculation(tables: dict[str, DataTable], figure: dict) -> Calculation:
+    stated = str(figure.get("stated") or "")
+    try:
+        number, tolerance = stated_number(stated, float(figure["multiplier"]))
+        value = related(tables[str(figure["table"])], figure)
+    except (NotCalculable, KeyError, TypeError, ValueError):
+        return Calculation(f"{stated} is stated", None, False)
+    return Calculation(f"{stated} is stated", value, any(math.isclose(number, candidate, abs_tol=tolerance) for candidate in readings(value)))
+
+
+def stated_number(stated: str, multiplier: float) -> tuple[float, float]:
+    digits = stated.replace(",", "").strip()
+    decimals = len(digits.partition(".")[2])
+    return abs(float(digits)) * multiplier, 0.5000001 * 10 ** -decimals * multiplier
+
+
+def readings(value: float) -> tuple[float, float]:
+    return abs(value), abs(value) * 100
+
+
+def related(table: DataTable, figure: dict) -> float:
+    value = measured(table.where(figure["filters"]), figure["measure"])
+    relation = figure["relation"]
+    if relation == AS_MEASURED:
+        return value
+    base = measured(table.where(figure["baseFilters"]), figure["measure"])
+    if relation == DIFFERENCE_FROM_BASE:
+        return value - base
+    return divided(value, base) - (1 if relation == CHANGE_FROM_BASE else 0)
+
+
+def ranking_calculation(tables: dict[str, DataTable], ranking: dict) -> Calculation:
+    member, place = str(ranking.get("member") or ""), str(ranking.get("place") or "")
+    statement = f"{member} is said to be {place}"
+    try:
+        table = tables[str(ranking["table"])].where(ranking["filters"])
+        column = str(ranking["groupColumn"])
+        groups = {group: measured(table.where([{"column": column, "comparison": "equals", "value": group}]), ranking["measure"]) for group in Counter(str(cell) for cell in table.cells(column))}
+        value = next(value for group, value in groups.items() if group.casefold() == member.strip().casefold())
+    except (NotCalculable, KeyError, TypeError, ValueError, StopIteration):
+        return Calculation(statement, None, False)
+    extreme = max(groups.values()) if place == HIGHEST else min(groups.values())
+    return Calculation(statement, value, math.isclose(value, extreme, rel_tol=1e-9))

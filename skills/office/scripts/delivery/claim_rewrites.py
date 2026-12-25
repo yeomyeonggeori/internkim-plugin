@@ -68,7 +68,7 @@ def verdict_key(index: int) -> str:
 
 
 def derived_units(judgment: Judgment) -> dict[str, Verdict]:
-    return {verdict_key(index): verdict for index, verdict in enumerate(judgment.verdicts) if verdict.kind == DERIVED and not verdict.defect and not verdict.is_copied}
+    return {verdict_key(index): verdict for index, verdict in enumerate(judgment.verdicts) if (verdict.kind == DERIVED or verdict.is_doubted) and not verdict.defect and not verdict.is_copied and not verdict.claim.is_calculated}
 
 
 def wrong_keys(answer: object) -> set[str]:
@@ -81,7 +81,8 @@ def recompute_prompt(sources: Sources, derived: dict[str, Verdict]) -> str:
     units = json.dumps({key: ({"at": verdict.claim.at} if verdict.claim.at else {}) | {"text": verdict.claim.text} for key, verdict in derived.items()}, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
     return ("Each unit below was written into a business document as following from the sources by arithmetic, the calendar or plain reasoning. "
             "Recompute each one from the values the sources give, step by step in your head, and mark a unit wrong only when your result differs from its stated figure, date or conclusion. "
-            "Do not list a unit because it is brief, incomplete or worded differently, or because you cannot find its inputs. "
+            "Do not mark a unit wrong because it is brief, incomplete or worded differently, or because you cannot find its inputs. "
+            "Never count or add up the rows of an attached table: a unit that needs that is not wrong here. "
             "Check every unit in checks, with your working before your verdict.\nSources: " + sources_state(sources) + "\nUnits: " + units)
 
 

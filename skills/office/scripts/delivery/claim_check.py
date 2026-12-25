@@ -8,13 +8,14 @@ import subprocess
 import sys
 
 from core.source_snapshot import SOURCE_SUFFIX, read_source
-from delivery.attachment_text import attachment_text
+from delivery.attachment_text import attachment_tables, attachment_text
 from deck.deck_claims import renumbered_path, renumbered_place, slide_index_of
 from deck.page_blanks import slides_a_blanking_removes
 from delivery.claim_kinds import BLANK, REWRITE, AttachmentText, Claim, Sources, Verdict, judge
-from delivery.claim_rewrites import Outcome, recompute, treat
+from delivery.claim_rewrites import Outcome, treat
 from delivery.deck_refusal import is_deck, may_refuse, remember_refusal
 from delivery.file_text import OFFICE_ENTRY, REMAKE_VARIABLE, blank_in_place, text_claims
+from delivery.settled_claims import settled
 from host import script_host
 from host.task_context import TaskContext
 from schemas.known_values import COMPANY_INFO_TOOL, COMPANY_PROFILE_FILE, DEFAULT_PROFILE_LANGUAGE, company_profile, company_profiles
@@ -72,11 +73,10 @@ def check_file(context: TaskContext, file_path: Path, claims: list[Claim]) -> Cl
     snapshot = read_source(file_path)
     sources, is_every_source_read = claim_sources(context, snapshot)
     try:
-        judgment = judge(sources, claims_marked_free(claims))
+        judgment, check.detail = settled(sources, claims_marked_free(claims))
     except (script_host.HostFailure, script_host.HostUnavailable) as failure:
         check.outcome, check.detail = JUDGE_FAILED, str(failure)
         return check
-    judgment = recomputed(check, sources, judgment)
     check.asked = judgment.asked()
     check.add_cost(judgment.cost, judgment.calls)
     check.hollow = judgment.treated(REWRITE)
@@ -85,16 +85,6 @@ def check_file(context: TaskContext, file_path: Path, claims: list[Claim]) -> Cl
     act_on_flagged(check, file_path, snapshot, treated, is_every_source_read)
     judge_what_the_blanks_left(check, file_path, sources, treated.blank + treated.removed)
     return check
-
-
-def recomputed(check: ClaimCheck, sources: Sources, judgment):
-    try:
-        return recompute(sources, judgment)
-    except script_host.HostUnavailable:
-        return judgment
-    except script_host.HostFailure as failure:
-        check.detail = f"recompute_failed: {failure}"
-        return judgment
 
 
 def treated_claims(check: ClaimCheck, sources: Sources, judgment) -> Outcome:
@@ -212,8 +202,9 @@ def claim_sources(context: TaskContext, snapshot: dict) -> tuple[Sources, bool]:
     if answered:
         facts["recordAnswers"] = answered
     current = [attachment for attachment in context.attachments if attachment.is_current]
-    read = [AttachmentText(name=attachment.name, text=text) for attachment in current if (text := attachment_text(attachment)).strip()]
-    return Sources(request=context.request, attachments=tuple(read), runtime_facts=facts), len(read) == len(current)
+    read = [AttachmentText(name=attachment.name, text=text, tables=attachment_tables(attachment)) for attachment in current if (text := attachment_text(attachment)).strip()]
+    sources = Sources(request=context.request, attachments=tuple(read), runtime_facts=facts)
+    return sources, len(read) == len(current) and sources.are_shown_whole
 
 
 def company_facts(context: TaskContext) -> dict:
@@ -252,11 +243,10 @@ def check_text(context: TaskContext, file_path: Path, snapshot: dict) -> ClaimCh
         return check
     sources, is_every_source_read = claim_sources(context, {})
     try:
-        judgment = judge(sources, claims_marked_free(claims))
+        judgment, check.detail = settled(sources, claims_marked_free(claims))
     except (script_host.HostFailure, script_host.HostUnavailable) as failure:
         check.outcome, check.detail = JUDGE_FAILED, str(failure)
         return check
-    judgment = recomputed(check, sources, judgment)
     check.asked = judgment.asked()
     check.add_cost(judgment.cost, judgment.calls)
     check.flagged = judgment.treated(BLANK)

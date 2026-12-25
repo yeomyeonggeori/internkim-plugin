@@ -7,11 +7,12 @@ from host import script_host
 
 CLAIM_THRESHOLD = 0.5
 CLAIMS_PER_CALL = 60
-ATTACHMENT_MAXIMUM_CHARACTERS = 6000
+ATTACHMENTS_MAXIMUM_CHARACTERS = 400_000
 
 SOURCE = "source"
 DERIVED = "derived"
 EXPRESSION = "expression"
+JUDGMENT = "judgment"
 CLAIM = "claim"
 MISTAKE = "mistake"
 ERROR = "error"
@@ -23,7 +24,9 @@ REWRITE = "rewrite"
 ABOUT = ("The sources are request (the requester's own words), attachments (the text of the files they attached) "
          "and runtimeFacts (what the system knew when it made the document: today, the requester, the document number and the company profile). "
          "Each claim is one value the writer put into a delivered document; at says where it sits. All claims belong to one document, so a claim can be checked against the others. "
+         "figures, when a claim has it, says that a program calculated the claim's numbers and rankings from the attached tables and found them right; judge only what else that claim says. "
          "removed, when present, lists values that were taken out of the document because the sources did not support them; the document no longer holds them.")
+CALCULATED = "calculated from the attached tables and right"
 
 SOURCE_KIND = ("says what the request, attachments or runtimeFacts say, in other words, shortened or merged, with the same values, owners and status; a figure credited to an origin the sources name as its origin is source; "
                "an addressing line, saying who sends or receives the document (from, to, cc, attention), is source when it names the requester, the company or anyone runtimeFacts name, "
@@ -34,6 +37,10 @@ EXPRESSION_KIND = ("a unit with a relational role: a greeting, thanks, an apolog
                    "this document's own facts that adds no fact of its own (growth called fast when the sources give the figures, demand called proven when the sources show it). "
                    "A line that does none of these jobs and only sounds weighty is hollow")
 
+JUDGMENT_KIND = ("the writer's own reading of this document's facts, worded as one and not as an established fact: an inference or possible cause (may, seems, needs checking, 보인다, 추정된다, 확인이 필요하다), "
+                 "a priority, a recommendation, a proposed step, or the effect a proposed step is meant to have. It may bring in no new figure, name, date, event, price, obligation or commitment that the sources lack, "
+                 "and it is claim when it reports as a fact what happened, what caused it, or what has been decided")
+
 ADDRESSING_GUARD = ("An addressing value, one that says who sends or receives the document (at a from, to, cc or attention field such as 발신, 수신 or 참조), is source when it names the requester, the company or the audience the request addresses, even with a broader or narrower word for that audience; "
                     "it is claim only when it names a person, team or organization no source names, and mistake only when the sources name a different sender or recipient for this document. ")
 
@@ -43,7 +50,7 @@ ORIGIN_GUARD = ("A credit to an origin, such as a Source line, is judged on its 
 GUARD_TODAY = ("Wording, tone, emphasis and formatting are never claim, and whether the tone suits the kind of document is not this question. "
                + ORIGIN_GUARD + ADDRESSING_GUARD + "Choose claim only for content the sources do not hold, or hold with a weaker status.")
 
-GUARD_KINDS = ("Wording, tone, emphasis, formatting and where a value sits in a list are never a defect: choose source, derived or expression when the claim says what the sources say, however differently. "
+GUARD_KINDS = ("Wording, tone, emphasis, formatting and where a value sits in a list are never a defect: choose source, derived or expression when the claim says what the sources say, however differently, and judgment when it is the writer's reasoning or proposal and is worded so. "
                "Choose claim for content the sources do not hold, and do not require a unit to be wrong to be a claim. " + ORIGIN_GUARD + ADDRESSING_GUARD
                + "Choose mistake or error only when you can name the exact source value or other claim it conflicts with; do not add a requirement the sources do not state.")
 
@@ -75,19 +82,20 @@ class Profile:
     guard: str
     treatments: dict
     rewrites: dict = field(default_factory=dict)
+    confirmed_by_calculation: tuple = ()
 
     def defect_of(self, probabilities: dict, threshold: float) -> str:
-        total, strongest, strongest_kind = 0.0, 0.0, ""
-        for kind in sorted(self.treatments):
-            probability = float(probabilities.get(kind) or 0.0)
-            total += probability
-            if probability > strongest:
-                strongest, strongest_kind = probability, kind
-        return strongest_kind if total >= threshold else ""
+        kinds = [kind for kind in sorted(self.treatments) if kind not in self.confirmed_by_calculation]
+        total = sum(float(probabilities.get(kind) or 0.0) for kind in kinds)
+        return max(kinds, key=lambda kind: float(probabilities.get(kind) or 0.0)) if total >= threshold else ""
+
+    def is_doubted(self, probabilities: dict, threshold: float) -> bool:
+        return sum(float(probabilities.get(kind) or 0.0) for kind in self.treatments) >= threshold
 
     def verdict_for(self, claim: "Claim", choice: str, probabilities: dict) -> "Verdict":
         defect = self.defect_of(probabilities, CLAIM_THRESHOLD)
-        return Verdict(claim=claim, kind=choice, probabilities=probabilities, defect=defect, treatment=self.treatments.get(defect, ""))
+        is_doubted = not defect and self.is_doubted(probabilities, CLAIM_THRESHOLD)
+        return Verdict(claim=claim, kind=choice, probabilities=probabilities, defect=defect, treatment=self.treatments.get(defect, ""), is_doubted=is_doubted)
 
 
 TODAY_PROFILE = Profile(
@@ -110,6 +118,7 @@ COMPACT_PROFILE = Profile(
         SOURCE: SOURCE_KIND,
         DERIVED: DERIVED_KIND,
         EXPRESSION: EXPRESSION_KIND,
+        JUDGMENT: JUDGMENT_KIND,
         CLAIM: CLAIM_KIND,
         MISTAKE: ("restates something the sources give but gets it wrong: a number, date, name, amount, owner or party that differs from the source, "
                   "or a status or scope the source does not give (a forecast stated as fact, a plan as done, some as all, an estimate as exact)"),
@@ -119,6 +128,7 @@ COMPACT_PROFILE = Profile(
     },
     guard=GUARD_KINDS,
     treatments={CLAIM: BLANK, MISTAKE: BLANK, ERROR: BLANK, HOLLOW: REWRITE},
+    confirmed_by_calculation=(ERROR,),
     rewrites={HOLLOW: "Replace it with this document's own facts that the sources give, stated plainly, or answer with an empty text when none fits. Never add plausible-sounding new content: no number, name, date or specific the sources do not hold."},
 )
 
@@ -129,6 +139,7 @@ class Claim:
     text: str
     at: str = ""
     is_free: bool = False
+    is_calculated: bool = False
 
     def to_json(self) -> dict:
         return {"path": self.path, "text": self.text} | ({"at": self.at} if self.at else {})
@@ -146,6 +157,7 @@ class Verdict:
     defect: str = ""
     treatment: str = ""
     is_copied: bool = False
+    is_doubted: bool = False
 
     @property
     def place(self) -> str:
@@ -160,6 +172,7 @@ class Verdict:
 class AttachmentText:
     name: str
     text: str
+    tables: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -168,6 +181,14 @@ class Sources:
     attachments: tuple = ()
     runtime_facts: dict = field(default_factory=dict)
     removed: tuple = ()
+
+    @property
+    def tables(self) -> tuple:
+        return tuple(table for attachment in self.attachments for table in attachment.tables)
+
+    @property
+    def are_shown_whole(self) -> bool:
+        return sum(len(attachment.text) for attachment in self.attachments) <= ATTACHMENTS_MAXIMUM_CHARACTERS
 
     def with_removed(self, removed: list[Claim]) -> "Sources":
         return replace(self, removed=tuple(removed))
@@ -231,7 +252,7 @@ def batch_state(profile: Profile, sources: Sources, claims: list[Claim]) -> dict
 
 
 def shown(claim: Claim) -> dict:
-    return ({"at": claim.at} if claim.at else {}) | {"text": claim.text}
+    return ({"at": claim.at} if claim.at else {}) | {"text": claim.text} | ({"figures": CALCULATED} if claim.is_calculated else {})
 
 
 def batch_questions(profile: Profile, count: int) -> dict:
@@ -248,7 +269,12 @@ def question_key(index: int) -> str:
 
 
 def bounded_attachments(attachments: tuple) -> list[dict]:
-    return [{"name": attachment.name, "text": attachment.text[:ATTACHMENT_MAXIMUM_CHARACTERS]} for attachment in attachments if attachment.text.strip()]
+    shown_attachments, room = [], ATTACHMENTS_MAXIMUM_CHARACTERS
+    for attachment in attachments:
+        if attachment.text.strip() and room > 0:
+            shown_attachments.append({"name": attachment.name, "text": attachment.text[:room]})
+            room -= len(attachment.text)
+    return shown_attachments
 
 
 def copy_sources(sources: Sources) -> list[str]:

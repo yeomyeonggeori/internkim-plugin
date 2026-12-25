@@ -9,7 +9,8 @@ from deck.deck_claims import DECK_TITLE_PATH, deck_claims
 from deck.deck_decisions import read_state, write_state
 from deck.outline import Outline
 from delivery.claim_check import claim_sources, is_remake
-from delivery.claim_kinds import BLANK, Claim, judge
+from delivery.claim_kinds import BLANK, Claim
+from delivery.settled_claims import settled
 from host import script_host
 from host.task_context import load_task_context
 
@@ -68,7 +69,7 @@ def judged_unsupported(claims: list[dict]) -> list[dict]:
     if not claims or not is_every_source_read:
         return []
     try:
-        judgment = judge(sources, [Claim.from_json(claim) for claim in claims])
+        judgment, _ = settled(sources, [Claim.from_json(claim) for claim in claims])
     except (script_host.HostFailure, script_host.HostUnavailable):
         return []
     return [verdict.claim.to_json() for verdict in judgment.treated(BLANK)]
