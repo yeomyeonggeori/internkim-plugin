@@ -137,6 +137,32 @@ class DefaultTableStyleTest(WorkbookFixture):
         self.assertFalse(workbook["Notes"]["A1"].has_style)
 
 
+class HeaderAlignmentTest(WorkbookFixture):
+    def alignments(self):
+        self.apply([
+            {"op": "add_sheet", "name": "Totals"},
+            {"op": "set_range", "sheet": "Totals", "cell": "A1", "values": [["Item", "Typed", "Summed", "Verdict"], ["A", 3, "=B2*2", '=IF(B2>2,"high","low")'], ["B", 4, "=B3*2", '=IF(B3>2,"high","low")']]},
+        ])
+        return [cell.alignment.horizontal for cell in load_workbook(self.directory / "book.xlsx")["Totals"][1]]
+
+    def test_a_header_stands_over_its_column_whether_it_holds_values_or_formulas(self):
+        self.create_workbook([{"title": "Notes", "rows": [["Nothing to follow here"]]}])
+        self.assertEqual(self.alignments(), [None, "right", "right", None])
+
+    def test_a_new_sheet_keeps_the_way_the_workbook_aligns_its_own_headers(self):
+        run_office_python("""
+            from openpyxl import Workbook
+            from openpyxl.styles import Alignment, Font
+            workbook = Workbook()
+            for row in (["Name", "Units"], ["A", 1], ["B", 2]):
+                workbook.active.append(row)
+            for cell in workbook.active[1]:
+                cell.font, cell.alignment = Font(bold=True), Alignment(horizontal="center")
+            workbook.save("book.xlsx")
+        """, self.directory)
+        self.assertEqual(self.alignments(), ["center"] * 4)
+
+
 class ChartColorTest(WorkbookFixture):
     def charts(self, header_fill=None, **header_font):
         self.create_workbook([{"title": "Sales", "rows": [["month", "Seoul", "Busan"], ["Jan", 10, 5], ["Feb", 12, 6], ["Mar", 9, 7]]}])

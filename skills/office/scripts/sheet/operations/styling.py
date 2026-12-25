@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from copy import copy
 from dataclasses import dataclass
+import datetime
 
 from openpyxl.styles import Alignment, Border, Color, Side
 from openpyxl.utils import get_column_letter
@@ -9,6 +10,7 @@ from openpyxl.utils import get_column_letter
 from core.number_format import displayed
 from core.office_theme import THEME_SLOTS
 from sheet.cell_room import needed_width
+from sheet.operations.formatting import changed_alignment
 
 
 INK = Color(theme=THEME_SLOTS.index("dk1"))
@@ -63,6 +65,14 @@ def is_number(value: object) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
+def stands_right(value: object) -> bool:
+    return is_number(value) or isinstance(value, (datetime.date, datetime.time))
+
+
+def holds_numbers(cell) -> bool:
+    return stands_right(cell.value) or cell.data_type == "f"
+
+
 def style_data_cell(cell) -> None:
     cell.alignment = Alignment(vertical="top", wrap_text=True)
     cell.border = ruled_below(HAIRLINE)
@@ -77,12 +87,15 @@ def format_number(cell) -> None:
 
 
 def style_header_cell(cell) -> None:
-    stands_over_numbers = is_number(cell.parent.cell(cell.row + 1, cell.column).value)
-    cell.alignment = Alignment(horizontal="right" if stands_over_numbers else None, vertical="bottom", wrap_text=True)
+    cell.alignment = Alignment(horizontal="right" if stands_right(value_under(cell)) else None, vertical="bottom", wrap_text=True)
     cell.border = ruled_below(INK)
     font = copy(cell.font)
     font.b, font.color = True, MUTED
     cell.font = font
+
+
+def value_under(header) -> object:
+    return header.parent.cell(header.row + 1, header.column).value
 
 
 def style_cell(cell, header_row: int) -> None:
@@ -99,18 +112,17 @@ def style_table(worksheet) -> None:
     fit_column_widths(worksheet)
 
 
-def style_written_cells(worksheet, cells: list, existing: tuple[int, int, int, int] | None) -> None:
+def style_written_cells(worksheet, cells: list, existing: tuple[int, int, int, int] | None) -> list[HeaderOverFormulas]:
     written = [cell for cell in cells if is_filled(cell.value)]
     if not written:
-        return
+        return []
     block = (min(cell.row for cell in written), min(cell.column for cell in written), max(cell.row for cell in written), max(cell.column for cell in written))
     is_beside = existing is not None and touches(existing, block)
     if is_beside and is_table_sized(existing):
         follow_neighbours(worksheet, written)
-        return
+        return []
     region = combined(existing, block) if is_beside else block
-    if is_table_sized(region):
-        style_new_table(worksheet, region, model_table(worksheet, existing))
+    return style_new_table(worksheet, region, model_table(worksheet, existing)) if is_table_sized(region) else []
 
 
 def is_table_sized(bounds: tuple[int, int, int, int]) -> bool:
@@ -136,17 +148,28 @@ def follow_neighbours(worksheet, cells: list) -> None:
             format_number(cell)
 
 
-def style_new_table(worksheet, region: tuple[int, int, int, int], model: ModelTable | None) -> None:
+def style_new_table(worksheet, region: tuple[int, int, int, int], model: ModelTable | None) -> list[HeaderOverFormulas]:
     header_row = header_row_index(worksheet, region)
+    over_formulas = []
     for row in worksheet.iter_rows(min_row=header_row, max_row=region[2], min_col=region[1], max_col=region[3]):
         for cell in row:
             if cell.has_style:
                 continue
             if model is None:
                 style_cell(cell, header_row)
-                continue
-            copy_look(model.header if cell.row == header_row else model.body_like(cell), cell)
-            format_number(cell)
+            else:
+                follow_model(cell, model, header_row)
+            if cell.row == header_row and worksheet.cell(cell.row + 1, cell.column).data_type == "f":
+                over_formulas.append(HeaderOverFormulas(cell, cell.alignment.horizontal, model.over_numbers if model else "right"))
+    return over_formulas
+
+
+def follow_model(cell, model: ModelTable, header_row: int) -> None:
+    is_header = cell.row == header_row
+    copy_look(model.header if is_header else model.body_like(cell), cell)
+    if is_header and stands_right(value_under(cell)):
+        cell.alignment = changed_alignment(cell.alignment, {"alignment": model.over_numbers})
+    format_number(cell)
 
 
 def copy_look(source, cell) -> None:
@@ -154,9 +177,24 @@ def copy_look(source, cell) -> None:
 
 
 @dataclass(frozen=True)
+class HeaderOverFormulas:
+    cell: object
+    dressed: str | None
+    over_numbers: str
+
+
+@dataclass(frozen=True)
 class ModelTable:
-    header: object
+    headers: tuple
     body: tuple
+
+    @property
+    def header(self):
+        return self.headers[0]
+
+    @property
+    def over_numbers(self) -> str:
+        return next((header.alignment.horizontal for header, own in zip(self.headers, self.body) if holds_numbers(own) and header.alignment.horizontal), "right")
 
     def body_like(self, cell):
         return next((own for own in self.body if is_number(own.value) == is_number(cell.value)), self.body[0])
@@ -170,7 +208,7 @@ def model_table(written_sheet, existing: tuple[int, int, int, int] | None) -> Mo
         header_row = header_row_index(worksheet, bounds)
         header, body = (tuple(worksheet.cell(row, column) for column in range(bounds[1], bounds[3] + 1)) for row in (header_row, header_row + 1))
         if header[0].has_style and is_filled(header[0].value):
-            return ModelTable(header[0], body)
+            return ModelTable(header, body)
     return None
 
 

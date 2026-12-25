@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterator
-from functools import cached_property, partial
+from collections.abc import Iterable, Iterator
+from functools import partial
 from itertools import chain
 from math import ceil
 
@@ -13,9 +13,9 @@ from core.number_format import displayed
 from sheet.cell_room import CELL_PADDING_PIXELS, MAXIMUM_DIGIT_PIXELS, SPACE_BESIDE_A_VALUE, column_width, drawn_pixels, font_request, needed_width, raised_row_points, row_points
 from sheet.checks.number_display import Room, ValueOf, computed_values, narrow_numbers, rooms
 from sheet.column_fit import wrapped_lines
+from sheet.operations.edited_cells import EditedCells
 from sheet.operations.formatting import changed_alignment
 from sheet.operations.structure import set_column_width
-from sheet.workbook.access import open_workbook
 from sheet.workbook.package import Package, main_tag, worksheet_parts
 
 
@@ -24,46 +24,18 @@ SPILLING_ALIGNMENTS = (None, "general", "left")
 WIDEST_CHARACTER = 2
 
 
-class SourceCells:
-    def __init__(self, path: str | None):
-        self.path = path
-
-    @cached_property
-    def sheets(self) -> list:
-        return open_workbook(self.path).worksheets if self.path else []
-
-    @cached_property
-    def unreadable(self) -> set[tuple[str, str, str]]:
-        if not self.path:
-            return set()
-        shown = open_workbook(self.path, data_only=True)
-        value_of = lambda cell: shown[cell.parent.title][cell.coordinate].value
-        return {place(cell, value_of) for worksheet in self.sheets for cell, _, _ in unreadable_cells(worksheet, value_of)}
-
-    @cached_property
-    def low_rows(self) -> set[tuple[str, int]]:
-        return {(worksheet.title, row) for worksheet in self.sheets for row, _ in low_rows(worksheet)}
-
-    def used(self, title: str, column: int) -> bool:
-        return any(worksheet.title == title and column <= worksheet.max_column for worksheet in self.sheets)
-
-
-def place(cell, value_of: ValueOf) -> tuple[str, str, str]:
-    return cell.parent.title, cell.coordinate, displayed(value_of(cell), cell.number_format).text
-
-
 def written_text(cell) -> object:
     return cell.value if cell.data_type == "s" else None
 
 
-def unreadable_cells(worksheet, value_of: ValueOf) -> Iterator[tuple[object, int, Room]]:
-    return chain(narrow_numbers(worksheet, value_of), cut_texts(worksheet, value_of))
+def unreadable_cells(worksheet, value_of: ValueOf, cells: Iterable) -> Iterator[tuple[object, int, Room]]:
+    return chain(narrow_numbers(worksheet, value_of, cells), cut_texts(worksheet, value_of, cells))
 
 
-def cut_texts(worksheet, value_of: ValueOf) -> Iterator[tuple[object, int, Room]]:
-    for cell, room in rooms(worksheet):
-        value = value_of(cell) if is_drawn_at_size(cell) else None
-        if not isinstance(value, str) or len(value) * WIDEST_CHARACTER * size_share(cell) < room.width:
+def cut_texts(worksheet, value_of: ValueOf, cells: Iterable) -> Iterator[tuple[object, int, Room]]:
+    for cell, room in rooms(worksheet, cells):
+        value = value_of(cell)
+        if not isinstance(value, str) or not is_drawn_at_size(cell) or len(value) * WIDEST_CHARACTER * size_share(cell) < room.width:
             continue
         needed = max((needed_width(cell.font, piece) for piece in unbroken_pieces(cell, value)), default=0)
         if needed > room.width and needed > width_with_spill(cell, room):
@@ -103,9 +75,9 @@ def fill_index(cell) -> int:
     return cell._style.fillId if cell._style else 0
 
 
-def low_rows(worksheet) -> Iterator[tuple[int, float]]:
+def low_rows(worksheet, edited_rows: set[int]) -> Iterator[tuple[int, float]]:
     rows = defaultdict(list)
-    for cell, room in rooms(worksheet):
+    for cell, room in rooms(worksheet, [cell for (row, _), cell in worksheet._cells.items() if row in edited_rows]):
         rows[cell.row].append((cell, room))
     for row, places in rows.items():
         if worksheet.row_dimensions[row].height is not None or any(is_sized_by_excel(cell, room) for cell, room in places):
@@ -131,36 +103,50 @@ def drawn_lines(cell, room: Room) -> int:
     return len(wrapped_lines(cell.value, pixels, partial(drawn_pixels, font_request(cell.font))))
 
 
-def fit_before_saving(workbook, before: SourceCells) -> dict:
-    widened = fit_texts(workbook, before)
-    raise_rows(workbook, before)
+def fit_before_saving(workbook, edited: EditedCells) -> dict:
+    widened = fit_texts(workbook, edited)
+    for worksheet in workbook.worksheets:
+        for row, points in low_rows(worksheet, {cell.row for cell in edited.changed(worksheet)}):
+            worksheet.row_dimensions[row].height = points
     return widened
 
 
-def fit_saved_columns(package: Package, workbook, before: SourceCells, evaluation) -> dict:
-    widened = widen(newly_unreadable(workbook, before, computed_values(evaluation)))
+def fit_saved_columns(package: Package, workbook, edited: EditedCells, evaluation) -> dict:
+    widened = widen(newly_unreadable(workbook, edited, computed_values(evaluation)))
     write_columns(package, widened)
     return widened
 
 
-def raise_rows(workbook, before: SourceCells) -> None:
-    for worksheet in workbook.worksheets:
-        for row, points in low_rows(worksheet):
-            if (worksheet.title, row) not in before.low_rows:
-                worksheet.row_dimensions[row].height = points
-
-
-def fit_texts(workbook, before: SourceCells) -> dict:
-    cut = newly_unreadable(workbook, before, written_text)
+def fit_texts(workbook, edited: EditedCells) -> dict:
+    cut = newly_unreadable(workbook, edited, written_text)
     for cell, needed, _ in cut:
         if needed > WIDEST_TEXT_COLUMN:
             cell.alignment = changed_alignment(cell.alignment, {"wrapText": True})
     return widen(cut)
 
 
-def newly_unreadable(workbook, before: SourceCells, value_of: ValueOf) -> list[tuple[object, int, Room]]:
-    found = [place_found for worksheet in workbook.worksheets for place_found in unreadable_cells(worksheet, value_of)]
-    return [(cell, needed, room) for cell, needed, room in found if place(cell, value_of) not in before.unreadable]
+def newly_unreadable(workbook, edited: EditedCells, value_of: ValueOf) -> list[tuple[object, int, Room]]:
+    return [found for worksheet in workbook.worksheets for found in newly_unreadable_in(worksheet, edited, value_of)]
+
+
+def newly_unreadable_in(worksheet, edited: EditedCells, value_of: ValueOf) -> list[tuple[object, int, Room]]:
+    found = list(unreadable_cells(worksheet, value_of, list(edited.measured(worksheet))))
+    left_so = already_unreadable(worksheet, [cell for cell, _, _ in found if not edited.is_written(cell)], edited, value_of)
+    return [(cell, needed, room) for cell, needed, room in found if cell not in left_so]
+
+
+def already_unreadable(worksheet, cells: list, edited: EditedCells, value_of: ValueOf) -> set:
+    if not cells:
+        return set()
+    before = edited.before[worksheet]
+    source, shown = edited.source[before.title], edited.shown_source[before.title]
+    originals = {source._cells[before.cells[cell].place]: cell for cell in cells}
+    shown_value = lambda original: shown._cells[original.row, original.column].value
+    return {originals[original] for original, _, _ in unreadable_cells(source, shown_value, originals) if shown_text(original, shown_value) == shown_text(originals[original], value_of)}
+
+
+def shown_text(cell, value_of: ValueOf) -> str:
+    return displayed(value_of(cell), cell.number_format).text
 
 
 def widen(cells: list[tuple[object, int, Room]]) -> dict:
@@ -192,9 +178,9 @@ def write_columns(package: Package, widened: dict) -> None:
         package.set_xml(part, root)
 
 
-def widened_columns(widened: list[dict], before: SourceCells) -> dict[str, dict[str, int]]:
+def widened_columns(widened: list[dict], edited: EditedCells) -> dict[str, dict[str, int]]:
     sheets = defaultdict(dict)
     for worksheet, columns in (entry for widths in widened for entry in widths.items()):
-        for column in sorted(filter(partial(before.used, worksheet.title), columns)):
+        for column in sorted(column for column in columns if edited.had_column(worksheet, column)):
             sheets[worksheet.title][get_column_letter(column)] = columns[column]
     return dict(sheets)
