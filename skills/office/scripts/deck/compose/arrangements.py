@@ -24,6 +24,7 @@ ARRANGEMENTS = {arrangement.name: arrangement for arrangement in (
     Arrangement("columns", "columns"),
     Arrangement("grid", "columns"),
     Arrangement("rows", "rows"),
+    Arrangement("stacked", "rows"),
     Arrangement("names", "names"),
     Arrangement("one-figure", "figure"),
     Arrangement("lead-figure", "figure"),
@@ -54,7 +55,7 @@ def point_arrangements(page: Page) -> tuple[str, ...]:
     if page.photo:
         return ("rows",)
     if not all(point.text for point in points):
-        return ("rows",)
+        return ("stacked",)
     if longest_head > SHORT_HEAD:
         return ("rows", "grid") if len(points) >= 4 else ("rows", "columns")
     if len(points) <= 3:

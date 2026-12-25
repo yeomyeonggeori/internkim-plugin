@@ -36,13 +36,18 @@ class ChoiceTest(unittest.TestCase):
         chosen, = chosen_candidates([[candidate("columns", 0, bottom=520), candidate("rows", 1, bottom=640)]])
         self.assertEqual(chosen.family, "rows")
 
+    def test_a_table_whose_cells_stay_whole_wins_over_one_that_wraps_them(self):
+        wrapped = MeasuredPage((Box("drawn", 96, 200, 1000, 790), *(Box("cell", 96, 200, 300, 300, "Harbour Electrical", lines=2) for _ in range(2))))
+        chosen, = chosen_candidates([[Candidate(Setting("table-beside"), 0, wrapped), candidate("table-full", 1)]])
+        self.assertEqual(chosen.setting.arrangement, "table-full")
+
     def test_a_text_wider_than_its_own_column_is_a_fault(self):
         self.assertTrue(candidate("columns", 0).fits)
         self.assertFalse(candidate("columns", 0, text="1,240,000원").fits)
 
-    def test_points_of_which_some_have_no_text_never_stand_in_panels(self):
+    def test_points_a_blanking_left_uneven_stand_with_each_text_under_its_head(self):
         points = [{"head": "Bring a coat"}, {"head": "The door", "text": "It opens at nine."}, {"head": "The key", "text": "One person keeps it."}]
-        self.assertEqual(arrangements_for(page_of({"title": "The visit", "points": points}), is_cover=False), ("rows",))
+        self.assertEqual(arrangements_for(page_of({"title": "The visit", "points": points}), is_cover=False), ("stacked",))
 
     def test_every_form_names_arrangements_that_exist(self):
         for seed in range(30):

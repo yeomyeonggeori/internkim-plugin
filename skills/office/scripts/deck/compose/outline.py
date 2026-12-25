@@ -11,6 +11,7 @@ from core.figure_phrase import holds_a_number
 from core.office_result import ERROR, Issue, IssueKind
 from core.text_checks import PLACEHOLDER_LEFT, PLACEHOLDER_PATTERN
 from deck.compose.forms import CHART_LABELS, CHART_SERIES, DRAWING_PARTS, FORMS, OUTLINE, TABLE_COLUMNS, TABLE_ROWS, TEXT_LIMITS, Chart, Drawing, Figure, Item, ItemCount, Outline, Page, Table, named_forms, outline_of
+from deck.compose.written import beyond
 from powerpoint.definitions import SLIDE_COUNT_MISMATCH
 
 
@@ -24,10 +25,11 @@ CHART_INVALID = IssueKind("CHART_INVALID", ERROR, "a chart's values do not fit i
 CHART_WITHOUT_READING = IssueKind("CHART_WITHOUT_READING", ERROR, "a chart stands without the sentence that says what its shape means", "give reading from the request, or show the values as a table")
 DRAWING_INVALID = IssueKind("DRAWING_INVALID", ERROR, "a drawing is neither links between names nor places at measured distances", 'write "links": [["from", "to"]], or "positions": [{"label": "...", "at": "4.2"}] with their "unit"')
 STEPS_UNEVEN = IssueKind("STEPS_UNEVEN", ERROR, "some steps say when they happen and some do not", "give every step its when, or none: the build numbers steps without one")
+TEXTS_UNEVEN = IssueKind("TEXTS_UNEVEN", ERROR, "some heads of a page have a text and some stand bare", "write what the request says about each one named; where it says nothing, leave out every text of the page, or join the page with another")
 SAID_TWICE = IssueKind("SAID_TWICE", ERROR, "a page says one thing in two places", "keep one and leave the other out")
 PHOTO_NOT_LISTED = IssueKind("PHOTO_NOT_LISTED", ERROR, "a page names a photo that is not one of the images office guide design lists", "use a path office guide design lists, or leave the photo out")
 PHOTO_NOT_PLACED = IssueKind("PHOTO_NOT_PLACED", ERROR, "a photo stands beside a body that needs the page's whole width", "give the photo to a page of points or figures, or to one with a title and a lead alone")
-OUTLINE_ISSUE_KINDS = (OUTLINE_INVALID, PAGE_HAS_TWO_BODIES, FORM_COUNT, TEXT_TOO_LONG, FIGURE_INVALID, TABLE_INVALID, CHART_INVALID, CHART_WITHOUT_READING, DRAWING_INVALID, STEPS_UNEVEN, SAID_TWICE, PHOTO_NOT_LISTED, PHOTO_NOT_PLACED)
+OUTLINE_ISSUE_KINDS = (OUTLINE_INVALID, PAGE_HAS_TWO_BODIES, FORM_COUNT, TEXT_TOO_LONG, FIGURE_INVALID, TABLE_INVALID, CHART_INVALID, CHART_WITHOUT_READING, DRAWING_INVALID, STEPS_UNEVEN, TEXTS_UNEVEN, SAID_TWICE, PHOTO_NOT_LISTED, PHOTO_NOT_PLACED)
 
 PHOTO_FORMS = ("", "points", "figures")
 SEPARATORS = re.compile(r"[\W_]+")
@@ -136,20 +138,27 @@ def drawing_problems(drawing: Drawing, refuse: Refuse) -> list[Issue]:
     return found or count_problem("drawing parts", len(drawing.parts), DRAWING_PARTS, refuse)
 
 
-def item_count_problem(form: str) -> BodyCheck:
-    return lambda items, refuse: count_problem(form, len(items), FORMS[form].count, refuse)
+def item_problems(form: str) -> BodyCheck:
+    return lambda items, refuse: count_problem(form, len(items), FORMS[form].count, refuse) + uneven_texts(form, items, refuse)
+
+
+def uneven_texts(form: str, items: tuple[Item, ...], refuse: Refuse) -> list[Issue]:
+    bare = [item.head for item in items if not beyond(item.text, item.head, item.when)]
+    if len(bare) in (0, len(items)):
+        return []
+    return [refuse(TEXTS_UNEVEN, f"has a text that adds to its head on {len(items) - len(bare)} of its {len(items)} {form}, and none on {', '.join(f'"{head}"' for head in bare)}")]
 
 
 def step_problems(steps: tuple[Item, ...], refuse: Refuse) -> list[Issue]:
     timed = [step for step in steps if step.when]
     is_uneven = 0 < len(timed) < len(steps)
     uneven = [refuse(STEPS_UNEVEN, f"gives a when to {len(timed)} of its {len(steps)} steps")] if is_uneven else []
-    return count_problem("steps", len(steps), FORMS["steps"].count, refuse) + uneven
+    return item_problems("steps")(steps, refuse) + uneven
 
 
 BODY_CHECKS = {
-    "points": item_count_problem("points"),
-    "asks": item_count_problem("asks"),
+    "points": item_problems("points"),
+    "asks": item_problems("asks"),
     "steps": step_problems,
     "figures": figure_problems,
     "table": table_problems,

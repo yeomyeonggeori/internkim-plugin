@@ -31,14 +31,15 @@ section i { font-style: normal; }
 :is(.group-tint, .group-block) .grid > .item { padding: calc(36px + var(--room, 0px)) 36px; }
 .group-tint .rest > .item, .group-block .rest > .item { padding-top: 24px; border-top: 1px solid var(--line); }
 
-.rows, .names, .step-rows, .asks, .ask-rows { display: flex; flex-direction: column; }
-:is(.rows, .names, .step-rows, .ask-rows) > .item { padding: calc(var(--pad) + var(--room, 0px)) 0; border-top: 1px solid var(--line); }
-:is(.rows, .names, .step-rows, .asks, .ask-rows) > .item:first-child { border-top: 2px solid var(--ink); }
+.rows, .stacked, .names, .step-rows, .asks, .ask-rows { display: flex; flex-direction: column; }
+:is(.rows, .stacked, .names, .step-rows, .ask-rows) > .item { padding: calc(var(--pad) + var(--room, 0px)) 0; border-top: 1px solid var(--line); }
+:is(.rows, .stacked, .names, .step-rows, .asks, .ask-rows) > .item:first-child { border-top: 2px solid var(--ink); }
 :is(.rows, .ask-rows) > .item { display: flex; gap: 64px; align-items: baseline; }
 :is(.rows, .ask-rows) .head { flex: 0 0 432px; }
 .ask-rows .head { flex-basis: 560px; }
 :is(.rows, .ask-rows) .item-text { flex: 1 1 0; min-width: 0; margin-top: 0; }
 :is(.rows, .step-rows, .ask-rows) .head:only-child { flex: 1 1 0; }
+.stacked .item-text { max-width: 1180px; margin-top: 10px; }
 .names .item-head { font-size: var(--ask); line-height: 1.2; }
 
 .grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: var(--gap); row-gap: calc(36px + var(--room, 0px) + var(--room, 0px)); }
@@ -74,7 +75,7 @@ tr.total td { border-top: 2px solid var(--ink); border-bottom: 0; font-weight: 7
 tr.mark td { font-weight: 700; color: var(--accent-text); }
 .comparison th { padding: var(--cell-pad) 24px; font-family: var(--display-font); font-size: var(--item-text); font-weight: 700; letter-spacing: 0; color: var(--ink); }
 .comparison td { padding-left: 24px; padding-right: 24px; vertical-align: top; line-height: 1.4; }
-.comparison .point { width: 260px; padding-left: 0; }
+.comparison .point { padding-left: 0; }
 .comparison td.point { font-weight: 600; }
 .comparison :is(th, td).number { padding-left: 24px; padding-right: 24px; }
 :is(th, td).chosen { padding-left: 24px; padding-right: 24px; background: var(--tint); }

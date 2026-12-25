@@ -22,6 +22,7 @@ REFUSED = {
     "FORM_COUNT": {"points": POINTS[:1]},
     "TEXT_TOO_LONG": {"points": [POINTS[0] | {"text": "The roof keeps the rain out. " * 8}, POINTS[1]]},
     "STEPS_UNEVEN": {"steps": [{"when": "Monday", "head": "Open the weir"}, {"head": "Set the stones"}, {"when": "Friday", "head": "Bag the flour"}]},
+    "TEXTS_UNEVEN": {"points": [POINTS[0], {"head": "The stones are dressed"}]},
     "FIGURE_INVALID": {"figures": [{"value": "Riverside", "label": "where it stands"}, FIGURES[0]]},
     "TABLE_INVALID": {"table": TABLE | {"choice": "Item"}},
     "CHART_INVALID": {"chart": CHART | {"series": [{"name": "Flour", "values": [4, 6]}]}},
@@ -33,7 +34,7 @@ REFUSED = {
     "PLACEHOLDER_LEFT": {"points": [POINTS[0], POINTS[1] | {"text": "TBD by the trust."}]},
 }
 ACCEPTED = {
-    "a point whose head says it all": {"points": [POINTS[0], {"head": "The stones are dressed"}]},
+    "a figure with a text beside one without": {"figures": [FIGURES[0] | {"text": "Bread for the village school all year."}, FIGURES[1]]},
     "steps without a time": {"steps": [{"head": "Open the weir"}, {"head": "Set the stones"}, {"head": "Bag the flour"}]},
     "a recommended column": {"table": {"columns": ["Point", "Water", "Motor"], "rows": [["Noise", "Low", "High"], ["Cost", "£900", "£400"]], "choice": "Water"}},
     "points without texts": {"points": [{"head": "Flour"}, {"head": "Bread"}]},
@@ -84,7 +85,12 @@ class OutlineTest(unittest.TestCase):
                 document = OutlineWriter(seed).outline()
                 self.assertEqual(read(document), [])
                 _, issues = checked_outline(document, set(), None)
-                self.assertEqual([issue.message for issue in issues if issue.kind.code != "SAID_TWICE"], [])
+                self.assertEqual([issue.message for issue in issues if issue.kind.code not in ("SAID_TWICE", "TEXTS_UNEVEN")], [])
+
+    def test_a_text_that_only_says_its_head_counts_as_none(self):
+        for form in ("points", "steps", "asks"):
+            with self.subTest(form):
+                self.assertEqual(codes({form: [*POINTS, {"head": "The weir holds back the river", "text": "The river: the weir holds back."}]}), ["TEXTS_UNEVEN"])
 
     def test_a_row_of_another_length_is_refused(self):
         self.assertEqual(codes({"table": TABLE | {"rows": [["Roof", "£900"], ["Stones"]]}}), ["TABLE_INVALID"])
