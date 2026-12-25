@@ -71,6 +71,10 @@ class WrittenValuesAreReadableTest(WorkbookFixture):
         self.assertEqual(list(self.widths()), ["A"])
         self.assertLess(self.widths()["A"], 26)
 
+    def test_a_text_that_a_new_value_beside_it_cuts_gets_its_room_back(self):
+        self.apply([{"op": "set_cell", "sheet": "Sales", "cell": "B1", "value": 2026}])
+        self.assertGreater(self.widths()["A"], 30)
+
     def test_a_title_written_large_gets_a_row_tall_enough_for_it(self):
         self.apply([
             {"op": "add_sheet", "name": "Rank"},

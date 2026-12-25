@@ -75,6 +75,11 @@ def is_general(number_format: str) -> bool:
     return number_format.strip().casefold() in ("general", "")
 
 
-def number_at_its_widest(value, number_format: str) -> str:
+def widest_number(value, number_format: str) -> str | None:
     is_rounded_to_fit = is_general(number_format) and isinstance(value, float)
-    return DIGIT.sub(WIDEST_DIGIT, displayed(round(value) if is_rounded_to_fit else value, number_format).text)
+    shown = displayed(round(value) if is_rounded_to_fit else value, number_format)
+    return DIGIT.sub(WIDEST_DIGIT, shown.text) if shown.is_number else None
+
+
+def style_key(cell) -> bytes:
+    return cell._style.tobytes() if cell._style else b""

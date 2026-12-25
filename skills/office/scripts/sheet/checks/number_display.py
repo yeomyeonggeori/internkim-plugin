@@ -1,12 +1,11 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from math import ceil
 
-from core.number_format import displayed
 from core.office_result import Issue
-from sheet.cell_room import SPACE_BESIDE_A_VALUE, column_width, is_hidden_column, needed_width, number_at_its_widest
+from sheet.cell_room import SPACE_BESIDE_A_VALUE, column_width, is_hidden_column, needed_width, style_key, widest_number
 from sheet.formulas.evaluation import NUMBER
 from sheet.sheet_definitions import NUMBER_TOO_WIDE
 
@@ -48,26 +47,40 @@ def grid_of(worksheet, spans: dict) -> Grid:
     return Grid(widths, frozenset(place for merged in spans.values() for place in merged.cells), last_column)
 
 
-def rooms(worksheet) -> Iterator[tuple[object, Room]]:
+def rooms(worksheet, cells: Iterable | None = None) -> Iterator[tuple[object, Room]]:
     spans = {(merged.min_row, merged.min_col): merged for merged in worksheet.merged_cells.ranges}
     grid = grid_of(worksheet, spans)
-    for place, cell in list(worksheet._cells.items()):
+    alone = {column: Room(grid, (column,), width) for column, width in grid.widths.items()}
+    for cell in list(worksheet._cells.values()) if cells is None else cells:
+        place = cell.row, cell.column
         if cell.value is None or place in grid.merged and place not in spans:
             continue
-        merged = spans.get(place)
-        columns = tuple(column for column in range(cell.column, (merged.max_col if merged else cell.column) + 1) if column in grid.widths)
-        if columns:
-            yield cell, Room(grid, columns, sum(grid.widths[column] for column in columns), merged is not None, merged.max_row - merged.min_row + 1 if merged else 1)
+        room = merged_room(grid, spans[place]) if place in spans else alone.get(cell.column)
+        if room is not None and room.columns:
+            yield cell, room
 
 
-def narrow_numbers(worksheet, value_of: ValueOf) -> Iterator[tuple[object, int, Room]]:
-    for cell, room in rooms(worksheet):
-        value = None if cell.alignment.shrink_to_fit else value_of(cell)
-        if value is None or not displayed(value, cell.number_format).is_number:
+def merged_room(grid: Grid, merged) -> Room:
+    columns = tuple(column for column in range(merged.min_col, merged.max_col + 1) if column in grid.widths)
+    return Room(grid, columns, sum(grid.widths[column] for column in columns), True, merged.max_row - merged.min_row + 1)
+
+
+def narrow_numbers(worksheet, value_of: ValueOf, cells: Iterable | None = None) -> Iterator[tuple[object, int, Room]]:
+    needed_by_look: dict = {}
+    for cell, room in rooms(worksheet, cells):
+        value = value_of(cell)
+        if value is None or isinstance(value, (str, bool)):
             continue
-        needed = needed_width(cell.font, number_at_its_widest(value, cell.number_format))
-        if needed > room.width:
-            yield cell, needed, room
+        look = style_key(cell), value
+        if look not in needed_by_look:
+            needed_by_look[look] = number_width(cell, value)
+        if needed_by_look[look] > room.width:
+            yield cell, needed_by_look[look], room
+
+
+def number_width(cell, value) -> int:
+    widest = None if cell.alignment.shrink_to_fit else widest_number(value, cell.number_format)
+    return needed_width(cell.font, widest) if widest else 0
 
 
 def number_width_issues(workbook, evaluation) -> list[Issue]:

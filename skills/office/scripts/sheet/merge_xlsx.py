@@ -13,7 +13,8 @@ from core.office_operations import apply_batch, save_atomically
 from core.office_result import Issue, Result, read_json_file, run_command
 from core.office_schema import require_valid
 from sheet.formulas.references import ROW_AXIS, parse_end, rebuild_reference, reference_parts, same_sheet, unquote_sheet_name
-from sheet.operations.fitting import SourceCells, fit_saved_columns
+from sheet.operations.edited_cells import EditedCells, sheets_before_filling
+from sheet.operations.fitting import fit_saved_columns
 from sheet.operations.operation_set import SHEET_OPERATIONS, load_editing, save_editing
 from sheet.operations.structure import rewrite_chart_references, rewrite_defined_names, rewrite_formulas
 from core.template_merge import MERGE_VALUES, MISSING, PLACEHOLDER, MergeReport, fill_text_nodes, repeated_list_name, whole_placeholder, write_package
@@ -214,7 +215,9 @@ def write_filled_workbook(template_path: str, parts: dict[str, bytes], output_pa
     write_package(template_path, parts, output_path)
     evaluation = store_formula_values(output_path)
     package = read_package(output_path)
-    if fit_saved_columns(package, open_workbook(output_path), SourceCells(template_path), evaluation):
+    filled = open_workbook(output_path)
+    edited = EditedCells(sheets_before_filling(filled, open_workbook(template_path)), template_path)
+    if fit_saved_columns(package, filled, edited, evaluation):
         save_package(package, output_path)
     return evaluation_issues(evaluation)
 
