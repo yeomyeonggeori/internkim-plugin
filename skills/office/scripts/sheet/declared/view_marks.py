@@ -1,12 +1,17 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+
+from openpyxl.utils.cell import absolute_coordinate
+
 from core.office_result import Issue
-from schemas.expression import Binary, Scope, evaluate, referenced_paths
+from schemas.expression import Binary, Call, Number, Scope, evaluate, referenced_paths
 from sheet.declared.formula_language import parse_mark
 from sheet.declared.placed import Mark, cell_name
+from sheet.declared.row_formulas import rewritten
 from sheet.declared.source_tables import distinct, invalid
 from sheet.declared.view_formulas import excel_text
-from sheet.declared.vocabulary import NOTICE
+from sheet.declared.vocabulary import EXTREMES, NOTICE
 from sheet.sheet_definitions import MARK_HOLDS_FOR_MOST
 
 
@@ -19,7 +24,7 @@ def marks_of(view) -> list[Mark]:
 
 def mark(view, declared: dict, location: str) -> Mark:
     names = (*view.names.assumptions.names, *view.column_names, *view.placed.added_columns)
-    comparison = parse_mark(declared["when"], location, names)
+    comparison = declared_comparison = parse_mark(declared["when"], location, names)
     places = marked_places(view, comparison, location)
     compared = distinct(referenced_paths(comparison))
     in_view = [name for name in compared if view.place_of(name, places[0]) is not None]
@@ -33,11 +38,33 @@ def mark(view, declared: dict, location: str) -> Mark:
     def value_at(place: tuple[int, int]):
         return lambda name: view.placed.shown_values.get(view.place_of(name, place)) if name in in_view else view.names.value(name)
 
+    def cells_of(name: str) -> list[tuple[int, int]]:
+        return [view.place_of(name, place) for place in places if place[0] != view.placed.total_row]
+
+    comparison = with_extremes_found(comparison, lambda name: [view.placed.shown_values.get(cell) for cell in cells_of(name)])
     given = [f'{cell_of(name)}<>""' if name in in_view and view.place_of(name, places[0]) in view.placed.text_cells else f"ISNUMBER({cell_of(name)})" for name in compared]
-    condition = excel_text(comparison, lambda call: None, cell_of)
+    condition = excel_text(declared_comparison, extreme_text(lambda name: [cell_name(*cell) for cell in cells_of(name)]), cell_of)
     marked = [place for place in places if evaluate(comparison, Scope(value_of=value_at(place)))]
     report_mark_of_most(view.issues, view.entry["title"], declared, len(marked), len(places))
     return Mark(declared["when"], f"{cell_name(*places[0])}:{cell_name(*places[-1])}", f"=AND({','.join([*given, condition])})", [view.place_label(*place) for place in marked], declared.get("means", NOTICE))
+
+
+def with_extremes_found(comparison: Binary, values_of: Callable[[str], list]) -> Binary:
+    def found(part) -> Number | None:
+        if not isinstance(part, Call):
+            return None
+        _, chosen = EXTREMES[part.function]
+        return Number(chosen((value for value in values_of(part.arguments[0].name) if value is not None), default=None))
+
+    return rewritten(comparison, found)
+
+
+def extreme_text(cells_of: Callable[[str], list[str]]) -> Callable[[Call], str]:
+    def text(call: Call) -> str:
+        cells = cells_of(call.arguments[0].name)
+        return f"{EXTREMES[call.function][0]}({absolute_coordinate(f'{cells[0]}:{cells[-1]}')})"
+
+    return text
 
 
 def marked_places(view, comparison: Binary, location: str) -> list[tuple[int, int]]:

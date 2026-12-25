@@ -3,6 +3,7 @@ import datetime
 import unittest
 
 from doc_fixture import run_office
+from core.number_format import displayed
 from core.office_result import OfficeFailure
 from sheet.compile_workbook import compile_declaration
 from test_workbook_reading import CompiledOnce
@@ -108,6 +109,28 @@ class NameTest(unittest.TestCase):
         self.assertIn("'Hourly VAT rate'", refusal("hourlyVATRate", "netPay", "Site").suggestion)
         for names in (("Site", "YouTube"), ("LS-202", "VAT")):
             compile_declaration({"kind": "workbook", "tables": [table_of(*({"name": name} for name in names), rows=[["x", "y"]])]})
+
+
+    def test_a_rate_per_something_keeps_its_currency_and_enough_digits(self):
+        runs = table_of({"name": "Route"}, {"name": "Paid", "type": "amount", "unit": "GBP"}, {"name": "Distance", "type": "quantity", "unit": "km"}, {"name": "Cost per km", "type": "amount", "unit": "GBP per km", "formula": "Paid / Distance"}, {"name": "Planned", "formula": "Cost per km * Distance"}, rows=[["North", 30, 250], ["South", 41, 300]])
+        compiler = compile_declaration({"kind": "workbook", "tables": [runs]})
+        table = compiler.tables[0]
+        self.assertEqual([table.header(column) for column in table.columns[1:]], ["Paid (GBP)", "Distance (km)", "Cost per km (GBP)", "Planned (GBP)"])
+        self.assertEqual(displayed(float(table.rows[0][3]), table.cell_format(0, table.named("Cost per km")).code).text, "£0.12")
+
+
+    def test_a_mark_finds_the_lowest_row_and_follows_it(self):
+        yields = table_of({"name": "Batch"}, {"name": "Yield", "type": "percent"}, rows=[["One", 0.91], ["Two", 0.84], ["Three", 0.88]])
+        view = {"title": "Yields", "rows": ["Batch"], "measures": ["Yield"], "marks": [{"when": "Yield = lowest(Yield)"}]}
+        mark, = compile_declaration({"kind": "workbook", "tables": [yields], "views": [view]}).views[0].marks
+        self.assertEqual(mark.marked, ["Two"])
+        self.assertRegex(mark.formula, r"MIN\(\$B\$\d+:\$B\$\d+\)")
+
+    def test_a_total_reaches_every_row_it_adds_up(self):
+        rows = [{"name": "Sales", "formula": "Price"}, {"name": "Rent", "formula": "Lease"}, {"name": "Profit", "formula": "Sales - Rent", "total": True}, {"name": "Cash", "formula": "previous(Cash, 0) + Profit"}]
+        declaration = {"kind": "workbook", "assumptions": [{"name": name, "value": value, "type": "amount", "unit": "EUR"} for name, value in (("Price", 900), ("Lease", 400))], "schedules": [{"title": "Plan", "firstPeriod": "2027-01", "periods": 3, "rows": rows}]}
+        placed, = compile_declaration(declaration).views
+        self.assertEqual([placed.values.get((row, placed.total_column)) for row in placed.body_rows], [2700, 1200, 1500, None])
 
 
 class WrittenFormulaTest(unittest.TestCase):

@@ -9,7 +9,7 @@ from openpyxl.utils import get_column_letter
 
 from schemas.expression import PERIOD_FUNCTIONS, Binary, Call, Negate, Path, Scope, evaluate, parse_expression, referenced_paths
 from sheet.declared.formula_language import parse_mark
-from sheet.declared.hierarchy import DETAIL, LINE, RESULT, TOTAL, LineLevel, line_levels
+from sheet.declared.hierarchy import DETAIL, LINE, RESULT, TOTAL, LineLevel, line_levels, lines_added_up
 from sheet.declared.periods import period_labels
 from sheet.declared.placed import TOTAL_WORDS, Mark, Placed, Spot, cell_name
 from sheet.declared.plots import Plot, Series
@@ -17,7 +17,7 @@ from sheet.declared.sentences import Figures, SpokenView
 from sheet.declared.source_tables import distinct, invalid, quoted
 from sheet.declared.units import NumberFormat, Unit, caption_unit, computed_decimals, declared_unit, given_decimals, header_with_unit, number_format, projected_amount_format, projected_decimals, shared_unit
 from sheet.declared.view_formulas import SHEET_FUNCTIONS, denominators, excel_text, guarded, result_unit
-from sheet.declared.view_marks import report_mark_of_most
+from sheet.declared.view_marks import extreme_text, report_mark_of_most, with_extremes_found
 from sheet.declared.vocabulary import NOTICE, SUMMED
 
 
@@ -176,7 +176,7 @@ class ScheduleContext:
         header_row = self.spot.header_row(bool(unit))
         across, down = (self.periods, self.names) if self.runs_across else (self.names, self.periods)
         body_rows = [header_row + 1 + index for index in range(len(down))]
-        has_total = any(line.entry.get("total") for line in self.lines.values())
+        has_total = bool(self.totalled)
         total_row = body_rows[-1] + 1 if has_total and not self.runs_across else None
         levels = [self.levels[name] for name in self.names]
         return Placed(
@@ -264,6 +264,15 @@ class ScheduleContext:
         blank_conditions = [f'{self.assumptions.address(other)}=""' for other in unnamed_periods] + ([f"COUNT({','.join(blank_cells)})<{len(blank_cells)}"] if blank_cells else [])
         return guarded(body, zero_cells, blank_conditions)
 
+    @cached_property
+    def totalled(self) -> set[str]:
+        expressions = {name: line.expression_at(1) for name, line in self.lines.items()}
+        totalled, reached = set(), {name for name, line in self.lines.items() if line.entry.get("total")}
+        while reached - totalled:
+            totalled |= reached
+            reached = {other for name in totalled for _, other in lines_added_up(name, expressions, self.units)}
+        return totalled
+
     def write_totals(self) -> None:
         placed = self.placed
         if not placed.total_row and not placed.total_column:
@@ -274,7 +283,7 @@ class ScheduleContext:
             row, column = self.name_place(name)
             place = (row, placed.total_column) if self.runs_across else (placed.total_row, column)
             values = [value for (other, _), value in self.values.items() if other == name and value is not None]
-            if self.lines[name].entry.get("total"):
+            if name in self.totalled:
                 placed.put(*place, f"=SUM({self.line_range(name)})", self.number_format(name), sum(values, Decimal(0)))
             else:
                 placed.put(*place, None)
@@ -291,13 +300,14 @@ class ScheduleContext:
         return lambda name: self.values[(name, period)] if name in self.lines else self.assumptions.value(name)
 
     def mark(self, declared: dict, comparison: Binary, marked_name: str) -> Mark:
-        marked = [f"{marked_name} {self.periods[period]}" for period in range(len(self.periods)) if evaluate(comparison, Scope(value_of=self.value_in(period)))]
+        settled = with_extremes_found(comparison, lambda name: [self.values[(name, period)] for period in range(len(self.periods))])
+        marked = [f"{marked_name} {self.periods[period]}" for period in range(len(self.periods)) if evaluate(settled, Scope(value_of=self.value_in(period)))]
         report_mark_of_most(self.issues, self.entry["title"], declared, len(marked), len(self.periods))
         return Mark(declared["when"], self.line_range(marked_name), f"={self.condition(comparison, lambda name: self.cell(name, 0))}", marked, declared.get("means", NOTICE))
 
     def condition(self, comparison: Binary, cell_of: Callable[[str], str]) -> str:
         cells = {name: cell_of(name) if name in self.lines else self.assumptions.address(name) for name in distinct(referenced_paths(comparison))}
-        return f"AND({','.join(f'ISNUMBER({cell})' for cell in cells.values())},{excel_text(comparison, lambda call: None, cells.get)})"
+        return f"AND({','.join(f'ISNUMBER({cell})' for cell in cells.values())},{excel_text(comparison, extreme_text(lambda name: [self.cell(name, period) for period in range(len(self.periods))]), cells.get)})"
 
     def result_names(self) -> list[str]:
         read = {name for line in self.lines.values() for name in same_period_names(line.expression)}

@@ -14,12 +14,14 @@ from sheet.declared.formula_language import SENTENCE_FUNCTIONS, SheetParser
 from sheet.declared.measures import Measure
 from sheet.declared.row_formulas import AGGREGATES, rewritten
 from sheet.declared.source_tables import Column, SourceTable, exact_number, invalid
-from sheet.declared.units import WON_SUFFIX, NumberFormat, Unit, computed_decimals, given_decimals, labelled_format
+from sheet.declared.units import WON_SUFFIX, NumberFormat, Unit, computed_decimals, given_decimals, labelled_format, names_unit
 from sheet.declared.view_formulas import combined_text, excel_text, result_unit
+from sheet.declared.vocabulary import EXTREMES
 from sheet.workbook_declaration import MOST_SENTENCES
 
 
 SLOT = re.compile(r"\{([^{}]*)\}")
+CLAUSE_END = re.compile(r"[.,:;]")
 TYPED_NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
 CURRENCY_WORDS = (WON_SUFFIX, *WRITTEN_CURRENCIES)
 MOST_LISTED = 30
@@ -100,8 +102,8 @@ class SentenceReader:
 
     def slot(self, text: str, followed_by: str) -> Operand:
         figure = self.figure(text)
-        unit_word = figure.number_format.suffix.strip('" ') if figure.number_format is not None else ""
-        if unit_word and followed_by.lstrip().startswith(unit_word):
+        unit_word = figure.number_format.suffix.strip('"/ ') if figure.number_format is not None else ""
+        if unit_word and (followed_by.lstrip().startswith(unit_word) or names_unit(CLAUSE_END.split(followed_by)[0], unit_word)):
             figure = replace(figure, number_format=replace(figure.number_format, suffix=""))
         return self.written_out(figure)
 
@@ -193,10 +195,10 @@ class SentenceReader:
         return self.number(*figures.total, figures)
 
     def lowest(self, call: Call) -> Operand:
-        return self.extreme(call, "MIN", min)
+        return self.extreme(call, *EXTREMES["lowest"])
 
     def highest(self, call: Call) -> Operand:
-        return self.extreme(call, "MAX", max)
+        return self.extreme(call, *EXTREMES["highest"])
 
     def extreme(self, call: Call, function: str, chosen: Callable) -> Operand:
         figures = self.figures(call)
@@ -207,10 +209,10 @@ class SentenceReader:
         return self.number(figures.cells[-1], figures.values[-1], figures)
 
     def where_lowest(self, call: Call) -> Operand:
-        return self.where_extreme(call, "MIN", min)
+        return self.where_extreme(call, *EXTREMES["lowest"])
 
     def where_highest(self, call: Call) -> Operand:
-        return self.where_extreme(call, "MAX", max)
+        return self.where_extreme(call, *EXTREMES["highest"])
 
     def where_extreme(self, call: Call, function: str, chosen: Callable) -> Operand:
         figures = self.figures(call)

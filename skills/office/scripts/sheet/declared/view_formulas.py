@@ -185,7 +185,11 @@ def combined_unit(symbol: str, left: Unit | None, right: Unit | None) -> Unit | 
     if left is None or right is None:
         return left or right
     if symbol == "*":
-        return next((unit for unit in (left, right) if unit.type == "amount"), next((unit for unit in (left, right) if unit.type == "quantity"), left))
+        counts = any(unit.type == "quantity" for unit in (left, right))
+        amount = next((unit for unit in (left, right) if unit.type == "amount"), None)
+        if amount is not None:
+            return amount.without_rate if counts else amount
+        return next((unit for unit in (left, right) if unit.type == "quantity"), left)
     return next((unit for unit in (left, right) if unit.type != "percent"), left)
 
 

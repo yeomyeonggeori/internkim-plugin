@@ -35,7 +35,7 @@ VIEW_COLUMN = Record("added column", "a column computed from the view's own cell
 ))
 
 DECLARED_MARK = Record("declared mark", "a comparison whose cells are colored, now and when the data changes", (
-    Field("when", Text(non_empty=True), "such as Actual > Budget or Temperature > 8; the cells of its first name that meet it are colored", required=True),
+    Field("when", Text(non_empty=True), "such as Actual > Budget, Temperature > 8 or Yield = lowest(Yield); the cells of its first name that meet it are colored", required=True),
     Field("means", Choice(MEANINGS), "problem only when it is bad news that it holds, such as a budget overrun or cash below zero; default notice, a calm highlight"),
 ))
 MARKS_FIELD = Field("marks", ListOf(DECLARED_MARK), "the limits, budgets and targets to watch")
@@ -89,7 +89,7 @@ SCHEDULE_LINE = Record("schedule row", "one line item, the same formula in every
     Field("formula", Text(non_empty=True), "assumptions and rows of the same period with + - * / ( ), previous(row, first value) for the period before, in(period, x) for x in that one period, from(period, x) for x from it on, first(x, y) for x in the first period and y after it, min, max, round(x, digits), if(a > b, x, y), payment(rate, periods, principal); such as previous(Closing cash, Opening cash) + Revenue - Costs", required=True),
     Field("type", Choice(NUMBER_TYPES), "how the row is written, default what its formula gives"),
     Field("unit", Text(), "as a column's"),
-    Field("total", Boolean(), "add the row up over the periods: a flow such as revenue, never a balance"),
+    Field("total", Boolean(), "add the row up over the periods, with the rows it adds up: a flow such as revenue, never a balance"),
 ))
 
 DECLARED_SCHEDULE = Record("declared schedule", "a forecast, model or repayment plan: line items over periods, computed from the assumptions", (
@@ -136,7 +136,7 @@ def formula_lines() -> list[str]:
 
 def sentence_lines() -> list[str]:
     return [
-        "  the first sentence is the answer itself: the total, price, name or month asked for, with its figure; how many rows pass or fail comes after it",
+        "  the first sentence is the answer itself: the total, price, name or month asked for, with its figure; whether a limit holds is told by the row nearest it, such as {whereLowest(Yield)} yields least, {lowest(Yield)}, and a count of the rows that miss it comes after",
         "  every figure stands in braces and is computed; a typed figure is refused, and a sentence without one belongs in notes",
         "  {Target margin}: an assumption; {total(Fare)}, {lowest(Margin)}, {highest(Margin)}, {last(Closing cash)}: a figure the view shows; {whereLowest(Margin)}, {whereHighest(Margin)}: the row or period it stands in",
         "  {count(Margin rate < Target margin)} of {count()} and {which(Margin rate < Target margin)}: how many rows meet a comparison, and their names; {whereFirst(Closing cash < 0)}: the first that does; {sum(Table.Column)}: a whole column",

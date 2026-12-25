@@ -16,6 +16,7 @@ ADDS_UP = "adds up"
 RATIO = "ratio"
 STANDS_ALONE = "stands alone"
 FIXED = "fixed"
+EXTREMES = {"lowest": ("MIN", min), "highest": ("MAX", max)}
 PARTIAL_MARK = "*"
 PERIOD = "period"
 NOTICE = "notice"

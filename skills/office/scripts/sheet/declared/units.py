@@ -21,6 +21,9 @@ WON = "KRW"
 WON_SUFFIX = "원"
 LOCALE_SYMBOL = re.compile(r"\[\$([^\]-]+)-[^\]]*\]")
 LEADING_NUMBER = re.compile(r"-?\d[\d,]*(?:\.\d+)?")
+RATE_UNIT = re.compile(r"(?P<paid>\S+?)\s*(?:/|\bper\b)\s*(?P<each>\S.*)")
+MOST_TELLING_DECIMALS = 4
+TELLING_DIGITS = 2
 
 
 @dataclass(frozen=True)
@@ -34,7 +37,15 @@ class Unit:
 
     @property
     def currency(self) -> str | None:
-        return currency_code(self.name) if self.type == "amount" else None
+        return currency_code(self.name.partition("/")[0]) if self.type == "amount" else None
+
+    @property
+    def each(self) -> str:
+        return self.name.partition("/")[2] if self.currency else ""
+
+    @property
+    def without_rate(self) -> Unit:
+        return Unit(self.type, self.currency) if self.each else self
 
 
 TEXT, DATE = Unit("text"), Unit("date")
@@ -77,8 +88,14 @@ DAY_FORMAT = NumberFormat("yyyy-mm-dd", is_signed=False)
 
 
 def declared_unit(value_type: str, name: str) -> Unit:
-    unit = Unit(value_type, name.strip())
-    return Unit(value_type, unit.currency) if unit.currency else unit
+    paid, each = rate_parts(name.strip())
+    unit = Unit(value_type, paid)
+    return Unit(value_type, "/".join(part for part in (unit.currency, each) if part)) if unit.currency else Unit(value_type, name.strip())
+
+
+def rate_parts(name: str) -> tuple[str, str]:
+    rate = RATE_UNIT.fullmatch(name)
+    return (rate["paid"], rate["each"]) if rate else (name, "")
 
 
 def written_number(text: str) -> tuple[Decimal, Unit | None] | None:
@@ -106,7 +123,8 @@ def displayed_unit(match) -> Unit | None:
 
 
 def trailing_unit(name: str) -> Unit:
-    is_currency = name in WRITTEN_CURRENCIES or name in CURRENCY_SYMBOLS or name == WON
+    paid, _ = rate_parts(name)
+    is_currency = paid in WRITTEN_CURRENCIES or paid in CURRENCY_SYMBOLS or paid == WON
     return declared_unit("amount" if is_currency else "quantity", name)
 
 
@@ -124,8 +142,15 @@ def computed_decimals(unit: Unit, values: list[Decimal], given: int = 0) -> int:
     if unit.type == "percent":
         return max(COMPUTED_DECIMALS, given)
     smallest = minor_unit_digits(unit.currency) if unit.currency else exact_decimals(values)
-    is_whole = all(round(value, smallest) == round(value) for value in values)
-    return given if is_whole else max(given, smallest)
+    is_whole = all(round(value, smallest) == round(value) for value in values) and not telling_decimals(values)
+    return given if is_whole else max(given, smallest, telling_decimals(values))
+
+
+def telling_decimals(values: list[Decimal]) -> int:
+    sizes = [abs(value) for value in values if value]
+    if not sizes or max(sizes) >= 1:
+        return 0
+    return min(TELLING_DIGITS - 1 - min(sizes).adjusted(), MOST_TELLING_DECIMALS)
 
 
 def exact_decimals(values: list[Decimal]) -> int:
@@ -152,15 +177,20 @@ def number_format(unit: Unit, decimals: int) -> NumberFormat:
 
 def labelled_format(unit: Unit, decimals: int, language: str) -> NumberFormat:
     digits = number_format(unit, decimals)
-    if not unit.name or unit.type == "percent" or unit.currency in CURRENCY_SYMBOLS:
+    if not unit.name or unit.type == "percent":
         return digits
-    if unit.currency and unit_label(unit, language) == unit.currency:
-        return replace(digits, symbol=f'"{unit.currency} "')
+    each = f'"/{unit.each}"' if unit.each else ""
+    if unit.currency in CURRENCY_SYMBOLS:
+        return replace(digits, suffix=each)
+    if unit.currency and unit_label(unit.without_rate, language) == unit.currency:
+        return replace(digits, symbol=f'"{unit.currency} "', suffix=each)
     return replace(digits, suffix='"' + with_unit("", unit_label(unit, language)).replace('"', "") + '"')
 
 
 def unit_label(unit: Unit, language: str) -> str:
-    return WON_SUFFIX if unit.currency == WON and language == "ko" else unit.name
+    if unit.currency != WON or language != "ko":
+        return unit.name
+    return f"{WON_SUFFIX}/{unit.each}" if unit.each else WON_SUFFIX
 
 
 def shared_unit(units: Iterable[Unit]) -> Unit | None:
@@ -179,7 +209,7 @@ def names_unit(name: str, label: str) -> bool:
 
 
 def header_with_unit(name: str, unit: Unit, language: str) -> str:
-    label = unit_label(unit, language)
+    label = unit_label(unit.without_rate if unit.each and names_unit(name, unit.each) else unit, language)
     if unit.type == "percent" or not label or names_unit(name, label):
         return name
     return f"{name} ({label})"

@@ -4,9 +4,10 @@ from itertools import takewhile
 import re
 
 from core.office_schema import closest_name, guess_text
-from schemas.expression import ANY_COUNT, COMPARISONS, Binary, Call, Parser, Text
+from schemas.expression import ANY_COUNT, COMPARISONS, Binary, Call, Parser, Path, Text
 from sheet.declared.column_behavior import nodes_in
 from sheet.declared.source_tables import invalid
+from sheet.declared.vocabulary import EXTREMES
 from sheet.formulas.functions import EXCEL_FUNCTIONS
 
 
@@ -17,6 +18,7 @@ SHEET_ARGUMENT_COUNTS = {
 }
 COLUMN_FUNCTIONS = SHEET_ARGUMENT_COUNTS
 SENTENCE_FUNCTIONS = {name: count for name, count in SHEET_ARGUMENT_COUNTS.items() if name != "previous"} | dict.fromkeys(("total", "lowest", "highest", "last", "whereLowest", "whereHighest", "whereFirst", "which"), (1, 1)) | {"count": (0, 1)}
+MARK_FUNCTIONS = dict.fromkeys(EXTREMES, (1, 1))
 SAME_FUNCTION = {"COUNTA": "count"}
 SAME_ARGUMENTS = ("round", "if")
 POSITION_FUNCTIONS = frozenset(("INDIRECT", "OFFSET", "ADDRESS", "ROW", "ROWS", "COLUMN", "COLUMNS", "CELL", "INFO", "HYPERLINK", "RAND", "RANDBETWEEN", "RANDARRAY"))
@@ -104,13 +106,17 @@ class SheetParser(Parser):
 
 
 def parse_mark(text: str, location: str, names: tuple[str, ...]) -> Binary:
-    parser = SheetParser(text, location, names, {})
+    parser = SheetParser(text, location, names, MARK_FUNCTIONS)
     comparison = parser.condition()
     if parser.peek() is not None or not isinstance(comparison, Binary) or comparison.operator not in COMPARISONS:
         parser.fail(f"a mark is one comparison with {' '.join(COMPARISONS)}, such as Actual > Budget")
-    if any(isinstance(part, Call) for part in nodes_in(comparison)):
-        parser.fail("a mark compares figures the view shows; give the calculation a column of its own")
+    if any(isinstance(part, Call) and not is_extreme(part) for part in nodes_in(comparison)):
+        parser.fail("a mark compares figures the view shows, or one with lowest() or highest() of a figure; give any other calculation a column of its own")
     return comparison
+
+
+def is_extreme(call: Call) -> bool:
+    return call.function in EXTREMES and isinstance(call.arguments[0], Path)
 
 
 def parse_formula(text: str, location: str, names: tuple[str, ...], functions: dict[str, tuple[int, int]] = COLUMN_FUNCTIONS):
