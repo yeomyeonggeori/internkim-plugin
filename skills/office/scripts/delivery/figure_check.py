@@ -4,7 +4,9 @@ from collections import Counter
 from dataclasses import dataclass, field
 import json
 import math
+import re
 
+from core.figure_phrase import DIGITS
 from delivery.claim_kinds import Claim, Sources, is_statement
 from delivery.data_tables import AGGREGATES, COMPARISONS, COUNT, NO_DIVISOR, DataTable, NotCalculable, divided, measured
 from host import script_host
@@ -75,6 +77,7 @@ class Calculation:
     statement: str
     result: str = ""
     is_right: bool = False
+    stated: str = ""
 
     @property
     def is_settled(self) -> bool:
@@ -118,8 +121,31 @@ def check_figures(sources: Sources, claims: list[Claim]) -> FigureCheck:
     first = calculated_units(check, sources, tables, units, "")
     doubted = {key: units[key] for key, result in first.items() if result.status == CONTRADICTED}
     second = calculated_units(check, sources, tables, doubted, second_look(first, doubted)) if doubted else {}
-    check.results = {units[key].path: agreed_result(result, second.get(key)) if key in doubted else result for key, result in first.items()}
+    results = {key: agreed_result(result, second.get(key)) if key in doubted else result for key, result in first.items()}
+    given = given_numbers(sources)
+    check.results = {units[key].path: whole_result(result, units[key], given) for key, result in results.items()}
     return check
+
+
+def whole_result(result: FigureResult, claim: Claim, given: set[str]) -> FigureResult:
+    accounted = given | {written_value(calculation.stated) for calculation in result.calculations}
+    if result.status == VERIFIED and not numbers_in(claim.text) <= accounted:
+        return FigureResult(UNSETTLED, result.calculations)
+    return result
+
+
+def given_numbers(sources: Sources) -> set[str]:
+    texts = [*sources.request, *(attachment.text for attachment in sources.attachments if not attachment.tables)]
+    return {number for text in texts for number in numbers_in(text)}
+
+
+def numbers_in(text: str) -> set[str]:
+    return {written_value(number) for number in re.findall(DIGITS, text)}
+
+
+def written_value(number: str) -> str:
+    digits = number.replace(",", "").strip().lstrip("0") or "0"
+    return digits.rstrip("0").rstrip(".") if "." in digits else digits
 
 
 def agreed_result(first: FigureResult, second: FigureResult | None) -> FigureResult:
@@ -170,8 +196,8 @@ def figure_calculation(tables: dict[str, DataTable], figure: dict) -> Calculatio
         number, decimals = stated_number(stated)
         value = min((reading / multiplier for reading in readings(related(tables[str(figure["table"])], figure))), key=lambda reading: abs(reading - number))
     except (NotCalculable, KeyError, TypeError, ValueError, ZeroDivisionError):
-        return Calculation(statement)
-    return Calculation(statement, f"the calculation gives {value:,.{decimals}f}", math.isclose(number, value, abs_tol=0.5000001 * 10 ** -decimals))
+        return Calculation(statement, stated=stated)
+    return Calculation(statement, f"the calculation gives {value:,.{decimals}f}", math.isclose(number, value, abs_tol=0.5000001 * 10 ** -decimals), stated)
 
 
 def stated_number(stated: str) -> tuple[float, int]:

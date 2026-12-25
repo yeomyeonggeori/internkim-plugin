@@ -37,8 +37,8 @@ def described(*answers: dict):
     return answer
 
 
-def status_of(unit: dict, text: str = "1 visit") -> str:
-    claim = Claim(path="a", text=text)
+def status_of(unit: dict, text: str = "") -> str:
+    claim = Claim(path="a", text=text or " and ".join([*(given["stated"] for given in unit.get("figures", ())), "visits were counted at every clinic."]))
     with FakeHost(generate=described({"unit0": unit})):
         return check_figures(SOURCES, [claim]).status(claim)
 
@@ -78,6 +78,15 @@ class FigureCheckTest(unittest.TestCase):
         visits, missed = figure("90", filters=(test_on("clinic", "equals", "North"),)), figure("7", VISITS_SUM)
         with FakeHost(generate=described({"unit0": {"figures": [visits]}}, {"unit0": {"figures": [visits, missed]}})):
             self.assertEqual(check_figures(SOURCES, [claim]).correction(claim), "90 is stated but the calculation gives 100")
+
+    def test_a_statement_is_verified_only_when_each_of_its_numbers_is_accounted_for(self):
+        north = figure("100", filters=(test_on("clinic", "equals", "North"),))
+        self.assertEqual(status_of({"figures": [north]}, "North had 100 visits"), VERIFIED)
+        self.assertEqual(status_of({"figures": [north]}, "North had 100 visits, 2.5 a day more than South"), UNSETTLED)
+        claim = Claim(path="a", text="North had 100 visits against a goal of 120.0")
+        given = Sources(request=("Our goal was 120 visits.",), attachments=SOURCES.attachments)
+        with FakeHost(generate=described({"unit0": {"figures": [north]}})):
+            self.assertEqual(check_figures(given, [claim]).status(claim), VERIFIED)
 
     def test_the_highest_group_is_calculated(self):
         ranking = {"table": "visits.csv", "groupColumn": "clinic", "place": "highest", "measure": VISITS_SUM, "filters": []}
