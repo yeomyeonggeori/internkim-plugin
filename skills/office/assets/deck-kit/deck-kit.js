@@ -1073,12 +1073,154 @@
     });
   }
 
+  const cutRamp = { lightest: 0.14, darkest: 0.56 };
+  const thinnestShares = [0.45, 0.6, 0.75, 0.9];
+  const [ringTop, ringFoot, textStart, shapeShare, shapeGap] = [0.9, 0.75, 0.46, 0.36, 3];
+  const [leaderInset, leaderStep, leaderApart, leastBend, leaderWidth, leaderAside, tightTextGap, wideTextGap, layerDot] = [10, 18, 14, 10, 2, 24, 14, 26, 12];
+
+  function mixedChannels(first, second, share) {
+    return first.map((channel, place) => Math.round(channel + (second[place] - channel) * share));
+  }
+
+  function layerFills(figure, layers, isRound) {
+    const [paper, ink, accent] = ["--paper", "--ink", "--accent"].map((name) => resolvedChannels(figure, `var(${name})`));
+    const share = (place) => cutRamp.lightest + ((cutRamp.darkest - cutRamp.lightest) * place) / (layers.length - 1);
+    const ramp = layers.map((_, place) => mixedChannels(paper, ink, share(place)));
+    const [inward, outward] = [ramp, [...ramp].reverse()].map((tones) => tones.map((tone, place) => (layers[place].head === figure.getAttribute("data-accent") ? accent : tone)));
+    const nearest = (tones) => Math.min(...tones.slice(1).map((tone, place) => contrastRatio(tone, tones[place])));
+    return (isRound || nearest(inward) >= nearest(outward) ? inward : outward).map((tone) => `rgb(${tone.join(", ")})`);
+  }
+
+  function layerDepths(layers, length, thinnestShare) {
+    const sizes = layers.map(({ size }) => size ?? 1);
+    const thinnest = (length / layers.length) * thinnestShare;
+    return sizes.map((size) => thinnest + ((length - thinnest * layers.length) * size) / sumOf(sizes));
+  }
+
+  function stackedCut(depths, width) {
+    const tops = depths.map((_, place) => sumOf(depths.slice(0, place)));
+    return depths.map((depth, place) => ({
+      box: { left: 0, top: tops[place], width, height: depth - (place < depths.length - 1 ? shapeGap : 0) },
+      reach: { low: tops[place] + leaderInset, high: tops[place] + depth - shapeGap - leaderInset },
+      desired: tops[place] + depth / 2,
+      startAt: () => width,
+    }));
+  }
+
+  function roundCut(depths, middle) {
+    const outer = depths.map((_, place) => sumOf(depths.slice(place)));
+    const acrossAt = (radius, over) => Math.sqrt(Math.max(0, radius ** 2 - over ** 2));
+    return depths.map((_, place) => ({
+      box: { left: outer[0] - outer[place], top: middle - outer[place], width: 2 * outer[place], height: 2 * outer[place] },
+      reach: { low: middle - outer[place] * ringTop, high: middle + outer[place] * ringFoot },
+      desired: middle + outer[place] * (((ringTop + ringFoot) * place) / (depths.length - 1) - ringTop),
+      startAt: (y) => outer[0] + (acrossAt(outer[place], y - middle) + acrossAt(outer[place + 1] ?? 0, y - middle)) / 2,
+    }));
+  }
+
+  function besideTheirLayers(cuts, texts, limit) {
+    const gap = Math.min(wideTextGap, (limit - sumOf(texts.map((text) => text.height))) / (texts.length - 1));
+    const tops = cuts.reduce((placed, { reach }, place) => [...placed, Math.max(0, reach.low - texts[place].anchor, place ? placed[place - 1] + texts[place - 1].height + gap : 0)], []);
+    const floorOf = (place) => (place === tops.length - 1 ? limit : tops[place + 1] - gap) - texts[place].height;
+    for (let place = tops.length - 1; place >= 0; place -= 1) {
+      tops[place] = Math.min(floorOf(place), Math.max(tops[place], cuts[place].desired - texts[place].anchor));
+    }
+    return tops;
+  }
+
+  function leaderStarts(cuts, anchors) {
+    return anchors.reduceRight((starts, anchor, place) => {
+      const { low, high } = cuts[place].reach;
+      return [Math.min(Math.max(anchor, low), high, (starts[0] ?? Infinity) - leaderApart), ...starts];
+    }, []);
+  }
+
+  function bentLeaders({ starts, anchors }) {
+    return starts.map((start, place) => ({ place, isDown: anchors[place] > start })).filter(({ place }) => Math.abs(anchors[place] - starts[place]) >= 1);
+  }
+
+  function alignedLayers(shares, cutInto, texts, limit) {
+    const tried = shares.map((share) => {
+      const cuts = cutInto(share);
+      const tops = besideTheirLayers(cuts, texts, limit);
+      const starts = leaderStarts(cuts, tops.map((top, place) => top + texts[place].anchor));
+      const settled = tops.map((top, place) => (Math.abs(top + texts[place].anchor - starts[place]) < leastBend ? starts[place] - texts[place].anchor : top));
+      const missed = tops.filter((top, place) => Math.abs(top + texts[place].anchor - starts[place]) >= 1).length;
+      return { cuts, tops: settled, anchors: settled.map((top, place) => top + texts[place].anchor), starts, missed };
+    });
+    return tried.reduce((best, next) => (next.missed < best.missed ? next : best));
+  }
+
+  function leaderTurns(aligned, from, to) {
+    const bends = bentLeaders(aligned);
+    const ordered = [...bends.filter(({ isDown }) => !isDown), ...bends.filter(({ isDown }) => isDown).reverse()];
+    const step = Math.min(leaderStep, (to - from) / ordered.length);
+    return new Map(ordered.map(({ place }, order) => [place, from + order * step]));
+  }
+
+  function writtenLayer({ head, text, shown }, isAccented, box) {
+    const part = element("div", `kit-layer-text${isAccented ? " accented" : ""}`, { left: `${box.left}px`, top: "0px", width: `${box.width}px` });
+    const [line, name] = [element("div", "kit-layer-head", {}), element("h3", "item-head", {})];
+    name.textContent = head;
+    line.appendChild(name);
+    [[line, "kit-layer-size", shown], [part, "item-text", text]].filter(([, , said]) => said).forEach(([holder, className, said]) => {
+      const written = element("p", className, {});
+      written.textContent = said;
+      holder.appendChild(written);
+    });
+    part.insertBefore(line, part.firstChild);
+    return part;
+  }
+
+  function leaderLine([fromX, fromY], turn, [toX, toY]) {
+    return turn === undefined ? [[fromX, toY], [toX, toY]] : [[fromX, fromY], [turn, fromY], [turn, toY], [toX, toY]];
+  }
+
+  async function drawLayers(slide, figure, size, layOut) {
+    const layers = JSON.parse(figure.getAttribute("data-layers"));
+    const accent = figure.getAttribute("data-accent");
+    const isRound = figure.getAttribute("data-cut") === "round";
+    const left = size.width * textStart;
+    const texts = layers.map((layer) => writtenLayer(layer, layer.head === accent, { left, width: size.width - left }));
+    figure.append(...texts);
+    if (layOut) await layOut(slide);
+    const measured = texts.map((text) => ({ height: boxSize(text).height, anchor: boxSize(text.firstChild).height / 2 }));
+    const height = Math.max(size.height, sumOf(measured.map((text) => text.height)) + tightTextGap * (layers.length - 1));
+    figure.style.setProperty("min-height", `${Math.ceil(height)}px`);
+    const radius = Math.min(height / 2, (left * 0.84) / 2);
+    const cutInto = (share) => (isRound ? roundCut(layerDepths(layers, radius, share), height / 2) : stackedCut(layerDepths(layers, height, share), size.width * shapeShare));
+    const aligned = alignedLayers(isRound ? thinnestShares.slice(0, 1) : thinnestShares, cutInto, measured, height);
+    const { cuts, tops, anchors, starts } = aligned;
+    const turns = leaderTurns(aligned, (isRound ? 2 * radius : size.width * shapeShare) + leaderAside, left - leaderAside);
+    const lines = starts.map((start, place) => leaderLine([cuts[place].startAt(start) + (isRound ? layerDot / 2 : 0), start], turns.get(place), [left - leaderAside, anchors[place]]));
+    const fills = layerFills(figure, layers, isRound);
+    const shapes = cuts.map(({ box }, place) => {
+      const shape = placedPart(`kit-layer${isRound ? " kit-ring" : ""}`, box, "");
+      shape.style.setProperty("background", fills[place]);
+      return shape;
+    });
+    const layer = linkLayer({ width: size.width, height }, lines.map((points) => svgElement("polyline", { points: pointText(points), fill: "none", stroke: hexPaint(figure, "--ink"), "stroke-width": leaderWidth })));
+    const dots = isRound ? lines.map(([[x, y]]) => placedPart("kit-layer-dot", { left: x - layerDot, top: y - layerDot / 2, width: layerDot, height: layerDot }, "")) : [];
+    texts.forEach((text, place) => text.style.setProperty("top", `${Math.round(tops[place])}px`));
+    shapes.forEach((shape) => figure.insertBefore(shape, texts[0]));
+    figure.insertBefore(layer, texts[0]);
+    dots.forEach((dot) => figure.insertBefore(dot, texts[0]));
+    const origin = originOn(slide, figure);
+    const placed = ([x, y]) => ({ x: origin.x + x, y: origin.y + y });
+    layer.nativeConnectors = lines.flatMap((points) => points.slice(1).map((end, place) => ({ start: placed(points[place]), end: placed(end), elbow: false, arrow: "none", widthPx: leaderWidth })));
+  }
+
+  const drawingForms = { "data-links": drawLinks, "data-positions": drawPositions, "data-layers": drawLayers };
+
   async function settleDiagrams(slide, layOut) {
     const figures = Array.from(slide.querySelectorAll(placeSelector));
     if (!figures.length) return;
     figures.forEach((figure) => figure.replaceChildren());
     if (layOut) await layOut(slide);
-    figures.map((figure) => ({ figure, size: boxSize(figure) })).filter(({ size }) => size.width && size.height).forEach(({ figure, size }) => (figure.hasAttribute("data-links") ? drawLinks : drawPositions)(slide, figure, size));
+    for (const { figure, size } of figures.map((figure) => ({ figure, size: boxSize(figure) })).filter(({ size }) => size.width && size.height)) {
+      const form = Object.keys(drawingForms).find((name) => figure.hasAttribute(name));
+      await drawingForms[form](slide, figure, size, layOut);
+    }
     if (layOut) await layOut(slide);
   }
 

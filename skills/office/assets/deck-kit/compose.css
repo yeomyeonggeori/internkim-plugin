@@ -22,6 +22,7 @@ section i { font-style: normal; }
 .value.accent { color: var(--accent-large); }
 .unit, .qualifier { font-family: var(--text-font); font-size: 0.36em; font-weight: 600; letter-spacing: 0; }
 .figure .unit, .figure .qualifier { font-size: 0.26em; }
+.size-compact .figure-medium :is(.unit, .qualifier) { font-size: 0.4em; }
 
 .columns, .figure-columns, .step-columns { display: flex; gap: var(--gap); align-items: stretch; }
 .columns > .item, .figure-columns > .item { flex: 1 1 0; min-width: 0; }
@@ -130,6 +131,14 @@ figure[data-drawing] { position: relative; display: block; flex: 1 1 0; width: 1
 .kit-leader { position: absolute; background: var(--faint); }
 .kit-place { border-radius: 50%; }
 .kit-place.accented { background: var(--accent-large); }
+.kit-layer { position: absolute; }
+.kit-ring { box-sizing: border-box; border: 3px solid var(--paper); border-radius: 50%; }
+.kit-layer-dot { position: absolute; box-sizing: border-box; border: 2px solid var(--ink); border-radius: 50%; background: var(--paper); }
+.kit-layer-text { position: absolute; }
+.kit-layer-head { display: flex; align-items: baseline; gap: 16px; }
+.kit-layer-size { flex: none; font-size: var(--note); font-weight: 600; line-height: 1.35; color: var(--muted); }
+.kit-layer-text .item-text { margin-top: 6px; }
+.kit-layer-text.accented .item-head { color: var(--accent-text); }
 .kit-mark { position: absolute; font-weight: 600; line-height: 1.3; text-align: center; white-space: nowrap; }
 .kit-mark-value { font-weight: 400; line-height: 1.45; color: var(--muted); }
 

@@ -73,6 +73,9 @@ def drawing_texts(path: str, form: str, drawing: dict) -> Iterator[Said]:
         yield Said(f"{path}.links[{place}]", " → ".join(map(written, link)), form)
     for place, position in enumerate(drawing.get("positions") or ()):
         yield Said(f"{path}.positions[{place}].at", with_unit(written(position.get("at")), written(drawing.get("unit"))), form, (written(position.get("label")),), is_whole=True)
+    yield from item_texts(f"{path}.layers", form, drawing.get("layers") or ())
+    for place, layer in enumerate(drawing.get("layers") or ()):
+        yield Said(f"{path}.layers[{place}].size", with_unit(written(layer.get("size")), written(drawing.get("unit"))) if written(layer.get("size")) else "", form, (written(layer.get("head")),), is_whole=True)
     yield Said(f"{path}.reading", written(drawing.get("reading")), form)
 
 

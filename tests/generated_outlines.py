@@ -5,7 +5,7 @@ import random
 
 from composed_deck_fixture import SCRIPTS_PATH  # noqa: F401
 
-from deck.compose.forms import CHART_LABELS, CHART_SERIES, DRAWING_PARTS, FORMS, SHOWS, TABLE_COLUMNS, TABLE_ROWS, TEXT_LIMITS, ItemCount  # noqa: E402
+from deck.compose.forms import CHART_LABELS, CHART_SERIES, CUTS, DRAWING_PARTS, FORMS, LAYERS, SHOWS, TABLE_COLUMNS, TABLE_ROWS, TEXT_LIMITS, ItemCount  # noqa: E402
 from look.derive import Look  # noqa: E402
 from look.seeds import CONTRASTS, CORNERS, GROUPINGS, seeds_of  # noqa: E402
 
@@ -60,10 +60,20 @@ class OutlineWriter:
         return {"shows": shows, "unit": self.random.choice(("", "%", "£", "명")), "labels": labels, "series": series, "highlight": labels[0], "reading": self.said("reading")}
 
     def drawing(self) -> dict:
+        kind = self.random.choice(("links", "positions", "layers"))
+        if kind == "layers":
+            return self.layers()
         names = self.distinct(DRAWING_PARTS, "label")
-        if self.random.random() < 0.5:
+        if kind == "links":
             return {"links": [[first, second] for first, second in zip(names, names[1:])], "accent": names[0], "reading": self.said("reading")}
         return {"positions": [{"label": name, "at": place * 3 + self.random.randint(0, 2)} for place, name in enumerate(names)], "unit": "km", "reading": self.said("reading")}
+
+    def layers(self) -> dict:
+        has_text, has_size = self.random.random() < 0.7, self.random.random() < 0.6
+        optional = {"text": lambda: self.said("text", 0.6)} if has_text else {}
+        optional |= {"size": lambda: self.random.choice((1, 4, 35, 100, 2900))} if has_size else {}
+        layers = [{"head": name} | {field: make() for field, make in optional.items()} for name in self.distinct(LAYERS, "label")]
+        return {"layers": layers, "cut": self.random.choice(CUTS), "unit": "cm", "accent": layers[-1]["head"], "reading": self.said("reading")}
 
     def body(self, form: str) -> object:
         makers = {

@@ -10,7 +10,7 @@ from charts.numbers import chart_number
 from core.figure_phrase import holds_a_number
 from core.office_result import ERROR, Issue, IssueKind
 from core.text_checks import PLACEHOLDER_LEFT, PLACEHOLDER_PATTERN
-from deck.compose.forms import CHART_LABELS, CHART_SERIES, DRAWING_PARTS, FORMS, OUTLINE, TABLE_COLUMNS, TABLE_ROWS, TEXT_LIMITS, Chart, Drawing, Figure, Item, ItemCount, Outline, Page, Table, named_forms, outline_of
+from deck.compose.forms import CHART_LABELS, CHART_SERIES, DRAWING_PARTS, FORMS, LAYERS, OUTLINE, TABLE_COLUMNS, TABLE_ROWS, TEXT_LIMITS, Chart, Drawing, Figure, Item, ItemCount, Outline, Page, Table, named_forms, outline_of
 from deck.compose.written import beyond
 from powerpoint.definitions import SLIDE_COUNT_MISMATCH
 
@@ -23,7 +23,7 @@ FIGURE_INVALID = IssueKind("FIGURE_INVALID", ERROR, "a figure's value holds no n
 TABLE_INVALID = IssueKind("TABLE_INVALID", ERROR, "a table's rows do not fit its columns, or it marks what it does not hold", "give every row one cell per column, and write mark and choice exactly as the table does")
 CHART_INVALID = IssueKind("CHART_INVALID", ERROR, "a chart's values do not fit its labels", "give each series one number per label, the unit in unit alone")
 CHART_WITHOUT_READING = IssueKind("CHART_WITHOUT_READING", ERROR, "a chart stands without the sentence that says what its shape means", "give reading from the request, or show the values as a table")
-DRAWING_INVALID = IssueKind("DRAWING_INVALID", ERROR, "a drawing is neither links between names nor places at measured distances", 'write "links": [["from", "to"]], or "positions": [{"label": "...", "at": "4.2"}] with their "unit"')
+DRAWING_INVALID = IssueKind("DRAWING_INVALID", ERROR, "a drawing is not one of links between names, places at measured distances, or the layers of a thing", 'write "links": [["from", "to"]], or "positions": [{"label": "...", "at": 4.2}] with their "unit", or "layers": [{"head": "...", "text": "...", "size": 4}] with the "unit" of the sizes')
 STEPS_UNEVEN = IssueKind("STEPS_UNEVEN", ERROR, "some steps say when they happen and some do not", "give every step its when, or none: the build numbers steps without one")
 TEXTS_UNEVEN = IssueKind("TEXTS_UNEVEN", ERROR, "some heads of a page have a text and some stand bare", "write what the request says about each one named; where it says nothing, leave out every text of the page, or join the page with another")
 SAID_TWICE = IssueKind("SAID_TWICE", ERROR, "a page says one thing in two places", "keep one and leave the other out")
@@ -124,18 +124,23 @@ def chart_problems(chart: Chart, refuse: Refuse) -> list[Issue]:
 
 
 def drawing_problems(drawing: Drawing, refuse: Refuse) -> list[Issue]:
-    has_one_kind = bool(drawing.links) != bool(drawing.positions)
+    kinds = [kind for kind in (drawing.links, drawing.positions, drawing.layers) if kind]
     are_pairs = all(len(link) == 2 and link[0] != link[1] for link in drawing.links)
     places = [chart_number(position.at) for position in drawing.positions]
+    sizes = [chart_number(layer.size) for layer in drawing.layers if layer.size]
     faults = {
-        "has a drawing with neither links nor positions, or with both": not has_one_kind,
+        "has a drawing without links, positions or layers, or with more than one of them": len(kinds) != 1,
         "has a link that is not two different names": not are_pairs,
         'has a position whose "at" is not a number': None in places,
         "puts every position at the same place": len(places) > 1 and None not in places and len(set(places)) == 1,
+        "gives a size to some of its layers and not to the others": 0 < len(sizes) < len(drawing.layers),
+        'has a layer whose "size" is not a number above zero': any(size is None or size <= 0 for size in sizes),
         f'gives the accent to "{drawing.accent}", which is none of its parts': bool(drawing.accent) and drawing.accent not in drawing.parts,
     }
     found = [refuse(DRAWING_INVALID, fault) for fault, is_found in faults.items() if is_found]
-    return found or count_problem("drawing parts", len(drawing.parts), DRAWING_PARTS, refuse)
+    if found or not drawing.layers:
+        return found or count_problem("drawing parts", len(drawing.parts), DRAWING_PARTS, refuse)
+    return count_problem("layers", len(drawing.layers), LAYERS, refuse) + uneven_texts("layers", drawing.layers, refuse)
 
 
 def item_problems(form: str) -> BodyCheck:
@@ -169,13 +174,18 @@ BODY_CHECKS = {
 
 def said_texts(page: Page) -> list[SaidText]:
     said = [SaidText(name, name, getattr(page, name)) for name in ("title", "lead", "meta", "caveat", "notes")]
-    if isinstance(page.body, tuple):
-        said += [SaidText(f"{page.form}[{index}].{name}", name, getattr(part, name)) for index, part in enumerate(page.body) for name in part.__dataclass_fields__]
+    said += [SaidText(f"{place}[{index}].{name}", name, getattr(part, name)) for place, parts in named_parts(page) for index, part in enumerate(parts) for name in part.__dataclass_fields__ if name in TEXT_LIMITS]
     if isinstance(page.body, Table | Chart | Drawing):
         said.append(SaidText(f"{page.form}.reading", "reading", page.body.reading))
     if isinstance(page.body, Table):
         said += [SaidText(f'the cell "{cell}"', "cell", cell) for row in (page.body.columns, *page.body.every_row) for cell in row]
     return [one for one in said if one.text]
+
+
+def named_parts(page: Page) -> list[tuple[str, tuple]]:
+    if isinstance(page.body, Drawing):
+        return [("drawing.layers", page.body.layers)]
+    return [(page.form, page.body)] if isinstance(page.body, tuple) else []
 
 
 def long_texts(page: Page, refuse: Refuse) -> list[Issue]:

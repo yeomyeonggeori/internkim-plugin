@@ -8,6 +8,7 @@ from core.office_schema import AnyOf, Choice, Field, ListOf, Number, Record, Sha
 
 WIDE_CHARACTER_WIDTH = 1.7
 SHOWS = ("change", "ranking", "share")
+CUTS = ("side", "round")
 
 
 def written_width(text: str) -> float:
@@ -73,10 +74,13 @@ CHART = Record("chart", "values whose shape is the point", (
 ))
 STEP = Record("step", "something that happens in its turn", (Field("when", WORDS, "a date, a time or a duration"), *POINT.fields))
 POSITION = Record("position", "a place on the line", (Field("label", REQUIRED_WORDS, "its name", required=True), Field("at", QUANTITY, "how far along it is", required=True)))
-DRAWING = Record("drawing", "what leads to what, or places at measured distances", (
+LAYER = Record("layer", "one layer of a thing cut open", (*POINT.fields, Field("size", QUANTITY, "how thick it is")))
+DRAWING = Record("drawing", "what leads to what, places at measured distances, or a thing cut open", (
     Field("links", ListOf(ListOf(REQUIRED_WORDS)), "pairs of names, from and to"),
     Field("positions", ListOf(POSITION), "places at measured distances"),
-    Field("unit", WORDS, "the unit of the positions"),
+    Field("layers", ListOf(LAYER), "its layers, from the top down or from the outside in"),
+    Field("cut", Choice(CUTS), "how the thing is cut open"),
+    Field("unit", WORDS, "the unit of the positions or the sizes"),
     Field("accent", WORDS, "the one part the page is about"),
     Field("reading", WORDS, "what the drawing shows, in a sentence"),
 ))
@@ -103,6 +107,7 @@ TABLE_ROWS = ItemCount(2, 10, "keep the rows the title needs, or split the page 
 CHART_LABELS = ItemCount(3, 12, "two values are figures; more than twelve are a table")
 CHART_SERIES = ItemCount(1, 4, "chart the ones the title is about and join the rest as one")
 DRAWING_PARTS = ItemCount(2, 9, "keep the parts the title is about")
+LAYERS = ItemCount(2, 6, "join layers the title does not tell apart")
 
 PAGE = Record("page", "what one page holds", (
     Field("title", REQUIRED_WORDS, "what the page proves, in a sentence", required=True),
@@ -167,16 +172,23 @@ class Position:
 
 
 @dataclass(frozen=True)
+class Layer(Item):
+    size: str = ""
+
+
+@dataclass(frozen=True)
 class Drawing:
     links: tuple[tuple[str, ...], ...] = ()
     positions: tuple[Position, ...] = ()
+    layers: tuple[Layer, ...] = ()
+    cut: str = ""
     unit: str = ""
     accent: str = ""
     reading: str = ""
 
     @property
     def parts(self) -> tuple[str, ...]:
-        return tuple(dict.fromkeys(name for link in self.links for name in link)) or tuple(position.label for position in self.positions)
+        return tuple(dict.fromkeys(name for link in self.links for name in link)) or tuple(position.label for position in self.positions) or tuple(layer.head for layer in self.layers)
 
 
 Body = tuple[Item, ...] | tuple[Figure, ...] | Table | Chart | Drawing | None
@@ -228,7 +240,7 @@ BODY_READERS = {
     "figures": lambda entries: tuple(Figure(**words(entry, "value", "label", "text")) for entry in entries),
     "table": lambda fields: Table(cells(fields["columns"]), tuple(cells(row) for row in fields["rows"]), cells(fields.get("total")), **words(fields, "mark", "choice", "reading")),
     "chart": lambda fields: Chart(labels=cells(fields["labels"]), series=tuple(Series(written(entry.get("name")), cells(entry["values"])) for entry in fields["series"]), **words(fields, "shows", "unit", "highlight", "reading")),
-    "drawing": lambda fields: Drawing(links=tuple(cells(link) for link in fields.get("links") or ()), positions=tuple(Position(**words(entry, "label", "at")) for entry in fields.get("positions") or ()), **words(fields, "unit", "accent", "reading")),
+    "drawing": lambda fields: Drawing(links=tuple(cells(link) for link in fields.get("links") or ()), positions=tuple(Position(**words(entry, "label", "at")) for entry in fields.get("positions") or ()), layers=tuple(Layer(**words(entry, "head", "text", "size")) for entry in fields.get("layers") or ()), **words(fields, "cut", "unit", "accent", "reading")),
 }
 
 

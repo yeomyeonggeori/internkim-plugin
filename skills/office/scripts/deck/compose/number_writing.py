@@ -13,6 +13,7 @@ SQUARED_AND_CUBED = {"2": "²", "3": "³"}
 AREA_OR_VOLUME = re.compile(r"(?<=\d)(?P<space>\s?)(?P<length>km|cm|mm|m)(?P<power>[23])(?![\w²³])")
 LEADING_MINUS = re.compile(r"^-(?=\s*\D?\s*\d)")
 LONG_NUMBER = re.compile(r"\d{5,}")
+UNGROUPED = re.compile(r"(?<![\d.,])\d{4,}(?![\d,])")
 KOREAN_UNITS = ("원", "명", "개", "건", "곳", "회", "대", "권", "석", "점", "장", "채", "평", "층", "시간", "분", "초", "주", "개월")
 LATIN_UNITS = ("km²", "m²", "cm²", "km³", "m³", "cm³", "km", "kg", "cm", "mm", "m", "g", "t", "L", "ml", "kWh", "MWh", "°C")
 MEASURED = re.compile(
@@ -36,6 +37,10 @@ class NumericColumn:
 def grouped(digits: str) -> str:
     whole, point, fraction = digits.replace(",", "").partition(".")
     return f"{int(whole):,}{point}{fraction}"
+
+
+def grouped_size(size: str) -> str:
+    return UNGROUPED.sub(lambda match: grouped(match.group()), size)
 
 
 def tidied(text: str) -> str:

@@ -23,6 +23,7 @@ PAGE_TOO_FULL = IssueKind("PAGE_TOO_FULL", ERROR, "a page does not fit, even in 
 COLLISION_LEFT = IssueKind("COLLISION_LEFT", ERROR, "two parts of a composed page run into each other", "shorten the text the message names, and report the page")
 COMPOSER_ISSUE_KINDS = (PAGE_TOO_FULL, COLLISION_LEFT)
 KIND_PLACES = 2
+PARTS_OF = {"table": "rows", "chart": "labels", "drawing": "parts"}
 MOST_ROOM, KEPT_CLEAR = 30, 8
 FILLING = ("chart-beside", "chart-over", "drawing", "cover", "statement")
 
@@ -95,7 +96,7 @@ def what_can_go(page: Page, tallest: Box | None) -> str:
         return f'; "{tallest.text}" stands on {tallest.lines} lines'
     if not page.form:
         return "; its title and its lead share the page"
-    return f"; every text stands on one line already, so one of its {page.form} has to go to another page"
+    return f"; every text stands on one line already, so one of its {PARTS_OF.get(page.form, page.form)} has to go to another page"
 
 
 def row_count(page: Page, arrangement: str, is_ruled: bool) -> int:

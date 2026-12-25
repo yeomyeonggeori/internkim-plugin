@@ -7,7 +7,7 @@ import json
 from charts.numbers import chart_number
 from core.office_result import ERROR, Issue, IssueKind
 from deck.compose.forms import Chart, Figure, Item, Outline, Page
-from deck.compose.outline import SAID_TWICE, refusal
+from deck.compose.outline import SAID_TWICE, named_parts, refusal
 from deck.deck_decisions import read_state, write_state
 from host import script_host
 from schemas.claims import sentences
@@ -90,8 +90,8 @@ def is_refused(answer: object, question: Question) -> bool:
 def page_doubts(page: Page, number: int) -> Iterator[Doubt]:
     if isinstance(page.body, Chart):
         yield from chart_doubts(page, page.body, number)
-    if isinstance(page.body, tuple):
-        yield from text_doubts(page, number)
+    for _, parts in named_parts(page):
+        yield from text_doubts(page, parts, number)
 
 
 def chart_doubts(page: Page, chart: Chart, number: int) -> Iterator[Doubt]:
@@ -101,8 +101,8 @@ def chart_doubts(page: Page, chart: Chart, number: int) -> Iterator[Doubt]:
         yield Doubt({"sentence": sentence, "chart": facts}, AGAINST_ITS_CHART, refusal(CHART_CONTRADICTED, number, page.title, problem))
 
 
-def text_doubts(page: Page, number: int) -> Iterator[Doubt]:
-    for part in page.body:
+def text_doubts(page: Page, parts: tuple[Item | Figure, ...], number: int) -> Iterator[Doubt]:
+    for part in parts:
         head, advice = head_of(part)
         if part.text:
             yield Doubt({"title": page.title, "head": head, "text": part.text}, BEYOND_ITS_HEAD, refusal(SAID_TWICE, number, page.title, f'says under "{head}" only what that or the title says already: "{part.text}"', advice))

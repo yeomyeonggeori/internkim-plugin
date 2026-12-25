@@ -4,7 +4,7 @@ from collections.abc import Callable
 from dataclasses import fields, is_dataclass, replace
 import re
 
-from deck.compose.forms import Chart, Figure, Item, Outline, Page, Position, Series, Table
+from deck.compose.forms import Chart, Drawing, Figure, Item, Layer, Outline, Page, Position, Series, Table
 from deck.compose.number_writing import grouped_value, in_one_writing, tidied
 from schemas.claims import sentences
 
@@ -12,7 +12,7 @@ from schemas.claims import sentences
 AROUND_A_WORD = re.compile(r"^[^\w£$€₩−-]+|[^\w%]+$")
 LONGEST_ENDING = 3
 AS_GIVEN = (Chart, Series, Position)
-NAMED_BY_OTHERS = {Table: ("columns", "mark", "choice"), Page: ("photo", "form")}
+NAMED_BY_OTHERS = {Table: ("columns", "mark", "choice"), Page: ("photo", "form"), Layer: ("size",), Drawing: ("cut",)}
 
 
 def rewritten_in(value: object, rewritten: Callable[[str], str]) -> object:
@@ -72,6 +72,11 @@ def without_text_that_adds_no_word(entry: object) -> object:
     return entry
 
 
+def body_said_once(body: object) -> object:
+    if isinstance(body, Drawing):
+        return replace(body, layers=body_said_once(body.layers))
+    return tuple(map(without_text_that_adds_no_word, body)) if isinstance(body, tuple) else body
+
+
 def with_each_thing_said_once(outline: Outline) -> Outline:
-    pages = [replace(page, lead=beyond(page.lead, page.title)) for page in outline.pages]
-    return replace(outline, pages=tuple(replace(page, body=tuple(map(without_text_that_adds_no_word, page.body))) if isinstance(page.body, tuple) else page for page in pages))
+    return replace(outline, pages=tuple(replace(page, lead=beyond(page.lead, page.title), body=body_said_once(page.body)) for page in outline.pages))

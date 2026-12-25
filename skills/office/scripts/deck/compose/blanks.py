@@ -80,8 +80,16 @@ def kept_table(table: dict) -> dict:
 def kept_drawing(drawing: dict) -> dict | None:
     links = [link for link in drawing.get("links") or () if link]
     positions = [position for position in drawing.get("positions") or () if position.get("at") is not None]
-    kept = drawing | ({"links": links} if links else {}) | ({"positions": positions} if positions else {})
-    return kept if links or len(positions) > 1 else None
+    layers = kept_layers(drawing.get("layers") or [])
+    kept = drawing | {name: parts for name, parts in (("links", links), ("positions", positions), ("layers", layers)) if parts}
+    return kept if links or len(positions) > 1 or len(layers) > 1 else None
+
+
+def kept_layers(layers: list[dict]) -> list[dict]:
+    named = with_heads(layers)
+    if all(layer.get("size") not in (None, "") for layer in named):
+        return named
+    return [{name: value for name, value in layer.items() if name != "size"} for layer in named]
 
 
 def with_heads(items: list[dict]) -> list[dict]:

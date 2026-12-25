@@ -7,9 +7,9 @@ import json
 
 from charts.numbers import chart_number
 from core.figure_phrase import figure_phrase
-from deck.compose.forms import Chart, Drawing, Figure, Item, Page, Table
+from deck.compose.forms import CUTS, Chart, Drawing, Figure, Item, Layer, Page, Table
 from deck.value_units import with_unit
-from deck.compose.number_writing import NumericColumn, numeric_column
+from deck.compose.number_writing import NumericColumn, grouped_size, numeric_column
 
 
 CLOSE_UNITS = ("%", "°")
@@ -159,9 +159,21 @@ def chart_markup(chart: Chart, setting: Setting, tones: tuple[int, ...], frame: 
     return with_reading(figure, chart.reading, setting.arrangement)
 
 
+def drawn_layer(layer: Layer, unit: str) -> dict:
+    return {"head": layer.head, "text": layer.text, "size": chart_number(layer.size) if layer.size else None, "shown": with_unit(grouped_size(layer.size), unit) if layer.size else ""}
+
+
+def drawn_parts(drawing: Drawing) -> tuple[str, object]:
+    if drawing.links:
+        return "data-links", drawing.links
+    if drawing.layers:
+        return "data-layers", [drawn_layer(layer, drawing.unit) for layer in drawing.layers]
+    return "data-positions", [{"label": position.label, "at": position.at, "shown": with_unit(position.at, drawing.unit)} for position in drawing.positions]
+
+
 def drawing_markup(drawing: Drawing) -> str:
-    form = {"data-links": drawing.links} if drawing.links else {"data-positions": [{"label": position.label, "at": position.at, "shown": with_unit(position.at, drawing.unit)} for position in drawing.positions]}
-    written = "".join(f' {name}="{escaped(json.dumps(value, ensure_ascii=False))}"' for name, value in form.items())
+    name, parts = drawn_parts(drawing)
+    written = f' {name}="{escaped(json.dumps(parts, ensure_ascii=False))}" data-cut="{escaped(drawing.cut or CUTS[0])}"'
     figure = f'<figure data-drawing data-accent="{escaped(drawing.accent)}" aria-label="{escaped(drawing.reading or ", ".join(drawing.parts))}"{written}></figure>'
     return with_reading(figure, drawing.reading, "drawing")
 

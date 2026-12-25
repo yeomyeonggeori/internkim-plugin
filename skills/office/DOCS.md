@@ -161,6 +161,10 @@ What a reader would otherwise have to work out is settled by code from the value
 - The accent marks one thing on a page: the leading figure, the highlighted label, the marked row. In a deck whose names carry the colors, the accent stands back.
 - The cover fills with the accent when light text reads on it at 4.5:1 or the accent is bright; a dull accent under dark text looks dirty, so that cover stands on the ink color (`can_fill_a_page`).
 
+### What a drawing can say
+
+A drawing holds an order or a measure, and code places it: links between names, places at measured distances, or the layers of a thing cut open from the side or round. A layer's size keeps its order in the drawing and is written beside its name, since true proportions would hide the thinnest ones. Each text stands beside its layer where the heights allow, so most leader lines run straight, and no two lines share a stretch. A plan of rooms is not offered: a request rarely says what lies beside what, and no check could see an invented wall.
+
 ### What the check refuses
 
 The check reads machine values: counts, lengths, whether a chart's values match its labels, whether a sentence or a number stands twice on a page. Each refusal names the page, the field and what to do. Meaning is judged by the decision model alone, against the request and its attachments (`UNSUPPORTED_CLAIM`).
