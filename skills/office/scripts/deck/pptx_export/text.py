@@ -18,7 +18,7 @@ PLACEHOLDERS = {"cover": COVER_TITLE, "title": TITLE, "footer": FOOTER, "slideNu
 TEXT_BOX = "Text"
 LANGUAGE_TAGS = {"ko": "ko-KR", "en": "en-US", "ja": "ja-JP", "zh": "zh-CN"}
 BASELINE_SHIFTS = {"super": "30000", "sub": "-25000"}
-KERNING_FROM_ONE_POINT = "100"
+KERNING_FROM_ONE_POINT, WITHOUT_KERNING = "100", "0"
 HYPERLINK_IN_TEXT_COLOR = (
     '<a:extLst><a:ext uri="{A12FA001-AC4F-418D-AE19-62706E023703}">'
     '<ahyp:hlinkClr xmlns:ahyp="http://schemas.microsoft.com/office/drawing/2018/hyperlinkcolor" val="tx"/>'
@@ -212,7 +212,7 @@ def run_attributes(run: dict, font: RunFont, context: TextContext) -> str:
         attributes.append(f'spc="{context.scale.hundredths_of_point(run["letterSpacingPx"])}"')
     if run["baseline"]:
         attributes.append(f'baseline="{BASELINE_SHIFTS[run["baseline"]]}"')
-    attributes.append(f'kern="{KERNING_FROM_ONE_POINT}" dirty="0"')
+    attributes.append(f'kern="{KERNING_FROM_ONE_POINT if run.get("isKerned", True) else WITHOUT_KERNING}" dirty="0"')
     return " " + " ".join(attributes)
 
 

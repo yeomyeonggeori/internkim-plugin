@@ -17,7 +17,7 @@
   const insideLabelSeries = 3;
   const insideLabelInks = ["var(--on-accent)", "var(--ink)", "var(--paper)"];
   const seriesInks = ["var(--ink)", "var(--support)", "var(--accent-soft)", "var(--muted)", "var(--faint)", "var(--support-tint)", "var(--line)"];
-  const restInk = "var(--chart-rest)";
+  const restInk = "var(--accent-soft)";
   const labelSizes = ["heading", "table", "small"];
   const barLabelShare = 1 - barScaleShare;
   const displayLines = 3;
@@ -819,7 +819,14 @@
     return part.matches(openingSelector) || Boolean(part.matches("div") && part.firstElementChild?.matches("h2, h3, h4, .heading, .label"));
   }
 
+  const figureSelector = ".figure, .figure-medium";
+
+  function opensWithFigure(part) {
+    return part.matches(figureSelector) || Boolean(part.matches("div") && part.firstElementChild?.matches(figureSelector));
+  }
+
   function stackSpace(upper, lower) {
+    if (opensWithFigure(lower)) return upper.matches(".label, h2, h3, h4, .heading") ? "var(--s1)" : "var(--s4)";
     if (opensGroup(lower)) return "var(--s3)";
     if (upper.matches("h1, h2, h3, h4, .title, .heading, .label, .figure-medium") || lower.matches("li")) return "var(--s1)";
     return "var(--s2)";
@@ -857,7 +864,7 @@
 
   async function hangClosing(slide, layOut) {
     const first = slide.querySelector(":scope > [data-title]")?.nextElementSibling;
-    if (!layOut || !first || slide.getAttribute("data-type") !== "closing" || slide.matches(".kit-last-word")) return;
+    if (!layOut || !first || slide.getAttribute("data-type") !== "closing" || slide.matches(".kit-last-word") || first.matches(".kit-ask-list")) return;
     await layOut(slide);
     if (contentReach(slide) > hungReach) return;
     const drawn = Array.from(slide.querySelectorAll(":scope > :not([data-title], aside, style, .kit-logo) *, :scope > :not([data-title], aside, style, .kit-logo)"));
@@ -881,6 +888,17 @@
 
   function linesHeight(cell, words) {
     return new Set(words.map((word) => Math.round(word.top / tightGap))).size * parseFloat(getComputedStyle(cell).lineHeight);
+  }
+
+  async function fillColumns(slide, layOut) {
+    const cells = Array.from(slide.querySelectorAll("th, td"));
+    if (!cells.length) return;
+    if (layOut) await layOut(slide);
+    const narrow = cells.map((cell) => ({ cell, box: cell.getBoundingClientRect(), next: cell.nextElementSibling?.getBoundingClientRect() })).filter(({ box, next }) => next && next.left - box.right > tightGap);
+    narrow.forEach(({ cell, box, next }) => {
+      cell.style.setProperty("box-sizing", "border-box");
+      cell.style.setProperty("width", `${next.left - box.left}px`);
+    });
   }
 
   async function releaseStretchedTables(slide, layOut) {
@@ -932,7 +950,7 @@
 
   async function spreadRows(slide, layOut) {
     if (!filledTypes.has(slide.getAttribute("data-type"))) return;
-    const lists = Array.from(slide.querySelectorAll(".rows, table"));
+    const lists = Array.from(slide.querySelectorAll(".rows, .kit-ask-list, table"));
     if (!lists.length) return;
     if (layOut) await layOut(slide);
     const loose = lists.map((list) => ({ rows: listRows(list), room: sharedRoom(list, lists, slide) + listSlack(list) })).filter(({ rows, room }) => rows.length && room > tightGap);
@@ -953,9 +971,9 @@
     });
     if (layOut) await layOut(slide);
     const nearest = lookSpace(slide, "s2");
-    const apart = Array.from(slide.querySelectorAll(".figure, .figure-medium")).map((figure) => ({ figure, words: figure.nextElementSibling })).filter(({ words }) => words?.matches(figureWords) && !words.matches(".rule, .hair")).map(({ figure, words }) => ({ words, gap: words.getBoundingClientRect().top - figure.getBoundingClientRect().bottom })).filter(({ gap }) => gap > nearest + tightGap);
-    apart.forEach(({ words, gap }) => {
-      words.style.setProperty("margin-top", `${(parseFloat(getComputedStyle(words).marginTop) || 0) - gap + nearest}px`);
+    const apart = Array.from(slide.querySelectorAll(".figure, .figure-medium")).map((figure) => ({ figure, words: figure.nextElementSibling })).filter(({ words }) => words?.matches(figureWords) && !words.matches(".rule, .hair")).map(({ figure, words }) => ({ words, spare: words.getBoundingClientRect().top - figure.getBoundingClientRect().bottom - nearest - (parseFloat(getComputedStyle(figure).marginBottom) || 0) })).filter(({ spare }) => spare > tightGap);
+    apart.forEach(({ words, spare }) => {
+      words.style.setProperty("margin-top", `${(parseFloat(getComputedStyle(words).marginTop) || 0) - spare}px`);
       words.setAttribute("data-kit-joined", "");
     });
     if (apart.length && layOut) await layOut(slide);
@@ -1254,54 +1272,69 @@
     });
   }
 
-  const keptSide = 0.06;
-  const closedDigits = ".figure, .figure-medium, .kit-step";
-
-  function spareSide(sides, character, side) {
-    return Math.max(0, (sides[character]?.[side] ?? 0) - keptSide);
-  }
+  const clearSpace = 0.06;
+  const hungSide = 0.02;
+  const commaDepth = "0.12em";
+  const hungFigures = ".figure, .figure-medium, .kit-step";
+  const largeText = `${hungFigures}, [data-title], h1, h2, h3, h4, .display, .title, .heading, [data-asks] > li, .kit-donut-center > b`;
 
   function digitSides(host) {
     const { fontFamily, fontWeight } = getComputedStyle(host);
     return window.deckKitDigits?.[fontFamily.split(",")[0].replace(/["']/g, "").trim()]?.[fontWeight];
   }
 
-  function closedRuns(text, sides) {
+  function spacedRuns(text, sides, tracking) {
     const characters = Array.from(text);
     return characters.reduce((runs, character, index) => {
-      const next = characters[index + 1];
-      const spare = spareSide(sides, character, 1) + (next ? spareSide(sides, next, 0) : 0);
+      const [side, nextSide] = [sides[character]?.[1], sides[characters[index + 1]]?.[0]];
+      const isBetweenDigits = side !== undefined && nextSide !== undefined;
+      const spacing = isBetweenDigits ? Math.max(tracking, clearSpace - side - nextSide) : tracking;
       const last = runs.at(-1);
-      if (last && Math.abs(last.spare - spare) < 0.001) last.text += character;
-      else runs.push({ text: character, spare });
+      if (last && Math.abs(last.spacing - spacing) < 0.001) last.text += character;
+      else runs.push({ text: character, spacing });
       return runs;
     }, []);
   }
 
-  function closeText(node, sides) {
+  function clearDigits(node, sides) {
     const host = node.parentElement;
-    const spacing = (parseFloat(getComputedStyle(host).letterSpacing) || 0) / fontSize(host);
-    closedRuns(node.textContent, sides).forEach(({ text, spare }) => {
-      const run = element("kit-digits", "", { "letter-spacing": `${Math.round((spacing - spare) * 1000) / 1000}em` });
+    const tracking = (parseFloat(getComputedStyle(host).letterSpacing) || 0) / fontSize(host);
+    const runs = spacedRuns(node.textContent, sides, tracking);
+    if (runs.every(({ spacing }) => spacing === tracking)) return;
+    runs.forEach(({ text, spacing }) => {
+      const run = element("kit-digits", "", { "letter-spacing": `${Math.round(spacing * 1000) / 1000}em` });
       run.textContent = text;
       host.insertBefore(run, node);
     });
     node.remove();
   }
 
-  function closeDigits() {
-    document.querySelectorAll(closedDigits).forEach((figure) => {
-      const sides = digitSides(figure);
+  function clearBelowCommas(figure) {
+    if (figure.textContent.includes(",")) figure.style.setProperty("margin-bottom", commaDepth);
+  }
+
+  function hangDigit(figure, sides) {
+    const opening = sides[figure.textContent.trim()[0]];
+    if (!opening) return;
+    const bearing = Math.round(Math.max(0, opening[0] - hungSide) * 1000) / 1000;
+    figure.style.setProperty("margin-left", `-${bearing}em`);
+    figure.setAttribute("data-kit-bearing", String(bearing));
+  }
+
+  function numberNodes(node) {
+    if (node.nodeType === textNodeType) return /\d/.test(node.textContent) ? [node] : [];
+    return Array.from(node.childNodes).flatMap(numberNodes);
+  }
+
+  function spaceDigits() {
+    document.querySelectorAll(largeText).forEach((text) => {
+      const sides = digitSides(text);
       if (!sides) return;
-      const numbers = Array.from(figure.childNodes).flatMap((node) => (node.nodeType === textNodeType ? [node] : node.localName === lastDigitTag ? Array.from(node.childNodes) : [])).filter((node) => /\d/.test(node.textContent));
-      if (!numbers.length) return;
-      const opening = figure.textContent.trim()[0];
-      if (sides[opening]) {
-        const spare = Math.round(spareSide(sides, opening, 0) * 1000) / 1000;
-        figure.style.setProperty("margin-left", `-${spare}em`);
-        figure.setAttribute("data-kit-bearing", String(spare));
+      if (text.matches(hungFigures)) {
+        hangDigit(text, sides);
+        clearBelowCommas(text);
       }
-      numbers.forEach((node) => closeText(node, sides));
+      numberNodes(text).filter((node) => digitSides(node.parentElement) === sides && !node.parentElement.closest("kit-digits")).forEach((node) => clearDigits(node, sides));
     });
   }
 
@@ -1313,7 +1346,7 @@
   function separateUnits() {
     document.querySelectorAll("section :not(figure *, .kit-foot)").forEach((unit) => {
       const number = lastTextNode(unit.previousSibling);
-      if (!number || !/\d$/.test(number.textContent) || !/^[^\s\d]/.test(unit.textContent)) return;
+      if (!number || number.parentElement.localName === lastDigitTag || !/\d$/.test(number.textContent) || !/^[^\s\d]/.test(unit.textContent)) return;
       if (fontSize(unit) > smallerUnitShare * fontSize(number.parentElement)) return;
       const lastDigit = element(lastDigitTag, "", { "letter-spacing": unitGap });
       lastDigit.textContent = number.textContent.slice(-1);
@@ -1670,6 +1703,11 @@
     const [title, medium, display] = ["title", "figure-medium", "display"].map((name) => lookSize(slide, name));
     const sizes = [...askSteps.map((share) => Math.round(display * share)).filter((size) => size > medium), medium];
     asks.setAttribute("data-kit-fitted", "");
+    if (asks.children.length > 1) {
+      asks.classList.add("kit-ask-list");
+      slide.style.setProperty("--size-figure-medium", `${lookSize(slide, "heading")}px`);
+      return;
+    }
     slide.style.setProperty("--size-figure-medium", `${title}px`);
     for (const size of sizes) {
       asks.style.setProperty("font-size", `${size}px`);
@@ -1787,9 +1825,14 @@
     });
   }
 
+  function keepTablesWhole() {
+    document.querySelectorAll("table").forEach((table) => table.classList.remove("rows", "steps", "sides"));
+  }
+
   function prepare() {
     if (document.body.getAttribute("data-kit-prepared")) return;
     document.body.setAttribute("data-kit-prepared", "true");
+    keepTablesWhole();
     drawLogos();
     drawDrawings();
     numberSteps();
@@ -1798,8 +1841,8 @@
     drawFeet();
     alignNumbers();
     trimAfterFigures();
+    spaceDigits();
     separateUnits();
-    closeDigits();
     document.querySelectorAll("section figure[data-chart]").forEach(renderChart);
   }
 
@@ -1808,7 +1851,7 @@
     slide.querySelectorAll("[data-kit-larger]").forEach(clearLargerColumn);
     slide.querySelectorAll("[data-kit-hung]").forEach((part) => part.style.removeProperty("margin-top"));
     slide.querySelectorAll(".kit-step").forEach((number) => number.style.removeProperty("font-size"));
-    Array.from(slide.querySelectorAll(".rows, table")).flatMap(listRows).flat().forEach((cell) => verticalPadding.forEach(([name]) => cell.style.removeProperty(name)));
+    Array.from(slide.querySelectorAll(".rows, .kit-ask-list, table")).flatMap(listRows).flat().forEach((cell) => verticalPadding.forEach(([name]) => cell.style.removeProperty(name)));
   }
 
   async function render(layOut) {
@@ -1823,6 +1866,7 @@
       await joinFigureWords(slide, layOut);
       await separateStacks(slide, layOut);
       await openUnderTitle(slide, layOut);
+      await fillColumns(slide, layOut);
       await releaseStretchedTables(slide, layOut);
       await tightenFullPage(slide, layOut);
       await enlargeSparseCopy(slide, layOut);

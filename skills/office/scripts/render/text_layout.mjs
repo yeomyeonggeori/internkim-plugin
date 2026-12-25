@@ -149,6 +149,7 @@ export function extractTextLayout({ exportedTextAttribute, exportedListAttribute
       color: style.webkitTextFillColor || style.color,
       opacity: round(opacity),
       letterSpacingPx: style.letterSpacing === "normal" ? 0 : round(pixels(style.letterSpacing)),
+      isKerned: style.fontKerning !== "none",
       underline: decorations.has("underline"),
       strike: decorations.has("line-through"),
       baseline: style.verticalAlign === "super" ? "super" : style.verticalAlign === "sub" ? "sub" : "",

@@ -7,7 +7,7 @@ from pathlib import Path
 from fonts.registry import shipped_family
 
 
-DIGITS = "0123456789,.:"
+FIGURE_CHARACTERS = "0123456789,.:%€$₩£¥"
 LARGE_WEIGHTS = (600, 700, 800, 900)
 
 
@@ -24,11 +24,11 @@ def face_sides(path: Path) -> dict[str, tuple[float, float]]:
     with TTFont(path) as font:
         glyphs, names, size = font.getGlyphSet(), font.getBestCmap(), font["head"].unitsPerEm
         found = {}
-        for digit in DIGITS:
-            glyph, pen = glyphs[names[ord(digit)]], BoundsPen(glyphs)
+        for character in filter(lambda character: ord(character) in names, FIGURE_CHARACTERS):
+            glyph, pen = glyphs[names[ord(character)]], BoundsPen(glyphs)
             glyph.draw(pen)
             left, _, right, _ = pen.bounds
-            found[digit] = (round(left / size, 4), round((glyph.width - right) / size, 4))
+            found[character] = (round(left / size, 4), round((glyph.width - right) / size, 4))
         return found
 
 

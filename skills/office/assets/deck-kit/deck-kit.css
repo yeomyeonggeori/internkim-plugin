@@ -60,7 +60,7 @@ img.kit-logo.kit-plated { box-sizing: content-box; padding: 0.4em 0.7em; border-
 .kit-donut-ring { position: relative; height: 100%; min-height: 0; }
 .kit-donut-ring.kit-squared { justify-self: center; }
 .kit-donut-center { position: absolute; left: 0; top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
-.kit-donut-center > b { white-space: nowrap; font-family: var(--figure-font); font-size: var(--size-figure-medium); font-weight: 700; letter-spacing: -0.01em; color: var(--ink); line-height: 1.15; }
+.kit-donut-center > b { white-space: nowrap; font-family: var(--figure-font); font-size: var(--size-figure-medium); font-weight: 700; font-kerning: none; color: var(--ink); line-height: 1.15; }
 .kit-donut-center > span { max-width: 48%; font-size: var(--size-small); color: var(--muted); }
 .kit-donut-center.kit-long-label > span { max-width: 58%; font-size: var(--size-label); }
 .kit-donut-legend { display: grid; gap: 0; align-content: center; }
