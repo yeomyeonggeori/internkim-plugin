@@ -39,7 +39,7 @@ LOOK_SEEDS = Record("look", "what a file looks like, decided once from its subje
     Field("corner", Choice(CORNERS), "the corners of panels and bars", required=True),
     Field("grouping", Choice(GROUPINGS), "what holds parts together: hairline rules, tinted panels or inverted blocks", required=True),
     Field("density", Choice(DENSITIES), "how open a printed document is set", required=True),
-    Field("reading", Choice(READINGS), "the size of a printed document's text: large when its readers see poorly, as many old people do, or read it off a wall; otherwise regular"),
+    Field("reading", Choice(READINGS), "the size of a printed document's text: large only for readers who see poorly, as many old people do, or who read it off a wall; readers who are busy, new to the subject or to be spared effort get regular"),
 ))
 
 LOOK_INVALID = IssueKind("LOOK_INVALID", ERROR, "the look is not one the skill can read", "write look.json as references/look.md shows, colors as #RRGGBB and the other fields with the words listed")
