@@ -118,8 +118,15 @@ def check_figures(sources: Sources, claims: list[Claim]) -> FigureCheck:
     first = calculated_units(check, sources, tables, units, "")
     doubted = {key: units[key] for key, result in first.items() if result.status == CONTRADICTED}
     second = calculated_units(check, sources, tables, doubted, second_look(first, doubted)) if doubted else {}
-    check.results = {units[key].path: second.get(key, result) if key in doubted else result for key, result in first.items()}
+    check.results = {units[key].path: agreed_result(result, second.get(key)) if key in doubted else result for key, result in first.items()}
     return check
+
+
+def agreed_result(first: FigureResult, second: FigureResult | None) -> FigureResult:
+    if second is None or second.status != CONTRADICTED:
+        return second or FigureResult(UNSETTLED)
+    agreed = tuple(calculation for calculation in second.calculations if calculation.difference in first.differences)
+    return FigureResult(CONTRADICTED, agreed) if agreed else FigureResult(UNSETTLED)
 
 
 def can_be_calculated(text: str) -> bool:

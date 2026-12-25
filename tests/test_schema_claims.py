@@ -110,8 +110,17 @@ class DeclarationClaimsTest(unittest.TestCase):
         claims = declaration_claims(declaration)
         self.assertEqual([claim["text"] for claim in claims], ["지역별 매출", "2025", "수도권", "820", "2026", "호남", "호남 실적은 시스템 장애로 지연되었습니다."])
         self.assertEqual(claims[2]["path"], "tables[0].rows[0][1]")
-        self.assertEqual(claims[2]["at"], "Data > Region")
+        self.assertEqual(claims[2]["at"], "Data > 2025 > Region")
 
+    def test_a_percent_is_claimed_as_the_workbook_shows_it(self):
+        from sheet.declaration_claims import declaration_claims
+        declaration = {
+            "kind": "workbook",
+            "tables": [{"name": "Bills", "columns": [{"name": "Bill"}, {"name": "Tax rate", "type": "percent"}], "rows": [["A-1", 0.1], ["A-2", 0.0825], ["A-3", "7%"]]}],
+            "assumptions": [{"name": "Growth", "type": "percent", "value": 0.04}],
+        }
+        shown = [claim["text"] for claim in declaration_claims(declaration)]
+        self.assertEqual(shown, ["A-1", "10%", "A-2", "8.25%", "A-3", "7%", "4%"])
 
     def test_an_assumption_and_a_mark_are_claims_and_a_withdrawn_mark_leaves_the_view(self):
         from sheet.declaration_claims import declaration_claims, without_withdrawn_marks

@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 from delivery.claim_kinds import Claim, is_statement
-from schemas.claims import sentences
+from schemas.claims import PLACE_SEPARATOR, cell_place, sentences
 from schemas.typed_values import BLANK
 
 OFFICE_ENTRY = Path(__file__).resolve().parents[1] / "office"
@@ -88,7 +88,15 @@ def emptied_line(text: str) -> str:
 
 
 def cell_claims(rows: list, path: str, at: str) -> list[Claim]:
-    return [claim for row_index, row in enumerate(rows) for column_index, cell in enumerate(row) if cell not in (None, "") for claim in pieces_of(str(cell), f"{path}/{row_index}/{column_index}", at)]
+    return [claim for row_index, row in enumerate(rows) for column_index, cell in enumerate(row) if cell not in (None, "")
+            for claim in pieces_of(str(cell), f"{path}/{row_index}/{column_index}", PLACE_SEPARATOR.join((at, *place_in_table(rows, row_index, column_index))))]
+
+
+def place_in_table(rows: list, row_index: int, column_index: int) -> tuple:
+    if row_index == 0:
+        return ()
+    header = rows[0][column_index] if column_index < len(rows[0]) else ""
+    return cell_place(rows[row_index], column_index, {"name": header})
 
 
 def cell_text(text: str, changes: dict[str, str], path: str) -> str:

@@ -6,6 +6,7 @@ from schemas.schema_document import DocumentSchema, SchemaField
 
 CLAIMED_TYPES = ("text", "person", "organization", "date", "amount", "quantity", "percent", "cell")
 LONGEST_NAME = 60
+PLACE_SEPARATOR = " > "
 WHOLE_TEXT_FIELDS = ("type", "text")
 SENTENCE_END = re.compile(r"(?<!^\d\.)(?<!^\d\d\.)(?<=[.!?。])\s+", re.MULTILINE)
 
@@ -47,7 +48,7 @@ def text_claims(kind: str, value: object, path: str, names: tuple):
     if kind not in CLAIMED_TYPES or value is None or isinstance(value, bool) or not str(value).strip():
         return
     pieces = sentences(value) if isinstance(value, str) else [shown_value(kind, value)]
-    place = " > ".join(names) or path.rsplit(".", 1)[-1]
+    place = PLACE_SEPARATOR.join(names) or path.rsplit(".", 1)[-1]
     for index, piece in enumerate(pieces):
         yield {"path": f"{path}#{index}" if len(pieces) > 1 else path, "at": place, "text": piece}
 
@@ -75,7 +76,7 @@ def heading_of(record: dict) -> tuple:
 
 def placed_in_record(claim: dict, record: dict) -> dict:
     name = "" if heading_of(record) else record_name(record)
-    return claim if not name or name in claim["text"] or name in claim["at"] else claim | {"at": f"{claim['at']} > {name}"}
+    return claim if not name or name in claim["text"] or name in claim["at"] else claim | {"at": PLACE_SEPARATOR.join((claim["at"], name))}
 
 
 def record_name(record: dict) -> str:

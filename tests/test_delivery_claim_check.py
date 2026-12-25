@@ -537,6 +537,14 @@ class DeliveredFileTextTest(unittest.TestCase):
             ("listItem", "__________"),
         ])
 
+    def test_a_table_cell_is_placed_by_its_row_and_its_column(self):
+        (self.directory / "memo.md").write_text("# 6월 보고\n\n## 유형별 현황\n\n| 유형 | 건수 |\n| --- | --- |\n| 배송 | 29건 |\n", encoding="utf-8")
+        self.office("create", "memo.docx", "memo.md")
+        with FakeHost(decide=kind_answers({})) as host:
+            deliver(self.directory, "memo.docx", self.context_path)
+        places = {unit["text"]: unit["at"] for body in host.requests_to("decide") for unit in body["state"]["claims"].values()}
+        self.assertEqual([places[text] for text in ("건수", "배송", "29건")], ["유형별 현황", "유형별 현황 > 유형", "유형별 현황 > 배송 > 건수"])
+
     def test_an_invented_header_is_judged_and_blanked(self):
         self.write_memo_with_invented_sections()
         with FakeHost(decide=kind_answers({"주식회사 예시 대외비 등급 A": "claim"})) as host:

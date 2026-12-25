@@ -67,6 +67,18 @@ class FigureCheckTest(unittest.TestCase):
         with FakeHost(generate=described(wrong, right)):
             self.assertEqual(check_figures(SOURCES, [claim]).status(claim), VERIFIED)
 
+    def test_two_looks_that_calculate_different_values_settle_nothing(self):
+        claim = Claim(path="a", text="4 (13.8%)")
+        first, second = ({"unit0": {"figures": [figure("4", filters=(test_on("clinic", "equals", name),))]}} for name in ("North", "South"))
+        with FakeHost(generate=described(first, second)):
+            self.assertEqual(check_figures(SOURCES, [claim]).status(claim), UNSETTLED)
+
+    def test_only_what_both_looks_calculate_is_corrected(self):
+        claim = Claim(path="a", text="North had 90 visits and 7 missed")
+        visits, missed = figure("90", filters=(test_on("clinic", "equals", "North"),)), figure("7", VISITS_SUM)
+        with FakeHost(generate=described({"unit0": {"figures": [visits]}}, {"unit0": {"figures": [visits, missed]}})):
+            self.assertEqual(check_figures(SOURCES, [claim]).correction(claim), "90 is stated but the calculation gives 100")
+
     def test_the_highest_group_is_calculated(self):
         ranking = {"table": "visits.csv", "groupColumn": "clinic", "place": "highest", "measure": VISITS_SUM, "filters": []}
         self.assertEqual(status_of({"rankings": [ranking | {"member": "South"}]}), VERIFIED)

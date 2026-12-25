@@ -74,7 +74,7 @@ def delivered_file_notes(filename: str, blanks: list[dict], checks: list[ClaimCh
 
 def corrected_notes(filename: str, checks: list[ClaimCheck]) -> list[str]:
     corrected = "; ".join(corrected_note(verdict) for check in checks for verdict in check.corrected)
-    return [f"{filename}: the check corrected these to what the request and its attachments support, so the reply states them as they stand now and need not mention the correction: {corrected}"] if corrected else []
+    return [f"{filename}: the check corrected these to what the request and its attachments support; where the reply mentions one of them it uses the wording here, and otherwise it says nothing about them or the correction: {corrected}"] if corrected else []
 
 
 def corrected_note(verdict: Verdict) -> str:
