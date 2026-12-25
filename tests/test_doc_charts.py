@@ -100,6 +100,15 @@ class DocumentChartTest(unittest.TestCase):
         self.assertEqual([issue["code"] for issue in envelope["issues"]], ["CHART_BLOCK_INVALID"])
         self.assertIn("reads as 100%", envelope["issues"][0]["message"])
 
+    def test_one_series_of_bars_reads_from_the_top_with_its_values_beside_the_bars(self):
+        (self.directory / "report.md").write_text("# Stock\n\n```chart\ntype: bar\nlabels: Bolts, Nuts, Washers\nvalues: 90, 60, 30\n```\n", encoding="utf-8")
+        self.export("report.docx")
+        with zipfile.ZipFile(self.directory / "report.docx") as archive:
+            chart = next(archive.read(name).decode("utf-8") for name in archive.namelist() if name.startswith("word/charts/chart"))
+        self.assertIn('<c:orientation val="maxMin"/>', chart)
+        self.assertIn('<c:showVal val="1"/>', chart)
+        self.assertNotIn("majorGridlines", chart)
+
     def test_a_malformed_chart_block_stops_the_export(self):
         (self.directory / "report.md").write_text("```chart\ntype: column\nlabels: 가, 나\nvalues: 1, 둘\n```\n", encoding="utf-8")
         envelope = run_office(["create", "report.docx", "report.md"], self.directory)

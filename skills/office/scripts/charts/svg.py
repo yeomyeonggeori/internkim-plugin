@@ -19,6 +19,7 @@ LEGEND_SHARE = 0.4
 MOST_GRID_LINES = 7
 TITLE_LINE_SHARE = 1.6
 END_LABEL_SHARE = 1.5
+LABEL_ABOVE_BAR_SHARE = 1.8
 SWATCH_SHARE = 0.75
 PIE_LABEL_RADIUS_SHARE = 0.62
 OUTSIDE_LABEL_ROOM = 0.82
@@ -330,12 +331,16 @@ def axis_area(model: ChartModel, plot: Plot, look: ChartLook, horizontal: bool, 
     category_width = category_axis_width(model.categories, look.text) if horizontal else 0
     right_width = AXIS_LABEL_WIDTH if on_secondary and look.secondary_axis_shown else end_label_room(look) if horizontal else 0
     bottom = CATEGORY_LABEL_HEIGHT if not horizontal or look.value_axis_shown else 0
-    top = look.text.size / 2
+    top = 0 if horizontal and not look.value_axis_shown else look.text.size * (LABEL_ABOVE_BAR_SHARE if not horizontal and has_outside_labels(look) else 0.5)
     return Plot(plot.left + value_width + category_width, plot.top + top, plot.width - value_width - category_width - right_width, plot.height - bottom - top)
 
 
 def end_label_room(look: ChartLook) -> float:
-    return look.text.size * END_LABEL_SHARE if look.value_axis_shown else 0
+    return look.text.size * END_LABEL_SHARE if look.value_axis_shown or has_outside_labels(look) else 0
+
+
+def has_outside_labels(look: ChartLook) -> bool:
+    return any(labels is not None and labels.default.shown and not labels.default.is_inside for labels in look.labels)
 
 
 def category_axis_width(categories: tuple[str, ...], look: TextLook) -> float:
