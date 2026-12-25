@@ -168,7 +168,8 @@ def drawing_markup(drawing: Drawing) -> str:
 
 def steps_markup(steps: tuple[Item, ...], arrangement: str) -> str:
     are_numbered = not any(step.when for step in steps)
-    return grouped(arrangement, [f'<li class="item"><p class="when">{escaped(str(place) if are_numbered else step.when)}</p><div class="step">{item_markup(step)}</div></li>' for place, step in enumerate(steps, start=1)], "ol")
+    bare = "" if any(step.text for step in steps) else " bare"
+    return grouped(arrangement + bare, [f'<li class="item"><p class="when">{escaped(str(place) if are_numbered else step.when)}</p><div class="step">{item_markup(step)}</div></li>' for place, step in enumerate(steps, start=1)], "ol")
 
 
 def asks_markup(asks: tuple[Item, ...], arrangement: str) -> str:

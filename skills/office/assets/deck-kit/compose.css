@@ -106,6 +106,7 @@ figcaption { font-size: var(--size-small); line-height: 1.45; color: var(--muted
 .step-rows .step { flex: 1 1 0; min-width: 0; margin-top: 0; display: flex; gap: 48px; align-items: baseline; }
 .step-rows .head { flex: 0 0 360px; }
 .step-rows .item-text { flex: 1 1 0; min-width: 0; margin-top: 0; }
+.step-rows.bare :is(.when, .item-head) { font-size: var(--ask); line-height: 1.2; }
 
 .asks > .item { padding: calc(30px + var(--room, 0px)) 0; border-top: 1px solid var(--line); }
 .ask { font-family: var(--display-font); font-size: var(--ask); font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; }

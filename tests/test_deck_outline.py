@@ -4,6 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from compose_generated_decks import REPEATED_BY_CHANCE
 from generated_outlines import OutlineWriter
 
 from deck.compose.forms import CHART_LABELS, CHART_SERIES, FORMS, TABLE_COLUMNS, TABLE_ROWS, TEXT_LIMITS  # noqa: E402
@@ -85,7 +86,7 @@ class OutlineTest(unittest.TestCase):
                 document = OutlineWriter(seed).outline()
                 self.assertEqual(read(document), [])
                 _, issues = checked_outline(document, set(), None)
-                self.assertEqual([issue.message for issue in issues if issue.kind.code not in ("SAID_TWICE", "TEXTS_UNEVEN")], [])
+                self.assertEqual([issue.message for issue in issues if issue.kind.code not in REPEATED_BY_CHANCE], [])
 
     def test_a_text_that_only_says_its_head_counts_as_none(self):
         for form in ("points", "steps", "asks"):

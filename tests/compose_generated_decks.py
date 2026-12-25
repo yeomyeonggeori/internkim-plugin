@@ -11,11 +11,14 @@ from deck.compose.composer import composed_deck  # noqa: E402
 from deck.compose.outline import checked_outline  # noqa: E402
 
 
+REPEATED_BY_CHANCE = ("SAID_TWICE", "TEXTS_UNEVEN")
+
+
 def composed_faults(seed: int) -> tuple[list[str], Counter]:
     writer = OutlineWriter(seed)
     outline, refusals = checked_outline(writer.outline(), set(), None)
     look = writer.look()
-    faults = [f"seed {seed}: {issue.kind.code} {issue.message}" for issue in refusals]
+    faults = [f"seed {seed}: {issue.kind.code} {issue.message}" for issue in refusals if issue.kind.code not in REPEATED_BY_CHANCE]
     deck, issues = composed_deck(outline, look, Path.cwd())
     if deck is None:
         refused = {int(issue.location.split()[1]) for issue in issues}

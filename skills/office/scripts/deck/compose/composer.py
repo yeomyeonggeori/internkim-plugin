@@ -99,7 +99,7 @@ def what_can_go(page: Page, tallest: Box | None) -> str:
 
 
 def row_count(page: Page, arrangement: str, is_ruled: bool) -> int:
-    if arrangement in ("rows", "names", "step-rows", "asks", "ask-rows"):
+    if arrangement in ("rows", "stacked", "names", "step-rows", "asks", "ask-rows"):
         return len(page.body)
     if arrangement == "grid":
         rows = -(-len(page.body) // (3 if len(page.body) >= 5 else 2))

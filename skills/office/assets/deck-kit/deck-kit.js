@@ -692,6 +692,7 @@
     if (!opening) return;
     const bearing = Math.round(Math.max(0, opening[0] - hungSide) * 1000) / 1000;
     figure.style.setProperty("margin-left", `-${bearing}em`);
+    if (figure.matches(".when")) figure.style.setProperty("margin-right", `${bearing}em`);
     figure.setAttribute("data-kit-bearing", String(bearing));
   }
 
