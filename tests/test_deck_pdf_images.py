@@ -6,8 +6,9 @@ import unittest
 
 from PIL import Image
 
-from free_deck_fixture import build_pptx, run_office_json, write_free_deck
+from free_deck_fixture import build_pptx, write_free_deck
 from render_fixture import can_render
+from staged_deck_fixture import build_deck
 
 
 PHOTO_STYLE = """
@@ -15,7 +16,7 @@ h1 { width: 640px; }
 .cover-photo { position: absolute; right: 0; top: 0; width: 800px; height: 900px; object-fit: cover; }
 """
 COVER = '<img class="cover-photo" src="images/shelves.png" alt="진열대"><h1 class="title">진열대가 비기 전에 알려 드립니다</h1><p>사업개발팀 최견본</p>'
-STATEMENT = '<h2>재고 확인이 하루 47분 줄어듭니다</h2><table style="flex: 1"><tr><th>매장</th><th>하루 절감</th></tr><tr><td>강남점</td><td>52분</td></tr><tr><td>판교점</td><td>41분</td></tr></table>'
+STATEMENT = '<h2>재고 확인이 하루 47분 줄어듭니다</h2><table style="flex: 1"><tr><th>매장</th><th>하루 절감</th></tr><tr><td>강남점</td><td>52분</td></tr><tr><td>판교점</td><td>41분</td></tr><tr><td>수원점</td><td>39분</td></tr><tr><td>일산점</td><td>36분</td></tr></table>'
 PHOTO_SIZE = (4000, 2800)
 IMAGE_PATTERN = re.compile(rb"/Subtype\s*/Image(.{0,400}?)stream", re.S)
 
@@ -42,7 +43,7 @@ class PdfImageTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             deck_path = write_free_deck(Path(directory), [COVER, STATEMENT], PHOTO_STYLE)
             write_photo(deck_path / "images" / "shelves.png")
-            envelope = run_office_json(["create", "build/deck.pdf", "."], deck_path)
+            envelope = build_deck(deck_path, extension="pdf")
             images = [image for image in embedded_images(Path(envelope["outputPath"])) if image["width"] > 100]
         self.assertTrue(images, envelope["summary"])
         self.assertTrue(all(image["jpeg"] for image in images))

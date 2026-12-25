@@ -24,7 +24,7 @@ ASKS_ATTRIBUTE = "data-asks"
 ASKS_MAXIMUM = 3
 SIGNS_OF_UNITS = {"dollar": "$", "dollars": "$", "euro": "€", "euros": "€", "yen": "¥", "percent": "%", "degree": "°", "degrees": "°"}
 AMBIGUOUS_UNITS = {"pound", "pounds"}
-SIGNED_NUMBER_PATTERN = re.compile(r"[$€£¥₩]\s?(\d[\d,.]*\d|\d)|(\d[\d,.]*\d|\d)\s?[%‰°]")
+MEASURED_NUMBER_PATTERN = re.compile(rf"[$€£¥₩]\s?\d(?:[\d,.]*\d)?|\d(?:[\d,.]*\d)?\s?(?:[%‰°]|[조억만천백]*\s?원|(?:{'|'.join((*SIGNS_OF_UNITS, *sorted(AMBIGUOUS_UNITS)))})\b)", re.IGNORECASE)
 
 OUTLINE_INVALID = IssueKind("OUTLINE_INVALID", ERROR, "outline.json is not the outline shape", 'write {"core_hook": "...", "pages": [{"title": "...", "type": "cover", "brief": ["..."], "arrangement": "..."}]} as office guide design shows')
 OUTLINE_INCOMPLETE = IssueKind("OUTLINE_INCOMPLETE", ERROR, "the outline lacks a value every deck needs", "add the value the message names")
@@ -178,9 +178,9 @@ def lead_issues(location: str, page: OutlinePage) -> list[Issue]:
         return [FIGURE_INVALID.issue(f'{location} marks {len(marked)} figures "lead"; one figure is the one its title is about', location)]
     if marked and titled and marked[0] not in titled:
         return [FIGURE_INVALID.issue(f'{location} leads with {marked[0].shown()}, but its title states {titled[0].amount}; the figure set large is the one the title is about', location)]
-    signed = [match.group() for match in SIGNED_NUMBER_PATTERN.finditer(page.title)]
-    if page.figures and signed and not titled:
-        return [FIGURE_INVALID.issue(f'{location} states {signed[0]} in its title and none of its figures is that number: add it to the figures and lead with it, or give the page the title its figures prove', location)]
+    measured = [match.group() for match in MEASURED_NUMBER_PATTERN.finditer(page.title)]
+    if page.figures and measured and not titled:
+        return [FIGURE_INVALID.issue(f'{location} states {measured[0]} in its title and none of its figures is that number: add it to the figures and lead with it, or give the page the title its figures prove', location)]
     return []
 
 

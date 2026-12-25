@@ -49,7 +49,7 @@ RECORDED_COLORS = {"text": "var(--ink)", "secondary": "var(--support)", "ground"
 
 def with_recorded_tokens(name: str, source: str) -> str:
     tokens = " ".join(f"--{token}: {value};" for token, value in (RECORDED_DENSITY.get(name, BALANCED) | RECORDED_COLORS).items())
-    return source.replace("</head>", f"<style>section:not(#none) {{ {tokens} }}</style></head>", 1)
+    return source.replace("</head>", f"<style>section:not(#none) {{ {tokens} }} [data-icon] {{ flex: none; width: 1em; height: 1em; }}</style></head>", 1)
 
 
 def measured(name: str, rewrite=lambda source: source) -> list:

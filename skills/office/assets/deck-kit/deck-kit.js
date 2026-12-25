@@ -758,7 +758,7 @@
     if (layOut) await layOut(slide);
   }
 
-  const headingSelector = "[data-title], h1, h2, h3, h4, .title, .heading, .display, .lead";
+  const headingSelector = "[data-title], h1, h2, h3, h4, .title, .heading, .display, .lead, [data-asks] > li";
   const tightGap = 8;
   const neighbourGap = 24;
   const groupGap = 20;
@@ -1152,12 +1152,24 @@
     }) || "small";
   }
 
+  function keepBarLabelsInside(chart) {
+    const area = chart.querySelector(".kit-bar-area");
+    if (!area) return;
+    const box = area.getBoundingClientRect();
+    const width = box.right - box.left;
+    const fitting = Array.from(area.querySelectorAll(".kit-data-label.kit-end")).map((label) => label.getBoundingClientRect()).filter((label) => label.right > box.right).map((label) => ((width - (label.right - label.left)) * width) / (label.left - box.left));
+    if (fitting.length) area.style.setProperty("margin-right", `${Math.ceil(width - Math.min(...fitting))}px`);
+  }
+
   async function fitDataLabels(slide, layOut) {
     const charts = Array.from(slide.querySelectorAll("[data-native-chart]")).filter((chart) => chart.querySelector(".kit-data-label:not(.kit-point-name)"));
     if (!charts.length) return;
     charts.forEach((chart) => chart.setAttribute("data-label-size", labelSizes[0]));
+    charts.forEach((chart) => chart.querySelector(".kit-bar-area")?.style.removeProperty("margin-right"));
     if (layOut) await layOut(slide);
     charts.forEach((chart) => chart.setAttribute("data-label-size", fittingLabelSize(chart, Array.from(chart.querySelectorAll(".kit-data-label:not(.kit-point-name)")))));
+    if (layOut) await layOut(slide);
+    charts.forEach(keepBarLabelsInside);
     if (layOut) await layOut(slide);
   }
 
@@ -1647,7 +1659,7 @@
   }
 
   const asksSelector = "[data-asks]";
-  const askSizes = ["display", "figure-medium"];
+  const askSteps = [1, 0.86, 0.74, 0.64];
   const askLineHeight = 1.15;
   const askLines = 2.2;
 
@@ -1655,7 +1667,9 @@
     const asks = slide.querySelector(asksSelector);
     if (!asks) return;
     slide.style.removeProperty("--size-figure-medium");
-    const [title, ...sizes] = ["title", ...askSizes].map((name) => lookSize(slide, name));
+    const [title, medium, display] = ["title", "figure-medium", "display"].map((name) => lookSize(slide, name));
+    const sizes = [...askSteps.map((share) => Math.round(display * share)).filter((size) => size > medium), medium];
+    asks.setAttribute("data-kit-fitted", "");
     slide.style.setProperty("--size-figure-medium", `${title}px`);
     for (const size of sizes) {
       asks.style.setProperty("font-size", `${size}px`);

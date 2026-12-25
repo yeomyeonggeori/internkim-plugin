@@ -15,7 +15,7 @@ if str(SCRIPTS_PATH) not in sys.path:
 
 from charts.numbers import split_chart_list  # noqa: E402
 from deck.chart_data import axis_unit_texts, chart_series, series_axes  # noqa: E402
-from deck.outline import Outline, OutlineFigure, OutlinePage  # noqa: E402
+from deck.outline import MEASURED_NUMBER_PATTERN, Outline, OutlineFigure, OutlinePage  # noqa: E402
 from deck.deck_source import find_all, parse_source  # noqa: E402
 
 
@@ -46,6 +46,7 @@ PICTURE = f'<img alt="" src="{PICTURE_SOURCE}" style="flex: 1 1 0; min-height: 0
 HEADING_PATTERN = re.compile(r"<(h[1-3])\b[^>]*>(.*?)</\1>", re.IGNORECASE | re.DOTALL)
 TAG_PATTERN = re.compile(r"<[^>]+>")
 HEADING_OPEN_PATTERN = re.compile(r"<(h[1-3])(?=[\s>])", re.IGNORECASE)
+NUMBER_PATTERN = re.compile(r"\d(?:[\d,.]*\d)?")
 FIGURE_OPEN_PATTERN = re.compile(r"<figure\b[^>]*>", re.IGNORECASE)
 
 
@@ -95,7 +96,13 @@ def page_type(number: int, count: int, markup: str) -> str:
 def outline_page(number: int, count: int, content, photos: list[str]) -> OutlinePage:
     _, markup = section_parts(content)
     visible = plain_text(re.sub(r"<aside\b.*?</aside>|<style\b.*?</style>", "", markup, flags=re.S)) or "the page"
-    return OutlinePage(page_title(markup, number), page_type(number, count, markup), (visible,), tuple(photos), "one part leads and the rest stands beside it", chart_figures(markup), asks=() if page_type(number, count, markup) == "closing" else None)
+    return OutlinePage(page_title(markup, number), page_type(number, count, markup), (visible,), tuple(photos), "one part leads and the rest stands beside it", outline_figures(markup, page_title(markup, number)), asks=() if page_type(number, count, markup) == "closing" else None)
+
+
+def outline_figures(markup: str, title: str) -> tuple[OutlineFigure, ...]:
+    charted = chart_figures(markup)
+    measured = MEASURED_NUMBER_PATTERN.search(title) if charted else None
+    return (*charted, OutlineFigure("in the title", NUMBER_PATTERN.search(measured.group()).group(), "")) if measured else charted
 
 
 def grouped(value: str) -> str:

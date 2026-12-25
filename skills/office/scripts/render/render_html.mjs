@@ -8,6 +8,7 @@ import { Renderer } from "@takumi-rs/core";
 import { fromHtml } from "@takumi-rs/helpers/html";
 import { render as renderPdf } from "takumi-pdf";
 import { createBackdropSampler, hiddenTextStyle } from "./backdrop_pixels.mjs";
+import { withUnshrinkingFlex } from "./css_parse.mjs";
 import { snapBorderWidths } from "./border_widths.mjs";
 import { exportedAfterShapeAttribute, exportedBeforeShapeAttribute, exportedShapeAttribute, extractBoxLayout, hideExportedBoxes } from "./box_layout.mjs";
 import { writeContactSheets } from "./contact_sheets.mjs";
@@ -48,7 +49,7 @@ function createTimer() {
 function collectStyles(document, excludedSelector) {
   return Array.from(document.querySelectorAll("style"))
     .filter((style) => !excludedSelector || !style.matches(excludedSelector))
-    .map((style) => style.textContent);
+    .map((style) => withUnshrinkingFlex(style.textContent));
 }
 
 async function loadFonts(fontRequests) {

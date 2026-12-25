@@ -64,7 +64,7 @@ class OutlineContentTest(unittest.TestCase):
 
     def test_a_share_or_a_price_in_the_title_is_one_of_the_figures(self):
         waiting = OutlineFigure("Waiting", "17", "분")
-        for title, figures, found in (("64%가 30분에 몰립니다", (waiting,), 1), ("64%가 30분에 몰립니다", (waiting, OutlineFigure("몰림", "64", "%")), 0), ("30분 동안 줄이 깁니다", (waiting,), 0), ("64%가 몰립니다", (), 0)):
+        for title, figures, found in (("64%가 30분에 몰립니다", (waiting,), 1), ("64%가 30분에 몰립니다", (waiting, OutlineFigure("몰림", "64", "%")), 0), ("5,250 euros to spare", (waiting,), 1), ("480만 원이면 됩니다", (waiting,), 1), ("30분 동안 줄이 깁니다", (waiting,), 0), ("64%가 몰립니다", (), 0)):
             entry = OutlinePage(title, "content", ("a fact",), (), "one figure leads", figures)
             self.assertEqual(len(outline_issues(outline(page("Cover", "cover"), entry), set(), None)), found, title)
 

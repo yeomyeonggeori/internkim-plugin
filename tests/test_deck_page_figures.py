@@ -27,6 +27,10 @@ class PageFigureTest(unittest.TestCase):
             '<span class="figure-medium" data-figure="2"><span class="qualifier">under </span>10<span class="unit"> minutes</span></span>',
         )
 
+    def test_a_figure_alone_in_its_box_brings_its_label(self):
+        self.assertIn('</span><span class="label">quote</span></div>', filled('<div><span data-figure="4"></span></div>'))
+        self.assertNotIn("label", filled('<div><span data-figure="4"></span><p>for the depot</p></div>'))
+
     def test_a_figure_in_a_sentence_or_a_cell_is_plain_text(self):
         self.assertEqual(filled('<p>It takes <span data-figure="2"></span> a day</p>'), '<p>It takes <span data-figure="2">under 10 minutes</span> a day</p>')
         self.assertEqual(filled('<table><tr><td><span data-figure="1"></span></td></tr></table>'), '<table><tr><td><span data-figure="1">142억 원</span></td></tr></table>')

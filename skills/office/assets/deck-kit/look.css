@@ -84,8 +84,10 @@ section > [data-title] + p { margin-top: var(--s3); }
 section > [data-title] + p + * { margin-top: var(--s5); }
 section > [data-title] + div, section > [data-title] + ul, section > [data-title] + ol, section > [data-title] + table, section > [data-title] + figure, section > [data-title] + p + div, section > [data-title] + p + ul, section > [data-title] + p + ol, section > [data-title] + p + table, section > [data-title] + p + figure, section > [data-title] + svg, section > header + div, section > header + figure { flex: 1 1 auto; min-height: 0; }
 section > div.panel, section > div.tint, section > div.inverse, section > div.fill { flex: none; }
-section[data-type="cover"] > * { flex: none !important; }
+section[data-type="cover"] > * { flex: 0 1 auto !important; }
 section[data-type="cover"] > [data-title] { margin-top: auto !important; }
 section.kit-last-word > [data-title] { margin-top: auto; font-size: var(--size-display); font-weight: var(--display-weight); line-height: 1.08; }
 section.kit-last-word > [data-title] + * { margin-top: var(--s4) !important; flex: none; }
 section > .kit-lead-in { flex: none !important; }
+section > ol[data-asks] { flex: none !important; }
+section > [data-title] + [data-asks] + * { margin-top: var(--s5); }

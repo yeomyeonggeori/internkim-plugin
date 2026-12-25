@@ -12,6 +12,7 @@ from deck.outline import OutlineFigure, OutlinePage
 
 HEADING_TAGS = {"h1", "h2", "h3", "h4"}
 CELL_TAGS = {"td", "th"}
+LABELLED_TAGS = {"div", "li"}
 SIGN_CATEGORIES = {"So", "Sm"}
 SHARE_SIGNS = "%‰"
 LEADING_STYLE, FOLLOWING_STYLE = "figure", "figure-medium"
@@ -37,6 +38,18 @@ def numbered_figure(written: str, entry: OutlinePage) -> OutlineFigure | None:
 
 
 def with_figures(section: str, entry: OutlinePage) -> str:
+    return with_values(with_labels(section, entry), entry)
+
+
+def with_labels(section: str, entry: OutlinePage) -> str:
+    for node in reversed(bound_figures(section)):
+        figure, holder = named_figure(node, entry), node.parent
+        if figure and holder and holder.tag in LABELLED_TAGS and section[holder.inner_start:holder.inner_end].strip() == section[node.start:node.end]:
+            section = f'{section[:node.end]}<span class="label">{html.escape(figure.label, quote=False)}</span>{section[node.end:]}'
+    return section
+
+
+def with_values(section: str, entry: OutlinePage) -> str:
     styles = default_styles(section, entry)
     for node in reversed(bound_figures(section)):
         figure = named_figure(node, entry)

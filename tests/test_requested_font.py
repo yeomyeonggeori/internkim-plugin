@@ -124,7 +124,7 @@ class RequestedFontTest(unittest.TestCase):
         self.assertIsNone(resolve_requested_font("Sample Sans", [], self.cache, offline).font)
 
 
-DECK_PAGE = "<h2>Revenue grew 18 percent in the third quarter</h2><p>The logistics business closed the quarter above its plan in every region and every line of business we run.</p><svg aria-hidden=\"true\" width=\"1400\" height=\"520\" style=\"flex: 0 1 420px; min-height: 0; width: 100%\"></svg>"
+DECK_PAGE = "<h2>Revenue grew 18 percent in the third quarter</h2><p>The logistics business closed the quarter above its plan in every region and every line of business we run.</p>"
 
 
 def context_file(directory: Path, attachments: list[Path] = (), brand_font: str | None = None) -> Path:
