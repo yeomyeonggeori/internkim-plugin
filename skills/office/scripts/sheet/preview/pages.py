@@ -6,7 +6,7 @@ import datetime
 import re
 
 from openpyxl.styles.fonts import DEFAULT_FONT
-from openpyxl.utils import get_column_letter
+from openpyxl.utils import column_index_from_string, get_column_letter
 from openpyxl.worksheet.print_settings import PrintArea
 
 from core.number_format import Displayed, displayed
@@ -54,6 +54,7 @@ class SheetFrame:
     merges: dict[tuple[int, int], tuple[int, int]]
     covered: set
     title_rows: list[int] = field(default_factory=list)
+    title_columns: list[int] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -110,9 +111,9 @@ class SheetPreviewer:
         if layout is None:
             return []
         frame, geometry, scale = layout.frame, layout.geometry, layout.scale
-        breaks = {brk.id for brk in worksheet.row_breaks.brk} if worksheet.row_breaks else set()
         self.print_issues.extend(print_layout_issues(worksheet, layout))
-        return [(geometry, columns, rows, scale, frame) for columns in layout.column_chunks for rows in printed_rows(frame, scale, geometry.content_height, breaks)]
+        row_chunks = chunks_under_titles(frame.rows, frame.heights, frame.title_rows, geometry.content_height / scale, break_places(worksheet.row_breaks))
+        return [(geometry, columns, rows, scale, frame) for columns in layout.column_chunks for rows in row_chunks]
 
     def print_layout(self, worksheet, sheet_values) -> PrintLayout | None:
         frame = self.frame(worksheet, sheet_values)
@@ -120,7 +121,7 @@ class SheetPreviewer:
             return None
         geometry = page_geometry(worksheet)
         scale = print_scale(worksheet, frame_extent(frame), geometry)
-        column_chunks = chunks(frame.columns, [frame.widths[column] * scale for column in frame.columns], geometry.content_width, set())
+        column_chunks = chunks_under_titles(frame.columns, frame.widths, frame.title_columns, geometry.content_width / scale, chosen_column_breaks(worksheet))
         return PrintLayout(frame, geometry, scale, column_chunks)
 
     def frame(self, worksheet, sheet_values) -> SheetFrame | None:
@@ -135,8 +136,7 @@ class SheetPreviewer:
         merges, covered = merge_maps(worksheet)
         # Excel's row AutoFit ignores merged cells (Microsoft support, "Change the column width or row height in Excel")
         heights = {row: self.row_height(worksheet, sheet_values, row, [column for column in columns if (row, column) not in covered or (row, column) in merges], widths, merges) for row in rows}
-        title_rows = print_title_rows(worksheet, rows)
-        return SheetFrame(worksheet, sheet_values, columns, rows, widths, heights, merges, covered, title_rows)
+        return SheetFrame(worksheet, sheet_values, columns, rows, widths, heights, merges, covered, print_title_rows(worksheet, rows), print_title_columns(worksheet, columns))
 
     def row_height(self, worksheet, sheet_values, row: int, columns: list[int], widths: dict, merged: dict) -> float:
         dimension = worksheet.row_dimensions.get(row) if hasattr(worksheet.row_dimensions, "get") else None
@@ -335,22 +335,32 @@ def page_orientation(worksheet) -> str:
 
 def page_content(page_number: int, frame: SheetFrame, columns: list[int], rows: list[int], drawings: list[dict]) -> dict:
     body_rows = [row for row in rows if row not in frame.title_rows] or rows
-    cells = f"{get_column_letter(columns[0])}{body_rows[0]}:{get_column_letter(columns[-1])}{body_rows[-1]}"
+    repeats_columns = columns[0] in frame.title_columns and columns != list(range(columns[0], columns[-1] + 1))
+    body_columns = [column for column in columns if not repeats_columns or column not in frame.title_columns] or columns
+    cells = f"{get_column_letter(body_columns[0])}{body_rows[0]}:{get_column_letter(body_columns[-1])}{body_rows[-1]}"
     content = {"page": page_number, "sheet": frame.worksheet.title, "cells": cells}
     titles = [row for row in rows if row in frame.title_rows]
     if titles:
         content["repeatedRows"] = f"{titles[0]}:{titles[-1]}"
+    if repeats_columns:
+        content["repeatedColumns"] = f"{get_column_letter(frame.title_columns[0])}:{get_column_letter(frame.title_columns[-1])}"
     if drawings:
         content["drawings"] = drawings
     return content
 
 
-def printed_rows(frame: SheetFrame, scale: float, content_height: float, breaks: set) -> list[list[int]]:
-    title_height = sum(frame.heights[row] for row in frame.title_rows) * scale
-    body_rows = [row for row in frame.rows if row not in frame.title_rows]
-    pages = chunks(body_rows, [frame.heights[row] * scale for row in body_rows], content_height - title_height, breaks)
-    first, *rest = pages
-    return [sorted(frame.title_rows + first), *(frame.title_rows + rows for rows in rest)]
+def chunks_under_titles(items: list[int], sizes: dict[int, float], titles: list[int], limit: float, breaks: set) -> list[list[int]]:
+    body = [item for item in items if item not in titles]
+    first, *rest = chunks(body, [sizes[item] for item in body], limit - sum(sizes[title] for title in titles), breaks)
+    return [sorted(titles + first), *(titles + later for later in rest)]
+
+
+def break_places(breaks) -> set[int]:
+    return {brk.id for brk in breaks.brk} if breaks else set()
+
+
+def chosen_column_breaks(worksheet) -> set[int]:
+    return set() if is_fitted_to_pages(worksheet) else break_places(worksheet.col_breaks)
 
 
 def text_decoration(font) -> str | None:
@@ -494,6 +504,14 @@ def print_title_rows(worksheet, rows: list[int]) -> list[int]:
         return []
     start, _, end = titles.replace("$", "").partition(":")
     return [row for row in rows if int(start) <= row <= int(end or start)]
+
+
+def print_title_columns(worksheet, columns: list[int]) -> list[int]:
+    titles = worksheet.print_title_cols
+    if not titles:
+        return []
+    start, _, end = titles.replace("$", "").partition(":")
+    return [column for column in columns if column_index_from_string(start) <= column <= column_index_from_string(end or start)]
 
 
 def sheet_print_issues(workbook) -> list[Issue]:
@@ -685,6 +703,8 @@ def format_points(points: float) -> str:
 
 
 def chosen_width_pages(worksheet) -> int:
+    if not is_fitted_to_pages(worksheet) and worksheet.print_title_cols:
+        return 1 + len(chosen_column_breaks(worksheet))
     if not is_fitted_to_pages(worksheet) or worksheet.page_setup.fitToWidth is None:
         return 1
     return max(1, int(worksheet.page_setup.fitToWidth))
