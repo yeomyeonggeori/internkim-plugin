@@ -95,7 +95,7 @@ def page_type(number: int, count: int, markup: str) -> str:
 def outline_page(number: int, count: int, content, photos: list[str]) -> OutlinePage:
     _, markup = section_parts(content)
     visible = plain_text(re.sub(r"<aside\b.*?</aside>|<style\b.*?</style>", "", markup, flags=re.S)) or "the page"
-    return OutlinePage(page_title(markup, number), page_type(number, count, markup), (visible,), tuple(photos), "one part leads and the rest stands beside it", chart_figures(markup))
+    return OutlinePage(page_title(markup, number), page_type(number, count, markup), (visible,), tuple(photos), "one part leads and the rest stands beside it", chart_figures(markup), asks=() if page_type(number, count, markup) == "closing" else None)
 
 
 def grouped(value: str) -> str:

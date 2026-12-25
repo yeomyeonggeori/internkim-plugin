@@ -5,6 +5,13 @@ const area = (rect) => Math.max(0, rect.right - rect.left) * Math.max(0, rect.bo
 const intersectionArea = (first, second) =>
   area({ left: Math.max(first.left, second.left), top: Math.max(first.top, second.top), right: Math.min(first.right, second.right), bottom: Math.min(first.bottom, second.bottom) });
 
+const roundingError = 1;
+
+const coveredArea = (first, second) => {
+  const [across, down] = [Math.min(first.right, second.right) - Math.max(first.left, second.left), Math.min(first.bottom, second.bottom) - Math.max(first.top, second.top)];
+  return Math.min(across, down) > roundingError ? across * down : 0;
+};
+
 const extentPast = (rect, container) => Math.max(rect.right - container.right, rect.bottom - container.bottom, container.left - rect.left, container.top - rect.top);
 
 const emBand = (rect, emHeight) => {
@@ -14,7 +21,7 @@ const emBand = (rect, emHeight) => {
 
 const toRect = (rect) => ({ left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom });
 
-const drawingLabelSelector = ".kit-drawing-label, .kit-signature > span";
+const drawingLabelSelector = ".kit-drawing-label, .kit-node, .kit-node *, .kit-mark";
 
 const isDrawingWithItsLabel = (first, second) => (first.localName === "svg" && second.matches(drawingLabelSelector)) || (second.localName === "svg" && first.matches(drawingLabelSelector));
 
@@ -66,7 +73,7 @@ export function measureInkBoxes(page, tools, { relation, tolerance, minimumArea,
   const isOverlay = (text, other) =>
     paintsAbove(text.element, other.element) && other.textRects.length === 0 && text.textRects.every((rect) => isWithin(rect, other.box, tolerance) || intersectionArea(rect, other.box) === 0);
 
-  const isTextStruck = (text, other) => text.textRects.some((one) => other.rects.some((rect) => intersectionArea(one, rect) >= minimumArea)) && !isOverlay(text, other);
+  const isTextStruck = (text, other) => text.textRects.some((one) => other.rects.some((rect) => coveredArea(one, rect) >= minimumArea)) && !isOverlay(text, other);
 
   const isBackdrop = (part) => isPainted(part.element) || part.element.matches(atomicSelector) ? area(part.box) >= frameArea * backdropShare : false;
 
@@ -103,7 +110,7 @@ export function measureInkBoxes(page, tools, { relation, tolerance, minimumArea,
       return candidates.flatMap((first, index) =>
         candidates.slice(index + 1).flatMap((second) => {
           if (first.element.contains(second.element) || second.element.contains(first.element) || isDrawingWithItsLabel(first.element, second.element)) return [];
-          const covers = isLayered ? isTextStruck(first, second) || isTextStruck(second, first) : first.rects.some((one) => second.rects.some((other) => intersectionArea(one, other) >= minimumArea));
+          const covers = isLayered ? isTextStruck(first, second) || isTextStruck(second, first) : first.rects.some((one) => second.rects.some((other) => coveredArea(one, other) >= minimumArea));
           if (!covers) return [];
           const name = describe(second.element);
           return [flag(first, `covers or is covered by ${name.selector}${name.text ? ` "${name.text.slice(0, 24)}"` : ""}`)];

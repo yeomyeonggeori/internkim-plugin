@@ -4,15 +4,16 @@ from core.office_result import ERROR, Issue, IssueKind
 from deck.composition import page_list
 from deck.deck_claims import FIGURE_ATTRIBUTE
 from deck.deck_source import Element
-from deck.outline import BODY_TYPES
+from deck.drawings import DRAWING_ATTRIBUTE
+from deck.outline import ASKS_ATTRIBUTE, BODY_TYPES
 from deck.page_checks import Page
 
 
 SHAPE_TAGS = {"table", "svg", "img"}
 SHAPE_CLASSES = {"steps", "sides", "figure", "figure-medium"}
-SHAPE_ATTRIBUTES = {"data-chart", FIGURE_ATTRIBUTE}
+SHAPE_ATTRIBUTES = {"data-chart", FIGURE_ATTRIBUTE, DRAWING_ATTRIBUTE, ASKS_ATTRIBUTE}
 PAGES_PER_ROWS_PAGE = 3
-SHAPES_TO_USE = '<ol class="steps"> for what happens in order, <div class="sides"> for one thing against another, a <table> for things compared on the same points, a chart for a change, a ranking or parts of a whole, <svg data-drawing> for a thing with positions, angles or distances'
+SHAPES_TO_USE = '<ol class="steps"> for what happens in order, <div class="sides"> for one thing against another, a <table> for things compared on the same points, a chart for a change, a ranking or parts of a whole, the entry\'s drawing for what leads to what, for places at measured distances or for a thing seen as it is'
 
 ROWS_REPEATED = IssueKind("ROWS_REPEATED", ERROR, "too many pages of the deck are lines of text under each other, whatever they say", f"give this page the shape its content has: {SHAPES_TO_USE}; change the entry's arrangement with it")
 COVER_CROWDED = IssueKind("COVER_CROWDED", ERROR, "the cover holds more than its title and a line or two, so the title is not what is read first", "keep the title and at most three short lines on the cover; a list, a figure or a table waits for its own page")

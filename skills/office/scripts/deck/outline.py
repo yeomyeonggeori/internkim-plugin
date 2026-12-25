@@ -10,6 +10,7 @@ from core.office_result import ERROR, WARNING, Issue, IssueKind
 from core.text_checks import PLACEHOLDER_LEFT, PLACEHOLDER_PATTERN
 from charts.numbers import chart_number
 from deck.chart_data import with_unit
+from deck.planned_drawing import OutlineDrawing, drawing_problems, listed, outline_drawing, text_of, texts_of, written_number
 from powerpoint.definitions import SLIDE_COUNT_MISMATCH
 
 
@@ -19,9 +20,11 @@ YEAR_DIGITS = 4
 YEARS = range(1900, 2101)
 PAGE_TYPES = ("cover", "content", "data", "closing")
 BODY_TYPES = ("content", "data")
-DRAWING_LABELS_MINIMUM = 2
-MONEY_OR_WEIGHT = '"£" for money or "lb" for weight'
-SIGNS_OF_UNITS = {"pound": MONEY_OR_WEIGHT, "pounds": MONEY_OR_WEIGHT, "dollar": '"$"', "dollars": '"$"', "euro": '"€"', "euros": '"€"', "yen": '"¥"', "percent": '"%"', "degree": '"°"', "degrees": '"°"'}
+ASKS_ATTRIBUTE = "data-asks"
+ASKS_MAXIMUM = 3
+SIGNS_OF_UNITS = {"dollar": "$", "dollars": "$", "euro": "€", "euros": "€", "yen": "¥", "percent": "%", "degree": "°", "degrees": "°"}
+AMBIGUOUS_UNITS = {"pound", "pounds"}
+SIGNED_NUMBER_PATTERN = re.compile(r"[$€£¥₩]\s?(\d[\d,.]*\d|\d)|(\d[\d,.]*\d|\d)\s?[%‰°]")
 
 OUTLINE_INVALID = IssueKind("OUTLINE_INVALID", ERROR, "outline.json is not the outline shape", 'write {"core_hook": "...", "pages": [{"title": "...", "type": "cover", "brief": ["..."], "arrangement": "..."}]} as office guide design shows')
 OUTLINE_INCOMPLETE = IssueKind("OUTLINE_INCOMPLETE", ERROR, "the outline lacks a value every deck needs", "add the value the message names")
@@ -56,15 +59,6 @@ class OutlineFigure:
 
 
 @dataclass(frozen=True)
-class OutlineDrawing:
-    shows: str
-    labels: tuple[str, ...]
-
-    def to_json(self) -> dict:
-        return {"shows": self.shows, "labels": list(self.labels)}
-
-
-@dataclass(frozen=True)
 class OutlinePage:
     title: str
     type: str
@@ -73,22 +67,25 @@ class OutlinePage:
     arrangement: str = ""
     figures: tuple[OutlineFigure, ...] = ()
     drawing: OutlineDrawing | None = None
+    asks: tuple[str, ...] | None = None
 
     @property
     def lead(self) -> OutlineFigure | None:
+        if self.asks:
+            return None
         marked = [figure for figure in self.figures if figure.lead]
         titled = marked or figures_in_title(self)
         return titled[0] if len(titled) == 1 else self.figures[0] if len(self.figures) == 1 else None
 
     def texts(self) -> tuple[str, ...]:
-        drawn = (self.drawing.shows, *self.drawing.labels) if self.drawing else ()
-        return (self.title, *self.brief, *(text for figure in self.figures for text in (figure.shown(), figure.amount, figure.value)), *drawn)
+        drawn = self.drawing.texts() if self.drawing else ()
+        return (self.title, *(self.asks or ()), *self.brief, *(text for figure in self.figures for text in (figure.shown(), figure.amount, figure.value)), *drawn)
 
     def figure(self, series: str, label: str) -> OutlineFigure | None:
         return next((figure for figure in self.figures if (figure.series, figure.label) == (series, label)), None)
 
     def to_json(self) -> dict:
-        return {"title": self.title, "type": self.type, "brief": list(self.brief), "figures": [figure.to_json() for figure in self.figures], "photos": list(self.photos), "arrangement": self.arrangement} | ({"drawing": self.drawing.to_json()} if self.drawing else {})
+        return {"title": self.title, "type": self.type, "brief": list(self.brief), "figures": [figure.to_json() for figure in self.figures], "photos": list(self.photos), "arrangement": self.arrangement} | ({"drawing": self.drawing.to_json()} if self.drawing else {}) | ({"asks": list(self.asks)} if self.asks is not None else {})
 
 
 @dataclass(frozen=True)
@@ -114,30 +111,22 @@ def read_outline(path: pathlib.Path) -> tuple[Outline | None, list[Issue]]:
     return Outline(text_of(document.get("core_hook")), tuple(outline_page(entry) for entry in document["pages"])), []
 
 
-def text_of(value: object) -> str:
-    return value.strip() if isinstance(value, str) else ""
-
-
-def texts_of(value: object) -> tuple[str, ...]:
-    entries = [value] if isinstance(value, str) else value if isinstance(value, list) else []
-    return tuple(text for text in (text_of(entry) for entry in entries) if text)
-
-
 def outline_page(entry: object) -> OutlinePage:
     fields = entry if isinstance(entry, dict) else {}
-    figures = fields.get("figures") if isinstance(fields.get("figures"), list) else []
-    return OutlinePage(text_of(fields.get("title")), text_of(fields.get("type")), texts_of(fields.get("brief")), texts_of(fields.get("photos")), text_of(fields.get("arrangement")), tuple(outline_figure(figure) for figure in figures), outline_drawing(fields.get("drawing")))
+    figures = tuple(outline_figure(figure) for figure in listed(fields.get("figures")))
+    asks = texts_of(fields["asks"]) if "asks" in fields else None
+    return OutlinePage(text_of(fields.get("title")), text_of(fields.get("type")), texts_of(fields.get("brief")), texts_of(fields.get("photos")), text_of(fields.get("arrangement")), figures, outline_drawing(fields.get("drawing")), asks)
 
 
-def outline_drawing(entry: object) -> OutlineDrawing | None:
-    return OutlineDrawing(text_of(entry.get("shows")), texts_of(entry.get("labels"))) if isinstance(entry, dict) else None
+def signed_unit(unit: str) -> str:
+    first, space, rest = unit.strip().partition(" ")
+    return f"{SIGNS_OF_UNITS.get(first.casefold(), first)}{space}{rest}"
 
 
 def outline_figure(entry: object) -> OutlineFigure:
     fields = entry if isinstance(entry, dict) else {}
-    value = fields.get("value")
     unit = fields.get("unit")
-    return OutlineFigure(text_of(fields.get("label")), str(value).strip() if isinstance(value, (int, float, str)) and not isinstance(value, bool) else "", unit.strip() if isinstance(unit, str) else None, text_of(fields.get("series")), text_of(fields.get("qualifier")), fields.get("lead") is True)
+    return OutlineFigure(text_of(fields.get("label")), written_number(fields.get("value")), signed_unit(unit) if isinstance(unit, str) else None, text_of(fields.get("series")), text_of(fields.get("qualifier")), fields.get("lead") is True)
 
 
 def write_outline(path: pathlib.Path, outline: Outline) -> None:
@@ -159,15 +148,24 @@ def page_issues(index: int, page: OutlinePage, listed_photos: set[str]) -> list[
     issues = [OUTLINE_INCOMPLETE.issue(f'{location} has no "{name}"', location) for name in missing]
     if page.type not in PAGE_TYPES:
         issues.append(OUTLINE_INCOMPLETE.issue(f'{location} "type" is "{page.type}"; it is one of {", ".join(PAGE_TYPES)}', location))
-    issues += drawing_issues(location, page) + lead_issues(location, page) + figure_issues(location, page)
+    issues += drawing_issues(location, page) + ask_issues(location, page) + lead_issues(location, page) + figure_issues(location, page)
     unlisted = [photo for photo in page.photos if photo not in listed_photos]
     return issues + [PHOTO_NOT_LISTED.issue(f"{location} plans {photo}, which office guide design does not list", location) for photo in unlisted]
 
 
 def drawing_issues(location: str, page: OutlinePage) -> list[Issue]:
-    if page.drawing is None or page.drawing.shows and len(page.drawing.labels) >= DRAWING_LABELS_MINIMUM:
-        return []
-    return [OUTLINE_INCOMPLETE.issue(f'{location} "drawing" says what it shows and names at least {DRAWING_LABELS_MINIMUM} of its parts in "labels"; a picture with nothing to name is an ornament', location)]
+    problems = drawing_problems(page.drawing) if page.drawing else []
+    return [OUTLINE_INCOMPLETE.issue(f'{location} "drawing" {"; it ".join(problems)}', location)] if problems else []
+
+
+def ask_issues(location: str, page: OutlinePage) -> list[Issue]:
+    if page.type == "closing" and page.asks is None:
+        return [OUTLINE_INCOMPLETE.issue(f'{location} has no "asks": the one to {ASKS_MAXIMUM} things the audience is asked to decide or do, one short line each, or [] when it is asked for nothing', location)]
+    if len(page.asks or ()) > ASKS_MAXIMUM:
+        return [OUTLINE_INCOMPLETE.issue(f'{location} asks for {len(page.asks)} things; at most {ASKS_MAXIMUM} can be the largest text of a page, and the rest goes into its brief', location)]
+    if page.title in (page.asks or ()):
+        return [OUTLINE_INCOMPLETE.issue(f'{location} asks for what its title already says word for word; let the title say why it is worth doing', location)]
+    return []
 
 
 def figures_in_title(page: OutlinePage) -> list[OutlineFigure]:
@@ -180,6 +178,9 @@ def lead_issues(location: str, page: OutlinePage) -> list[Issue]:
         return [FIGURE_INVALID.issue(f'{location} marks {len(marked)} figures "lead"; one figure is the one its title is about', location)]
     if marked and titled and marked[0] not in titled:
         return [FIGURE_INVALID.issue(f'{location} leads with {marked[0].shown()}, but its title states {titled[0].amount}; the figure set large is the one the title is about', location)]
+    signed = [match.group() for match in SIGNED_NUMBER_PATTERN.finditer(page.title)]
+    if page.figures and signed and not titled:
+        return [FIGURE_INVALID.issue(f'{location} states {signed[0]} in its title and none of its figures is that number: add it to the figures and lead with it, or give the page the title its figures prove', location)]
     return []
 
 
@@ -191,8 +192,8 @@ def is_ungrouped(figure: OutlineFigure) -> bool:
 def figure_issues(location: str, page: OutlinePage) -> list[Issue]:
     issues = []
     for figure in page.figures:
-        sign = SIGNS_OF_UNITS.get((figure.unit or "").partition(" ")[0].casefold())
-        problems = [problem for problem, is_missing in ((f'unit "{figure.unit}" is written as a sign, {sign}', sign is not None), ("no label", not figure.label), (f'value "{figure.value}" is not a number', not VALUE_PATTERN.fullmatch(figure.value)), ('no "unit"', figure.unit is None), (f'value "{figure.value}" has no thousands separator, so the page would show it without one', is_ungrouped(figure))) if is_missing]
+        is_ambiguous = (figure.unit or "").partition(" ")[0].casefold() in AMBIGUOUS_UNITS
+        problems = [problem for problem, is_missing in ((f'unit "{figure.unit}" is written "£" for money or "lb" for weight', is_ambiguous), ("no label", not figure.label), (f'value "{figure.value}" is not a number', not VALUE_PATTERN.fullmatch(figure.value)), ('no "unit"', figure.unit is None), (f'value "{figure.value}" has no thousands separator, so the page would show it without one', is_ungrouped(figure))) if is_missing]
         if problems:
             issues.append(FIGURE_INVALID.issue(f"{location} figure {figure.label or figure.value or '?'}: {', '.join(problems)}", location))
     keys = [(figure.series, figure.label) for figure in page.figures]

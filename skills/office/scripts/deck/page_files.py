@@ -6,7 +6,7 @@ import re
 
 from core.office_routing import PAGES_DIRECTORY_NAME
 from deck.drawings import fitted_drawings
-from deck.outline import Outline, OutlinePage
+from deck.outline import ASKS_ATTRIBUTE, Outline, OutlinePage
 from deck.page_figures import with_figures
 
 
@@ -20,6 +20,7 @@ DOCUMENT_SELECTOR_PATTERN = re.compile(r"(?::root|html|body)(?![-\w])")
 SECTION_SELECTOR_PATTERN = re.compile(r"section(?![-\w])", re.IGNORECASE)
 HANGUL_PATTERN = re.compile(r"[가-힣]")
 TITLE_ELEMENT_PATTERN = re.compile(r"(<(?P<tag>[a-zA-Z][\w-]*)\b[^>]*\sdata-title\b[^>]*>)(?P<inner>.*?)(</(?P=tag)\s*>)", re.IGNORECASE | re.DOTALL)
+ASKS_ELEMENT_PATTERN = re.compile(rf"(<ol\b[^>]*\s{ASKS_ATTRIBUTE}\b[^>]*>)(.*?)(</ol\s*>)", re.IGNORECASE | re.DOTALL)
 NESTED_AT_RULES = ("@media", "@supports")
 SELF_SELECTOR_STARTS = ".[:#"
 
@@ -117,7 +118,12 @@ def section_title(section: str) -> str | None:
 
 
 def filled_section(section: str, entry: OutlinePage) -> str:
-    return fitted_drawings(with_figures(titled_section(section, entry.title), entry), entry.drawing.shows if entry.drawing else "")
+    return fitted_drawings(with_asks(with_figures(titled_section(section, entry.title), entry), entry.asks or ()), entry.drawing)
+
+
+def with_asks(section: str, asks: tuple[str, ...]) -> str:
+    items = "".join(f"<li>{html.escape(ask, quote=False)}</li>" for ask in asks)
+    return ASKS_ELEMENT_PATTERN.sub(lambda match: f"{match.group(1)}{items}{match.group(3)}", section, count=1)
 
 
 def scoped_page(section: str, number: int, entry: OutlinePage) -> tuple[str, str]:

@@ -7,11 +7,12 @@ from core.office_result import ERROR, Issue, IssueKind
 from deck.deck_claims import FIGURE_ATTRIBUTE
 from deck.deck_source import Element, visible_text
 from deck.drawings import DRAWING_ATTRIBUTE, drawing_issues, drawings, drawn_outline
-from deck.outline import OutlinePage
+from deck.outline import ASKS_ATTRIBUTE, OutlinePage
 from deck.page_checks import Page
+from deck.page_figures import numbered_figure
 
 
-BOUND_ATTRIBUTES = {"data-title", FIGURE_ATTRIBUTE, "data-chart", DRAWING_ATTRIBUTE, "data-logo"}
+BOUND_ATTRIBUTES = {"data-title", FIGURE_ATTRIBUTE, "data-chart", DRAWING_ATTRIBUTE, ASKS_ATTRIBUTE, "data-logo"}
 CONTENT_TAGS = {"img", "br", "wbr", "col", "colgroup", "td", "th"}
 GROUND_CLASSES = {"panel", "tint", "inverse", "fill"}
 GROUPED_BY = {"steps", "sides", "rows"}
@@ -28,14 +29,36 @@ TEXT_NOT_IN_OUTLINE = IssueKind("TEXT_NOT_IN_OUTLINE", ERROR, "the page shows wo
 PART_WITHOUT_CONTENT = IssueKind("PART_WITHOUT_CONTENT", ERROR, "a part of the page holds no text, figure, chart, table, photo or drawing of the outline", "delete it; space comes from gap and margin, a line or a ground from a class on a part that holds something")
 GROUND_AROUND_A_LABEL = IssueKind("GROUND_AROUND_A_LABEL", ERROR, "a ground stands behind a single word or line, which makes a badge of it", "take the class off, or set the ground behind the whole group the line belongs to")
 FIGURE_NOT_LEAD = IssueKind("FIGURE_NOT_LEAD", ERROR, "the number set largest is not the one the page's title is about", 'bind class="figure" to the figure the title states, or mark that figure "lead": true in the outline; every other number is figure-medium')
+FIGURE_STATED_TWICE = IssueKind("FIGURE_STATED_TWICE", ERROR, "one phrase states the same number twice, once typed and once bound", "keep the <span data-figure> and delete the typed number, or the other way round")
+ASKS_NOT_PLACED = IssueKind("ASKS_NOT_PLACED", ERROR, "what the entry asks for does not stand on the page once, or the page asks for something its entry does not", "place one empty <ol data-asks></ol> on the page whose entry has asks, and none on any other; the build writes them as its largest text")
 REPEATED_ACROSS_PAGES = IssueKind("REPEATED_ACROSS_PAGES", ERROR, "the same line or drawing stands on more than one page, so it says nothing about either", "delete it; the build writes the deck's title and the page number at the foot of every page")
 PHOTO_NOT_PLANNED = IssueKind("PHOTO_NOT_PLANNED", ERROR, "the page shows a picture its outline entry does not plan", "take it out, or list the photo in the entry's photos")
-CONTENT_ISSUE_KINDS = (TEXT_NOT_IN_OUTLINE, PHOTO_NOT_PLANNED, PART_WITHOUT_CONTENT, GROUND_AROUND_A_LABEL, FIGURE_NOT_LEAD, REPEATED_ACROSS_PAGES)
+CONTENT_ISSUE_KINDS = (TEXT_NOT_IN_OUTLINE, PHOTO_NOT_PLANNED, PART_WITHOUT_CONTENT, GROUND_AROUND_A_LABEL, FIGURE_NOT_LEAD, FIGURE_STATED_TWICE, ASKS_NOT_PLACED, REPEATED_ACROSS_PAGES)
 
 
 def content_issues(page: Page) -> list[Issue]:
-    planned = page.entry.drawing.labels if page.entry.drawing else ()
-    return text_issues(page) + drawing_issues(page.element, planned, page.location) + photo_issues(page) + empty_part_issues(page) + ground_issues(page) + lead_figure_issues(page)
+    drawn = drawing_issues(page.element, page.entry.drawing, page.location)
+    return text_issues(page) + ask_issues(page) + drawn + photo_issues(page) + empty_part_issues(page) + ground_issues(page) + lead_figure_issues(page) + doubled_figure_issues(page)
+
+
+def ask_issues(page: Page) -> list[Issue]:
+    placed = [part for part in shown_parts(page.element) if ASKS_ATTRIBUTE in part.attributes]
+    written = [part for part in placed if visible_text(part).strip() or part.tag != "ol"]
+    if len(placed) == int(bool(page.entry.asks)) and not written:
+        return []
+    return [ASKS_NOT_PLACED.issue(f"{page.location} holds {len(placed)} empty <ol {ASKS_ATTRIBUTE}>, and its entry asks for {len(page.entry.asks or ())} things" if not written else f"{page.location} writes into the asks, which the build fills", page.location)]
+
+
+def doubled_figure_issues(page: Page) -> list[Issue]:
+    held = [plain(text) for text in page.entry.texts()]
+    doubled = [visible_text(holder).strip() for holder in text_holders(page.element) if states_a_figure_twice(holder, page.entry) and not any(plain(visible_text(holder)) in whole for whole in held)]
+    return [FIGURE_STATED_TWICE.issue(f"{page.location}: {'; '.join(doubled)}", page.location)] if doubled else []
+
+
+def states_a_figure_twice(holder: Element, entry: OutlinePage) -> bool:
+    typed = " ".join(runs(holder))
+    bound = [figure for part in holder.descendants() if FIGURE_ATTRIBUTE in part.attributes and (figure := numbered_figure(part.attributes[FIGURE_ATTRIBUTE], entry))]
+    return any(re.search(rf"(?<![\d.,]){re.escape(figure.value)}(?!\d|[.,]\d)", typed) for figure in bound)
 
 
 def photo_issues(page: Page) -> list[Issue]:
@@ -129,7 +152,7 @@ def lead_figure_issues(page: Page) -> list[Issue]:
     wrong = [number for number in bound if number.strip() != place or not place]
     if not wrong:
         return []
-    stated = f'its lead is data-figure="{place}", {lead.shown()}' if lead else "its entry marks no figure as the lead"
+    stated = f'its lead is data-figure="{place}", {lead.shown()}' if lead else "what it asks for is its largest text" if page.entry.asks else "its entry marks no figure as the lead"
     return [FIGURE_NOT_LEAD.issue(f"{page.location} sets {'data-figure ' + wrong[0] if wrong[0] else 'typed text'} as its largest number, but {stated}", page.location)]
 
 

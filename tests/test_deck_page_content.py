@@ -1,13 +1,16 @@
+from dataclasses import replace
 import unittest
 
 import staged_deck_fixture  # noqa: F401
 
 from deck.deck_source import find_all, parse_source  # noqa: E402
 from deck.drawings import fitted_drawings  # noqa: E402
-from deck.outline import OutlineDrawing, OutlineFigure, OutlinePage  # noqa: E402
+from deck.outline import OutlineFigure, OutlinePage  # noqa: E402
 from deck.page_checks import Page  # noqa: E402
 from deck.page_content import content_issues, repeated_content_issues  # noqa: E402
 from deck.page_figures import with_figures  # noqa: E402
+from deck.page_files import filled_section  # noqa: E402
+from deck.planned_drawing import OutlineDrawing, Position  # noqa: E402
 
 
 ENTRY = OutlinePage(
@@ -68,6 +71,43 @@ class OrnamentTest(unittest.TestCase):
                 self.assertEqual([issue.location for issue in repeated_content_issues([earlier, page(body, number)]) if issue.location == "page 3"], ["page 3"])
 
 
+class DeclaredDrawingTest(unittest.TestCase):
+    WAY = OutlineDrawing("The way aboard", links=(("Arrive", "Ticket"), ("Ticket", "Board")), accent="Ticket")
+    CROSSING = OutlineDrawing("The crossing", positions=(Position("Port", "0"), Position("Lighthouse", "12.5")), unit="km")
+    PLACE = "<figure data-drawing></figure>"
+
+    def found(self, body: str, drawing: OutlineDrawing) -> list[str]:
+        entry = replace(ENTRY, drawing=drawing)
+        return [issue.kind.code for issue in content_issues(page(BODY + body, entry=entry))]
+
+    def test_the_build_draws_links_and_positions_in_the_place_the_page_gives(self):
+        for drawing in (self.WAY, self.CROSSING):
+            self.assertEqual(self.found(self.PLACE, drawing), [])
+            for body in ("", DRAWN, self.PLACE + self.PLACE, "<figure data-drawing>Ticket</figure>"):
+                self.assertIn("DRAWING_NOT_IN_OUTLINE", self.found(body, drawing), body)
+        self.assertIn("DRAWING_NOT_IN_OUTLINE", codes(BODY + self.PLACE))
+        filled = filled_section(f"<section>{self.PLACE}</section>", replace(ENTRY, drawing=self.CROSSING))
+        self.assertIn('aria-label="The crossing"', filled)
+        self.assertIn("12.5 km", filled)
+
+    def test_boxes_with_words_and_points_on_a_line_are_not_drawn_by_hand(self):
+        boxes = '<svg data-drawing viewBox="0 0 600 200"><rect x="0" y="50" width="200" height="80"/><rect x="400" y="50" width="200" height="80"/><path d="M200 90h200"/><text x="70" y="95">Knee</text><text x="470" y="95">Pedal</text></svg>'
+        axis = '<svg data-drawing viewBox="0 0 600 200"><line x1="0" y1="100" x2="600" y2="100"/><circle cx="100" cy="100" r="8"/><circle cx="500" cy="100" r="8"/><text x="80" y="80">Knee</text><text x="480" y="80">Pedal</text></svg>'
+        for drawn in (boxes, axis):
+            self.assertEqual(codes(BODY + drawn), ["DRAWING_HAS_A_FORM"])
+
+
+class AsksTest(unittest.TestCase):
+    ASKING = replace(ENTRY, type="closing", drawing=None, asks=("Buy a second stand", "Open on Sundays"))
+
+    def test_what_is_asked_for_stands_once_and_nothing_is_set_larger(self):
+        line, asks = "<p>Too low strains the knee.</p>", "<ol data-asks></ol>"
+        for body, found in ((asks + line, []), (line, ["ASKS_NOT_PLACED"]), (asks + asks + line, ["ASKS_NOT_PLACED"]), (asks + line + '<span class="figure" data-figure="2"></span>', ["FIGURE_NOT_LEAD"])):
+            self.assertEqual([issue.kind.code for issue in content_issues(page(body, entry=self.ASKING))], found, body)
+        self.assertIn("ASKS_NOT_PLACED", codes(BODY + DRAWN + asks))
+        self.assertIn("<ol data-asks><li>Buy a second stand</li><li>Open on Sundays</li></ol>", filled_section(f"<section>{asks}</section>", self.ASKING))
+
+
 class LeadFigureTest(unittest.TestCase):
     def test_the_largest_number_is_the_one_the_title_states(self):
         self.assertIs(ENTRY.lead, ENTRY.figures[1])
@@ -77,6 +117,10 @@ class LeadFigureTest(unittest.TestCase):
         self.assertIn('class="figure-medium" data-figure="1"', styled)
         self.assertIn('class="figure" data-figure="2"', styled)
 
+    def test_a_phrase_does_not_state_its_figure_twice(self):
+        self.assertEqual(codes(BODY + DRAWN + '<p>Bend 25 (<span data-figure="2"></span>)</p>'), ["FIGURE_STATED_TWICE"])
+        self.assertEqual(codes(BODY + DRAWN + '<p>Bend <span data-figure="2"></span></p>'), [])
+
     def test_a_figure_stands_as_the_outline_writes_it(self):
         self.assertIn("1,150", with_figures('<section><span data-figure="1"></span></section>', ENTRY))
 
@@ -84,9 +128,9 @@ class LeadFigureTest(unittest.TestCase):
 class DrawingFitTest(unittest.TestCase):
     def test_a_drawing_takes_the_room_its_lines_need_and_says_what_it_shows(self):
         drawing = '<svg data-drawing viewBox="0 0 1600 900"><path d="M200 100L400 300"/></svg>'
-        self.assertIn('aria-label="A slope" viewBox="196 96 208 208"', fitted_drawings(drawing, "A slope"))
+        self.assertIn('aria-label="A slope" viewBox="196 96 208 208"', fitted_drawings(drawing, OutlineDrawing("A slope", ("Top", "Foot"))))
         plain = '<svg viewBox="0 0 24 24"><path d="M4 4h16"/></svg>'
-        self.assertEqual(fitted_drawings(plain, ""), plain)
+        self.assertEqual(fitted_drawings(plain, None), plain)
 
 
 if __name__ == "__main__":

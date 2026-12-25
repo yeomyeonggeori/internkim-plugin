@@ -10,7 +10,7 @@ ENTRY = OutlinePage("Results", "data", ("Pilot results",), (), figures=(
     OutlineFigure("landed", "142", "억 원", lead=True),
     OutlineFigure("planning", "10", "minutes", qualifier="under"),
     OutlineFigure("price", "38", "$ per truck"),
-    OutlineFigure("quote", "128,600", "pounds"),
+    OutlineFigure("quote", "128,600", "£"),
     OutlineFigure("knees", "90", "°"),
 ))
 

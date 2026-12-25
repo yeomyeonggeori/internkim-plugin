@@ -118,8 +118,15 @@ def page_assignment(outline: Outline, number: int) -> str:
     parts += [f"figures: {', '.join(f'data-figure=\"{place}\" is {figure.shown()}{" (the lead)" if figure is entry.lead else ""}' for place, figure in enumerate(entry.figures, start=1))}"] if entry.figures else []
     parts += [f"photos: {', '.join(entry.photos)}"] if entry.photos else []
     parts += [f"arrangement: {entry.arrangement}"]
-    parts += [f"drawing: {entry.drawing.shows}, with the labels {', '.join(entry.drawing.labels)}"] if entry.drawing else []
+    parts += [drawing_assignment(entry.drawing)] if entry.drawing else []
+    parts += [f"asks: {' / '.join(entry.asks)}; the build writes them, larger than anything else on the page, into one empty <ol data-asks></ol>"] if entry.asks else []
     return "; ".join(parts) + f". Then run office check pages/{number:02d}.html"
+
+
+def drawing_assignment(drawing: OutlineDrawing) -> str:
+    if drawing.is_drawn_by_the_build:
+        return f"drawing: the build draws {', '.join(drawing.parts)} in one empty <figure data-drawing></figure>"
+    return f"drawing: <svg data-drawing> shows {drawing.shows}, with the labels {', '.join(drawing.labels)}"
 
 
 def outline_for_pages(directory: pathlib.Path) -> tuple[Outline | None, list[Issue]]:

@@ -9,7 +9,7 @@ from charts.numbers import split_chart_list
 
 
 TWO_AXIS_CHARTS = (COMBO_CHART_KIND, SCATTER_CHART_KIND)
-WORD_UNIT_PATTERN = re.compile(r"[A-Za-zÀ-ɏ]{2,}")
+WORD_UNIT_PATTERN = re.compile(r"[A-Za-zÀ-ɏ]([A-Za-zÀ-ɏ]|\s)")
 CURRENCY_SYMBOL = "Sc"
 
 

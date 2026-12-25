@@ -26,10 +26,14 @@ def bound_figures(section: str) -> list[Node]:
 
 
 def named_figure(node: Node, entry: OutlinePage) -> OutlineFigure | None:
-    written = node.attributes[FIGURE_ATTRIBUTE].strip()
-    if not FIGURE_NUMBER_PATTERN.fullmatch(written) or int(written) > len(entry.figures):
+    return numbered_figure(node.attributes[FIGURE_ATTRIBUTE], entry)
+
+
+def numbered_figure(written: str, entry: OutlinePage) -> OutlineFigure | None:
+    number = written.strip()
+    if not FIGURE_NUMBER_PATTERN.fullmatch(number) or int(number) > len(entry.figures):
         return None
-    return entry.figures[int(written) - 1]
+    return entry.figures[int(number) - 1]
 
 
 def with_figures(section: str, entry: OutlinePage) -> str:
@@ -71,9 +75,9 @@ def bound_markup(section: str, node: Node, figure: OutlineFigure) -> str:
         return standing_markup(figure)
     before, after = section[:node.start].rstrip(), section[node.end:].lstrip()
     qualifier = "" if ends_with_word(before, figure.qualifier) else figure.qualifier
-    unit = unit_after(figure.unit or "")
-    is_unit_written = names_currency(before) or bool(unit) and starts_with_word(after, unit.strip())
-    amount = figure.value if is_unit_written else figure.amount
+    prefix, unit = currency_prefix(figure.unit or ""), unit_after(figure.unit or "")
+    is_unit_written = bool(unit) and starts_with_word(after, unit.strip())
+    amount = f"{'' if names_currency(before) else prefix}{figure.value}{'' if is_unit_written else unit}"
     return html.escape(" ".join(part for part in (qualifier, amount) if part), quote=False)
 
 

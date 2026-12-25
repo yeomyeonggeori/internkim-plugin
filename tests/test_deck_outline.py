@@ -11,11 +11,12 @@ from task_context_fixture import CONTEXT_VARIABLE, write_context_at
 
 from deck.check_deck import check_outline  # noqa: E402
 from deck.draft_claims import outline_claims  # noqa: E402
-from deck.outline import Outline, OutlineDrawing, OutlineFigure, OutlinePage, outline_issues, outline_page, read_outline  # noqa: E402
+from deck.outline import Outline, OutlineFigure, OutlinePage, outline_issues, outline_page, read_outline  # noqa: E402
+from deck.planned_drawing import OutlineDrawing, Position  # noqa: E402
 
 
 def page(title: str, page_type: str, brief: tuple[str, ...] = ("a fact from the request",), photos: tuple[str, ...] = (), arrangement: str = "one figure leads, its context stands beside it") -> OutlinePage:
-    return OutlinePage(title, page_type, brief, photos, arrangement)
+    return OutlinePage(title, page_type, brief, photos, arrangement, asks=() if page_type == "closing" else None)
 
 
 def outline(*pages: OutlinePage, core_hook: str = "Margins fell 40% while volume grew") -> Outline:
@@ -38,10 +39,34 @@ class OutlineContentTest(unittest.TestCase):
         issues = outline_issues(outline(page("Cover", "cover"), page("Point", "content", arrangement="")), set(), None)
         self.assertEqual(codes(issues), [("OUTLINE_INCOMPLETE", "outline page 2")])
 
-    def test_a_drawing_says_what_it_shows_and_names_its_parts(self):
-        for drawing, found in ((OutlineDrawing("A seat", ("Backrest", "Knee")), []), (OutlineDrawing("A seat", ("Seat",)), ["OUTLINE_INCOMPLETE"]), (OutlineDrawing("", ("Backrest", "Knee")), ["OUTLINE_INCOMPLETE"])):
-            entry = OutlinePage("Point", "content", ("a fact",), (), "a drawing leads", drawing=drawing)
-            self.assertEqual([code for code, _ in codes(outline_issues(outline(page("Cover", "cover"), entry), set(), None))], found, drawing)
+    def test_a_drawing_says_what_it_shows_and_takes_one_form(self):
+        stops = (Position("Port", "0"), Position("Lighthouse", "12.5"))
+        for drawing, is_sound in {
+            OutlineDrawing("A seat", labels=("Backrest", "Knee")): True,
+            OutlineDrawing("The way aboard", links=(("Arrive", "Ticket"), ("Ticket", "Board")), accent="Ticket"): True,
+            OutlineDrawing("The crossing", positions=stops, unit="km"): True,
+            OutlineDrawing("A seat", labels=("Seat",)): False,
+            OutlineDrawing("", labels=("Backrest", "Knee")): False,
+            OutlineDrawing("The way aboard", labels=("Arrive", "Board"), links=(("Arrive", "Board"),)): False,
+            OutlineDrawing("The way aboard", links=(("Arrive", "Arrive"), ("Arrive", "Board"))): False,
+            OutlineDrawing("The way aboard", links=(("Arrive", "Board"),), accent="Ticket"): False,
+            OutlineDrawing("The crossing", positions=(*stops, Position("Far isle", "far"))): False,
+        }.items():
+            with self.subTest(drawing=drawing):
+                entry = OutlinePage("Point", "content", ("a fact",), (), "a drawing leads", drawing=drawing)
+                self.assertEqual(codes(outline_issues(outline(page("Cover", "cover"), entry), set(), None)), [] if is_sound else [("OUTLINE_INCOMPLETE", "outline page 2")])
+                self.assertEqual(outline_page(entry.to_json()).drawing, drawing)
+
+    def test_the_closing_page_says_what_it_asks_for(self):
+        closing = page("Approve the pilot", "closing")
+        for asks, found in ((None, 1), ((), 0), (("Budget of 6 million", "One depot from May"), 0), (("One", "Two", "Three", "Four"), 1), (("Approve the pilot",), 1)):
+            self.assertEqual(len(outline_issues(outline(page("Cover", "cover"), page("Point", "content"), replace(closing, asks=asks)), set(), None)), found, asks)
+
+    def test_a_share_or_a_price_in_the_title_is_one_of_the_figures(self):
+        waiting = OutlineFigure("Waiting", "17", "분")
+        for title, figures, found in (("64%가 30분에 몰립니다", (waiting,), 1), ("64%가 30분에 몰립니다", (waiting, OutlineFigure("몰림", "64", "%")), 0), ("30분 동안 줄이 깁니다", (waiting,), 0), ("64%가 몰립니다", (), 0)):
+            entry = OutlinePage(title, "content", ("a fact",), (), "one figure leads", figures)
+            self.assertEqual(len(outline_issues(outline(page("Cover", "cover"), entry), set(), None)), found, title)
 
     def test_the_lead_figure_is_the_one_the_title_states(self):
         first, third = OutlineFigure("Q1", "412", "만 원", lead=True), OutlineFigure("Q3", "531", "만 원")
@@ -71,12 +96,13 @@ class OutlineContentTest(unittest.TestCase):
             {"label": "Founded", "value": "1998", "unit": "년"},
             {"label": "Stops", "value": "1150", "unit": "stops"},
             {"label": "Opens", "value": "05:30", "unit": ""},
-            {"label": "Ticket", "value": "12", "unit": "pounds"},
+            {"label": "Ticket", "value": "12", "unit": "euros a head"},
             {"label": "Angle", "value": "90", "unit": "°"},
         ]})
         messages = [issue.message for issue in outline_issues(outline(page("Cover", "cover"), entry), set(), None) if issue.kind.code == "FIGURE_INVALID"]
-        self.assertEqual(len(messages), 6, messages)
-        self.assertTrue(any('unit "pounds" is written as a sign, "£" for money or "lb" for weight' in message for message in messages), messages)
+        self.assertEqual(len(messages), 5, messages)
+        self.assertEqual(entry.figures[9].amount, "€12 a head")
+        self.assertTrue(any('unit "pounds" is written "£" for money or "lb" for weight' in message for message in messages), messages)
         self.assertTrue(any('"60000" has no thousands separator' in message for message in messages), messages)
         self.assertTrue(any('"17%" is not a number' in message and 'no "unit"' in message for message in messages), messages)
         self.assertTrue(any("no label" in message for message in messages), messages)
@@ -112,7 +138,7 @@ class AnsweringHost:
 OUTLINE = {"core_hook": "Delivery got faster and repeat orders rose", "pages": [
     {"title": "Faster delivery", "type": "cover", "brief": ["Third quarter review"], "photos": [], "arrangement": "one line leads and the rest stands under it"},
     {"title": "Repeat orders rose", "type": "content", "brief": ["Repeat orders rose 12 percent", "A rival cut prices"], "photos": [], "arrangement": "one line leads and the rest stands under it"},
-    {"title": "Approve the budget", "type": "closing", "brief": ["Budget of 6 million"], "photos": [], "arrangement": "one line leads and the rest stands under it"},
+    {"title": "Approve the budget", "type": "closing", "asks": [], "brief": ["Budget of 6 million"], "photos": [], "arrangement": "one line leads and the rest stands under it"},
 ]}
 
 

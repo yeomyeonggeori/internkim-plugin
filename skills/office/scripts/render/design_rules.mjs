@@ -26,7 +26,7 @@ import { measureInkBoxes } from "./ink_boxes.mjs";
 import { measureBrokenWords, measureLineRunts, notesSelector } from "./inline_text.mjs";
 import { nativeChartOf } from "./native_charts.mjs";
 
-const frameSelector = ".kit-foot, .kit-signature";
+const frameSelector = ".kit-foot";
 
 const sameColor = (first, second) => ["red", "green", "blue"].every((channel) => Math.abs(first[channel] - second[channel]) < 2);
 
@@ -233,7 +233,7 @@ export function measureDesignRules(page, rules, tools) {
     },
 
     centredText: ({ minimumInset, tolerance }) => {
-      const isSetByItsHost = (element) => element.closest("table, svg, [data-native-chart], .kit-signature, .kit-drawing-label, .kit-foot, .tag");
+      const isSetByItsHost = (element) => element.closest("table, svg, [data-native-chart], .kit-drawing-label, .kit-node, .kit-mark, .kit-foot");
       const inside = (element) => {
         const [box, style] = [rectOf(element), styleOf(element)];
         return { left: box.left + pixels(style.paddingLeft), right: box.right - pixels(style.paddingRight) };

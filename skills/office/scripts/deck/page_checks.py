@@ -52,7 +52,7 @@ class Page:
         return f"page {self.number}"
 
     def text(self) -> str:
-        return normalized_text(visible_text(self.element))
+        return normalized_text(" ".join((visible_text(self.element), *(self.entry.asks or ()), *(self.entry.drawing.parts if self.entry.drawing else ()))))
 
     def images(self) -> list[Element]:
         return [image for image in find_all(self.element, "img") if "data-logo" not in image.attributes]

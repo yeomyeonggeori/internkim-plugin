@@ -97,7 +97,7 @@
 
   function spacedUnit(unit) {
     const trimmed = unit.trim();
-    return /^\p{Script=Latin}{2,}/u.test(trimmed) ? " " + trimmed : trimmed;
+    return /^\p{Script=Latin}[\p{Script=Latin}\s]/u.test(trimmed) ? " " + trimmed : trimmed;
   }
 
   function unitParts(text) {
@@ -1014,7 +1014,7 @@
     await tryCopySizes(slide, { ...copy, table: "lead" }, copy, 1, layOut, () => tableLines(slide) === lines);
   }
 
-  const pictureSelector = "svg[data-drawing], figure[data-chart], img";
+  const pictureSelector = "[data-drawing], figure[data-chart], img";
 
   function columnsBesidePicture(picture, slide) {
     for (let part = picture; part !== slide; part = part.parentElement) {
@@ -1265,7 +1265,7 @@
       const numbers = Array.from(figure.childNodes).flatMap((node) => (node.nodeType === textNodeType ? [node] : node.localName === lastDigitTag ? Array.from(node.childNodes) : [])).filter((node) => /\d/.test(node.textContent));
       if (!numbers.length) return;
       const opening = figure.textContent.trim()[0];
-      if (sides[opening]) figure.style.setProperty("text-indent", `-${Math.round(spareSide(sides, opening, 0) * 1000) / 1000}em`);
+      if (sides[opening]) figure.style.setProperty("margin-left", `-${Math.round(spareSide(sides, opening, 0) * 1000) / 1000}em`);
       numbers.forEach((node) => closeText(node, sides));
     });
   }
@@ -1416,6 +1416,231 @@
     });
   }
 
+  const placeSelector = "figure[data-drawing]";
+  const nodeSizes = ["lead", "body", "table", "small"];
+  const nodePadding = { across: 24, down: 16 };
+  const nodeLineHeight = 1.25;
+  const nodeLines = 3;
+  const [narrowestLink, widestNode, tallestNode, tallestRow] = [64, 360, 150, 230];
+  const [returnDrop, returnStep, arrowLength, linkWidth] = [34, 18, 16, 3];
+  const wideCharacter = /[\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+
+  function writtenEms(text) {
+    return Array.from(text).reduce((width, character) => width + (wideCharacter.test(character) ? 1 : 0.64), 0);
+  }
+
+  function writtenLines(text, roomInEms) {
+    const lines = text.split(/\s+/).reduce((rows, word) => {
+      const joined = rows.length ? `${rows.at(-1)} ${word}` : word;
+      return rows.length && writtenEms(joined) <= roomInEms ? [...rows.slice(0, -1), joined] : [...rows, word];
+    }, []);
+    return { count: lines.length, widest: Math.max(...lines.map(writtenEms)) };
+  }
+
+  function nodeText(slide, names, box) {
+    const [width, height] = [box.width - 2 * nodePadding.across, box.height - 2 * nodePadding.down];
+    const fits = (size) => names.every((name) => {
+      const { count, widest } = writtenLines(name, width / size);
+      return widest * size <= width && count <= nodeLines && count * nodeLineHeight * size <= height;
+    });
+    return nodeSizes.find((name) => fits(lookSize(slide, name))) || nodeSizes.at(-1);
+  }
+
+  function linkLayers(names, links) {
+    const [layers, returns, open] = [new Map(names.map((name) => [name, 0])), new Set(), new Set()];
+    const visit = (name, layer) => {
+      layers.set(name, Math.max(layers.get(name), layer));
+      open.add(name);
+      links.filter(([from]) => from === name).forEach((link) => (open.has(link[1]) ? returns.add(link) : visit(link[1], layer + 1)));
+      open.delete(name);
+    };
+    const starts = names.filter((name) => !links.some(([, to]) => to === name));
+    (starts.length ? starts : names.slice(0, 1)).forEach((name) => visit(name, 0));
+    return { layers, returns };
+  }
+
+  function linkRows(names, links) {
+    const { layers, returns } = linkLayers(names, links);
+    const rows = Array.from({ length: Math.max(...layers.values()) + 1 }, () => []);
+    names.forEach((name) => rows[layers.get(name)].push({ name }));
+    const routes = links.filter((link) => !returns.has(link)).map(([from, to]) => {
+      const passed = Array.from({ length: layers.get(to) - layers.get(from) - 1 }, (_, index) => ({ from, layer: layers.get(from) + 1 + index }));
+      passed.forEach((slot) => rows[slot.layer].push(slot));
+      return { from, to, passed };
+    });
+    rows.slice(1).forEach((slots, index) => {
+      const place = (name) => rows[index].findIndex((slot) => slot.name === name || slot.from === name);
+      const middle = (slot) => {
+        const before = slot.name ? routes.filter(({ to }) => to === slot.name).map(({ from }) => place(from)).filter((found) => found >= 0) : [Math.max(0, place(slot.from))];
+        return before.length ? before.reduce((sum, found) => sum + found, 0) / before.length : 0;
+      };
+      const ordered = slots.map((slot, order) => ({ slot, order, middle: middle(slot) })).sort((first, second) => first.middle - second.middle || first.order - second.order);
+      slots.splice(0, slots.length, ...ordered.map(({ slot }) => slot));
+    });
+    return { rows, routes, returns: links.filter((link) => returns.has(link)) };
+  }
+
+  function linkPlan(names, links, size) {
+    const { rows, routes, returns } = linkRows(names, links);
+    const widest = Math.max(...rows.map((slots) => slots.length));
+    const isAcross = size.width / rows.length >= Math.min(200, size.height / widest);
+    const endsAbove = returns.some(([from]) => rows.at(-1).some((slot) => slot.name === from) && rows.at(-1).at(-1).name !== from);
+    const [fullLength, over] = isAcross ? [size.width, size.height] : [size.height, size.width];
+    const along = fullLength - (endsAbove ? returnDrop + returnStep * returns.length : 0);
+    const room = over - (returns.length ? returnDrop + returnStep * returns.length : 0);
+    const gap = Math.max(narrowestLink, along / (rows.length * 4));
+    const cell = Math.min(isAcross ? tallestRow : widestNode + 40, room / widest);
+    const node = { along: Math.min(isAcross ? widestNode : tallestNode, (along - gap * (rows.length - 1)) / rows.length), over: Math.min(isAcross ? tallestNode : widestNode, cell - 28) };
+    const step = rows.length > 1 ? (along - node.along) / (rows.length - 1) : 0;
+    const places = new Map();
+    rows.forEach((slots, layer) => slots.forEach((slot, index) => places.set(slot.name || slot, { start: layer * step, end: layer * step + node.along, over: room / 2 + (index - (slots.length - 1) / 2) * cell, isLowest: index === slots.length - 1 })));
+    return { isAcross, node, places, routes, returns, lowest: room / 2 + ((widest - 1) / 2) * cell + node.over / 2 };
+  }
+
+  function elbow(points) {
+    return points.slice(1).reduce((path, [along, over], index) => {
+      const [fromAlong, fromOver] = points[index];
+      const turn = (fromAlong + along) / 2;
+      return fromOver === over ? [...path, [along, over]] : [...path, [turn, fromOver], [turn, over], [along, over]];
+    }, [points[0]]);
+  }
+
+  function linkLines({ node, places, routes, returns, lowest }) {
+    const forward = routes.map(({ from, to, passed }) => {
+      const [source, target] = [places.get(from), places.get(to)];
+      const through = passed.flatMap((slot) => [[places.get(slot).start, places.get(slot).over], [places.get(slot).end, places.get(slot).over]]);
+      return elbow([[source.end, source.over], ...through, [target.start, target.over]]);
+    });
+    const back = returns.map(([from, to], index) => {
+      const [source, target, drop, aside] = [places.get(from), places.get(to), lowest + returnDrop + returnStep * index, (returnDrop + returnStep * index) / 2];
+      const leaving = source.isLowest ? [[(source.start + source.end) / 2, source.over + node.over / 2]] : [[source.end, source.over], [source.end + aside, source.over]];
+      const reaching = target.isLowest ? [[(target.start + target.end) / 2, target.over + node.over / 2]] : [[target.start - aside, target.over], [target.start, target.over]];
+      return [...leaving, [leaving.at(-1)[0], drop], [reaching[0][0], drop], ...reaching];
+    });
+    return [...forward, ...back];
+  }
+
+  function arrowHead([fromX, fromY], [x, y]) {
+    const length = Math.hypot(x - fromX, y - fromY) || 1;
+    const [across, down] = [(x - fromX) / length, (y - fromY) / length];
+    const [baseX, baseY] = [x - across * arrowLength, y - down * arrowLength];
+    const side = arrowLength / 2;
+    return [[x, y], [baseX - down * side, baseY + across * side], [baseX + down * side, baseY - across * side]];
+  }
+
+  const pointText = (points) => points.map((point) => point.map((value) => Math.round(value * 10) / 10).join(",")).join(" ");
+
+  function lineLayer(figure, size, shapes) {
+    const layer = svgElement("svg", { viewBox: `0 0 ${size.width} ${size.height}`, "data-native-drawing": figure.getAttribute("aria-label") || "drawing" });
+    Object.entries({ position: "absolute", left: "0px", top: "0px", width: `${size.width}px`, height: `${size.height}px` }).forEach(([name, value]) => layer.style.setProperty(name, value));
+    shapes.forEach((shape) => layer.appendChild(shape));
+    figure.appendChild(layer);
+  }
+
+  function lineShape(points, color, width = linkWidth) {
+    return svgElement("polyline", { points: pointText(points), fill: "none", stroke: color, "stroke-width": width, "stroke-linejoin": "round", "stroke-linecap": "round" });
+  }
+
+  function placedPart(className, box, text) {
+    const part = element("div", className, Object.fromEntries(Object.entries(box).map(([name, value]) => [name, `${Math.round(value * 10) / 10}px`])));
+    part.textContent = text;
+    return part;
+  }
+
+  function drawLinks(slide, figure, size) {
+    const links = JSON.parse(figure.getAttribute("data-links"));
+    const names = Array.from(new Set(links.flat()));
+    const plan = linkPlan(names, links, size);
+    const turned = ([along, over]) => (plan.isAcross ? [along, over] : [over, along]);
+    const color = hexPaint(figure, "--ink");
+    const shapes = linkLines(plan).map((points) => points.map(turned)).flatMap((points) => {
+      const head = arrowHead(points.at(-2), points.at(-1));
+      const shaft = [...points.slice(0, -1), [(head[1][0] + head[2][0]) / 2, (head[1][1] + head[2][1]) / 2]];
+      return [lineShape(shaft, color), svgElement("polygon", { points: pointText(head), fill: color })];
+    });
+    lineLayer(figure, size, shapes);
+    const [width, height] = turned([plan.node.along, plan.node.over]);
+    const textSize = nodeText(slide, names, { width, height });
+    names.forEach((name) => {
+      const place = plan.places.get(name);
+      const [left, top] = turned([place.start, place.over - plan.node.over / 2]);
+      const node = placedPart(`kit-node${name === figure.getAttribute("data-accent") ? " fill" : ""}`, { left, top, width, height }, "");
+      const written = element("span", "", { "font-size": `var(--size-${textSize})` });
+      written.textContent = name;
+      node.appendChild(written);
+      figure.appendChild(node);
+    });
+  }
+
+  const markGap = 24;
+  const markLevels = [-1, 1, -2, 2];
+  const markInset = 16;
+
+  const markSizes = [["heading", "body"], ["lead", "table"], ["body", "small"]];
+
+  function placedMarks(figure, size, [labelSize, valueSize]) {
+    const marks = JSON.parse(figure.getAttribute("data-positions")).map(({ label, at, shown }) => ({ label, value: shown, place: parseNumber(at) })).sort((first, second) => first.place - second.place);
+    const [first, last] = [marks[0].place, marks.at(-1).place];
+    const taken = new Map(markLevels.map((level) => [level, -Infinity]));
+    return marks.map((mark) => {
+      const x = markInset + ((mark.place - first) / (last - first)) * (size.width - 2 * markInset);
+      const width = Math.min(size.width / 2, Math.ceil(Math.max(writtenEms(mark.label) * labelSize, writtenEms(mark.value) * valueSize)));
+      const left = Math.min(Math.max(x - width / 2, 0), size.width - width);
+      const level = markLevels.find((candidate) => taken.get(candidate) + markGap <= left) || markLevels.at(-1);
+      taken.set(level, left + width);
+      return { ...mark, x, left, width, level };
+    });
+  }
+
+  function largestMarks(slide, figure, size) {
+    const tried = markSizes.map((names) => ({ names, marks: placedMarks(figure, size, names.map((name) => lookSize(slide, name))) }));
+    return tried.find(({ marks }) => marks.every(({ level }) => level === markLevels[0])) || tried.at(-1);
+  }
+
+  function drawPositions(slide, figure, size) {
+    const accent = figure.getAttribute("data-accent");
+    const { names, marks } = largestMarks(slide, figure, size);
+    const [labelHeight, valueHeight] = [lookSize(slide, names[0]) * 1.3, lookSize(slide, names[1]) * 1.45];
+    const middle = size.height / 2;
+    const reach = (level) => 36 + (Math.abs(level) - 1) * (labelHeight + valueHeight + markGap);
+    const leaders = marks.map(({ x, level }) => lineShape([[x, middle], [x, middle + Math.sign(level) * reach(level)]], hexPaint(figure, "--faint"), 2));
+    const dots = marks.map(({ x, label }) => svgElement("circle", { cx: x, cy: middle, r: label === accent ? 15 : 10, fill: hexPaint(figure, label === accent ? "--accent-large" : "--ink") }));
+    lineLayer(figure, size, [...leaders, lineShape([[markInset, middle], [size.width - markInset, middle]], hexPaint(figure, "--ink"), 4), ...dots]);
+    marks.forEach(({ label, value, left, width, level }) => {
+      const top = level < 0 ? middle - reach(level) - labelHeight - valueHeight : middle + reach(level);
+      const written = [placedPart(`kit-mark${label === accent ? " accent-text" : ""}`, { left, top, width, height: labelHeight }, label), placedPart("kit-mark kit-mark-value", { left, top: top + labelHeight, width, height: valueHeight }, value)];
+      written.forEach((part, index) => part.style.setProperty("font-size", `var(--size-${names[index]})`));
+      figure.append(...written);
+    });
+  }
+
+  async function settleDiagrams(slide, layOut) {
+    const figures = Array.from(slide.querySelectorAll(placeSelector));
+    if (!figures.length) return;
+    figures.forEach((figure) => figure.replaceChildren());
+    if (layOut) await layOut(slide);
+    figures.map((figure) => ({ figure, size: boxSize(figure) })).filter(({ size }) => size.width && size.height).forEach(({ figure, size }) => (figure.hasAttribute("data-links") ? drawLinks : drawPositions)(slide, figure, size));
+    if (layOut) await layOut(slide);
+  }
+
+  const asksSelector = "[data-asks]";
+  const askSizes = ["display", "figure-medium"];
+  const askLineHeight = 1.15;
+  const askLines = 2.2;
+
+  async function fitAsks(slide, layOut) {
+    const asks = slide.querySelector(asksSelector);
+    if (!asks) return;
+    slide.style.removeProperty("--size-figure-medium");
+    const [title, ...sizes] = ["title", ...askSizes].map((name) => lookSize(slide, name));
+    slide.style.setProperty("--size-figure-medium", `${title}px`);
+    for (const size of sizes) {
+      asks.style.setProperty("font-size", `${size}px`);
+      if (layOut) await layOut(slide);
+      if (contentReach(slide) <= 1 && Array.from(asks.children).every((ask) => boxSize(ask).height <= size * askLineHeight * askLines)) return;
+    }
+  }
+
   const lastWordParts = "p, span, small, strong, address, aside, style, .kit-foot, .kit-logo";
 
   const growingParts = "img, figure, svg[data-drawing], table";
@@ -1518,6 +1743,13 @@
     if (wide.length && layOut) await layOut(slide);
   }
 
+  function trimAfterFigures() {
+    document.querySelectorAll("section span.figure, section span.figure-medium").forEach((figure) => {
+      const following = figure.nextSibling;
+      if (following?.nodeType === textNodeType) following.textContent = following.textContent.trimStart();
+    });
+  }
+
   function prepare() {
     if (document.body.getAttribute("data-kit-prepared")) return;
     document.body.setAttribute("data-kit-prepared", "true");
@@ -1528,6 +1760,7 @@
     settleLeadIns();
     drawFeet();
     alignNumbers();
+    trimAfterFigures();
     separateUnits();
     closeDigits();
     document.querySelectorAll("section figure[data-chart]").forEach(renderChart);
@@ -1546,6 +1779,7 @@
     for (const slide of slides()) {
       resetFits(slide);
       await fitDisplays(slide, layOut);
+      await fitAsks(slide, layOut);
       await setRowsAcross(slide, layOut);
       await balanceHeadings(slide, layOut);
       await fitFigures(slide, layOut);
@@ -1562,6 +1796,7 @@
       await squareRings(slide, layOut);
       await fitDonutCenters(slide, layOut);
       await settleDrawings(slide, layOut);
+      await settleDiagrams(slide, layOut);
     }
     await placeLogos(layOut);
   }
