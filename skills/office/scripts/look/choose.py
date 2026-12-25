@@ -11,7 +11,7 @@ from deck.deck_decisions import request_wordings
 from host import script_host
 from look.derive import Look
 from look.facts import brand_color, recent_looks
-from look.families import family_lines
+from look.families import display_families, family_lines, text_families
 from look.plain import plain_look
 from look.seeds import LOOK_SEEDS, read_seeds, seeds_of
 
@@ -21,13 +21,12 @@ ATTEMPTS = 2
 LEFT_TO_THE_WRITER = ("figures",)
 INSTRUCTIONS = (
     "Choose the look of a business file from its subject. You are given the request, the file's title and headings, the company's brand color when it has one, and the looks of this person's recent files. "
-    "Fill every field, in the order the schema lists them. "
+    "Settle the subject first and take every other value from it; each field holds its own value only. "
     "subject: three physical things a person at work in this subject's world touches or sees every day, a phrase each with its material or color, such as a tool, a surface, a uniform or a sign. Do not repeat the headings: a heading names a topic, and a topic has no color. "
     "paper, ink, accent, support: colors of those three things, as #RRGGBB. Paper is the lightest or the darkest of them, whatever its hue: white, grey, green, blue, pink or black as the things are. Ink reads on paper at 7:1 and accent stands out from both. When a brand color is given, it is the accent. "
-    "display, text: one of the listed families each, by its character. "
+    "display, text: the name of one listed family each, by its character. "
     "contrast, corner, grouping, density: one of the listed words each. "
-    "signature: one device for setting numbers or labels, in a sentence. "
-    "When the request names a color, a mood or a font, use it. Do not repeat a recent look unless the subject is the same. "
+    "When the request names a color, a mood or a listed family, use it. Do not repeat a recent look unless the subject is the same. "
     "Do not choose a look because it is common for business files, such as white with a corporate blue or teal, or cream with terracotta; choose from the subject. "
     "Do not add any word about the file's content: you choose the look only, and nothing you write appears in the file."
 )
@@ -71,12 +70,16 @@ def chosen_look(path: Path, subject: FileSubject, brand: str) -> Look | None:
             answer = script_host.generate(prompt(path, subject, brand, problems), schema(), INSTRUCTIONS)
         except (script_host.HostFailure, script_host.HostUnavailable):
             return None
-        written = answer.get("answer")
-        document = {**written, "accent": f"#{brand}"} if brand and isinstance(written, dict) else written
-        seeds, problems = seeds_of(document, path.name)
+        seeds, problems = seeds_of(answered_look(answer.get("answer"), brand), path.name)
         if seeds is not None:
             return Look(seeds, CHOSEN)
     return None
+
+
+def answered_look(answer: object, brand: str) -> object:
+    if not isinstance(answer, dict) or not isinstance(answer.get("subject"), list):
+        return answer
+    return answer | {"subject": "; ".join(map(str, answer["subject"]))} | ({"accent": f"#{brand}"} if brand else {})
 
 
 def prompt(path: Path, subject: FileSubject, brand: str, problems: list[Issue]) -> str:
@@ -94,5 +97,7 @@ def prompt(path: Path, subject: FileSubject, brand: str, problems: list[Issue]) 
 
 def schema() -> dict:
     fields = [field for field in LOOK_SEEDS.fields if field.name not in LEFT_TO_THE_WRITER]
-    properties = {field.name: {"type": "string", "description": field.description} | ({"enum": list(field.shape.values)} if isinstance(field.shape, Choice) else {}) for field in fields}
+    choices = {field.name: list(field.shape.values) for field in fields if isinstance(field.shape, Choice)} | {"display": display_families(), "text": text_families()}
+    properties = {field.name: {"type": "string", "description": field.description} | ({"enum": choices[field.name]} if field.name in choices else {}) for field in fields}
+    properties["subject"] = {"type": "array", "items": {"type": "string"}, "description": "three physical things of this subject's world, a phrase each"}
     return {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}

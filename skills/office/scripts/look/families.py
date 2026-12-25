@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fonts.registry import FAMILIES
+from fonts.registry import FAMILIES, MONOSPACE
 
 
 FAMILY_CHARACTERS = {
@@ -12,6 +12,14 @@ FAMILY_CHARACTERS = {
     "NanumMyeongjo": "light, sharp serif; formal, literary",
     "D2Coding": "fixed width; figures, times and codes",
 }
+
+
+def display_families() -> list[str]:
+    return [family.name for family in FAMILIES if family.name in FAMILY_CHARACTERS]
+
+
+def text_families() -> list[str]:
+    return [family.name for family in FAMILIES if family.name in FAMILY_CHARACTERS and family.role != MONOSPACE]
 
 
 def family_lines() -> list[str]:

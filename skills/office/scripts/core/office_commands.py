@@ -97,7 +97,7 @@ KINDS = (
     Kind("csv", ".csv .tsv", (".csv", ".tsv"), "delimited rows", "sheet.sheet_definitions"),
     Kind("slides", "pages/NN.html", (".html", ".htm"), "a deck page, its outline.json, or the folder holding them", "deck.deck_definitions"),
     Kind("page", ".html", (".html", ".htm"), "one to a few printed pages people look at, such as a poster, a flyer or a datasheet, designed in HTML with its own CSS", "page.page_definitions"),
-    Kind("look", "look.json", (".look.json",), "what a file looks like: twelve values taken from its subject, from which every color, size and space is derived", "look.look_definitions"),
+    Kind("look", "look.json", (".look.json",), "what a file looks like: the values taken from its subject, from which every color, size and space is derived", "look.look_definitions"),
     Kind("form", "a form", (".json",), "company forms and contracts, named <jurisdiction>/<form> such as kr/quote", "paperwork.paperwork_definitions"),
     Kind("schema", "a schema", (".schema.json",), "a document schema: the given fields a request fills, the values the runtime knows, the values merge derives, and the layout; bundled ones are named like kr/quote or report", "schemas.schema_definitions"),
 )

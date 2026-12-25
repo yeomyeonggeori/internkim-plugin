@@ -1,6 +1,6 @@
 # Look
 
-A file's look is decided once, from its subject, and written as twelve values. Code derives every color, size, space and table style from them, so a page or a document only names styles and never sets a color, a font or a size of its own.
+A file's look is decided once, from its subject, and written as eleven values. Code derives every color, size, space and table style from them, so a page or a document only names styles and never sets a color, a font or a size of its own.
 
 ## Write it
 
@@ -8,8 +8,7 @@ A file's look is decided once, from its subject, and written as twelve values. C
 
 ```json
 {
-  "subject": "three physical things a person in this subject's world touches or sees every day, each with its material or color",
-  "signature": "the one device this file is remembered by, in a sentence",
+  "subject": "three physical things of this subject's world, a phrase each with its material or color",
   "paper": "#RRGGBB", "ink": "#RRGGBB", "accent": "#RRGGBB", "support": "#RRGGBB",
   "display": "family", "text": "family",
   "contrast": "quiet | firm | loud",
@@ -24,7 +23,6 @@ A file's look is decided once, from its subject, and written as twelve values. C
 - **display** sets titles and large figures, **text** everything else. `office guide look` says what each family is like; add `"figures": "family"` only when numbers should differ from titles.
 - **contrast** is how far titles and figures stand from body text: quiet for a file read at a desk, firm for a meeting, loud for a room.
 - **corner** and **grouping** say how parts are held together: hairline rules, tinted panels or inverted blocks.
-- **signature** is one device a reader sees on every page and could name afterwards, and nothing else decorative: a shape from the subject that holds a number or a label, such as a route sign or a luggage tag. A deck draws it once, in `signature.svg`.
 
 What the person asks for (a color, a mood, a font, "like our last report") overrides everything here. Then the company's brand color, which `office guide look` gives as the accent. Only then the subject.
 
