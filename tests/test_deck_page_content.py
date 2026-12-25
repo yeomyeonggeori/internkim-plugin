@@ -21,7 +21,7 @@ ENTRY = OutlinePage(
     drawing=OutlineDrawing("A leg on a bicycle at the lowest pedal", ("Knee", "Pedal")),
 )
 DRAWN = '<svg data-drawing viewBox="0 0 640 480"><path d="M250 110L360 210L330 400"/><circle class="accent" cx="360" cy="210" r="12"/><text x="385" y="215">Knee</text><text x="345" y="420">Pedal</text></svg>'
-BODY = '<div class="sides"><div class="tint"><h2>Raise the saddle</h2><p>until your heel just reaches the pedal</p></div><div><span class="figure" data-figure="2"></span><p>Too low strains the knee.</p></div></div>'
+BODY = '<div class="sides"><div class="tint"><h2>Raise the saddle</h2><p>until your heel just reaches the pedal</p></div><div><h2>Too low</h2><p>strains the knee</p></div></div><div><p class="label">Bend</p><span class="figure" data-figure="2"></span></div>'
 
 
 def page(body: str, number: int = 2, entry: OutlinePage = ENTRY) -> Page:
@@ -124,11 +124,28 @@ class LeadFigureTest(unittest.TestCase):
         self.assertEqual(codes(BODY + DRAWN + '<p>Bend <span data-figure="2"></span></p>'), [])
         spoken = replace(ENTRY, brief=(*ENTRY.brief, "Bend: 25°", "Riders who bent 25° or more had no pain in the knee after an hour"))
         for line, found in (("Bend: 25°", ["FIGURE_STATED_TWICE"]), ("Riders who bent 25° or more had no pain in the knee after an hour", [])):
-            body = f'<div class="sides"><div><span class="figure" data-figure="2"></span><p>{line}</p></div><div><p>Too low strains the knee.</p></div></div>'
+            body = f'<div class="parts"><div><span class="figure" data-figure="2"></span><p>{line}</p></div><div><p>Too low strains the knee.</p></div></div>'
             self.assertEqual([issue.kind.code for issue in content_issues(page(body + DRAWN, entry=spoken))], found, line)
+
+    def test_a_line_that_only_lists_the_figures_of_its_page_is_refused(self):
+        figures = (OutlineFigure("4분기 매출 목표", "590", "백만원"), OutlineFigure("4분기 고객 목표", "240", "곳"))
+        entry = OutlinePage("4분기 목표", "content", ("4분기 목표: 매출 590백만원, 유료 고객 240곳", "590백만원은 3분기보다 11% 많고 240곳은 지금 영업 속도로 닿는다."), (), figures=figures)
+        standing = '<div><p class="label">4분기 매출 목표</p><span class="figure-medium" data-figure="1"></span></div><div><p class="label">4분기 고객 목표</p><span class="figure-medium" data-figure="2"></span></div>'
+        for line, expected in zip(entry.brief, (["FIGURE_STATED_TWICE"], [])):
+            with self.subTest(line=line):
+                self.assertEqual([issue.kind.code for issue in content_issues(page(f"{standing}<p>{line}</p>", entry=entry))], expected)
 
     def test_a_figure_stands_as_the_outline_writes_it(self):
         self.assertIn("1,150", with_figures('<section><span data-figure="1"></span></section>', ENTRY))
+
+
+class SidesTest(unittest.TestCase):
+    def test_both_sides_answer_the_same_points(self):
+        entry = OutlinePage("Set the screen at eye level", "content", ("Too low", "Your head tips down", "You lean toward it", "At eye level", "Your head stays upright", "You sit back"), ())
+        low, level = ("<h2>Too low</h2><p>Your head tips down</p>", "<h2>At eye level</h2><p>Your head stays upright</p>")
+        for right, expected in ((level, []), (level + "<p>You sit back</p>", ["SIDES_UNEVEN"]), (level.replace("h2", "p"), ["SIDES_UNEVEN"])):
+            with self.subTest(right=right):
+                self.assertEqual([issue.kind.code for issue in content_issues(page(f'<div class="sides"><div>{low}</div><div class="tint">{right}</div></div>', entry=entry))], expected)
 
 
 class DrawingFitTest(unittest.TestCase):

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections import Counter
+import functools
 import re
 import unicodedata
 
@@ -10,6 +12,7 @@ from deck.drawings import DRAWING_ATTRIBUTE, drawing_issues, drawings, drawn_out
 from deck.outline import ASKS_ATTRIBUTE, OutlineFigure, OutlinePage
 from deck.page_checks import Page
 from deck.page_figures import numbered_figure
+from deck.wording import said_share
 
 
 BOUND_ATTRIBUTES = {"data-title", FIGURE_ATTRIBUTE, "data-chart", DRAWING_ATTRIBUTE, ASKS_ATTRIBUTE, "data-logo"}
@@ -23,9 +26,14 @@ WRITTEN_CHART_ATTRIBUTES = ("data-center", "data-center-label")
 PIECE_PATTERN = re.compile(r"[.,;:!?·…—–()\[\]/|\n\"“”‘’]+")
 BLANK_CELLS = {"-", "–", "—"}
 PICTURED = "So"
+SIDES_CLASS = "sides"
+SIDE_PICTURES = {"img", "table", "svg"}
+HEADING_TAGS = {"h2", "h3", "h4", "strong", "b"}
+HEADING_CLASSES = {"label", "heading"}
 PARTS_UNDER_ASKS_MAXIMUM = 2
 TITLE_REPEATED_SHARE = 1.5
 LABEL_REPEATED_SHARE = 2
+RESTATED_SHARE = 0.6
 SHOWN_PIECES_MAXIMUM = 6
 SHOWN_SOURCE_LENGTH = 60
 
@@ -33,16 +41,17 @@ TEXT_NOT_IN_OUTLINE = IssueKind("TEXT_NOT_IN_OUTLINE", ERROR, "the page shows wo
 PART_WITHOUT_CONTENT = IssueKind("PART_WITHOUT_CONTENT", ERROR, "a part of the page holds no text, figure, chart, table, photo or drawing of the outline", "delete it; space comes from gap and margin, a line or a ground from a class on a part that holds something")
 GROUND_AROUND_A_LABEL = IssueKind("GROUND_AROUND_A_LABEL", ERROR, "a ground stands behind a single word or line, which makes a badge of it", "take the class off, or set the ground behind the whole group the line belongs to")
 FIGURE_NOT_LEAD = IssueKind("FIGURE_NOT_LEAD", ERROR, "the number set largest is not the one the page's title is about", 'bind class="figure" to the figure the title states, or mark that figure "lead": true in the outline; every other number is figure-medium')
-FIGURE_STATED_TWICE = IssueKind("FIGURE_STATED_TWICE", ERROR, "a number is said twice where it stands: typed beside its bound figure, again in the line that only names it, or again beside the ask that states it", "keep the <span data-figure> and cut the line to the words that name it, or delete the line or the figure")
+FIGURE_STATED_TWICE = IssueKind("FIGURE_STATED_TWICE", ERROR, "a number is said twice where it stands: typed beside its bound figure, again in the line that only names it, in a line that only lists the figures of the page, or again beside the ask that states it", "keep the <span data-figure> and cut the line to the words that name it, or delete the line or the figure")
 ASKS_NOT_PLACED = IssueKind("ASKS_NOT_PLACED", ERROR, "what the entry asks for does not lead its page", "place one empty <ol data-asks></ol> right after the title of the page whose entry has asks, with a line or a row of figures under it; what else the page held goes to the notes or an earlier page. No other page has one")
+SIDES_UNEVEN = IssueKind("SIDES_UNEVEN", ERROR, "the sides of a comparison do not answer the same points, so there is nothing to compare", 'give both sides the same parts in the same number: a heading and as many lines, each line the counterpart of the one across; what has no counterpart stands under the sides or in the notes, and a text beside a chart is a row of your own, not class="sides"')
 REPEATED_ACROSS_PAGES = IssueKind("REPEATED_ACROSS_PAGES", ERROR, "the same line or drawing stands on more than one page, so it says nothing about either", "delete it; the build writes the deck's title and the page number at the foot of every page")
 PHOTO_NOT_PLANNED = IssueKind("PHOTO_NOT_PLANNED", ERROR, "the page shows a picture its outline entry does not plan", "take it out, or list the photo in the entry's photos")
-CONTENT_ISSUE_KINDS = (TEXT_NOT_IN_OUTLINE, PHOTO_NOT_PLANNED, PART_WITHOUT_CONTENT, GROUND_AROUND_A_LABEL, FIGURE_NOT_LEAD, FIGURE_STATED_TWICE, ASKS_NOT_PLACED, REPEATED_ACROSS_PAGES)
+CONTENT_ISSUE_KINDS = (TEXT_NOT_IN_OUTLINE, PHOTO_NOT_PLANNED, PART_WITHOUT_CONTENT, GROUND_AROUND_A_LABEL, FIGURE_NOT_LEAD, FIGURE_STATED_TWICE, ASKS_NOT_PLACED, SIDES_UNEVEN, REPEATED_ACROSS_PAGES)
 
 
 def content_issues(page: Page) -> list[Issue]:
     drawn = drawing_issues(page.element, page.entry.drawing, page.location)
-    return text_issues(page) + ask_issues(page) + drawn + photo_issues(page) + empty_part_issues(page) + ground_issues(page) + lead_figure_issues(page) + doubled_figure_issues(page)
+    return text_issues(page) + ask_issues(page) + drawn + photo_issues(page) + empty_part_issues(page) + ground_issues(page) + lead_figure_issues(page) + doubled_figure_issues(page) + side_issues(page)
 
 
 def ask_issues(page: Page) -> list[Issue]:
@@ -69,7 +78,10 @@ def parts_after_title(section: Element) -> list[Element]:
 def doubled_figure_issues(page: Page) -> list[Issue]:
     held = [plain(text) for text in page.entry.texts()]
     doubled = [visible_text(holder).strip() for holder in text_holders(page.element) if states_a_figure_twice(holder, page.entry) and not any(plain(visible_text(holder)) in whole for whole in held)]
-    for group, part, figure in standing_figures(page):
+    standing = standing_figures(page)
+    shown = list(dict.fromkeys(figure for _, _, figure in standing))
+    doubled += [line for holder in text_holders(page.element) if only_restates(line := visible_text(holder).strip(), shown)]
+    for group, part, figure in standing:
         beside = [visible_text(line).strip() for line in text_holders(group) if line is not part and names_figure_again(visible_text(line), figure)]
         doubled += [f"{figure.amount} / {line}" for line in beside + [ask for ask in page.entry.asks or () if figure.value in ask]]
     return [FIGURE_STATED_TWICE.issue(f"{page.location}: {'; '.join(doubled)}", page.location)] if doubled else []
@@ -90,11 +102,45 @@ def standing_figures(page: Page) -> list[tuple[Element, Element, OutlineFigure]]
     return [(group, part, figure) for group in groups for part in shown_children(group) if part.classes & FIGURE_CLASSES and (figure := figure_of(part, page.entry))]
 
 
+def only_restates(line: str, figures: list[OutlineFigure]) -> bool:
+    stated = [figure for figure in figures if figure.value in line]
+    rest = functools.reduce(lambda text, figure: text.replace(figure.amount, " ").replace(figure.value, " "), stated, line)
+    return len(stated) > 1 and said_share(rest, [figure.label for figure in stated]) >= RESTATED_SHARE
+
+
 def names_figure_again(line: str, figure: OutlineFigure) -> bool:
     if figure.value not in line:
         return False
     rest, label = plain(line.replace(figure.amount, "").replace(figure.value, "")), plain(figure.label)
     return rest in label or label in rest and len(rest) <= LABEL_REPEATED_SHARE * len(label)
+
+
+def side_point(part: Element) -> str:
+    if FIGURE_ATTRIBUTE in part.attributes:
+        return "figure"
+    if part.tag in SIDE_PICTURES or BOUND_ATTRIBUTES & set(part.attributes):
+        return "picture"
+    if not writes(part):
+        return ""
+    return "heading" if part.tag in HEADING_TAGS or part.classes & HEADING_CLASSES else "line"
+
+
+def side_points(side: Element) -> Counter:
+    points = Counter()
+    for part in shown_children(side):
+        kind = side_point(part)
+        points += Counter([kind]) if kind else side_points(part)
+    return points
+
+
+def described_points(points: Counter) -> str:
+    return " and ".join(f"{count} {kind}{'s' if count > 1 else ''}" for kind, count in points.items()) or "nothing"
+
+
+def side_issues(page: Page) -> list[Issue]:
+    pairs = [[side_points(side) for side in shown_children(part)] for part in shown_parts(page.element) if SIDES_CLASS in part.classes]
+    uneven = [", ".join(map(described_points, sides)) for sides in pairs if any(side != sides[0] for side in sides[1:])]
+    return [SIDES_UNEVEN.issue(f"{page.location}: the sides hold {'; '.join(uneven)}", page.location)] if uneven else []
 
 
 def photo_issues(page: Page) -> list[Issue]:

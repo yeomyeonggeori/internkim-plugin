@@ -136,6 +136,12 @@ class StagedDeckCheckTest(unittest.TestCase):
         self.assertIn(("CHART_REPEATED", "page 2"), codes)
         self.assertNotIn(("CHART_REPEATED", "page 3"), codes)
 
+    def test_a_chart_of_two_values_the_page_already_states_is_refused(self):
+        chart = '<figure data-chart="column" data-labels="6월, 9월" data-values="184, 213" data-unit="곳"></figure>'
+        pages = [f"<h2>고객이 184곳에서 213곳으로 늘었습니다</h2>{chart}", f"<h2>고객이 늘었습니다</h2>{chart}<p>6월에 184곳, 9월에 213곳입니다</p>", f"<h2>고객이 석 달 만에 늘었습니다</h2>{chart}"]
+        found = {location for code, location in codes_of(self.check([COVER, *pages])) if code == "CHART_ADDS_NOTHING"}
+        self.assertEqual(found, {"page 2", "page 3"})
+
     def test_a_look_that_does_not_pass_stops_the_check_before_any_page(self):
         result = self.check(CLEAN, look={"ink": "#F0F0F0"})
         self.assertEqual({issue.kind.code for issue in result.issues}, {"LOOK_UNREADABLE", "STAGE_NOT_READY"})

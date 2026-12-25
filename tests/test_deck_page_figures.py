@@ -22,24 +22,37 @@ def filled(markup: str) -> str:
 class PageFigureTest(unittest.TestCase):
     def test_the_lead_figure_stands_largest_and_the_others_follow(self):
         self.assertEqual(
-            filled('<span data-figure="1"></span><span data-figure="2"></span>'),
-            '<span class="figure" data-figure="1">142<span class="unit">억 원</span></span>'
-            '<span class="figure-medium" data-figure="2"><span class="qualifier">under </span>10<span class="unit"> minutes</span></span>',
+            filled('<h2>Landed</h2><span data-figure="1"></span><h2>Planning</h2><span data-figure="2"></span>'),
+            '<h2>Landed</h2><span class="figure" data-figure="1">142<span class="unit">억 원</span></span>'
+            '<h2>Planning</h2><span class="figure-medium" data-figure="2"><span class="qualifier">under </span>10<span class="unit"> minutes</span></span>',
         )
 
-    def test_a_figure_alone_in_its_box_brings_its_label(self):
-        self.assertIn('</span><span class="label">quote</span></div>', filled('<div><span data-figure="4"></span></div>'))
-        self.assertNotIn("label", filled('<div><span data-figure="4"></span><p>for the depot</p></div>'))
+    def test_a_figure_brings_its_label_and_its_size_unless_a_word_beside_it_names_it(self):
+        for loose in (
+            '<div><span data-figure="4"></span></div>',
+            '<div><p>A line before it.</p><span data-figure="4"></span></div>',
+            '<div><p class="lead" data-figure="4"></p><p>A line of its own.</p></div>',
+            '<div><p class="lead"><span data-figure="4"></span></p></div>',
+        ):
+            with self.subTest(loose=loose):
+                self.assertRegex(filled(loose), r'class="figure-medium[ "].*£128,600.*<p class="label">quote</p>')
+        for named in (
+            '<div><span data-figure="4"></span><p>for the depot</p></div>',
+            '<div><p class="label">Depot</p><span data-figure="4"></span></div>',
+            '<li><p>Our quote</p><span data-figure="4"></span></li>',
+        ):
+            with self.subTest(named=named):
+                self.assertNotIn(">quote<", filled(named))
 
     def test_a_figure_in_a_sentence_or_a_cell_is_plain_text(self):
         self.assertEqual(filled('<p>It takes <span data-figure="2"></span> a day</p>'), '<p>It takes <span data-figure="2">under 10 minutes</span> a day</p>')
         self.assertEqual(filled('<table><tr><td><span data-figure="1"></span></td></tr></table>'), '<table><tr><td><span data-figure="1">142억 원</span></td></tr></table>')
 
     def test_a_currency_stands_before_the_number_and_the_rest_of_the_unit_after_it(self):
-        self.assertEqual(filled('<span class="figure" data-figure="3"></span>'), '<span class="figure" data-figure="3">$38<span class="unit"> per truck</span></span>')
+        self.assertEqual(filled('<h2>Price</h2><span class="figure" data-figure="3"></span>'), '<h2>Price</h2><span class="figure" data-figure="3">$38<span class="unit"> per truck</span></span>')
 
     def test_a_degree_sign_belongs_to_its_number(self):
-        self.assertEqual(filled('<span class="figure" data-figure="5"></span>'), '<span class="figure" data-figure="5">90°</span>')
+        self.assertEqual(filled('<h2>Knees</h2><span class="figure" data-figure="5"></span>'), '<h2>Knees</h2><span class="figure" data-figure="5">90°</span>')
 
     def test_a_word_the_page_already_wrote_around_the_figure_is_not_said_twice(self):
         self.assertIn('Under <span data-figure="2">10</span> minutes', filled('<p>Under <span data-figure="2"></span> minutes</p>'))

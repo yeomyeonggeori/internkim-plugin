@@ -11,6 +11,7 @@ from core.text_checks import PLACEHOLDER_LEFT, PLACEHOLDER_PATTERN
 from charts.numbers import chart_number
 from deck.chart_data import with_unit
 from deck.planned_drawing import OutlineDrawing, drawing_problems, listed, outline_drawing, text_of, texts_of, written_number
+from deck.wording import said_share
 from powerpoint.definitions import SLIDE_COUNT_MISMATCH
 
 
@@ -22,6 +23,7 @@ PAGE_TYPES = ("cover", "content", "data", "closing")
 BODY_TYPES = ("content", "data")
 ASKS_ATTRIBUTE = "data-asks"
 ASKS_MAXIMUM = 3
+SAID_BY_THE_ASKS_SHARE = 0.5
 SIGNS_OF_UNITS = {"dollar": "$", "dollars": "$", "euro": "€", "euros": "€", "yen": "¥", "percent": "%", "degree": "°", "degrees": "°"}
 AMBIGUOUS_UNITS = {"pound", "pounds"}
 MEASURED_NUMBER_PATTERN = re.compile(rf"[$€£¥₩]\s?\d(?:[\d,.]*\d)?|\d(?:[\d,.]*\d)?\s?(?:[%‰°]|[조억만천백]*\s?원|(?:{'|'.join((*SIGNS_OF_UNITS, *sorted(AMBIGUOUS_UNITS)))})\b)", re.IGNORECASE)
@@ -163,8 +165,8 @@ def ask_issues(location: str, page: OutlinePage) -> list[Issue]:
         return [OUTLINE_INCOMPLETE.issue(f'{location} has no "asks": the one to {ASKS_MAXIMUM} things the audience is asked to decide or do, one short line each, or [] when it is asked for nothing', location)]
     if len(page.asks or ()) > ASKS_MAXIMUM:
         return [OUTLINE_INCOMPLETE.issue(f'{location} asks for {len(page.asks)} things; at most {ASKS_MAXIMUM} can be the largest text of a page, and the rest goes into its brief', location)]
-    if page.title in (page.asks or ()):
-        return [OUTLINE_INCOMPLETE.issue(f'{location} asks for what its title already says word for word; let the title say why it is worth doing', location)]
+    if said_share(page.title, list(page.asks or ())) >= SAID_BY_THE_ASKS_SHARE:
+        return [OUTLINE_INCOMPLETE.issue(f'{location} title "{page.title}" says what its asks say; the asks are read right under it, so let the title say why it is worth doing or what it changes', location)]
     return []
 
 

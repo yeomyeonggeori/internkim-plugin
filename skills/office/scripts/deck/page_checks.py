@@ -17,13 +17,13 @@ from deck.deck_source import Element, find_all, normalized_text, visible_text
 from deck.outline import OutlinePage
 from deck.page_styles import STYLE_NOT_ARRANGEMENT, arrangement_issues
 from deck.resource_inlining import resolve_resource_path
+from deck.wording import words_of
 
 
 DONUT_SLICE_MAXIMUM = 8
 CONTENT_TAGS = {"img", "figure", "svg", "table"}
-WORD_PATTERN = re.compile(r"\w+(?:[.,]\d+)*")
 REPEATED_WORDS_MINIMUM = 4
-REPEATED_VALUES_MINIMUM = 3
+CHART_VALUES_MINIMUM = 3
 NUMBER_PATTERN = re.compile(r"\d[\d,.]*")
 REPEATED_SHARE = 0.75
 COMPARABLE_LENGTH_SHARE = 0.5
@@ -38,7 +38,8 @@ PAGE_TITLE_UNBOUND = IssueKind("PAGE_TITLE_UNBOUND", ERROR, "the page does not h
 PAGE_DIFFERS_FROM_OUTLINE = IssueKind("PAGE_DIFFERS_FROM_OUTLINE", WARNING, "the page does not show the photo its outline entry plans", "show the photo the entry plans, or take it out of the entry")
 TEXT_REPEATED = IssueKind("TEXT_REPEATED", WARNING, "two texts of a page say the same thing in nearly the same words", "keep the one that stands better and drop the other, or let it say what the first does not: the change, the reason or what follows from it, from the outline entry")
 CHART_REPEATED = IssueKind("CHART_REPEATED", ERROR, "a table or a list beside a chart gives the same values the chart already writes on itself", "keep the one that shows the point better and take the other out; what stands beside a chart is what its values mean")
-PAGE_CHECK_ISSUE_KINDS = (SLIDE_WITHOUT_CONTENT, CHART_DATA_INVALID, CHART_NOT_FROM_FIGURES, CHART_MIXED_UNITS, PAGE_TITLE_UNBOUND, IMAGE_NOT_FOUND, FIGURE_NOT_IN_OUTLINE, CHART_REPEATED, STYLE_NOT_ARRANGEMENT, PAGE_DIFFERS_FROM_OUTLINE, TEXT_REPEATED)
+CHART_ADDS_NOTHING = IssueKind("CHART_ADDS_NOTHING", ERROR, "a chart of one or two values plots only what the page already states", "take the chart out and give the entry another arrangement: the two numbers beside each other, the one the title is about large, with what made the difference; or the steps, the table or the facts behind it")
+PAGE_CHECK_ISSUE_KINDS = (SLIDE_WITHOUT_CONTENT, CHART_DATA_INVALID, CHART_NOT_FROM_FIGURES, CHART_MIXED_UNITS, PAGE_TITLE_UNBOUND, IMAGE_NOT_FOUND, FIGURE_NOT_IN_OUTLINE, CHART_REPEATED, CHART_ADDS_NOTHING, STYLE_NOT_ARRANGEMENT, PAGE_DIFFERS_FROM_OUTLINE, TEXT_REPEATED)
 
 
 @dataclass(frozen=True)
@@ -189,16 +190,26 @@ def axis_unit_issues(page: Page, attributes: dict[str, str], units_by_axis: dict
 
 def repeated_chart_issues(page: Page) -> list[Issue]:
     beside = values_beside_charts(page)
-    plotted = [{chart_number(value) for _, values in series for value in values} for figure in page.charts() if not isinstance(series := chart_series(figure.attributes), str)]
-    repeated = [values for values in plotted if len(values) >= REPEATED_VALUES_MINIMUM and values <= beside]
-    return [CHART_REPEATED.issue(f"{page.location}: every value of the chart ({', '.join(f'{value:g}' for value in sorted(values))}) stands again beside it", page.location) for values in repeated]
+    stated = beside | numbers_written(page.entry.title) | numbers_written(visible_text(page.element))
+    plotted = [[chart_number(value) for _, values in series for value in values] for figure in page.charts() if not isinstance(series := chart_series(figure.attributes), str)]
+    repeated = [CHART_REPEATED.issue(f"{page.location}: every value of the chart ({listed_values(values)}) stands again beside it", page.location) for values in plotted if len(values) >= CHART_VALUES_MINIMUM and set(values) <= beside]
+    needless = [CHART_ADDS_NOTHING.issue(f"{page.location}: the chart plots only {listed_values(values)}, which the page states", page.location) for values in plotted if len(values) < CHART_VALUES_MINIMUM and set(values) <= stated]
+    return repeated + needless
+
+
+def listed_values(values: list[float | None]) -> str:
+    return ", ".join(f"{value:g}" for value in values if value is not None)
+
+
+def numbers_written(text: str) -> set[float]:
+    return {value for token in NUMBER_PATTERN.findall(text) if (value := chart_number(token.rstrip(".,"))) is not None}
 
 
 def values_beside_charts(page: Page) -> set[float]:
     places = {element.attributes[FIGURE_ATTRIBUTE].strip() for element in page.element.descendants() if FIGURE_ATTRIBUTE in element.attributes}
     bound = [figure.number for place, figure in enumerate(page.entry.figures, start=1) if str(place) in places]
-    typed = [chart_number(token.rstrip(".,")) for cell in find_all(page.element, "td") for token in NUMBER_PATTERN.findall(visible_text(cell))]
-    return {value for value in (*bound, *typed) if value is not None}
+    typed = {value for cell in find_all(page.element, "td") for value in numbers_written(visible_text(cell))}
+    return typed | {value for value in bound if value is not None}
 
 
 def title_issues(page: Page) -> list[Issue]:
@@ -256,7 +267,7 @@ def agreement_warnings(page: Page) -> list[Issue]:
 
 def repetition_warnings(page: Page) -> list[Issue]:
     lines = [page.entry.title, *(normalized_text(line) for line in visible_text(page.element).split("\n"))]
-    words = [(line, tuple(word.casefold() for word in WORD_PATTERN.findall(line))) for line in lines]
+    words = [(line, tuple(words_of(line))) for line in lines]
     sentences = [(line, found) for line, found in words if len(found) >= REPEATED_WORDS_MINIMUM]
     pairs = [(first, second) for index, (first, first_words) in enumerate(sentences) for second, second_words in sentences[index + 1:] if says_the_same(first_words, second_words)]
     return [TEXT_REPEATED.issue(f'{page.location}: "{first}" and "{second}" say the same thing', page.location) for first, second in pairs]

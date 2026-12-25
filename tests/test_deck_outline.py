@@ -59,7 +59,7 @@ class OutlineContentTest(unittest.TestCase):
 
     def test_the_closing_page_says_what_it_asks_for(self):
         closing = page("Approve the pilot", "closing")
-        for asks, found in ((None, 1), ((), 0), (("Budget of 6 million", "One depot from May"), 0), (("One", "Two", "Three", "Four"), 1), (("Approve the pilot",), 1)):
+        for asks, found in ((None, 1), ((), 0), (("Budget of 6 million", "One depot from May"), 0), (("One", "Two", "Three", "Four"), 1), (("Approve the pilot",), 1), (("Approve the two-depot pilot", "Hire one planner"), 1)):
             self.assertEqual(len(outline_issues(outline(page("Cover", "cover"), page("Point", "content"), replace(closing, asks=asks)), set(), None)), found, asks)
 
     def test_a_share_or_a_price_in_the_title_is_one_of_the_figures(self):
