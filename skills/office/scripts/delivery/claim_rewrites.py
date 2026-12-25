@@ -37,6 +37,9 @@ NARROWED_SCHEMA = {
 }
 
 
+Rewrite = tuple[Verdict, Claim]
+
+
 @dataclass
 class Outcome:
     blank: list = field(default_factory=list)
@@ -103,17 +106,22 @@ def recompute_prompt(sources: Sources, derived: dict[str, Verdict]) -> str:
 
 def treat(sources: Sources, judgment: Judgment, profile: Profile = COMPACT_PROFILE, recheck: Callable[[Sources, list[Claim]], Judgment] = judge) -> Outcome:
     outcome = Outcome(blank=judgment.treated(BLANK))
-    narrowed = narrowed_units(outcome, sources, judgment.treated(NARROW))
     alone = rewritten_units(outcome, profile, sources, judgment.treated(REWRITE) + judgment.treated(CORRECT))
-    rewrites, rewritten = narrowed[0] + alone[0], narrowed[1] + alone[1]
-    if not rewrites:
-        return outcome
-    rechecked = recheck(sources, rewrites)
-    outcome.cost += rechecked.cost
-    outcome.calls += rechecked.calls
-    for original, rewrite in zip(rewritten, rechecked.verdicts):
+    first = rechecked_units(outcome, sources, narrowed_units(outcome, sources, judgment.treated(NARROW)) + alone, recheck)
+    still_flagged = {original.claim.path: rewrite.claim.text for original, rewrite in first if original.treatment == NARROW and rewrite.defect}
+    second = rechecked_units(outcome, sources, narrowed_units(outcome, sources, [original for original, _ in first if original.claim.path in still_flagged], still_flagged), recheck)
+    for original, rewrite in [*(pair for pair in first if pair[0].claim.path not in still_flagged), *second]:
         place(outcome, original, rewrite)
     return outcome
+
+
+def rechecked_units(outcome: Outcome, sources: Sources, rewrites: list[Rewrite], recheck: Callable[[Sources, list[Claim]], Judgment]) -> list[tuple[Verdict, Verdict]]:
+    if not rewrites:
+        return []
+    rechecked = recheck(sources, [claim for _, claim in rewrites])
+    outcome.cost += rechecked.cost
+    outcome.calls += rechecked.calls
+    return [(original, rewrite) for (original, _), rewrite in zip(rewrites, rechecked.verdicts)]
 
 
 def place(outcome: Outcome, original: Verdict, rewrite: Verdict) -> None:
@@ -128,21 +136,20 @@ def place(outcome: Outcome, original: Verdict, rewrite: Verdict) -> None:
         outcome.leave(original)
 
 
-def narrowed_units(outcome: Outcome, sources: Sources, verdicts: list[Verdict]) -> tuple[list[Claim], list[Verdict]]:
+def narrowed_units(outcome: Outcome, sources: Sources, verdicts: list[Verdict], still_flagged: dict[str, str] | None = None) -> list[Rewrite]:
     units = {verdict_key(index): verdict for index, verdict in enumerate(verdicts)}
     if not units:
-        return [], []
+        return []
     try:
-        answer = script_host.generate(narrowing_prompt(sources, units), NARROWED_SCHEMA)
+        answer = script_host.generate(narrowing_prompt(sources, units, still_flagged or {}), NARROWED_SCHEMA)
     except script_host.HostFailure:
         outcome.blank += verdicts
-        return [], []
+        return []
     outcome.cost += script_host.cost_of(answer)
     outcome.calls += 1
     texts = narrowed_texts(answer.get("answer"))
     outcome.blank += [verdict for key, verdict in units.items() if not texts.get(key)]
-    kept = [(replace(verdict.claim, text=texts[key]), verdict) for key, verdict in units.items() if texts.get(key)]
-    return [claim for claim, _ in kept], [verdict for _, verdict in kept]
+    return [(verdict, replace(verdict.claim, text=texts[key])) for key, verdict in units.items() if texts.get(key)]
 
 
 def narrowed_texts(answer: object) -> dict[str, str]:
@@ -150,18 +157,24 @@ def narrowed_texts(answer: object) -> dict[str, str]:
     return {str(unit.get("key")): str(unit.get("text") or "").strip() for unit in units or () if isinstance(unit, dict)}
 
 
-def narrowing_prompt(sources: Sources, units: dict[str, Verdict]) -> str:
-    shown = json.dumps({key: {"at": verdict.place, "text": verdict.claim.text} for key, verdict in units.items()}, ensure_ascii=False, separators=(",", ":"))
+def narrowing_prompt(sources: Sources, units: dict[str, Verdict], still_flagged: dict[str, str]) -> str:
+    shown = json.dumps({key: narrowed_state(verdict, still_flagged) for key, verdict in units.items()}, ensure_ascii=False, separators=(",", ":"))
+    further = "The cut in tried still says something no source holds: cut further, to what a source says in so many words. " if still_flagged else ""
     return ("Each unit below was written into a business document and says something its sources do not support. Cut each one back to what the sources support. "
             "Take out the part no source holds; general knowledge on the subject the request asks to have explained, taught or advised on may stay, and where it is wrong or unsafe, give the accepted advice instead; where a source says otherwise, say what the source says; where a person or this company is given a task, a rule, a tool or a place that no source gives them, say the step itself without them; where a cause, a result or a decision is stated and no source knows it, take it out. "
             "Say what is left as plainly as before: a part without a source goes, it is never kept behind may, might, could, would, seems, 'it is proposed that' or the like in the unit's language, such as 수 있습니다 or 방안을 제안합니다; only general knowledge keeps the can, often or most that makes it true. "
             "Keep the supported part, the language, the tone and the kind of unit, so a table cell stays a cell and a sentence stays a sentence. Add no fact. "
             "Answer with an empty text when nothing supported is left, or when what is left gives the reader nothing to know or do; never write that something is missing, unknown or to be confirmed. "
-            f"Answer for every unit in units.\nSources: {sources_state(sources)}\nUnits: {shown}")
+            f"{further}Answer for every unit in units.\nSources: {sources_state(sources)}\nUnits: {shown}")
 
 
-def rewritten_units(outcome: Outcome, profile: Profile, sources: Sources, verdicts: list[Verdict]) -> tuple[list[Claim], list[Verdict]]:
-    rewrites, rewritten = [], []
+def narrowed_state(verdict: Verdict, still_flagged: dict[str, str]) -> dict[str, str]:
+    tried = still_flagged.get(verdict.claim.path)
+    return {"at": verdict.place, "text": verdict.claim.text} | ({"tried": tried} if tried else {})
+
+
+def rewritten_units(outcome: Outcome, profile: Profile, sources: Sources, verdicts: list[Verdict]) -> list[Rewrite]:
+    rewrites = []
     for verdict in verdicts:
         try:
             answer = script_host.generate(rewrite_prompt(profile, sources, verdict), REWRITE_SCHEMA)
@@ -174,9 +187,8 @@ def rewritten_units(outcome: Outcome, profile: Profile, sources: Sources, verdic
         if not isinstance(text, str):
             outcome.leave(verdict)
             continue
-        rewrites.append(Claim(path=verdict.claim.path, at=verdict.claim.at, text=text.strip(), is_free=verdict.claim.is_free))
-        rewritten.append(verdict)
-    return rewrites, rewritten
+        rewrites.append((verdict, Claim(path=verdict.claim.path, at=verdict.claim.at, text=text.strip(), is_free=verdict.claim.is_free)))
+    return rewrites
 
 
 def rewrite_prompt(profile: Profile, sources: Sources, verdict: Verdict) -> str:
