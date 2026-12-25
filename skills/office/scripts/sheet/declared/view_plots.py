@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from sheet.declared.measures import Attribute
-from sheet.declared.member_order import is_sequence
+from sheet.declared.member_order import is_calendar, is_sequence
 from sheet.declared.placed import cell_name
 from sheet.declared.plots import BAR_KINDS, Plot, Point, Series
 from sheet.declared.source_tables import Column, distinct
@@ -13,6 +13,8 @@ def plot_of(view, kind: str) -> Plot:
         return plot_of_steps(view)
     if not view.is_crossed and len(view.rows) == 2 and len(view.measures) == 1 and kind in BAR_KINDS and not all(is_periodic(view, column) for column in view.rows):
         return plot_by_inner_member(view)
+    if kind == "line" and not view.is_crossed and len(view.rows) == 2 and is_periodic(view, view.rows[1]) and not is_calendar(given_members(view, view.rows[0])):
+        return plot_by_outer_member(view)
     placed = view.placed
     labels = [category_label(view, row) for row in placed.body_rows]
     if kind == "pie" and view.is_crossed:
@@ -35,7 +37,11 @@ def adds_up(view) -> bool:
 
 
 def is_periodic(view, column: Column) -> bool:
-    return is_sequence([member for member in view.table.members(column.name) if member is not None])
+    return is_sequence(given_members(view, column))
+
+
+def given_members(view, column: Column) -> list:
+    return [member for member in view.table.members(column.name) if member is not None]
 
 
 def column_series(view, column: int) -> Series:
@@ -71,3 +77,19 @@ def plot_by_inner_member(view) -> Plot:
     labels = [label_text(view, cell_name(next(row for combination, row in row_of.items() if combination[0] == member), placed.label_columns[0]), view.rows[0]) for member in outer]
     series = [Series(view.member_text(member), cell_name(next(row for combination, row in row_of.items() if combination[1] == member), placed.label_columns[1]), [placed.point(row_of[(first, member)], column) if (first, member) in row_of else Point() for first in outer], view.measures[0].unit) for member in inner]
     return Plot(labels, series, is_periodic(view, view.rows[0]), is_periodic(view, view.rows[1]), adds_up(view))
+
+
+def plot_by_outer_member(view) -> Plot:
+    placed, row_of = view.placed, dict(zip(view.combinations, view.placed.body_rows))
+    outer, inner = distinct(combination[0] for combination in view.combinations), view.ordered_members(view.rows[1], view.source_order)
+    measured = [column for column in placed.base_indexes if not isinstance(view.measure_at(placed.header_row, column), Attribute)]
+    labels = [label_text(view, cell_name(next(row for combination, row in row_of.items() if combination[1] == member), placed.label_columns[1]), view.rows[1]) for member in inner]
+    series = [line_of(view, first, column, [row_of.get((first, member)) for member in inner]) for first in outer for column in measured]
+    return Plot(labels, series, True, False, adds_up(view))
+
+
+def line_of(view, member: object, column: int, rows: list[int | None]) -> Series:
+    drawn = column_series(view, column)
+    first = next(row for row in rows if row is not None)
+    points = [Point() if row is None else view.placed.point(row, column) for row in rows]
+    return Series(f"{view.member_text(member)} {drawn.name}", f'{cell_name(first, view.placed.label_columns[0])}&" "&{drawn.header}', points, drawn.unit, str(drawn.name))

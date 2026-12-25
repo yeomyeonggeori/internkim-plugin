@@ -39,6 +39,7 @@ class Series:
     header: str
     points: list[Point]
     unit: Unit | None = None
+    measure: str = ""
 
 
 @dataclass(frozen=True)
@@ -112,10 +113,13 @@ def chosen_series(plot: Plot, names: list[str] | tuple[str, ...], location: str)
         require_one_unit(plot, location)
         return plot
     known = {str(series.name): series for series in plot.series}
-    unknown = [name for name in names if name not in known]
+    chosen = [[series for series in plot.series if name in (str(series.name), series.measure)] for name in names]
+    unknown = [name for name, found in zip(names, chosen) if not found]
     if unknown:
         raise invalid(f"{location}.series: no series {unknown[0]!r}; the view draws {', '.join(known)}", f"{location}.series")
-    return Plot(plot.categories, [known[name] for name in names], plot.categories_are_periods, plot.series_are_periods, plot.adds_up)
+    named = [series for found in chosen for series in found]
+    drawn = named if len(named) == len(names) else [series for series in plot.series if series in named]
+    return Plot(plot.categories, drawn, plot.categories_are_periods, plot.series_are_periods, plot.adds_up)
 
 
 def require_one_unit(plot: Plot, location: str) -> None:

@@ -198,6 +198,12 @@ class ChartTest(DeclaredWorkbookFixture):
         self.assertEqual(labels[:2], ["2025 Q1", "2025 Q2"])
         self.assertEqual(labels[-1], "2026 Q2")
 
+    def test_a_line_over_periods_never_runs_from_one_member_into_the_next(self):
+        self.create(sales_declaration([{"title": "By store", "rows": ["Region", "Quarter"], "measures": ["Revenue"]}], [{"view": "By store", "type": "line", "series": ["Revenue"]}]))
+        self.assertEqual(self.drawn_labels(), ["Q1", "Q2*", "Q3", "Q4"])
+        sheet = run_office(["read", "book.xlsx"], self.directory.name)["details"]["sheets"][0]
+        self.assertEqual(len(sheet["charts"][0]["data"]), 4)
+
 
 class PartialPropagationTest(DeclaredWorkbookFixture):
     def test_a_share_of_a_total_missing_an_input_is_marked_on_every_row(self):

@@ -58,6 +58,14 @@ def is_sequence(members: list) -> bool:
     return sequence_keys(members) is not None
 
 
+def is_calendar(members: list) -> bool:
+    def names_a_time(member: object) -> bool:
+        words = WORD.findall(str(member))
+        return isinstance(member, datetime.date) or any(word.isdigit() and is_year(int(word)) or word.casefold() in CALENDAR_WORDS for word in words)
+
+    return is_sequence(members) and all(map(names_a_time, members))
+
+
 def in_reading_order(members: list, size_of) -> list:
     keys = sequence_keys(members)
     if keys is not None:
