@@ -52,7 +52,7 @@
         {
           "name": "figure",
           "type": "figure",
-          "description": "one number as the request writes it, with its unit and any word such as about: about €4,500, 12건, 3.8%"
+          "description": "one number as the request writes it, with its unit and any word such as about: about €4,500, 12건, 3.8%; what it counts stands only in the label"
         }
       ]
     },
