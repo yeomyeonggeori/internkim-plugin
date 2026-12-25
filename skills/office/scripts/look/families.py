@@ -14,11 +14,7 @@ FAMILY_CHARACTERS = {
 }
 
 
-def display_families() -> list[str]:
-    return [family.name for family in FAMILIES if family.name in FAMILY_CHARACTERS]
-
-
-def text_families() -> list[str]:
+def reading_families() -> list[str]:
     return [family.name for family in FAMILIES if family.name in FAMILY_CHARACTERS and family.role != MONOSPACE]
 
 

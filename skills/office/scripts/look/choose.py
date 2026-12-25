@@ -11,7 +11,7 @@ from deck.deck_decisions import request_wordings
 from host import script_host
 from look.derive import Look
 from look.facts import brand_color, recent_looks
-from look.families import display_families, family_lines, text_families
+from look.families import family_lines, reading_families
 from look.plain import plain_look
 from look.seeds import LOOK_SEEDS, read_seeds, seeds_of
 
@@ -23,7 +23,7 @@ INSTRUCTIONS = (
     "Choose the look of a business file from its subject. You are given the request, the file's title and headings, the company's brand color when it has one, and the looks of this person's recent files. "
     "Settle the subject first and take every other value from it; each field holds its own value only. "
     "subject: three physical things a person at work in this subject's world touches or sees every day, a phrase each with its material or color, such as a tool, a surface, a uniform or a sign. Do not repeat the headings: a heading names a topic, and a topic has no color. "
-    "paper, ink, accent, support: colors of those three things, as #RRGGBB. Paper is the lightest or the darkest of them, whatever its hue: white, grey, green, blue, pink or black as the things are. Ink reads on paper at 7:1 and accent stands out from both. When a brand color is given, it is the accent. "
+    "paper, ink, accent, support: colors of those three things, as #RRGGBB. Paper is the lightest or the darkest of them: its hue is kept, and code sets it as pale or as deep as reading needs. Ink reads on paper at 7:1 and accent stands out from both. When a brand color is given, it is the accent. "
     "display, text: the name of one listed family each, by its character. "
     "contrast, corner, grouping, density: one of the listed words each. "
     "When the request names a color, a mood or a listed family, use it. Do not repeat a recent look unless the subject is the same. "
@@ -97,7 +97,7 @@ def prompt(path: Path, subject: FileSubject, brand: str, problems: list[Issue]) 
 
 def schema() -> dict:
     fields = [field for field in LOOK_SEEDS.fields if field.name not in LEFT_TO_THE_WRITER]
-    choices = {field.name: list(field.shape.values) for field in fields if isinstance(field.shape, Choice)} | {"display": display_families(), "text": text_families()}
+    choices = {field.name: list(field.shape.values) for field in fields if isinstance(field.shape, Choice)} | {"display": reading_families(), "text": reading_families()}
     properties = {field.name: {"type": "string", "description": field.description} | ({"enum": choices[field.name]} if field.name in choices else {}) for field in fields}
     properties["subject"] = {"type": "array", "items": {"type": "string"}, "description": "three physical things of this subject's world, a phrase each"}
     return {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}
