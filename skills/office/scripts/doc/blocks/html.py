@@ -17,6 +17,7 @@ from doc.blocks.latex_math import LatexNotReadable, latex_html
 from doc.blocks.markdown import CodeBlock, Equation, Image, ListItem, PageBreak, Paragraph, Quote, Table, ThematicBreak, inline_segments, link_parts, math_latex
 from doc.blocks.spacing import space_above
 from doc.blocks.stationery import LetterheadBlock, SignatureBlock
+from doc.blocks.unbroken import unbroken
 from doc.model.charts import specification
 from look.charts import CHART_HEIGHT_RATIO
 from paperwork.stationery import letterhead_html, signer_html, stationery_css
@@ -108,7 +109,7 @@ def block_html(block, design: Design, space: float = 0.0) -> str:
     if isinstance(block, Kind):
         return f'<p class="kind">{inline_html(block.text)}</p>'
     if isinstance(block, Title):
-        return f'<h1 class="title">{inline_html(block.text)}</h1>'
+        return f'<h1 class="title">{inline_html(unbroken(block.text, block.stated_values))}</h1>'
     if isinstance(block, Lead):
         return f'<p class="lead">{inline_html(block.text)}</p>'
     if isinstance(block, FieldStrip):
@@ -145,7 +146,7 @@ def block_html(block, design: Design, space: float = 0.0) -> str:
 def section_html(section: Section) -> str:
     tag, voice = f"h{section.level + 1}", SECTION_VOICES[section.level - 1]
     number = f'<span class="number">{section.number}</span> ' if section.number else ""
-    return f'<{tag} class="{voice}">{number}<span class="words">{inline_html(section.text)}</span></{tag}>'
+    return f'<{tag} class="{voice}">{number}<span class="words">{inline_html(unbroken(section.text))}</span></{tag}>'
 
 
 def fields_html(strip: FieldStrip, design: Design) -> str:
@@ -153,7 +154,7 @@ def fields_html(strip: FieldStrip, design: Design) -> str:
     rows = "".join("<div>" + "".join(f'<div{style({"width": f"{width:.2f}pt"})}><p class="field-label">{inline_html(pair.label)}</p><p class="field-value">{inline_html(pair.value)}</p></div>' for pair, width in zip(row, grid.widths)) + "</div>" for row in grid.rows)
     if grid.is_stacked:
         rows = "".join(f'<div><p class="field-label"{style({"width": f"{grid.widths[0]:.2f}pt"})}>{inline_html(pair.label)}</p><p class="field-value"{style({"width": f"{grid.widths[1]:.2f}pt"})}>{inline_html(pair.value)}</p></div>' for (pair,) in grid.rows)
-    classes = ["fields", *(["stacked"] if grid.is_stacked else []), *(["attached"] if strip.is_under_letterhead else [])]
+    classes = ["fields", *(["stacked"] if grid.is_stacked else []), *(["attached"] if strip.is_under_letterhead else []), *(["over-section"] if strip.is_over_section else [])]
     return f'<div class="{" ".join(classes)}">{rows}</div>'
 
 
@@ -163,7 +164,8 @@ def figures_html(row: FigureRow, design: Design) -> str:
         f'<div{style({"width": f"{width:.2f}pt"})}><p class="figure"{style({"font-size": f"{grid.size:g}pt", "color": f"var(--{design.figure_color})" if index == 0 else "", **({"display": "block", "white-space": "normal"} if grid.is_wrapped else {})})}>{phrase_html(figure.phrase)}</p><p class="figure-caption">{inline_html(figure.caption)}</p></div>'
         for index, (figure, width) in enumerate(zip(row.figures, grid.widths))
     )
-    return f'<div class="figures{" attached" if row.is_under_fields else ""}">{cells}</div>'
+    classes = ["figures", *(["attached"] if row.is_under_fields else []), *(["over-section"] if row.is_over_section else [])]
+    return f'<div class="{" ".join(classes)}">{cells}</div>'
 
 
 def phrase_html(phrase: FigurePhrase) -> str:

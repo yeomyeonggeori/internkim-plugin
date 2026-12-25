@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from docx.oxml.ns import qn
 
+from core.text_script import with_plain_spaces
+
 
 PARAGRAPH_TAG = qn("w:p")
 RUN_TAG = qn("w:r")
@@ -59,7 +61,7 @@ def run_child_text(child) -> str:
 
 
 def paragraph_text(paragraph_element) -> str:
-    return "".join(run_text(run) for run in live_runs(paragraph_element))
+    return with_plain_spaces("".join(run_text(run) for run in live_runs(paragraph_element)))
 
 
 def removed_text(paragraph_element) -> str:

@@ -197,10 +197,11 @@ def table_styles_xml(design: Design) -> str:
     ))
 
 
-def table_borders_xml(design: Design, style: str, hides_top: bool = False) -> str:
+def table_borders_xml(design: Design, style: str, hides_top: bool = False, hides_bottom: bool = False) -> str:
     top = "" if style == LOOK_TABLE else '<w:top w:val="nil"/>' if hides_top else border_xml(design, "top", RULES.strong, "ink")
+    bottom = '<w:bottom w:val="nil"/>' if hides_bottom else border_xml(design, "bottom", RULES.hairline, "line")
     inner = {LOOK_TABLE: "insideH", FIGURE_TABLE: "insideV"}.get(style)
-    return f'<w:tblBorders>{top}{border_xml(design, "bottom", RULES.hairline, "line")}{border_xml(design, inner, RULES.hairline, "line") if inner else ""}</w:tblBorders>'
+    return f'<w:tblBorders>{top}{bottom}{border_xml(design, inner, RULES.hairline, "line") if inner else ""}</w:tblBorders>'
 
 
 def cell_borders_xml(design: Design, voice: str) -> str:

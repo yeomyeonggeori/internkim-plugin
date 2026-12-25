@@ -24,6 +24,7 @@ from doc.blocks.markdown import CodeBlock, Equation, Image, ListItem, PageBreak,
 from doc.blocks.spacing import space_above
 from doc.blocks.stationery import LetterheadBlock, SignatureBlock
 from doc.blocks.stationery_docx import add_letterhead, add_signature
+from doc.blocks.unbroken import unbroken
 from doc.blocks.word_styles import BODY_STYLE, CELL_STYLES, FIELD_TABLE, FIGURE_TABLE, LOOK_TABLE, cell_borders_xml, color_attributes, elements, has_look, table_borders_xml, twips, write_look
 from doc.doc_definitions import IMAGE_UNAVAILABLE
 from doc.model.charts import add_chart_part, drawing_run, next_drawing_id, specification
@@ -170,7 +171,7 @@ def add_kind(writer: WordWriter, block: Kind) -> None:
 
 
 def add_title(writer: WordWriter, block: Title) -> None:
-    add_inline_runs(writer, writer.paragraph("Title"), block.text)
+    add_inline_runs(writer, writer.paragraph("Title"), unbroken(block.text, block.stated_values))
 
 
 def add_lead(writer: WordWriter, block: Lead) -> None:
@@ -179,7 +180,7 @@ def add_lead(writer: WordWriter, block: Lead) -> None:
 
 def add_section(writer: WordWriter, block: Section) -> None:
     paragraph = writer.paragraph(f"Heading {block.level}")
-    add_inline_runs(writer, paragraph, block.text)
+    add_inline_runs(writer, paragraph, unbroken(block.text))
     if block.level == 1 and not block.number and is_numbered_style(paragraph.style):
         unnumber(paragraph)
 
@@ -222,7 +223,7 @@ def add_caption(writer: WordWriter, block: Caption) -> None:
 def add_fields(writer: WordWriter, strip: FieldStrip) -> None:
     grid, spaces = field_grid(writer.design, strip), writer.design.spaces
     widths = (*grid.widths[:-1], text_width(writer) - sum(grid.widths[:-1]))
-    table = add_grid(writer, FIELD_TABLE, len(grid.rows), widths, 0, hides_top=strip.is_under_letterhead)
+    table = add_grid(writer, FIELD_TABLE, len(grid.rows), widths, 0, hides_top=strip.is_under_letterhead, hides_bottom=strip.is_over_section)
     between = (spaces.inside_row if grid.is_stacked else spaces.inside_fields) / 2
     fill = fill_stacked_field if grid.is_stacked else fill_field_row
     for index, (row, pairs) in enumerate(zip(table.rows, grid.rows)):
@@ -248,7 +249,7 @@ def fill_stacked_field(writer: WordWriter, cells, pairs) -> None:
 
 def add_figures(writer: WordWriter, row: FigureRow) -> None:
     grid = figure_grid(writer.design, row)
-    table = add_grid(writer, FIGURE_TABLE, 1, grid.widths, 0, hides_top=row.is_under_fields)
+    table = add_grid(writer, FIGURE_TABLE, 1, grid.widths, 0, hides_top=row.is_under_fields, hides_bottom=row.is_over_section)
     set_cell_margins(table.rows[0].cells[0], left=0)
     for index, (cell, figure) in enumerate(zip(table.rows[0].cells, row.figures)):
         color = writer.design.figure_color if index == 0 else "ink"
@@ -293,11 +294,11 @@ def add_table(writer: WordWriter, block: Table) -> None:
     keep_rows_together(table)
 
 
-def add_grid(writer: WordWriter, style: str, row_count: int, widths: tuple[float, ...], indent: float, hides_top: bool = False):
+def add_grid(writer: WordWriter, style: str, row_count: int, widths: tuple[float, ...], indent: float, hides_top: bool = False, hides_bottom: bool = False):
     table = writer.document.add_table(rows=row_count, cols=len(widths))
     table.style = style if writer.has_look else "Table Grid"
     if writer.has_look:
-        insert_in_order(table._tbl.tblPr, table_borders_xml(writer.design, style, hides_top), TABLE_PROPERTIES_AFTER_BORDERS)
+        insert_in_order(table._tbl.tblPr, table_borders_xml(writer.design, style, hides_top, hides_bottom), TABLE_PROPERTIES_AFTER_BORDERS)
     set_column_widths(table, widths, indent)
     return table
 

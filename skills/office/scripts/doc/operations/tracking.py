@@ -9,7 +9,7 @@ import re
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 
-from doc.model.text import PARAGRAPH_TAG, live_runs, run_text
+from doc.model.text import PARAGRAPH_TAG, live_runs, paragraph_text, run_text
 
 
 DEFAULT_TRACKING_AUTHOR = "AI Assistant"
@@ -50,7 +50,7 @@ def tracked_replace(paragraph, start: int, end: int, replacement: str, tracking:
 
 
 def tracked_set_text(paragraph, new_text: str, tracking: Tracking) -> None:
-    old_tokens = TOKEN_PATTERN.findall(paragraph_live_text(paragraph))
+    old_tokens = TOKEN_PATTERN.findall(paragraph_text(paragraph))
     new_tokens = TOKEN_PATTERN.findall(new_text)
     matcher = difflib.SequenceMatcher(a=old_tokens, b=new_tokens, autojunk=False)
     old_offsets = token_offsets(old_tokens)
@@ -68,10 +68,6 @@ def token_offsets(tokens: list[str]) -> list[int]:
     for token in tokens:
         offsets.append(offsets[-1] + len(token))
     return offsets
-
-
-def paragraph_live_text(paragraph) -> str:
-    return "".join(run_text(run) for run in live_runs(paragraph))
 
 
 def split_runs_at(paragraph, positions: tuple[int, ...]) -> None:

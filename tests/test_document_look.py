@@ -87,6 +87,16 @@ class CompositionTest(unittest.TestCase):
         self.assertEqual([(figure.caption, figure.phrase.text) for figure in figures.figures], [("점검한 구역", "12곳"), ("새는 곳", "2곳"), ("고칠 값", "약 3,400,000원")])
         self.assertEqual(first, Section(1, "상태", "1"))
 
+    def test_a_title_block_leaves_the_line_to_the_section_right_under_it(self):
+        cases = {
+            "# A\n\n**Day:** 3 May\n\n## B\n": [True],
+            "# A\n\n**Day:** 3 May\n\n```figures\na | 2\n```\n\n## B\n": [False, True],
+            "# A\n\n**Day:** 3 May\n\nOne.\n\nTwo.\n\n## B\n": [False],
+        }
+        for markdown, shared in cases.items():
+            with self.subTest(markdown):
+                self.assertEqual([block.is_over_section for block in composition_of(markdown) if isinstance(block, (FieldStrip, FigureRow))], shared)
+
     def test_a_figures_block_that_is_not_label_and_number_pairs_is_refused(self):
         cases = {"no number": "Repairs | soon", "no label": "| 12", "a header row": "a | b | c\n1 | 2 | 3", "a clause": "Left | 12 boxes once the van is back", "five figures": "\n".join(f"n{count} | {count}" for count in range(5))}
         for reason, lines in cases.items():

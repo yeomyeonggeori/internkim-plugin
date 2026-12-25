@@ -5,6 +5,7 @@ from dataclasses import dataclass, field, replace
 from doc.preview.model import (
     BoxItem, CellBlock, ChartItem, FieldItem, ImageItem, LineBreakItem, NoteReferenceItem, PageBreakBlock, ParagraphBlock, TabItem, TableBlock, TextItem, TextStyle,
 )
+from core.text_script import is_breaking_space
 from core.units import twips_to_pixels
 from fonts.measure import split_breakable
 from fonts.preview import FontRegistry, is_ideograph_piece
@@ -143,7 +144,7 @@ class Layout:
             self.fonts.line_height(style.font, piece),
             text=piece,
             style=style,
-            is_space=piece.isspace(),
+            is_space=is_breaking_space(piece),
             is_ideograph=is_ideograph_piece(piece),
         )
 
