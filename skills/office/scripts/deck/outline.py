@@ -13,8 +13,6 @@ from deck.deck_kit import KIT_PATH
 from powerpoint.definitions import SLIDE_COUNT_MISMATCH
 
 
-OUTLINE_FILE_NAME = "outline.json"
-PAGES_DIRECTORY_NAME = "pages"
 LIBRARY = json.loads((KIT_PATH / "layouts.json").read_text(encoding="utf-8"))
 LAYOUTS = LIBRARY["layouts"]
 PAGE_TYPES = tuple(LIBRARY["types"])

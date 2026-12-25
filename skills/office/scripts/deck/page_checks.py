@@ -68,7 +68,7 @@ def page_issues(page: Page, directory: pathlib.Path, system: DesignSystem) -> li
         + chart_issues(page)
         + chart_figure_issues(page)
         + title_issues(page)
-        + icon_issues(page)
+        + icon_issues(page.element, page.location)
         + image_issues(page, directory)
         + placeholder_issues(page)
         + palette_issues(page, system)
@@ -83,9 +83,9 @@ def empty_page_issues(page: Page) -> list[Issue]:
     return [SLIDE_WITHOUT_CONTENT.issue(f"{page.location} shows nothing", page.location)]
 
 
-def icon_issues(page: Page) -> list[Issue]:
-    names = [element.attributes["data-icon"].strip() for element in page.element.descendants() if "data-icon" in element.attributes]
-    return [ICON_UNKNOWN.issue(f'{page.location}: data-icon="{name}" is not an icon the kit ships', page.location, suggestion=names_suggestion(name, icon_names())) for name in names if name not in icon_names()]
+def icon_issues(element: Element, location: str) -> list[Issue]:
+    names = [descendant.attributes["data-icon"].strip() for descendant in element.descendants() if "data-icon" in descendant.attributes]
+    return [ICON_UNKNOWN.issue(f'{location}: data-icon="{name}" is not an icon the kit ships', location, suggestion=names_suggestion(name, icon_names())) for name in names if name not in icon_names()]
 
 
 def chart_issues(page: Page) -> list[Issue]:

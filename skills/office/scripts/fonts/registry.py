@@ -272,6 +272,11 @@ def resolved_face(name: str, weight: int = REGULAR_WEIGHT) -> ResolvedFace:
     return ResolvedFace(substitute, substitute.face(weight), True)
 
 
+def drawn_family_names() -> dict[str, str]:
+    names = (*CSS_GENERIC_FAMILIES, *STAND_IN_ROLES, *family_names(), *face_names())
+    return {name: resolved_face(name).family.name for name in names}
+
+
 def matched_weight(desired: int, available: list[int]) -> int:
     if desired in available:
         return desired

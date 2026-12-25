@@ -1,0 +1,124 @@
+from pathlib import Path
+import re
+import tempfile
+import unittest
+
+from pypdf import PdfReader
+
+from png_fixture import read_png, write_png
+from render_fixture import can_render, png_size
+from staged_deck_fixture import run_office
+
+
+STYLE = """
+@page { size: A5 landscape; margin: 0 }
+section { padding: 14mm; font-size: 14px; background: #fff; color: #1d2623; display: flex; flex-direction: column; justify-content: space-between }
+h1 { font: 700 30px/1.2 "Playfair Display", Georgia, serif; margin: 0 }
+p { margin: 0 }
+"""
+FOOTER = "<p>desk@example.com 02-000-0000</p>"
+FILLED = f"<h1>봄 숲 캠프</h1><p>4월 10일 토요일 오전 10시, 샘플골 야영장</p>{FOOTER}"
+
+
+def designed(*pages: str, style: str = "") -> str:
+    sections = "".join(f"<section>{page}</section>" for page in pages)
+    return f'<!doctype html><html lang="ko"><head><title>안내</title><style>{STYLE}{style}</style></head><body>{sections}</body></html>'
+
+
+def draw_page(directory: Path, html: str, *flags: str) -> dict:
+    (directory / "page.html").write_text(html, encoding="utf-8")
+    return run_office(["create", "page.pdf", "page.html", *flags], directory)
+
+
+def embedded_font_names(path: Path) -> set[str]:
+    fonts = [font.get_object() for page in PdfReader(path).pages for font in page["/Resources"]["/Font"].values()]
+    return {str(font["/BaseFont"]) for font in fonts}
+
+
+def codes_by_page(envelope: dict) -> dict[str, set[str]]:
+    located: dict[str, set[str]] = {}
+    for issue in envelope["issues"]:
+        located.setdefault(issue["location"], set()).add(issue["code"])
+    return located
+
+
+@unittest.skipUnless(can_render(), "needs bun, or node 18 or newer")
+class DesignedPageTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.directory = Path(temporary.name)
+
+    def test_a_well_made_page_is_drawn_on_its_own_sheet_with_real_text_and_no_issue(self):
+        envelope = draw_page(self.directory, designed(FILLED, FILLED))
+        self.assertEqual((envelope["status"], envelope["issues"]), ("ok", []))
+        self.assertEqual([png_size(page) for page in envelope["details"]["pages"]], [(893, 630)] * 2)
+        self.assertEqual(envelope["details"]["fonts"], {"Playfair Display": "NanumMyeongjo", "Georgia": "NanumMyeongjo"})
+        read = run_office(["read", "page.pdf"], self.directory)
+        self.assertEqual(read["details"]["source"], str((self.directory / "page.html").resolve()))
+        self.assertIn("4월 10일 토요일 오전 10시", read["details"]["pages"][1]["text"])
+        self.assertEqual(run_office(["check", "page.pdf"], self.directory)["issues"], [])
+        families = {re.sub(r"^/[A-Z]{6}\+(Pretendard|NanumMyeongjo).*", r"\1", name) for name in embedded_font_names(self.directory / "page.pdf")}
+        self.assertEqual(families, {"Pretendard", "NanumMyeongjo"})
+
+    def test_each_defect_is_reported_on_the_page_that_has_it(self):
+        write_png(self.directory / "small.png", 30, 20, [[(90, 120, 110, 255)] * 30] * 20)
+        defects = {
+            "OUT_OF_FRAME": f'<h1 style="white-space: nowrap; font-size: 90px">샘플골 야영장 봄 숲 캠프 안내문</h1>{FOOTER}',
+            "CONTENT_OVERFLOW": f'<div style="height: 40px; width: 200px; background: #eef; overflow: hidden"><p>{"텐트와 침낭, 네 끼 식사는 저희가 준비합니다. " * 6}</p></div>{FOOTER}',
+            "CONTENT_OVERLAP": f'<div style="position: relative"><h1>봄 숲 캠프</h1><p style="position: absolute; top: 8px; left: 20px">토요일 오전 10시</p></div>{FOOTER}',
+            "TEXT_TOO_SMALL": f'<h1>봄 숲 캠프</h1><p style="font-size: 9px">{"텐트와 침낭, 네 끼 식사는 저희가 준비합니다. " * 3}</p>{FOOTER}',
+            "TEXT_LOW_CONTRAST": f'<h1 style="color: #ddd">봄 숲 캠프</h1>{FOOTER}',
+            "TEXT_COVERED": f'<div style="position: relative"><h1>봄 숲 캠프</h1><div style="position: absolute; inset: 0; background: #22483c"></div></div>{FOOTER}',
+            "TEXT_AT_EDGE": f'<h1 style="margin: -48px 0 0 -48px">봄 숲 캠프</h1>{FOOTER}',
+            "BROKEN_WORD": f'<p style="width: 60px; word-break: break-all">1,240,000원</p>{FOOTER}',
+            "LOWER_PART_EMPTY": f"<div>{FILLED}</div>",
+            "GLYPH_NOT_COVERED": f"<h1>봄 숲 캠프 \N{EVERGREEN TREE}</h1>{FOOTER}",
+            "IMAGE_NOT_FOUND": f'<h1>봄 숲 캠프</h1><img src="missing.png" style="width: 90px; height: 60px">{FOOTER}',
+            "IMAGE_LOW_RESOLUTION": f'<h1>봄 숲 캠프</h1><img src="small.png" style="width: 300px; height: 200px">{FOOTER}',
+            "IMAGE_DISTORTED": f'<h1>봄 숲 캠프</h1><img src="small.png" style="width: 28px; height: 28px">{FOOTER}',
+            "ICON_UNKNOWN": f'<h1><i data-icon="robot-arm"></i> 봄 숲 캠프</h1>{FOOTER}',
+            "PLACEHOLDER_LEFT": f"<h1>{{{{제목}}}}</h1>{FOOTER}",
+        }
+        envelope = draw_page(self.directory, designed(*defects.values(), FILLED))
+        found = codes_by_page(envelope)
+        for number, code in enumerate(defects, start=1):
+            with self.subTest(code=code):
+                self.assertIn(code, found.get(f"page {number}", set()))
+        self.assertNotIn(f"page {len(defects) + 1}", found)
+        self.assertEqual(len(envelope["details"]["pages"]), len(defects) + 1)
+        self.assertTrue(all(issue["suggestion"] for issue in envelope["issues"]))
+
+    def test_a_picture_sized_by_its_width_alone_is_measured_at_its_real_height(self):
+        write_png(self.directory / "photo.png", 900, 600, [[(90, 120, 110, 255)] * 900] * 600)
+        envelope = draw_page(self.directory, designed(f'<div><h1>봄 숲 캠프</h1><img src="photo.png" style="display: block; max-width: 100%"><p>사진 아래 글</p></div>{FOOTER}'))
+        self.assertIn("OUT_OF_FRAME", codes_by_page(envelope)["page 1"])
+
+    def test_css_the_renderer_leaves_out_is_named_with_what_to_write_instead(self):
+        style = "@page { margin: 12mm } .two { columns: 2; font-style: italic } .sized { font: 700 12pt/1.4 Inter; box-shadow: 0 2px 8px #0002; cursor: pointer }"
+        envelope = draw_page(self.directory, designed(f'<h1>봄 숲 캠프</h1><p class="two">하나 둘</p><p class="sized">셋 넷</p>{FOOTER}', style=style))
+        messages = {issue["message"].split(":")[0] for issue in envelope["issues"] if issue["code"] == "CSS_NOT_DRAWN"}
+        self.assertEqual(messages, {"@page margin", "columns", "font-style"})
+        self.assertEqual(envelope["status"], "warning")
+
+    def test_common_table_and_border_css_the_engine_skips_is_still_drawn(self):
+        table = '<table style="width: 100%; border-collapse: collapse"><thead style="background: #ff0000"><tr><th>구성</th></tr></thead><tbody><tr><td>보호자</td></tr></tbody></table>'
+        envelope = draw_page(self.directory, designed(f'<h1>봄 숲 캠프</h1>{table}<p style="border-top: 6px dashed #0000ff; padding-top: 8px">절취선</p>{FOOTER}'))
+        colors = {pixel[:3] for row in read_png(Path(envelope["details"]["pages"][0]))["rows"] for pixel in row}
+        self.assertLessEqual({(255, 0, 0), (0, 0, 255)}, colors)
+
+    def test_a_page_without_sections_or_with_an_unknown_sheet_is_refused_with_the_fix(self):
+        for html, code in ((f"<style>{STYLE}</style><h1>안내</h1>", "NO_PAGE_SECTIONS"), (designed(FILLED).replace("A5 landscape", "tabloid"), "PAGE_SIZE_UNKNOWN")):
+            with self.subTest(code=code):
+                envelope = draw_page(self.directory, html)
+                self.assertEqual([issue["code"] for issue in envelope["issues"]], [code])
+                self.assertFalse((self.directory / "page.pdf").exists())
+
+    def test_html_inside_a_deck_folder_still_belongs_to_the_deck(self):
+        (self.directory / "outline.json").write_text("{}", encoding="utf-8")
+        envelope = draw_page(self.directory, designed(FILLED))
+        self.assertNotIn("sheet", envelope.get("details") or {})
+
+
+if __name__ == "__main__":
+    unittest.main()

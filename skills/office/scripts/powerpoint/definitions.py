@@ -49,7 +49,7 @@ def review_check_of_rule(code: str) -> ReviewCheck:
 CONTENT_OVERFLOW = review_check_of_rule("CONTENT_OVERFLOW")
 OUT_OF_FRAME = review_check_of_rule("OUT_OF_FRAME")
 TEXT_OVERLAP = review_check("TEXT_OVERLAP", "two pieces of text cover each other", "separate the two text blocks or shorten the one that spills")
-IMAGE_DISTORTED = review_check("IMAGE_DISTORTED", "an image is stretched away from its own aspect ratio", "put the photo in a cover or image slide, which crops it to its frame, or give its box the image's own ratio")
+IMAGE_DISTORTED = review_check("IMAGE_DISTORTED", "an image is stretched away from its own aspect ratio", "crop the picture to its frame, with object-fit: cover in HTML, or give its box the image's own ratio")
 CHART_POINT_OUTSIDE_AXIS = review_check("CHART_POINT_OUTSIDE_AXIS", "a chart value lies outside the limits of the axis it is drawn on, so PowerPoint and Keynote leave that bar or point out or cut it off", "widen the axis limits to hold every value, or remove the limits so the application sets them")
 CHART_ZERO_MISALIGNED = review_check("CHART_ZERO_MISALIGNED", "a chart with two value axes draws zero at different heights, so a negative value on one axis can sit above the other's baseline", "set both axes' limits so zero falls at the same height, or draw the series on one axis")
 SLIDE_COUNT_MISMATCH = IssueKind("SLIDE_COUNT_MISMATCH", ERROR, "the slide count differs from --slide-count", "add or remove slides until the count matches the request")

@@ -6,6 +6,7 @@ import pathlib
 
 from core.office_arguments import route_arguments
 from core.office_result import ERROR, WARNING, Issue, IssueKind, Result, run_command
+from core.office_routing import OUTLINE_FILE_NAME, PAGES_DIRECTORY_NAME
 from core.text_checks import text_presence_issues
 from deck.composition import PageComposition, repeated_composition_issues
 from deck.deck_html import gate_measurements, slide_rule_issues
@@ -14,7 +15,7 @@ from deck.deck_source import find_all, parse_source
 from deck.design_system import DESIGN_FILE_NAME, DesignSystem, read_design_system
 from deck.draft_claims import draft_claim_issues, draft_claims
 from deck.layout_choice import assigned_layouts, decided_choices, layout_decision
-from deck.outline import OUTLINE_FILE_NAME, PAGES_DIRECTORY_NAME, Outline, layout_issues, outline_issues, read_outline, write_outline
+from deck.outline import Outline, layout_issues, outline_issues, read_outline, write_outline
 from deck.page_checks import Page, page_issues
 from deck.page_files import assembled_deck, lone_section, page_number, page_path
 from host import script_host
@@ -244,7 +245,7 @@ def deck_directory(target: str) -> pathlib.Path:
 
 
 def stage_refusal(path: pathlib.Path) -> Result:
-    issue = STAGE_NOT_READY.issue(f"office check takes {DESIGN_FILE_NAME}, {OUTLINE_FILE_NAME}, a page file pages/NN.html or the deck's folder, not {path.name}", str(path))
+    issue = STAGE_NOT_READY.issue(f"office check takes {DESIGN_FILE_NAME}, {OUTLINE_FILE_NAME}, a page file pages/NN.html or the deck's folder, not {path.name}; a page printed on its own is checked as it is drawn, by office create <name>.pdf <page>.html", str(path))
     return stage_result(path, [issue], "")
 
 

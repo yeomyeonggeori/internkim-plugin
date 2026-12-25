@@ -11,6 +11,7 @@ from core.office_commands import (
     Route,
     Verb,
     find_conversion,
+    find_kind,
     find_route,
     normalized_extension,
     route_label,
@@ -24,6 +25,7 @@ from schemas.schema_document import is_schema_reference
 
 DESIGN_FILE_NAME = "DESIGN.md"
 OUTLINE_FILE_NAME = "outline.json"
+PAGES_DIRECTORY_NAME = "pages"
 FORM_NAME = re.compile(r"[a-z]+/[a-z0-9]+(?:-[a-z0-9]+)*")
 SNIFFED_KINDS = {kind.name for kind in (DOCX, XLSX, PPTX, PDF)}
 SPEC_OUTPUT_KINDS = ("docx", "xlsx", "pdf")
@@ -99,10 +101,19 @@ def named_kind(verb_name: str, subject: str, output: str | None) -> str | None:
         return "form"
     if path.is_dir() or (verb_name == "check" and path.name in (DESIGN_FILE_NAME, OUTLINE_FILE_NAME)):
         return "slides"
+    if verb_name == "create" and is_designed_page(path, output):
+        return "page"
     extension = path.suffix.lower()
     if extension == ".json":
         return json_kind(verb_name, output)
     return next((kind.name for kind in KINDS if extension in kind.extensions and kind.name != "form"), None)
+
+
+def is_designed_page(path: Path, output: str | None) -> bool:
+    route = find_route("create", "page")
+    folder = path.parent.parent if path.parent.name == PAGES_DIRECTORY_NAME else path.parent
+    writes_page = output is not None and Path(output).suffix.lower() in route.outputs
+    return writes_page and path.suffix.lower() in find_kind("page").extensions and not (folder / OUTLINE_FILE_NAME).is_file()
 
 
 def sniffed_kind(path: Path) -> str | None:
