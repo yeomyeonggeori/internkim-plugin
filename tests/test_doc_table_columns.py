@@ -10,7 +10,7 @@ from doc.blocks.composition import aligned
 from doc.blocks.design import POINTS_PER_MILLIMETRE, WIDTHS, WRITING_ROW, WRITING_WIDTH_MINIMUM, Design
 from doc.blocks.grids import table_grid, widest
 from doc.blocks.markdown import Table
-from doc.model.table_columns import cell_figure, with_figures_aligned
+from doc.model.table_columns import BLANK_IN_A_PHRASE, cell_figure, with_figures_aligned
 from look.plain import plain_look
 
 
@@ -62,7 +62,13 @@ class ColumnWidthTest(unittest.TestCase):
         gap = WIDTHS.column * POINTS_PER_MILLIMETRE
         for width in table_grid(DESIGN, table).widths[1:]:
             self.assertGreaterEqual(width - gap - widest(DESIGN, "cell", "Second:"), WRITING_WIDTH_MINIMUM * POINTS_PER_MILLIMETRE)
-        self.assertEqual(aligned(Table([["Part", "Remarks"], ["Gutter", "size ___ cm"]])).write_in_columns, ())
+
+    def test_a_mark_inside_a_phrase_is_drawn_long_enough_to_write_on(self):
+        table = aligned(Table([["Dose", "Time", "Given by"], ["1", "___ h ___ min", "nurse"], ["2", "___ h ___ min", "___"]]))
+        self.assertEqual((table.write_in_columns, table.rows[1][1], table.rows[2][2]), ((1,), f"{BLANK_IN_A_PHRASE} h {BLANK_IN_A_PHRASE} min", "___"))
+        dose, time, given = table_grid(DESIGN, table).widths
+        self.assertGreater(widest(DESIGN, "cell", BLANK_IN_A_PHRASE), 10 * POINTS_PER_MILLIMETRE)
+        self.assertLess(dose + time + given, TEXT_WIDTH)
 
     def test_words_keep_their_line_while_the_room_to_write_can_shrink(self):
         day = "The third day (date: ___)"

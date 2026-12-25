@@ -8,7 +8,7 @@ from doc.blocks.composition import FieldPair, FieldStrip, FigureRow, Section
 from doc.blocks.design import BOLD, POINTS_PER_MILLIMETRE, SECTION_VOICES, VOICES, WIDTHS, WRITING_WIDTH, WRITING_WIDTH_MINIMUM, Design
 from doc.blocks.latex_math import text_with_math_drawn
 from doc.blocks.markdown import Table, inline_segments, link_parts, strip_inline_markers
-from doc.model.table_columns import holds_figures
+from doc.model.table_columns import holds_a_mark, holds_figures
 
 
 FIRST_COLUMN_MINIMUM = 34.0
@@ -121,9 +121,10 @@ def table_grid(design: Design, table: Table) -> TableGrid:
     if sum(comfortable) <= whole:
         indent = indent if sum(comfortable) <= whole - indent else 0.0
         return TableGrid(tuple(stretched(comfortable, table, whole - indent)), indent)
-    wanted = [comfortable[index] if index in table.write_in_columns else width for index, width in enumerate(natural)]
-    on_one_line = [narrowest_width(design, table, index) if index in table.write_in_columns else width for index, width in enumerate(natural)]
-    if table.write_in_columns and sum(on_one_line) <= whole:
+    open_columns = columns_open_to_write(table)
+    wanted = [comfortable[index] if index in open_columns else width for index, width in enumerate(natural)]
+    on_one_line = [narrowest_width(design, table, index) if index in open_columns else width for index, width in enumerate(natural)]
+    if open_columns and sum(on_one_line) <= whole:
         return TableGrid(tuple(stretched(on_one_line, table, whole)), 0.0)
     shortest = [min(width, narrowest_width(design, table, index)) for index, width in enumerate(wanted)]
     return TableGrid(tuple(shared(wanted, shortest, whole)), 0.0)
@@ -137,14 +138,18 @@ def minimum_width(design: Design, table: Table, index: int) -> float:
     return column_gap(index) + minimum_measure(table, index) * POINTS_PER_MILLIMETRE + label_width(design, table, index)
 
 
+def columns_open_to_write(table: Table) -> list[int]:
+    return [index for index in table.write_in_columns if not all(holds_a_mark(row[index]) for row in table.rows[1:])]
+
+
 def label_width(design: Design, table: Table, index: int) -> float:
-    if index not in table.write_in_columns:
+    if index not in columns_open_to_write(table):
         return 0.0
     return max((widest(design, voice, cell) for voice, cell in voiced_cells(table, index)[1:]), default=0.0)
 
 
 def minimum_measure(table: Table, index: int) -> float:
-    if index in table.write_in_columns:
+    if index in columns_open_to_write(table):
         return WRITING_WIDTH
     if index == 0:
         return COLUMN_MINIMUM if holds_figures(table.rows[1:], 0) else FIRST_COLUMN_MINIMUM
@@ -165,7 +170,7 @@ def is_figure_column(table: Table, index: int) -> bool:
 
 def narrowest_width(design: Design, table: Table, index: int) -> float:
     unbroken = unbroken_width(design, table, index)
-    if index not in table.write_in_columns:
+    if index not in columns_open_to_write(table):
         return unbroken
     return max(unbroken, column_gap(index) + label_width(design, table, index) + WRITING_WIDTH_MINIMUM * POINTS_PER_MILLIMETRE)
 
@@ -176,8 +181,9 @@ def unbroken_width(design: Design, table: Table, index: int) -> float:
 
 
 def stretched(widths: list[float], table: Table, available: float) -> list[float]:
-    widened = table.write_in_columns or [index for index in range(len(widths)) if not is_figure_column(table, index)] or range(len(widths))
-    if sum(widths) < available * STRETCHED_SHARE and not table.write_in_columns:
+    open_columns = columns_open_to_write(table)
+    widened = open_columns or [index for index in range(len(widths)) if not is_figure_column(table, index)] or range(len(widths))
+    if sum(widths) < available * STRETCHED_SHARE and not open_columns:
         return widths
     spare = (available - sum(widths)) / len(widened)
     return [width + (spare if index in widened else 0) for index, width in enumerate(widths)]
