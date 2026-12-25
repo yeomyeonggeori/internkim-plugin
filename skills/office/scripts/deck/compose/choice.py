@@ -11,6 +11,7 @@ STRETCHED_FILL = 0.9
 PREFERENCE_STEP = 0.04
 SETTING_COSTS = {"open": 0, "roomy": 0.01, "regular": 0.02, "large": 0.03, "compact": 0.08}
 LOWER_THIRD, HOLLOW_PENALTY = 600, 0.3
+WRAPPED_CELL_PENALTY, MOST_CELLS_COUNTED = 0.06, 4
 NEIGHBOR_PENALTY, RECURRENCE_PENALTY = 0.3, 0.08
 KEPT_SEQUENCES = 60
 
@@ -51,7 +52,8 @@ class Candidate:
     @property
     def score(self) -> float:
         hollow = HOLLOW_PENALTY if self.reached < LOWER_THIRD else 0
-        return self.fill - hollow - PREFERENCE_STEP * self.place - SETTING_COSTS[self.setting.size]
+        wrapped = WRAPPED_CELL_PENALTY * min(self.measured.wrapped_cells, MOST_CELLS_COUNTED)
+        return self.fill - hollow - wrapped - PREFERENCE_STEP * self.place - SETTING_COSTS[self.setting.size]
 
 
 def rhythm_cost(families: list[str], family: str) -> float:

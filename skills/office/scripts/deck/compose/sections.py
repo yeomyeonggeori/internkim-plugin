@@ -103,7 +103,7 @@ class SetTable:
     def head(self, place: int) -> str:
         name, column = self.table.columns[place], self.numeric[place]
         key = f'<i class="key" style="background: var(--tone-{self.recurring[name] + 1})"></i>' if name in self.recurring else ""
-        unit = f' <span class="head-unit">({escaped(column.unit)})</span>' if column and column.unit and column.unit not in name else ""
+        unit = f' <span class="head-unit">({escaped(column.unit)})</span>' if column and column.unit and column.unit.casefold() not in name.casefold() else ""
         return f'<th class="{self.classes(place)}">{key}{escaped(name)}{unit}</th>'
 
     def cell(self, place: int, index: int) -> str:

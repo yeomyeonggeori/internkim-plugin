@@ -506,8 +506,75 @@
     if (!headings.length) return;
     if (layOut) await layOut(slide);
     const wrapped = headings.map((heading) => ({ heading, words: wordBoxes(heading) })).filter(({ words }) => new Set(words.map((word) => Math.round(word.top / tightGap))).size > 1);
-    wrapped.forEach(({ heading, words }) => heading.style.setProperty("max-width", `${balancedWidth(words, fontSize(heading) * 0.28, boxSize(heading).width) + tightGap}px`));
+    wrapped.forEach(({ heading, words }) => heading.style.setProperty("max-width", `${balancedWidth(words, fontSize(heading) * wordSpaceShare, boxSize(heading).width) + tightGap}px`));
     if (wrapped.length && layOut) await layOut(slide);
+  }
+
+  const columnStep = 8;
+  const wordSpaceShare = 0.28;
+  const nameWeight = 2;
+  const sumOf = (values) => values.reduce((sum, value) => sum + value, 0);
+
+  function cellNeed(cell) {
+    const style = getComputedStyle(cell);
+    const [words, space, key] = [wordBoxes(cell).map((word) => word.width), fontSize(cell) * wordSpaceShare, cell.querySelector(".key")];
+    const aside = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + (key ? boxSize(key).width + parseFloat(getComputedStyle(key).marginRight) : 0) + 2;
+    const whole = aside + sumOf(words) + space * Math.max(0, words.length - 1);
+    const least = style.whiteSpace === "nowrap" ? whole : aside + Math.max(0, ...words);
+    return { whole, least, addedLines: (width) => lineCount(words.map((width) => ({ width })), space, width - aside) - 1 };
+  }
+
+  function columnNeed(cells) {
+    const needs = cells.map(cellNeed);
+    const weight = cells[0].matches(".point") ? nameWeight : 1;
+    return { whole: Math.max(...needs.map((need) => need.whole)), least: Math.max(...needs.map((need) => need.least)), addedLines: (width) => weight * sumOf(needs.map((need) => need.addedLines(width))) };
+  }
+
+  function evenWidths(columns, room) {
+    const first = Math.max(columns[0].whole, room / (2 * columns.length));
+    return [first, ...columns.slice(1).map(() => (room - first) / (columns.length - 1))];
+  }
+
+  function widthsWithFewestLines(columns, room) {
+    const budget = Math.floor(room / columnStep);
+    let settled = [{ lines: 0, steps: [] }];
+    columns.forEach((column) => {
+      const [least, whole] = [Math.ceil(column.least / columnStep), Math.ceil(column.whole / columnStep)];
+      const options = Array.from({ length: whole - least + 1 }, (_, place) => ({ steps: least + place, lines: column.addedLines((least + place) * columnStep) }));
+      const next = [];
+      settled.forEach((held, used) => options.forEach((option) => {
+        const total = used + option.steps;
+        if (total > budget || next[total] && next[total].lines <= held.lines + option.lines) return;
+        next[total] = { lines: held.lines + option.lines, steps: [...held.steps, option.steps] };
+      }));
+      settled = next;
+    });
+    const best = settled.reduce((kept, held) => (kept && kept.lines <= held.lines ? kept : held), null);
+    if (!best) return null;
+    const spare = room - sumOf(best.steps) * columnStep;
+    const needed = sumOf(columns.map((column) => column.whole));
+    return best.steps.map((steps, place) => steps * columnStep + (spare * columns[place].whole) / needed);
+  }
+
+  function columnWidths(columns, room) {
+    const even = evenWidths(columns, room);
+    const added = (widths) => sumOf(widths.map((width, place) => columns[place].addedLines(width)));
+    const fits = even.every((width, place) => width >= columns[place].least);
+    if (fits && !added(even)) return even;
+    const settled = widthsWithFewestLines(columns, room);
+    return fits && settled && added(even) <= added(settled) ? even : settled;
+  }
+
+  async function fitTableColumns(slide, layOut) {
+    const tables = Array.from(slide.querySelectorAll("table"));
+    if (!tables.length) return;
+    if (layOut) await layOut(slide);
+    tables.forEach((table) => {
+      const rows = Array.from(table.querySelectorAll("tr"), (row) => Array.from(row.children));
+      const widths = columnWidths(rows[0].map((_, place) => columnNeed(rows.map((row) => row[place]))), boxSize(table).width);
+      if (widths) rows[0].forEach((head, place) => head.style.setProperty("width", `${Math.floor(widths[place])}px`));
+    });
+    if (layOut) await layOut(slide);
   }
 
   function settingSize(host, name) {
@@ -1034,6 +1101,7 @@
     for (const slide of slides()) {
       await alignMoments(slide, layOut);
       await balanceHeadings(slide, layOut);
+      await fitTableColumns(slide, layOut);
       await dropLabelsTallerThanTheirSegment(slide, layOut);
       await fitBarLabels(slide, layOut);
       await fitLineEnds(slide, layOut);

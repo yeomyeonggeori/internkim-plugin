@@ -66,6 +66,10 @@ class MeasuredPage:
         return tuple(box.text for box in self.boxes if box.spills)
 
     @property
+    def wrapped_cells(self) -> int:
+        return sum(box.lines > 1 for box in self.boxes if box.kind == "cell")
+
+    @property
     def tallest_text(self) -> Box | None:
         return max((box for box in self.boxes if box.kind in ("text", "cell")), key=lambda box: box.lines, default=None)
 
