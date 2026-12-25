@@ -3,7 +3,7 @@ from __future__ import annotations
 from core.office_result import ERROR, IssueKind
 from core.office_schema import Boolean, CellValue, Choice, Field, ListOf, Number, Record, Text
 from schemas.typed_values import NUMBER_TYPES
-from sheet.declared.vocabulary import CHART_OPERATIONS, COMBINATIONS, EXTREMES
+from sheet.declared.vocabulary import CHART_OPERATIONS, COMBINATIONS, EXTREMES, PERIOD
 
 
 COLUMN_TYPES = ("text", "date", *NUMBER_TYPES)
@@ -50,15 +50,15 @@ DECLARED_VIEW = Record("declared view", "a summary the compiler writes as live f
 
 DECLARED_ASSUMPTION = Record("declared assumption", "one input a person may change, on the assumptions sheet; formulas read it by name", (
     Field("name", Text(non_empty=True), "the name schedules, views and marks use", required=True),
-    Field("value", CellValue(), "the number, or null when the request does not give it"),
-    Field("type", Choice(NUMBER_TYPES), "default quantity; a percent is written as 4% or 0.04"),
+    Field("value", CellValue(), "the number or period, or null when the request does not give it"),
+    Field("type", Choice((*NUMBER_TYPES, PERIOD)), "default quantity; a percent is written as 4% or 0.04, and a period, the month a payment falls in or a change starts, the way firstPeriod is"),
     Field("unit", Text(), UNIT_DESCRIPTION),
     Field("note", Text(), "where the value comes from, when the request says so"),
 ))
 
 SCHEDULE_LINE = Record("schedule row", "one line item, the same formula in every period", (
     Field("name", Text(non_empty=True), "the label, which other formulas use", required=True),
-    Field("formula", Text(non_empty=True), "assumptions and rows of the same period with + - * / and parentheses, previous(row, first value) for the period before, and min, max, round(x, digits), if(a > b, x, y), payment(rate, periods, principal), such as previous(Closing cash, Opening cash) + Revenue - Costs", required=True),
+    Field("formula", Text(non_empty=True), "assumptions and rows of the same period with + - * / and parentheses, previous(row, first value) for the period before, in(period, x) for x in that one period, from(period, x) for x from it on, first(x, y) for x in the first period and y after it, and min, max, round(x, digits), if(a > b, x, y), payment(rate, periods, principal), such as previous(Closing cash, Opening cash) + Revenue - Costs or Payroll + from(Hiring month, New payroll)", required=True),
     Field("type", Choice(NUMBER_TYPES), "how the row is written, default what its formula gives"),
     Field("unit", Text(), UNIT_DESCRIPTION),
     Field("total", Boolean(), "add the row up over the periods, for flows such as revenue, not balances"),

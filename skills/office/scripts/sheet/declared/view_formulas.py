@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from schemas.expression import COMPARISONS, Binary, Call, Negate, Number, Path
+from schemas.expression import COMPARISONS, PERIOD_FUNCTIONS, Binary, Call, Negate, Number, Path
 from sheet.declared.source_tables import Column, SourceTable
 from sheet.declared.units import Unit
 from sheet.declared.vocabulary import COMBINED_BY, COUNTED
@@ -117,7 +117,7 @@ def result_unit(expression, unit_of: Callable[[str], Unit]) -> Unit | None:
 def call_unit(expression: Call, unit_of: Callable[[str], Unit]) -> Unit | None:
     if expression.function == "payment":
         return result_unit(expression.arguments[-1], unit_of)
-    carrying = expression.arguments[1:] if expression.function == "if" else expression.arguments[:1] if expression.function in ("round", "floor") else expression.arguments
+    carrying = expression.arguments[1:] if expression.function in ("if", *PERIOD_FUNCTIONS) else expression.arguments[:1] if expression.function in ("round", "floor") else expression.arguments
     return next((unit for unit in (result_unit(argument, unit_of) for argument in carrying) if unit is not None), None)
 
 

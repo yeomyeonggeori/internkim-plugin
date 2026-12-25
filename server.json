@@ -8,7 +8,7 @@
     "source": "github"
   },
   "websiteUrl": "https://intern.kim",
-  "version": "0.5.13",
+  "version": "0.5.14",
   "remotes": [
     {
       "type": "streamable-http",

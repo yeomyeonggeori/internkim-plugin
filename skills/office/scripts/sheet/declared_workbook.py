@@ -4,6 +4,7 @@ import re
 
 from openpyxl import Workbook, load_workbook
 from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.datavalidation import DataValidation
 
 from core.number_format import displayed
 from sheet.column_fit import CELL_PADDING, column_width, fit_columns, fit_row_height, fit_table_rows, title_width
@@ -63,14 +64,23 @@ def write_assumptions(workbook: Workbook, compiler: Compiler) -> None:
         style_header(sheet.cell(HEADER_ROW, column, assumptions.words[name]), "right" if name == "value" else "left", int(name == "note"))
     for entry in assumptions.entries.values():
         style_label(sheet.cell(entry.row, 1, entry.name))
-        style_number(sheet.cell(entry.row, 2, None if entry.value is None else float(entry.value) if entry.value % 1 else int(entry.value)), assumptions.number_format(entry.name))
+        style_number(sheet.cell(entry.row, 2, entry.cell_value), assumptions.number_format(entry.name))
         style_input(sheet.cell(entry.row, 2))
         if assumptions.has_notes:
             style_label(sheet.cell(entry.row, 3, entry.note), 1)
+    offer_periods(sheet, compiler)
     sheet.freeze_panes = f"A{FIRST_ROW}"
     sheet.sheet_view.showGridLines = False
     fit_table_columns(sheet)
     fit_table_rows(sheet, HEADER_ROW, sheet.max_row)
+
+
+def offer_periods(sheet, compiler: Compiler) -> None:
+    choices = {name: periods for placed in reversed(compiler.views) for name, periods in placed.period_choices.items()}
+    for name, periods in choices.items():
+        offered = DataValidation(type="list", formula1=f"={periods}", allow_blank=True, showErrorMessage=True)
+        offered.add(sheet.cell(compiler.assumptions.entries[name].row, 2))
+        sheet.add_data_validation(offered)
 
 
 def view_sheet(workbook: Workbook, name: str, compiler: Compiler):
