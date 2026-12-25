@@ -6,7 +6,8 @@ import datetime
 import re
 
 from openpyxl.styles.fonts import DEFAULT_FONT
-from openpyxl.utils import get_column_letter, range_boundaries
+from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.print_settings import PrintArea
 
 from core.number_format import Displayed, displayed
 from render.office_preview import PageGeometry, Preview, escaped, page_section, pixels, positioned, style_attribute
@@ -402,8 +403,7 @@ def spill_span(frame: SheetFrame, row: int, column: int, columns: list[int]) -> 
 def print_bounds(worksheet, sheet_values) -> tuple[int, int, int, int] | None:
     area = worksheet.print_area
     if area:
-        first = area[0] if isinstance(area, (list, tuple)) else str(area).split(",")[0]
-        return range_boundaries(first.split("!")[-1].replace("$", "").replace("'", ""))
+        return PrintArea.from_string(area).sorted()[0].bounds
     return used_bounds(worksheet, sheet_values, [*sheet_charts(worksheet), *getattr(worksheet, "_images", [])])
 
 

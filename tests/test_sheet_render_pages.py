@@ -52,6 +52,12 @@ class RenderedPagesTest(WorkbookFixture):
     def chart_svgs(self, preview):
         return re.findall(r"<svg.*?</svg>", preview, flags=re.DOTALL)
 
+    def test_a_print_area_is_read_on_a_sheet_whose_name_holds_a_comma(self):
+        self.create_workbook([{"title": "Sales, 2027", "rows": MONTHS}])
+        self.apply([{"op": "set_page_setup", "printArea": "A1:B3"}])
+        envelope, _ = self.render()
+        self.assertEqual([page["cells"] for page in envelope["details"]["pageContents"]], ["A1:B3"])
+
     def test_a_combo_chart_draws_its_bars_and_its_line_on_a_second_axis(self):
         self.create_workbook([{"title": "Sales", "rows": MONTHS}])
         self.apply([{"op": "add_chart", "type": "combo", "range": "A1:C5", "anchor": "E2", "title": "Sales and margin"}])

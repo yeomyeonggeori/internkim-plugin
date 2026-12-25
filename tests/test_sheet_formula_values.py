@@ -42,6 +42,13 @@ class FormulaValueTest(WorkbookFixture):
         self.assertIn("Sheet!B1", envelope["issues"][0]["message"])
         self.assertEqual(envelope["status"], "warning")
 
+    def test_a_comparison_counted_through_a_double_negation_is_computed(self):
+        formulas = ["=SUMPRODUCT(--(A1:A3<3))", "=SUMPRODUCT(--(A1:A3>1),A1:A3)", "=12/--A2", "=2^--A2"]
+        self.create_workbook([{"title": "Sheet", "rows": [[1, formulas[0], formulas[1]], [2, formulas[2], formulas[3]], [5]]}])
+        cells = self.cells()
+        self.assertEqual([cells[cell]["value"] for cell in ("B1", "C1", "B2", "C2")], ["2", "7", "6", "4"])
+        self.assertEqual(cells["B1"]["formula"], "SUMPRODUCT(--(A1:A3<3))")
+
     def test_appended_rows_recompute_the_totals_that_were_already_there(self):
         self.create_pricing()
         envelope = self.apply([{"op": "append_rows", "rows": [["Daegu", 5, 1, "=B5*C5"]]}])
