@@ -11,7 +11,7 @@ from deck.deck_decisions import request_wordings
 from host import script_host
 from look.derive import Look
 from look.facts import brand_color, recent_looks
-from look.families import display_families, family_lines, text_families
+from look.families import family_lines, reading_families
 from look.plain import plain_look
 from look.seeds import LOOK_SEEDS, read_seeds, seeds_of
 
@@ -97,7 +97,7 @@ def prompt(path: Path, subject: FileSubject, brand: str, problems: list[Issue]) 
 
 def schema() -> dict:
     fields = [field for field in LOOK_SEEDS.fields if field.name not in LEFT_TO_THE_WRITER]
-    choices = {field.name: list(field.shape.values) for field in fields if isinstance(field.shape, Choice)} | {"display": display_families(), "text": text_families()}
+    choices = {field.name: list(field.shape.values) for field in fields if isinstance(field.shape, Choice)} | {"display": reading_families(), "text": reading_families()}
     properties = {field.name: {"type": "string", "description": field.description} | ({"enum": choices[field.name]} if field.name in choices else {}) for field in fields}
     properties["subject"] = {"type": "array", "items": {"type": "string"}, "description": "three physical things of this subject's world, a phrase each"}
     return {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}

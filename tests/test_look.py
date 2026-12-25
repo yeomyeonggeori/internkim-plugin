@@ -84,7 +84,7 @@ class ChosenLookTest(unittest.TestCase):
         for field in ("display", "text"):
             for family in properties[field]["enum"]:
                 self.assertEqual(seeds_of({**HARBOR, field: family}, "look.json")[1], [])
-        self.assertNotIn("D2Coding", properties["text"]["enum"])
+            self.assertNotIn("D2Coding", properties[field]["enum"])
 
 
 class SeedsTest(unittest.TestCase):
