@@ -151,6 +151,7 @@ def route_text(route: Route) -> str:
     described: list[Record | Variant] = []
     for label, shape in route_inputs(route):
         lines.extend(["", *input_lines(route, label, shape, described)])
+    lines.extend(topic_sections(definitions_for(route), f"{route.verb} {route.kind}"))
     kinds = route_issue_kinds(route)
     if kinds:
         lines.extend(["", f"Issues office {route.verb} reports for {route_label(route)}", *issue_lines(kinds)])

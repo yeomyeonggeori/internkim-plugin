@@ -31,6 +31,9 @@ class Unit:
         return currency_code(self.name) if self.type == "amount" else None
 
 
+TEXT, DATE = Unit("text"), Unit("date")
+
+
 @dataclass(frozen=True)
 class NumberFormat:
     digits: str
@@ -38,9 +41,12 @@ class NumberFormat:
     suffix: str = ""
     nothing: str = ""
     mark: str = ""
+    is_signed: bool = True
 
     @property
     def code(self) -> str:
+        if not self.is_signed:
+            return self.digits
         shown = f"{self.symbol}{self.digits}{self.suffix}{self.mark}"
         return ";".join(section for section in (shown, f'"{UNICODE_MINUS}"{shown}', self.nothing) if section)
 
@@ -54,6 +60,9 @@ class NumberFormat:
     @property
     def unmarked(self) -> NumberFormat:
         return replace(self, mark="")
+
+
+DAY_FORMAT = NumberFormat("yyyy-mm-dd", is_signed=False)
 
 
 def declared_unit(value_type: str, name: str) -> Unit:

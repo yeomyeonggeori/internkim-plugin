@@ -1,0 +1,63 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from functools import cached_property
+
+from sheet.declared.assumptions import Assumptions
+from sheet.declared.source_tables import Column, SourceTable, invalid
+from sheet.declared.units import DATE, TEXT, Unit
+
+
+@dataclass(frozen=True)
+class DeclaredNames:
+    tables: tuple[SourceTable, ...]
+    assumptions: Assumptions
+
+    @cached_property
+    def of_other_tables(self) -> dict[str, tuple[SourceTable, Column]]:
+        return {f"{table.name}.{column.name}": (table, column) for table in self.tables for column in table.columns}
+
+    @cached_property
+    def every(self) -> tuple[str, ...]:
+        return (*self.assumptions.entries, *(column.name for table in self.tables for column in table.columns), *self.of_other_tables)
+
+    def is_single(self, name: str) -> bool:
+        return name in self.assumptions.entries
+
+    def address(self, name: str) -> str:
+        return self.assumptions.address(name)
+
+    def is_open(self, name: str) -> bool:
+        return self.assumptions.value(name) is None
+
+    def unit(self, name: str) -> Unit:
+        unit = self.assumptions.unit(name)
+        if not self.assumptions.entries[name].is_period:
+            return unit
+        return DATE if hasattr(self.assumptions.value(name), "isoformat") else TEXT
+
+    def column(self, name: str, table: SourceTable, location: str) -> tuple[SourceTable, Column]:
+        if table.named(name):
+            return table, table.named(name)
+        if name in self.of_other_tables:
+            return self.of_other_tables[name]
+        owners = [f"{other.name}.{name}" for other in self.tables if other.named(name)]
+        raise invalid(f"{location}: {name!r} is a column of another table; write {' or '.join(owners)}", location)
+
+
+def lookup_keys(other: SourceTable, own: SourceTable, location: str) -> tuple[str, ...]:
+    keys = other.identifying_dimensions
+    missing = [key for key in keys if own.named(key) is None]
+    if missing:
+        raise invalid(f"{location}: {other.name} is read by {' and '.join(map(repr, keys))}, and {own.name} has no column {missing[0]!r}", location, f"give both tables the column they share under one name, or write sum(), count(), average(), min() or max() of a column of {other.name}")
+    if len(other.rows_by(keys)) < len(other.rows):
+        repeated = next(members for members, positions in other.rows_by(keys).items() if len(positions) > 1)
+        raise invalid(f"{location}: {other.name} has two rows for {' '.join(map(str, repeated))!r}; a table read by name has one row per name", location)
+    return keys
+
+
+def matching_keys(other: SourceTable, own: SourceTable, location: str) -> tuple[str, ...]:
+    keys = tuple(key for key in own.identifying_dimensions if other.named(key))
+    if not keys:
+        raise invalid(f"{location}: {own.name} and {other.name} share no column to match rows by: {own.identifying_dimensions[0]!r}, which names the rows of {own.name}, must also be a column of {other.name}", location)
+    return keys

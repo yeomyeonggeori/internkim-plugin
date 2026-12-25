@@ -12,6 +12,7 @@ from core.office_result import Issue
 from core.office_schema import require_valid
 from core.text_script import has_hangul
 from sheet.declared.assumptions import Assumptions, compiled_assumptions
+from sheet.declared.calculated_tables import Calculation
 from sheet.declared.layout import Part, ViewSheet, view_sheets
 from sheet.declared.placed import ROWS_BETWEEN_PARTS, Placed, Spot
 from sheet.declared.plots import ChartSpot, PlacedChart, charts_beside, placed_chart
@@ -29,13 +30,15 @@ class Compiler:
     def __init__(self, declaration: dict):
         self.declaration = declaration
         self.language = declaration.get("language") or ("ko" if has_hangul(json.dumps(declaration, ensure_ascii=False)) else "en")
-        self.tables = [source_table(entry, f"tables[{index}]", self.language) for index, entry in enumerate(declaration.get("tables") or [])]
         self.assumptions: Assumptions = compiled_assumptions(declaration.get("assumptions") or [], self.language, "declaration.assumptions")
+        declared_tables = [source_table(entry, f"declaration.tables[{index}]", self.language) for index, entry in enumerate(declaration.get("tables") or [])]
+        calculated = Calculation(declared_tables, self.assumptions).calculated()
+        self.tables, self.computed_from = calculated.tables, calculated.read_columns
         self.sheets: list[ViewSheet] = []
         self.views: list[Placed] = []
         self.charts: list[PlacedChart] = []
         self.chart_blocks: list[tuple[str, str]] = []
-        self.blanks: list[dict] = list(self.assumptions.blanks)
+        self.blanks: list[dict] = [*self.assumptions.blanks, *calculated.blanks]
         self.issues: list[Issue] = []
 
     def compile(self) -> None:
@@ -77,7 +80,7 @@ class Compiler:
         return "\n".join(content for placed in self.views for content in placed.cells.values() if isinstance(content, str) and content.startswith("="))
 
     def columns_read(self, table: SourceTable) -> set[str]:
-        return {column.name for column in table.columns if table.range(column.name) in self.written_formulas}
+        return {column.name for column in table.columns if (table.name, column.name) in self.computed_from or table.range(column.name) in self.written_formulas}
 
     def require_known_charts(self, titles: list[str]) -> None:
         for index, chart in enumerate(self.declaration.get("charts") or []):
@@ -101,7 +104,8 @@ class Compiler:
             return found
         dimensions = [*entry["rows"], *([entry["columns"]] if entry.get("columns") else [])]
         measures = [entry["measure"]] if entry.get("columns") and entry.get("measure") else entry.get("measures") or []
-        return next((table for table in self.tables if all(table.named(name) for name in dimensions) and any(table.named(name) for name in measures)), self.tables[0])
+        having_rows = [table for table in self.tables if all(table.named(name) for name in dimensions)]
+        return next((table for holds in (all, any) for table in having_rows if holds(table.named(name) for name in measures)), self.tables[0])
 
     def compile_view(self, entry: dict, location: str, spot: Spot) -> Placed:
         placed = self.place_view(entry, location, spot, has_group_row=False)

@@ -9,7 +9,7 @@ from fonts.registry import OFFICE_KOREAN_FAMILY
 from render.office_preview import PREVIEW_ISSUE_KINDS
 from core.office_operations import OPERATION_ISSUE_KINDS
 from core.template_merge import MERGE_VALUES, PACKAGE_MERGE_ISSUE_KINDS
-from sheet.workbook_declaration import COMPILED_CELLS, DECLARATION_INVALID, DECLARATION_REQUIRED, WORKBOOK_DECLARATION
+from sheet.workbook_declaration import COMPILED_CELLS, WORKBOOK_DECLARATION, formula_lines
 from core.office_result import ERROR, INVALID_VALUE, WARNING, WRONG_TYPE, Issue, IssueKind
 from core.excel_limits import CHART_TITLE_LIMIT, HEADER_FOOTER_LIMIT, MAXIMUM_SHEET_NAME_LENGTH
 from core.page_sizes import PAPER_NAMES
@@ -497,12 +497,15 @@ def behavior_lines() -> list[str]:
     ]
 
 
-GUIDE_SECTIONS = (("xlsx", "How the commands treat a workbook", behavior_lines),)
+GUIDE_SECTIONS = (
+    ("xlsx", "How the commands treat a workbook", behavior_lines),
+    ("create xlsx", "Formulas (a column's formula)", formula_lines),
+)
 
 WRITE_ISSUE_KINDS = (FORMULA_SYNTAX, UNKNOWN_FUNCTION, MISSING_SHEET_REFERENCE, CIRCULAR_REFERENCE, FORMULA_NOT_EVALUATED, CHART_COLUMN_LEFT_OUT)
 EDIT_ISSUE_KINDS = (CONTENT_WOULD_BE_LOST, CONTENT_DROPPED)
 GUIDE_ISSUES = (
-    ("create", "xlsx", (DECLARATION_REQUIRED, DECLARATION_INVALID, COMPARISON_LEFT_BLANK) + WRITE_ISSUE_KINDS),
+    ("create", "xlsx", (COMPARISON_LEFT_BLANK,)),
     ("create", "csv", WRITE_ISSUE_KINDS + PRINT_LAYOUT_ISSUE_KINDS),
     ("apply", "xlsx", (COMPILED_CELLS,) + WRITE_ISSUE_KINDS + EDIT_ISSUE_KINDS + OPERATION_ISSUE_KINDS),
     ("check", "xlsx", CHECK_ISSUE_KINDS + TABLE_CHECK_ISSUE_KINDS + TEXT_CHECK_ISSUE_KINDS),

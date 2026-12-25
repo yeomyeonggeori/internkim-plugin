@@ -2,15 +2,35 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from schemas.expression import COMPARISONS, PERIOD_FUNCTIONS, Binary, Call, Negate, Number, Path
+from schemas.expression import COMPARISONS, PERIOD_FUNCTIONS, Binary, Call, Negate, Number, Path, Text
+from schemas.typed_values import NUMBER_TYPES
 from sheet.declared.source_tables import Column, SourceTable
-from sheet.declared.units import Unit
+from sheet.declared.units import DATE, TEXT, Unit
 from sheet.declared.vocabulary import COMBINED_BY, COUNTED
+from sheet.formulas.functions import stored_function_name
 
 
-PRECEDENCE = {**dict.fromkeys(COMPARISONS, 0), "+": 1, "-": 1, "*": 2, "/": 2}
-UNARY_PRECEDENCE = 3
+PRECEDENCE = {**dict.fromkeys(COMPARISONS, 0), "&": 1, "+": 2, "-": 2, "*": 3, "/": 3}
+UNARY_PRECEDENCE = 4
+RESULT_ARGUMENTS = {"if": (1, 2), "round": (0,), "floor": (0,), "previous": (1,), "payment": (2,), **dict.fromkeys(PERIOD_FUNCTIONS, (1,)), "LOOKUP": (2,), "XLOOKUP": (2,), "INDEX": (0,), "SUMIFS": (0,), "AVERAGEIFS": (0,), "MINIFS": (0,), "MAXIFS": (0,), "SUMIF": (2,), "AVERAGEIF": (2,), "CHOOSE": tuple(range(1, 30)), "IFS": tuple(range(1, 60, 2)), "SWITCH": tuple(range(2, 60))}
+COUNTING_FUNCTIONS = frozenset(("count", "COUNT", "COUNTIF", "COUNTIFS", "COUNTBLANK", "MATCH", "XMATCH", "RANK", "RANK.EQ", "RANK.AVG", "YEAR", "MONTH", "DAY", "WEEKDAY", "WEEKNUM", "ISOWEEKNUM", "HOUR", "MINUTE", "SECOND", "DATEDIF", "DAYS", "NETWORKDAYS", "YEARFRAC", "LEN", "FIND", "SEARCH", "VALUE"))
+DATE_FUNCTIONS = frozenset(("DATE", "TODAY", "NOW", "EDATE", "EOMONTH", "WORKDAY", "DATEVALUE"))
+TEXT_FUNCTIONS = frozenset(("CONCAT", "CONCATENATE", "TEXTJOIN", "TEXT", "LEFT", "RIGHT", "MID", "TRIM", "UPPER", "LOWER", "PROPER", "SUBSTITUTE", "REPLACE", "REPT", "CHAR"))
+CRITERIA_OPERATORS = ("=", "<", ">")
+ANY_VALUE, ANY_NUMBER, ANY_TEXT = '"<>"', '"<9E+99"', '"?*"'
+CRITERIA_WILDCARDS = str.maketrans({"~": "~~", "*": "~*", "?": "~?"})
 SHEET_FUNCTIONS = {"floor": "ROUNDDOWN({0},0)", "round": "ROUND({0},{1})", "if": "IF({0},{1},{2})", "min": "MIN({all})", "max": "MAX({all})", "payment": "-PMT({all})"}
+
+
+def criterion(member: object, cell: str) -> str:
+    if member is None:
+        return '"="'
+    if not isinstance(member, str):
+        return cell
+    escaped = member.translate(CRITERIA_WILDCARDS)
+    if escaped != member:
+        return '"=' + escaped.replace('"', '""') + '"'
+    return f'"="&{cell}' if member.startswith(CRITERIA_OPERATORS) else cell
 
 
 def criteria_text(criteria: list[tuple[str, str]]) -> str:
@@ -21,21 +41,33 @@ def records_count(table: SourceTable, criteria: list) -> str:
     return f"COUNTIFS({criteria_text(criteria)})" if criteria else f"ROWS({table.range(table.columns[0].name)})"
 
 
-def values_count(measure_range: str, criteria: list) -> str:
-    return f'COUNTIFS({measure_range},"<>",{criteria_text(criteria)})' if criteria else f"COUNTA({measure_range})"
+def values_count(measure_range: str, criteria: list, given: str = ANY_VALUE) -> str:
+    if any(measure_range == range_text for range_text, _ in criteria):
+        return f"COUNTIFS({criteria_text(criteria)})"
+    if criteria:
+        return f"COUNTIFS({measure_range},{given},{criteria_text(criteria)})"
+    return {ANY_VALUE: f"COUNTA({measure_range})", ANY_NUMBER: f"COUNT({measure_range})"}.get(given, f"COUNTIF({measure_range},{given})")
 
 
-def combined_formula(measure_range: str, criteria: list, combine: str) -> str:
-    count = values_count(measure_range, criteria)
+def combined_formula(measure_range: str, criteria: list, combine: str, given: str = ANY_VALUE) -> str:
+    return f'=IF({values_count(measure_range, criteria, given)}=0,"",{combined_text(measure_range, criteria, combine, given)})'
+
+
+def combined_text(measure_range: str, criteria: list, combine: str, given: str = ANY_VALUE) -> str:
     if combine == COUNTED:
-        return f'=IF({count}=0,"",{count})'
+        return values_count(measure_range, criteria, given)
     whole, conditional = COMBINED_BY[combine]
-    combined = f"{conditional}({measure_range},{criteria_text(criteria)})" if criteria else f"{whole}({measure_range})"
-    return f'=IF({count}=0,"",{combined})'
+    return f"{conditional}({measure_range},{criteria_text(criteria)})" if criteria else f"{whole}({measure_range})"
+
+
+def given_criterion(column: Column) -> str:
+    if not column.is_computed:
+        return ANY_VALUE
+    return ANY_NUMBER if column.type in NUMBER_TYPES else ANY_TEXT
 
 
 def is_complete(table: SourceTable, column: Column, criteria: list) -> str:
-    return f"{values_count(table.range(column.name), criteria)}={records_count(table, criteria)}"
+    return f"{values_count(table.range(column.name), criteria, given_criterion(column))}={records_count(table, criteria)}"
 
 
 def change_formula(function: str, current: str, previous: str, conditions: list[str]) -> str:
@@ -64,6 +96,8 @@ def excel_text(expression, call_text: Callable[[Call], str | None], cell_of: Cal
 
     if isinstance(expression, Number):
         return format(expression.value, "f")
+    if isinstance(expression, Text):
+        return '"' + expression.value.replace('"', '""') + '"'
     if isinstance(expression, Path):
         return cell_of(expression.name)
     if isinstance(expression, Negate):
@@ -75,6 +109,9 @@ def excel_text(expression, call_text: Callable[[Call], str | None], cell_of: Cal
     if own_text is not None:
         return own_text
     arguments = [written(argument) for argument in expression.arguments]
+    if expression.function not in SHEET_FUNCTIONS:
+        return f"{stored_function_name(expression.function)}({','.join(arguments)})"
+    arguments += ["0"] if expression.function == "round" and len(arguments) == 1 else []
     return SHEET_FUNCTIONS[expression.function].format(*arguments, all=",".join(arguments))
 
 
@@ -103,6 +140,8 @@ def any_of(conditions: list[str]) -> str:
 
 
 def result_unit(expression, unit_of: Callable[[str], Unit]) -> Unit | None:
+    if isinstance(expression, Text):
+        return TEXT
     if isinstance(expression, Path):
         return unit_of(expression.name)
     if isinstance(expression, Negate):
@@ -115,13 +154,20 @@ def result_unit(expression, unit_of: Callable[[str], Unit]) -> Unit | None:
 
 
 def call_unit(expression: Call, unit_of: Callable[[str], Unit]) -> Unit | None:
-    if expression.function == "payment":
-        return result_unit(expression.arguments[-1], unit_of)
-    carrying = expression.arguments[1:] if expression.function in ("if", *PERIOD_FUNCTIONS) else expression.arguments[:1] if expression.function in ("round", "floor") else expression.arguments
-    return next((unit for unit in (result_unit(argument, unit_of) for argument in carrying) if unit is not None), None)
+    for functions, unit in ((COUNTING_FUNCTIONS, Unit("quantity")), (DATE_FUNCTIONS, DATE), (TEXT_FUNCTIONS, TEXT)):
+        if expression.function in functions:
+            return unit
+    places = RESULT_ARGUMENTS.get(expression.function, range(len(expression.arguments)))
+    units = [result_unit(argument, unit_of) for place, argument in enumerate(expression.arguments) if place in places]
+    numbers = [unit for unit in units if unit is not None and unit.type in NUMBER_TYPES]
+    return next(iter(numbers), None if None in units else next(iter(units), None))
 
 
 def combined_unit(symbol: str, left: Unit | None, right: Unit | None) -> Unit | None:
+    if symbol == "&":
+        return TEXT
+    if DATE in (left, right):
+        return Unit("quantity") if left == right else DATE
     if symbol == "/":
         return ratio_unit(left, right)
     if left is None or right is None:

@@ -1,0 +1,190 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field, replace
+
+from schemas.expression import Binary, Call, Negate, Path
+from schemas.typed_values import NUMBER_TYPES
+from sheet.declared.declared_names import DeclaredNames, lookup_keys, matching_keys
+from sheet.declared.source_tables import Column, SourceTable, invalid
+from sheet.declared.view_formulas import combined_text, criteria_text, criterion, denominators, excel_text, guarded
+from sheet.declared.vocabulary import AVERAGED, COUNTED, SUMMED
+from sheet.formulas.functions import stored_function_name
+
+
+AGGREGATES = {"sum": SUMMED, "average": AVERAGED, "min": "minimum", "max": "maximum", "count": COUNTED}
+MOST_ARGUMENTS = 60
+EVERY_ARGUMENT = frozenset(range(MOST_ARGUMENTS))
+FALLBACK_FUNCTIONS = ("IFERROR", "IFNA")
+FIRST_AND_CRITERIA = frozenset((0, *range(1, MOST_ARGUMENTS, 2)))
+RANGE_ARGUMENTS = {
+    **dict.fromkeys(("SUMIFS", "AVERAGEIFS", "MINIFS", "MAXIFS"), FIRST_AND_CRITERIA),
+    "COUNTIFS": frozenset(range(0, MOST_ARGUMENTS, 2)),
+    **dict.fromkeys(("SUMIF", "AVERAGEIF"), frozenset((0, 2))),
+    **dict.fromkeys(("COUNTIF", "INDEX", "LARGE", "SMALL", "PERCENTILE", "PERCENTILE.INC", "PERCENTILE.EXC", "PERCENTRANK", "PERCENTRANK.INC", "QUARTILE", "QUARTILE.INC", "TRIMMEAN", "COUNTBLANK"), frozenset((0,))),
+    **dict.fromkeys(("MATCH", "XMATCH", "RANK", "RANK.EQ", "RANK.AVG"), frozenset((1,))),
+    **dict.fromkeys(("LOOKUP", "XLOOKUP"), frozenset((1, 2))),
+    **dict.fromkeys(("SUMPRODUCT", "MEDIAN", "MODE", "MODE.SNGL", "STDEV", "STDEV.S", "STDEV.P", "VAR", "VAR.S", "VAR.P", "CORREL"), EVERY_ARGUMENT),
+    "TEXTJOIN": EVERY_ARGUMENT - {0, 1},
+}
+
+
+@dataclass(frozen=True)
+class Gaps:
+    open_columns: frozenset[tuple[str, str]] = frozenset()
+    missed_lookups: frozenset[tuple[str, str]] = frozenset()
+    unmatched_aggregates: frozenset[tuple[str, str]] = frozenset()
+
+
+@dataclass(frozen=True)
+class RowWriter:
+    names: DeclaredNames
+    table: SourceTable
+    position: int
+    location: str
+    gaps: Gaps = field(default_factory=Gaps)
+    reads_whole_columns: bool = False
+
+    def formula(self, expression, tests_zero: bool) -> str:
+        zero_cells = [self.written(denominator) for denominator in denominators(without_fallbacks(expression)) if not self.is_given_number(denominator)] if tests_zero else []
+        cells, conditions = self.needs(per_row_parts(expression))
+        cells = list(dict.fromkeys(cells))
+        return guarded(self.written(expression), zero_cells, [*([f"COUNT({','.join(cells)})<{len(cells)}"] if cells else []), *dict.fromkeys(conditions)])
+
+    def written(self, expression) -> str:
+        return excel_text(expression, self.call_text, self.cell_of)
+
+    def is_single(self, name: str) -> bool:
+        return self.table.named(name) is None and self.names.is_single(name)
+
+    def is_given_number(self, expression) -> bool:
+        return isinstance(expression, Path) and self.is_single(expression.name) and bool(self.names.assumptions.value(expression.name))
+
+    def column(self, name: str) -> tuple[SourceTable, Column]:
+        return self.names.column(name, self.table, self.location)
+
+    def cell_of(self, name: str) -> str:
+        if self.is_single(name):
+            return self.names.address(name)
+        other, column = self.column(name)
+        if self.reads_whole_columns:
+            return other.range(column.name)
+        if other.name == self.table.name:
+            return self.table.cell(column.name, self.position)
+        looked_up = self.lookup(other, column)
+        may_miss = column.type not in NUMBER_TYPES and (self.table.name, other.name) in self.gaps.missed_lookups
+        return f'IFERROR({looked_up},"")' if may_miss else looked_up
+
+    def lookup(self, other: SourceTable, column: Column) -> str:
+        keys = lookup_keys(other, self.table, self.location)
+        if len(keys) == 1:
+            return f"INDEX({other.range(column.name)},MATCH({self.table.cell(keys[0], self.position)},{other.range(keys[0])},0))"
+        if column.type not in NUMBER_TYPES:
+            raise invalid(f"{self.location}: {other.name} is read by {len(keys)} columns, which finds a number and never the text {column.name!r}", self.location)
+        return combined_text(other.range(column.name), self.criteria(other, keys), SUMMED)
+
+    def criteria(self, other: SourceTable, keys: tuple[str, ...]) -> list[tuple[str, str]]:
+        row = self.table.rows[self.position]
+        return [(other.range(key), criterion(row[self.table.index(key)], self.table.cell(key, self.position)) if row[self.table.index(key)] is not None else self.table.cell(key, self.position)) for key in keys]
+
+    def call_text(self, call: Call) -> str | None:
+        if call.function == "previous":
+            return self.previous(call)
+        if call.function in AGGREGATES and len(call.arguments) == 1:
+            return self.aggregate(call)
+        if call.function not in RANGE_ARGUMENTS:
+            return None
+        whole = replace(self, reads_whole_columns=True)
+        arguments = [(whole if place in RANGE_ARGUMENTS[call.function] else self).written(argument) for place, argument in enumerate(call.arguments)]
+        return f"{stored_function_name(call.function)}({','.join(arguments)})"
+
+    def previous(self, call: Call) -> str:
+        earlier, first_value = call.arguments
+        if not isinstance(earlier, Path) or self.table.named(earlier.name) is None:
+            raise invalid(f"{self.location}: previous() takes a column of {self.table.name} and the value before the first row, such as previous(Balance, Opening balance)", self.location)
+        if self.position:
+            return self.table.cell(earlier.name, self.position - 1)
+        return f"({self.written(first_value)})" if isinstance(first_value, Binary) else self.written(first_value)
+
+    def aggregate(self, call: Call) -> str:
+        other, column = self.aggregated_column(call)
+        if other.name == self.table.name:
+            return combined_text(other.range(column.name), [], AGGREGATES[call.function])
+        return combined_text(other.range(column.name), self.criteria(other, matching_keys(other, self.table, self.location)), AGGREGATES[call.function])
+
+    def aggregated_column(self, call: Call) -> tuple[SourceTable, Column]:
+        if not isinstance(call.arguments[0], Path) or self.is_single(call.arguments[0].name):
+            raise invalid(f"{self.location}: {call.function}() takes one column of a table; give what it adds up a column of its own first", self.location)
+        return self.column(call.arguments[0].name)
+
+    def needs(self, expression) -> tuple[list[str], list[str]]:
+        if isinstance(expression, Path):
+            return self.needs_of_name(expression.name)
+        if isinstance(expression, Call) and expression.function in AGGREGATES and len(expression.arguments) == 1:
+            return self.needs_of_aggregate(expression)
+        if isinstance(expression, Call) and expression.function == "previous" and self.position:
+            earlier = expression.arguments[0].name
+            return ([self.table.cell(earlier, self.position - 1)] if (self.table.name, earlier) in self.gaps.open_columns else []), []
+        parts = parts_of(expression)
+        found = [self.needs(part) for part in (parts[1:] if isinstance(expression, Call) and expression.function == "previous" else parts)]
+        return [cell for cells, _ in found for cell in cells], [condition for _, conditions in found for condition in conditions]
+
+    def needs_of_name(self, name: str) -> tuple[list[str], list[str]]:
+        if self.is_single(name):
+            address = self.names.address(name)
+            return ([], [f'{address}=""']) if self.names.is_open(name) else ([], [])
+        other, column = self.column(name)
+        is_own, is_missed = other.name == self.table.name, (self.table.name, other.name) in self.gaps.missed_lookups
+        if column.type == "text" or (other.name, column.name) not in self.gaps.open_columns and not is_missed:
+            return [], []
+        if is_own or len(lookup_keys(other, self.table, self.location)) == 1:
+            return [self.cell_of(name)], []
+        return [], [f"COUNTIFS({criteria_text(self.criteria(other, lookup_keys(other, self.table, self.location)))})=0"]
+
+    def needs_of_aggregate(self, call: Call) -> tuple[list[str], list[str]]:
+        other, _ = self.aggregated_column(call)
+        if call.function in ("sum", "count") or other.name == self.table.name:
+            return [], []
+        keys = matching_keys(other, self.table, self.location)
+        if (self.table.name, other.name) not in self.gaps.unmatched_aggregates:
+            return [], []
+        return [], [f"COUNTIFS({criteria_text(self.criteria(other, keys))})=0"]
+
+
+def parts_of(expression) -> tuple:
+    if isinstance(expression, Call):
+        return expression.arguments
+    if isinstance(expression, Binary):
+        return expression.left, expression.right
+    return (expression.operand,) if isinstance(expression, Negate) else ()
+
+
+def rewritten(expression, change):
+    changed = change(expression)
+    if changed is not None:
+        return changed
+    if isinstance(expression, Call):
+        return Call(expression.function, tuple(rewritten(argument, change) for argument in expression.arguments))
+    if isinstance(expression, Binary):
+        return Binary(expression.operator, rewritten(expression.left, change), rewritten(expression.right, change))
+    return Negate(rewritten(expression.operand, change)) if isinstance(expression, Negate) else expression
+
+
+def without_fallbacks(expression):
+    return rewritten(expression, lambda part: without_fallbacks(part.arguments[-1]) if isinstance(part, Call) and part.function in FALLBACK_FUNCTIONS else None)
+
+
+def without_ranges(expression):
+    def change(part):
+        if not isinstance(part, Call) or part.function not in RANGE_ARGUMENTS:
+            return None
+        return Call(part.function, tuple(without_ranges(argument) for place, argument in enumerate(part.arguments) if place not in RANGE_ARGUMENTS[part.function]))
+
+    return rewritten(expression, change)
+
+
+def per_row_parts(expression):
+    return without_ranges(without_fallbacks(expression))
+
+
+def missed_rows(own: SourceTable, other: SourceTable, keys: tuple[str, ...]) -> list[int]:
+    return [position for members, positions in own.rows_by(keys).items() for position in positions if not other.matched_rows(keys, members)]

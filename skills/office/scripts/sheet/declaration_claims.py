@@ -35,7 +35,7 @@ def assumption_claims(assumption: dict, location: str) -> list[dict]:
 
 
 def table_cell_claims(table: dict, location: str) -> list[dict]:
-    columns = [column for column in listed(table.get("columns")) if isinstance(column, dict)]
+    columns = [column for column in listed(table.get("columns")) if isinstance(column, dict) and not column.get("formula")]
     claims = []
     for row_index, row in enumerate(listed(table.get("rows"))):
         for cell_index, cell in enumerate(listed(row)):

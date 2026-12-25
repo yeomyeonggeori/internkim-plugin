@@ -4,6 +4,7 @@ from __future__ import annotations
 SUMMED = "sum"
 AVERAGED = "average"
 COUNTED = "count"
+STATED = "stated"
 COMBINED_BY = {
     SUMMED: ("SUM", "SUMIFS"),
     AVERAGED: ("AVERAGE", "AVERAGEIFS"),
@@ -11,6 +12,10 @@ COMBINED_BY = {
     "maximum": ("MAX", "_xlfn.MAXIFS"),
 }
 COMBINATIONS = (*COMBINED_BY, COUNTED)
+ADDS_UP = "adds up"
+RATIO = "ratio"
+STANDS_ALONE = "stands alone"
+FIXED = "fixed"
 PARTIAL_MARK = "*"
 PERIOD = "period"
 EXTREMES = {"lowest": "MIN", "highest": "MAX"}

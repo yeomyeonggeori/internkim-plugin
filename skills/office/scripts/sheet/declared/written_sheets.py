@@ -10,10 +10,11 @@ from sheet.cell_room import column_width
 from sheet.column_fit import HeaderFit, fit_columns, fit_row_height, fit_table_rows, title_width
 from sheet.declared.hierarchy import DETAIL, LINE, RESULT, SUBTOTAL, TOTAL
 from sheet.declared.layout import ViewSheet
-from sheet.declared.placed import Finding, Placed
+from sheet.declared.placed import Finding, Placed, marked_partial
 from sheet.declared.source_tables import FIRST_ROW, HEADER_ROW, SourceTable
 from sheet.declared import styles
 from sheet.declared.styles import dress
+from sheet.declared.units import DAY_FORMAT
 
 
 TITLE_ROW_POINTS = 34
@@ -48,12 +49,12 @@ def write_source_table(workbook: Workbook, table: SourceTable, compiler) -> None
         indent = int(index > 1 and not column.holds_numbers and table.columns[index - 2].holds_numbers)
         dress(sheet.cell(HEADER_ROW, index, table.header(column)), styles.HEADER, "right" if column.holds_numbers else "left", indent=indent, wraps=True)
         for position, row in enumerate(table.rows):
-            write_source_cell(sheet.cell(FIRST_ROW + position, index, row[index - 1]), table, position, column, indent, is_open=(position, column.name) in open_cells)
-            if row[index - 1] is None:
+            write_source_cell(sheet.cell(FIRST_ROW + position, index, table.content(position, column)), table, position, column, indent, is_open=(position, column.name) in open_cells)
+            if row[index - 1] is None and not column.is_computed and (position, column.name) not in table.left_empty:
                 compiler.blanks.append({"field": f"{table.sheet}!{get_column_letter(index)}{FIRST_ROW + position}", "label": f"{table.record_label(row)} {column.name}"})
     sheet.freeze_panes = f"A{FIRST_ROW}"
     sheet.auto_filter.ref = f"A{HEADER_ROW}:{get_column_letter(len(table.columns))}{table.last_row}"
-    fit_table_columns(sheet)
+    fit_table_columns(sheet, table.computed_values)
     fit_source_rows(sheet, table.last_row)
     if open_cells:
         table.note_row = table.last_row + ROWS_BEFORE_NOTE
@@ -64,13 +65,14 @@ def write_source_cell(cell, table: SourceTable, position: int, column, indent: i
     style = styles.INPUT if is_open else styles.LINE
     if column.holds_numbers:
         shown_as = table.cell_format(position, column)
-        dress(cell, style, "right", (shown_as if table.has_mixed_units(column) else shown_as.bare).code)
+        shown_as = shown_as if table.has_mixed_units(column) else shown_as.bare
+        dress(cell, style, "right", (marked_partial(shown_as) if (position, column.name) in table.partial else shown_as).code)
     else:
-        dress(cell, style, indent=indent, wraps=isinstance(cell.value, str))
+        dress(cell, style, number_format=DAY_FORMAT.code if column.type == "date" and column.is_computed else None, indent=indent, wraps=isinstance(cell.value, str) and not column.is_computed)
 
 
-def fit_table_columns(sheet) -> None:
-    fit_columns(sheet, {1}, frozenset({HEADER_ROW}), HeaderFit(styles.HEADER_POINTS / styles.BODY_POINTS, is_tight=True))
+def fit_table_columns(sheet, computed: dict[tuple[int, int], object] | None = None) -> None:
+    fit_columns(sheet, {1}, frozenset({HEADER_ROW}), HeaderFit(styles.HEADER_POINTS / styles.BODY_POINTS, is_tight=True), computed)
     shortfall = title_width(sheet.cell(1, 1)) - sum(column_width(sheet, column) for column in range(1, sheet.max_column + 1))
     if shortfall > 0:
         sheet.column_dimensions["A"].width += shortfall
@@ -156,7 +158,7 @@ def dress_finding(sheet, placed: Placed, finding: Finding, is_leading: bool) -> 
 
 def dress_headers(sheet, placed: Placed) -> None:
     for column in range(placed.first_column, placed.last_column + 1):
-        dress(sheet.cell(placed.header_row, column), styles.HEADER, "left" if column in placed.label_columns else "right", wraps=True)
+        dress(sheet.cell(placed.header_row, column), styles.HEADER, "left" if column in placed.label_columns or column in placed.text_columns else "right", indent=placed.text_indent(column), wraps=True)
     for group in placed.groups:
         for column in range(group["first"], group["last"] + 1):
             dress(sheet.cell(placed.group_row, column), styles.HEADER, "center", wraps=True)
@@ -167,6 +169,8 @@ def dress_line_cell(cell, placed: Placed) -> None:
     level = placed.level_at(cell.row, cell.column)
     if cell.column in placed.label_columns:
         dress(cell, styles.DETAIL if placed.repeats_label(cell.row, cell.column) else STYLE_OF_LEVEL[level], indent=level.indent, wraps=isinstance(cell.value, str))
+    elif cell.column in placed.text_columns:
+        dress(cell, STYLE_OF_LEVEL[level], number_format=placed.display_format(cell.row, cell.column), indent=placed.text_indent(cell.column))
     else:
         dress(cell, (STYLE_OF_LEVEL_TOTAL if cell.column == placed.total_column else STYLE_OF_LEVEL)[level], "right", placed.display_format(cell.row, cell.column))
     if placed.level_at(cell.row + 1, cell.column) == TOTAL and level != TOTAL and cell.row + 1 in placed.rows_with_total:

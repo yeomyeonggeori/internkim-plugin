@@ -5,15 +5,16 @@ from decimal import Decimal
 
 from openpyxl.utils import get_column_letter
 
-from schemas.expression import Binary, Call, Path, Scope, evaluate, parse_comparison, parse_expression, referenced_paths
-from sheet.declared.measures import Measure
+from schemas.expression import Binary, Call, Path, Scope, evaluate, parse_expression, referenced_paths
+from sheet.declared.formula_language import parse_mark
+from sheet.declared.measures import Attribute, Measure
 from sheet.declared.member_order import cut_short, in_reading_order, is_sequence, is_year
 from sheet.declared.hierarchy import LINE, TOTAL
 from sheet.declared.placed import TOTAL_WORDS, Mark, Placed, Spot, caption_text, cell_name, comparison_label, marked_partial, shortened_list
 from sheet.declared.plots import BAR_KINDS, Plot, Point, Series
 from sheet.declared.source_tables import Column, SourceTable, distinct, invalid
-from sheet.declared.units import NumberFormat, Unit, computed_decimals, declared_unit, number_format, shared_unit, unit_label
-from sheet.declared.view_formulas import SHEET_FUNCTIONS, change_formula, combined_formula, denominators, excel_text, guarded, is_complete, result_unit, share_formula, values_count
+from sheet.declared.units import DAY_FORMAT, NumberFormat, Unit, computed_decimals, declared_unit, number_format, shared_unit, unit_label
+from sheet.declared.view_formulas import SHEET_FUNCTIONS, change_formula, combined_formula, combined_text, criterion, denominators, excel_text, given_criterion, guarded, is_complete, result_unit, share_formula, values_count
 from sheet.declared.vocabulary import COUNTED, NOTICE, SUMMED
 from sheet.sheet_definitions import COMPARISON_LEFT_BLANK
 
@@ -22,8 +23,6 @@ BLANK_MEMBER = {"ko": "(미기재)", "en": "(blank)"}
 PARTIAL_NOTES = {"ko": "* 주어진 값만 계산했습니다. 주어지지 않은 값: {labels}", "en": "* Only the values given are counted in. Not given: {labels}"}
 CHANGE_FUNCTIONS = ("change", "percentChange")
 SHARE = Unit("percent")
-CRITERIA_OPERATORS = ("=", "<", ">")
-CRITERIA_WILDCARDS = str.maketrans({"~": "~~", "*": "~*", "?": "~?"})
 
 
 @dataclass(frozen=True)
@@ -31,17 +30,6 @@ class BaseColumn:
     member: object
     measure: Measure
     is_member: bool
-
-
-def criterion(member: object, cell: str) -> str:
-    if member is None:
-        return '"="'
-    if not isinstance(member, str):
-        return cell
-    escaped = member.translate(CRITERIA_WILDCARDS)
-    if escaped != member:
-        return '"=' + escaped.replace('"', '""') + '"'
-    return f'"="&{cell}' if member.startswith(CRITERIA_OPERATORS) else cell
 
 
 class ViewContext:
@@ -81,8 +69,16 @@ class ViewContext:
         if found is None:
             raise invalid(f"{location}: table {self.table.name!r} has no column {name!r}; it has {', '.join(column.name for column in self.table.columns)}", location, "name a measure of the view's table, or of a table that has the view's rows as a column of its own")
         if found[1].role != "measure":
-            raise invalid(f"{location}: {name!r} is a dimension, and this place takes a measure", location)
-        return Measure(*found)
+            return self.attribute(*found, location)
+        return Measure(*found, self.compiler.assumptions)
+
+    def attribute(self, table: SourceTable, column: Column, location: str) -> Attribute:
+        attribute = Attribute(table, column, self.compiler.assumptions)
+        if self.across is not None:
+            raise invalid(f"{location}: {column.name!r} is a dimension, and the cells of a view with columns show a measure", location)
+        if attribute.key_among(self.rows) is None:
+            raise invalid(f"{location}: {column.name!r} has several values for one {self.rows[-1].name}, so no single one can stand beside it", location, f"put {column.name!r} in rows after {self.rows[-1].name!r}, or leave it out")
+        return attribute
 
     def declared_measures(self) -> list[Measure]:
         if self.across is None:
@@ -106,11 +102,17 @@ class ViewContext:
             return named + blank
         if is_sequence(every_member):
             return in_reading_order(named, None) + blank
-        return ordering(named, lambda member: self.measures[0].value({**(fixed or {}), dimension.name: member})) + blank
+        if self.leading_measure is None:
+            return named + blank
+        return ordering(named, lambda member: self.leading_measure.value({**(fixed or {}), dimension.name: member})) + blank
+
+    @property
+    def leading_measure(self) -> Measure | None:
+        return next((measure for measure in self.measures if not isinstance(measure, Attribute)), None)
 
     def row_ordering(self, dimension: Column):
         is_compared = any(isinstance(expression, Call) and expression.function in CHANGE_FUNCTIONS and expression.arguments[1] == Path(dimension.name) for expression in self.expressions)
-        return self.source_order if is_compared or self.measures[0].has_mixed_units else in_reading_order
+        return self.source_order if is_compared or self.leading_measure is not None and self.leading_measure.has_mixed_units else in_reading_order
 
     def ordered_combinations(self) -> list[tuple]:
         names = tuple(column.name for column in self.rows)
@@ -132,7 +134,7 @@ class ViewContext:
         across_name = self.across.name if self.across else None
         header_row = self.spot.caption_row + 1 + self.spot.rows_for_charts + int(has_group_row)
         body_rows = [header_row + 1 + index for index in range(len(self.combinations))]
-        has_a_total = any(measure.column.adds_up and measure.unit_of({}) is not None for measure in self.measures)
+        has_a_total = any(measure.has_a_total and measure.unit_of({}) is not None for measure in self.measures)
         needs_total_row = bool(self.entry.get("totals")) and has_a_total or any(share != across_name for share in shares)
         needs_total_column = self.across is not None and (self.has_total_column() or across_name in shares)
         total_row = body_rows[-1] + 1 if needs_total_row and body_rows else None
@@ -149,7 +151,7 @@ class ViewContext:
 
     def mark_labels(self) -> list[str]:
         names = self.known_names() + tuple(added["name"] for added in self.entry.get("add") or [])
-        return [comparison_label(mark["when"], parse_comparison(mark["when"], location, names)) for mark, location in self.declared_marks()]
+        return [comparison_label(mark["when"], parse_mark(mark["when"], location, names)) for mark, location in self.declared_marks()]
 
     def declared_marks(self) -> list[tuple[dict, str]]:
         return [(mark, f"{self.location}.marks[{index}].when") for index, mark in enumerate(self.entry.get("marks") or [])]
@@ -185,19 +187,56 @@ class ViewContext:
         places += [(row, self.placed.total_column, self.measures[0]) for row in self.placed.rows_with_total if self.placed.total_column]
         for measure in self.measures:
             own = [(row, column) for row, column, other in places if other is measure]
-            shown = {place: measure.unit_of(self.members_at(*place)) for place in own if measure.column.adds_up or not self.is_total(*place)}
+            if isinstance(measure, Attribute):
+                self.write_attribute(measure, own)
+                continue
+            shown = {place: measure.unit_of(self.members_at(*place)) for place in own if measure.has_a_total or not self.is_total(*place)}
             decimals = {unit: measure.decimals(unit, [value for place, other in shown.items() if other == unit and (value := measure.value(self.members_at(*place))) is not None]) for unit in set(shown.values()) if unit is not None}
             fallback = next(iter(decimals), measure.unit)
+            has_empty_cells = any(not measure.given(self.members_at(*place)) for place in own)
             for place in own:
-                self.write_measure(place, measure, shown.get(place) or (fallback if place in shown and not measure.given(self.members_at(*place)) else None), decimals)
+                self.write_measure(place, measure, shown.get(place) or (fallback if place in shown and not measure.given(self.members_at(*place)) else None), decimals, has_empty_cells)
 
-    def write_measure(self, place: tuple[int, int], measure: Measure, unit: Unit | None, decimals: dict) -> None:
+    def write_measure(self, place: tuple[int, int], measure: Measure, unit: Unit | None, decimals: dict, has_empty_cells: bool) -> None:
         if unit is None:
             self.placed.put(*place, None)
             return
         members = self.members_at(*place)
         is_partial = measure.is_partial(members)
-        self.put_marked(*place, combined_formula(measure.range, self.criteria_at(measure, *place), measure.combine), measure.format(unit, decimals.get(unit, 0)), measure.value(members), is_partial)
+        self.put_marked(*place, self.measure_formula(measure, *place, has_empty_cells), measure.format(unit, decimals.get(unit, 0)), measure.value(members), is_partial)
+
+    def measure_formula(self, measure: Measure, row: int, column: int, has_empty_cells: bool) -> str:
+        if measure.ratio is not None:
+            return f'=IFERROR({self.ratio_text(measure, row, column)},"")'
+        combined = combined_formula if has_empty_cells else lambda *parts: f"={combined_text(*parts)}"
+        return combined(measure.range, self.criteria_at(measure, row, column), measure.combine, given_criterion(measure.column))
+
+    def ratio_text(self, measure: Measure, row: int, column: int) -> str:
+        parts = measure.parts
+
+        def cell_of(name: str) -> str:
+            if name not in parts:
+                return self.compiler.assumptions.address(name)
+            if self.across is None and self.measure_named(name) is not None:
+                return cell_name(row, self.column_of(self.measure_named(name)))
+            if parts[name].ratio is not None:
+                return f"({self.ratio_text(parts[name], row, column)})"
+            return combined_text(parts[name].range, self.criteria_at(measure, row, column), parts[name].combine)
+
+        return excel_text(measure.ratio, lambda call: None, cell_of)
+
+    def write_attribute(self, attribute: Attribute, places: list[tuple[int, int]]) -> None:
+        key = attribute.key_among(self.rows)
+        label = get_column_letter(self.placed.label_columns[self.rows.index(key)])
+        keeps_blank = '&""' if attribute.column.type == "text" and attribute.records_missing() else ""
+        for row, column in places:
+            self.placed.text_columns.add(column)
+            stated = None if self.is_total(row, column) else attribute.stated(self.members_at(row, column))
+            if stated is None:
+                self.placed.put(row, column, None)
+                continue
+            self.placed.put(row, column, f"=INDEX({attribute.range},MATCH(${label}{row},{attribute.table.range(key.name)},0)){keeps_blank}", DAY_FORMAT if attribute.column.type == "date" else None)
+            self.placed.texts[(row, column)] = stated
 
     def is_total(self, row: int, column: int) -> bool:
         return row == self.placed.total_row or column == self.placed.total_column
@@ -206,7 +245,7 @@ class ViewContext:
         return BLANK_MEMBER[self.language] if member is None else member
 
     def total_word(self) -> str:
-        words = {TOTAL_WORDS[self.language][measure.combine] for measure in self.measures if measure.column.adds_up}
+        words = {TOTAL_WORDS[self.language][measure.combine] for measure in self.measures if measure.has_a_total and measure.ratio is None}
         return next(iter(words)) if len(words) == 1 else TOTAL_WORDS[self.language]["several"]
 
     def base_index(self, position: int) -> int:
@@ -408,7 +447,7 @@ class ViewContext:
         needed = [cell for name, cell in cells.items() if name not in absent_as_zero] + [self.compiler.assumptions.address(name) for name in names if name not in cells and self.compiler.assumptions.value(name) is None]
         conditions = [f"COUNT({','.join(needed)})<{len(needed)}"] if needed else []
         for table in distinct_tables(own):
-            counts = [values_count(measure.range, self.criteria_at(measure, row, None)) for measure in own if measure.table is table]
+            counts = [values_count(measure.range, self.criteria_at(measure, row, None), given_criterion(measure.column)) for measure in own if measure.table is table]
             conditions += [f"{count}<>{counts[0]}" for count in counts[1:]]
         zero_cells = [excel_text(denominator, lambda call: None, cell_of) for denominator in denominators(expression)]
         return guarded(excel_text(expression, lambda call: None, cell_of), zero_cells, conditions)
@@ -427,7 +466,7 @@ class ViewContext:
         return [f"{', '.join(distinct(names))} ({shortened_list(list(records), self.language)})" for records, names in measures_missing.items() if records]
 
     def mark(self, declared: dict, location: str) -> Mark:
-        comparison = parse_comparison(declared["when"], location, self.known_names() + tuple(self.added_columns))
+        comparison = parse_mark(declared["when"], location, self.known_names() + tuple(self.added_columns))
         names = distinct(referenced_paths(comparison))
         columns = self.marked_columns(comparison, location)
         in_view = {name: self.column_named(name) for name in names if self.column_named(name) and self.across is None}
@@ -440,10 +479,10 @@ class ViewContext:
         def cell_of(name: str, place: tuple[int, int]) -> str:
             return cell_name(place[0], in_view.get(name, place[1])) if name not in self.compiler.assumptions.names else self.compiler.assumptions.address(name)
 
-        cells = [cell_of(name, first) for name in names]
+        given = [f'{cell_of(name, first)}<>""' if isinstance(self.measure_named(name), Attribute) else f"ISNUMBER({cell_of(name, first)})" for name in names]
         condition = excel_text(comparison, lambda call: None, lambda name: cell_of(name, first))
-        marked = [self.place_label(row, column) for row in rows for column in columns if evaluate(comparison, Scope(value_of=lambda name: self.compiler.assumptions.value(name) if name in self.compiler.assumptions.names else self.placed.values.get((row, in_view.get(name, column)))))]
-        return Mark(declared["when"], f"{cell_name(*first)}:{cell_name(*last)}", f"=AND({','.join(f'ISNUMBER({cell})' for cell in cells)},{condition})", marked, declared.get("means", NOTICE))
+        marked = [self.place_label(row, column) for row in rows for column in columns if evaluate(comparison, Scope(value_of=lambda name: self.compiler.assumptions.value(name) if name in self.compiler.assumptions.names else self.placed.shown_values.get((row, in_view.get(name, column)))))]
+        return Mark(declared["when"], f"{cell_name(*first)}:{cell_name(*last)}", f"=AND({','.join(given)},{condition})", marked, declared.get("means", NOTICE))
 
     def column_named(self, name: str) -> int | None:
         measure = self.measure_named(name)
@@ -465,7 +504,7 @@ class ViewContext:
         if kind == "pie" and self.across is not None:
             series = [Series(self.entry["title"], f'"{self.measures[0].name}"', [self.row_total_point(row) for row in self.placed.body_rows])]
         else:
-            series = [self.base_series(position) for position in range(len(self.placed.base_columns))]
+            series = [self.base_series(position) for position, base in enumerate(self.placed.base_columns) if not isinstance(base.measure, Attribute)]
         return Plot(labels, series, self.is_periodic(self.rows[-1]), self.across is not None and self.is_periodic(self.across), self.measures[0].combine in (SUMMED, COUNTED))
 
     def is_periodic(self, column: Column) -> bool:

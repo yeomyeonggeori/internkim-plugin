@@ -3,9 +3,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from decimal import Decimal
 
+from schemas.expression import Scope, evaluate, referenced_paths
+from sheet.declared.assumptions import Assumptions
 from sheet.declared.source_tables import Column, SourceTable, exact_number
 from sheet.declared.units import Unit, computed_decimals
-from sheet.declared.vocabulary import AVERAGED, COUNTED, SUMMED
+from sheet.declared.vocabulary import AVERAGED, COUNTED, STATED, SUMMED
 
 
 COMBINING = {
@@ -20,6 +22,7 @@ COMBINING = {
 class Measure:
     table: SourceTable
     column: Column
+    assumptions: Assumptions
 
     @property
     def name(self) -> str:
@@ -27,7 +30,20 @@ class Measure:
 
     @property
     def combine(self) -> str:
-        return self.column.combine or (AVERAGED if self.column.unit.type == "percent" else SUMMED)
+        return self.column.combine or (SUMMED if self.column.adds_up else AVERAGED)
+
+    @property
+    def ratio(self) -> object | None:
+        return None if self.column.combine else self.column.ratio
+
+    @property
+    def has_a_total(self) -> bool:
+        return self.column.adds_up or self.ratio is not None
+
+    @property
+    def parts(self) -> dict[str, Measure]:
+        names = dict.fromkeys(name for name in referenced_paths(self.ratio) if self.table.named(name))
+        return {name: Measure(self.table, self.table.named(name), self.assumptions) for name in names}
 
     @property
     def unit(self) -> Unit:
@@ -46,7 +62,7 @@ class Measure:
         return [position for position in self.table.rows_where(members) if self.table.rows[position][index] is not None]
 
     def is_partial(self, members: dict) -> bool:
-        return self.combine != COUNTED and 0 < len(self.given(members)) < len(self.table.rows_where(members))
+        return self.combine != COUNTED and self.table.is_partial_at(self.name, self.table.rows_where(members))
 
     def unit_of(self, members: dict) -> Unit | None:
         if self.combine == COUNTED:
@@ -58,16 +74,22 @@ class Measure:
         given = self.given(members)
         if not given or self.unit_of(members) is None:
             return None
+        if self.ratio is not None:
+            return self.ratio_value(members)
         if self.combine == COUNTED:
             return Decimal(len(given))
         index = self.table.index(self.name)
         return COMBINING[self.combine]([exact_number(self.table.rows[position][index]) for position in given])
 
+    def ratio_value(self, members: dict) -> Decimal | None:
+        parts = self.parts
+        return evaluate(self.ratio, Scope(value_of=lambda name: parts[name].value(members) if name in parts else self.assumptions.value(name)))
+
     def decimals(self, unit: Unit, values: list[Decimal]) -> int:
         if self.combine == COUNTED:
             return 0
         given = self.table.decimals(self.column, unit)
-        return computed_decimals(unit, values, given) if self.combine == AVERAGED else given
+        return computed_decimals(unit, values, given) if self.combine == AVERAGED or self.ratio is not None else given
 
     def format(self, unit: Unit, decimals: int) -> str:
         return self.table.format(self.column, unit, decimals)
@@ -75,3 +97,31 @@ class Measure:
     def records_missing(self) -> tuple[str, ...]:
         index = self.table.index(self.name)
         return tuple(self.table.record_label(row) for row in self.table.rows if row[index] is None)
+
+
+class Attribute(Measure):
+    @property
+    def combine(self) -> str:
+        return STATED
+
+    @property
+    def unit(self) -> Unit:
+        return Unit(self.column.type)
+
+    @property
+    def has_a_total(self) -> bool:
+        return False
+
+    @property
+    def has_mixed_units(self) -> bool:
+        return False
+
+    def stated(self, members: dict) -> object:
+        return next((self.table.rows[position][self.table.index(self.name)] for position in self.given(members)), None)
+
+    def key_among(self, dimensions: list[Column]) -> Column | None:
+        return next((dimension for dimension in reversed(dimensions) if self.is_single_per(dimension)), None)
+
+    def is_single_per(self, dimension: Column) -> bool:
+        pairs = set(self.table.rows_by((dimension.name, self.name)))
+        return len(pairs) == len(self.table.rows_by((dimension.name,)))

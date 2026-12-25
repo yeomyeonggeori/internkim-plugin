@@ -90,6 +90,7 @@ class Placed:
     column_levels: dict[int, LineLevel] = field(default_factory=dict)
     plot: Callable | None = None
     period_choices: dict = field(default_factory=dict)
+    text_columns: set[int] = field(default_factory=set)
 
     def __post_init__(self):
         if self.spot.has_heading:
@@ -165,7 +166,10 @@ class Placed:
 
     def fitted_cell(self, row: int, column: int) -> FittedCell:
         number_format = self.formats.get((row, column))
-        return FittedCell(row, column, self.cells[(row, column)], self.shown_values.get((row, column)), number_format.code if number_format else None, self.level_at(row, column).indent if column in self.label_columns else 0)
+        return FittedCell(row, column, self.cells[(row, column)], self.shown_values.get((row, column)), number_format.code if number_format else None, self.level_at(row, column).indent if column in self.label_columns else self.text_indent(column))
+
+    def text_indent(self, column: int) -> int:
+        return int(column in self.text_columns and column - 1 not in self.text_columns and column - 1 not in self.label_columns)
 
     def level_at(self, row: int, column: int) -> LineLevel:
         return self.row_levels.get(row) or self.column_levels.get(column) or LINE

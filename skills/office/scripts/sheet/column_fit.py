@@ -137,18 +137,18 @@ def padding(indent: float | None) -> float:
     return CELL_PADDING + INDENT_WIDTH * (indent or 0)
 
 
-def written_cells(rows: Iterable[tuple]) -> Iterable[FittedCell]:
-    return (FittedCell(cell.row, cell.column, cell.value, None, cell.number_format, cell.alignment.indent) for row in rows for cell in row)
+def written_cells(rows: Iterable[tuple], computed: dict[tuple[int, int], object]) -> Iterable[FittedCell]:
+    return (FittedCell(cell.row, cell.column, cell.value, computed.get((cell.row, cell.column)), cell.number_format, cell.alignment.indent) for row in rows for cell in row)
 
 
-def fit_columns(sheet, overflowing_rows: set, header_rows: frozenset = frozenset(), header: HeaderFit = HeaderFit()) -> None:
-    cells = (cell for cell in written_cells(sheet.iter_rows()) if cell.row not in overflowing_rows)
+def fit_columns(sheet, overflowing_rows: set, header_rows: frozenset = frozenset(), header: HeaderFit = HeaderFit(), computed: dict[tuple[int, int], object] | None = None) -> None:
+    cells = (cell for cell in written_cells(sheet.iter_rows(), computed or {}) if cell.row not in overflowing_rows)
     for column, width in fitted_widths(cells, header_rows, header).items():
         sheet.column_dimensions[get_column_letter(column)].width = width
 
 
 def unwrapped_widths(rows: Iterable[tuple]) -> dict[int, float]:
-    return fitted_widths(written_cells(rows), frozenset(), widest=inf)
+    return fitted_widths(written_cells(rows, {}), frozenset(), widest=inf)
 
 
 def fit_row_height(sheet, cells: tuple, spans: dict[int, int]) -> None:
