@@ -7,10 +7,12 @@ from openpyxl import load_workbook
 
 from doc_fixture import run_office, write_json
 from render_fixture import can_render
+from core.css_color import hex_oklch
 from look.derive import Look
 from look.seeds import seeds_of
 from sheet.declared.pages import SHAPES, page_plan
-from sheet.declared.styles import mark_colors
+from sheet.declared.styles import mark_colors, workbook_styles
+from sheet.preview.colors import css_color
 from sheet.preview.formula_rules import cells_matching_formula_rules
 from test_workbook_declaration import DeclaredWorkbookFixture
 
@@ -83,6 +85,13 @@ class WorkbookLookTest(DeclaredWorkbookFixture):
 
         self.assertEqual([colors(accent, "notice") for accent in ("#1E7A4F", "#A86A00", "#B3261E", "#E85D1A")], ["hlink", "hlink", "dk1", "dk1"])
         self.assertEqual({colors(accent, "problem") for accent in ("#1E7A4F", "#B3261E")}, {"accent4"})
+
+    def test_an_input_is_told_from_a_result_under_a_grey_support_too(self):
+        for support in ("#3F6B2A", "#7A7F7A"):
+            look = Look(seeds_of({**ORCHARD, "accent": "#A05A24", "support": support}, "look.json")[0])
+            style = next(style for style in workbook_styles(look) if style.name == "Input")
+            ground = css_color(style.fill.fgColor, tuple(look.theme_colors(look.print).values()))
+            self.assertGreater(hex_oklch(ground)[1], 0.012, support)
 
     @unittest.skipUnless(can_render(), "needs bun, or node 18 or newer")
     def test_titles_take_the_display_family_through_the_theme(self):

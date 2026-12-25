@@ -37,8 +37,10 @@ TINT_STEPS = 20
 PALEST_TINT_STEP = 19
 STRONGEST_TINT_STEP = 16
 NEUTRAL_TINT = 0.4
+PALE_TINT = 0.88
 WARNING_HUE_DEGREES = 25
 DULLEST_WARNING_CHROMA = 0.08
+GREYEST_INPUT_CHROMA = 0.05
 # ECMA-376 Part 1, 18.8.18 family: how an application picks a stand-in for a font the computer does not have
 ROMAN, SWISS = 1, 2
 
@@ -86,16 +88,23 @@ def workbook_styles(look: Look) -> list[NamedStyle]:
         named(DETAIL, text("muted"), lined),
         named(SUBTOTAL, text("ink", bold=True), lined),
         named(TOTAL, text("ink", bold=True), ruled(rule("ink", "medium"), rule("ink"))),
-        named(INPUT, text("support", tint=reading_tint(look.print["support"], look.print["support-tint"])), lined, open_fill()),
+        input_style(look, lined),
     ]
+
+
+def input_style(look: Look, border: Border) -> NamedStyle:
+    _, chroma, _ = hex_oklch(look.print["support"])
+    if chroma >= GREYEST_INPUT_CHROMA:
+        return named(INPUT, text("support", tint=reading_tint(look.print["support"], look.print["support-tint"])), border, filled(painted("support-tint")))
+    return named(INPUT, text(highlight_color(look)), border, filled(painted("accent", PALE_TINT)))
 
 
 def named(name: str, font: Font, border: Border | None = None, fill: PatternFill | None = None) -> NamedStyle:
     return BuiltinStyle(name=name, font=font, border=border or ruled(Side()), fill=fill, alignment=Alignment(vertical="center"), builtinId=BUILTIN_IDS.get(name))
 
 
-def open_fill() -> PatternFill:
-    return PatternFill("solid", fgColor=painted("support-tint"))
+def filled(color: Color) -> PatternFill:
+    return PatternFill("solid", fgColor=color)
 
 
 def text(color: str, points: float = BODY_POINTS, bold: bool = False, tint: float = 0.0) -> Font:
@@ -131,10 +140,6 @@ def dress(cell, style: str, horizontal: str = "left", number_format: str | None 
 
 def rule_off(cell) -> None:
     cell.border = ruled(rule("ink"))
-
-
-def leave_open(cell) -> None:
-    cell.fill = open_fill()
 
 
 def highlight_color(look: Look) -> str:

@@ -36,4 +36,11 @@ FORBIDDEN_SHEET_NAME_TEXT = " ".join(sorted(FORBIDDEN_SHEET_NAME_CHARACTERS, key
 
 def fitting_sheet_name(name: str) -> str:
     kept = "".join("_" if character in FORBIDDEN_SHEET_NAME_CHARACTERS else character for character in name).strip("'")
-    return kept[:MAXIMUM_SHEET_NAME_LENGTH].rstrip() or DEFAULT_SHEET_NAME
+    return shortened_at_a_word(kept, MAXIMUM_SHEET_NAME_LENGTH).rstrip() or DEFAULT_SHEET_NAME
+
+
+def shortened_at_a_word(text: str, limit: int) -> str:
+    if len(text) <= limit:
+        return text
+    whole_words = text[:limit + 1].rpartition(" ")[0]
+    return whole_words if len(whole_words) * 2 >= limit else text[:limit]

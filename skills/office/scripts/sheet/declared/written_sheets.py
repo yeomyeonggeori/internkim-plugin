@@ -51,13 +51,12 @@ def write_source_table(workbook: Workbook, table: SourceTable, compiler) -> None
 
 
 def write_source_cell(cell, table: SourceTable, position: int, column, indent: int) -> None:
+    style = styles.INPUT if cell.value is None else styles.LINE
     if column.holds_numbers:
         shown_as = table.cell_format(position, column)
-        dress(cell, styles.LINE, "right", (shown_as if table.has_mixed_units(column) else shown_as.bare).code)
+        dress(cell, style, "right", (shown_as if table.has_mixed_units(column) else shown_as.bare).code)
     else:
-        dress(cell, styles.LINE, indent=indent, wraps=isinstance(cell.value, str))
-    if cell.value is None:
-        styles.leave_open(cell)
+        dress(cell, style, indent=indent, wraps=isinstance(cell.value, str))
 
 
 def fit_table_columns(sheet) -> None:
