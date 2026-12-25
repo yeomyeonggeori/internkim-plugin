@@ -38,6 +38,8 @@ SPACE_BETWEEN_LANES = 4
 NARROWEST_TEXT_COLUMN = 18
 NARROWING_STEP = 2
 FOOTER_POINTS = 8
+# ECMA-376 Part 1, 18.3.1.46 headerFooter: Excel refuses a footer of more than 255 characters, codes included
+LONGEST_FOOTER_TITLE = 160
 PAGE_NUMBERS = "&P / &N"
 SHEET_NAME = "&A"
 
@@ -162,7 +164,11 @@ def fit_view_pages(sheet, view_sheet: ViewSheet, views: list[Placed], charts: li
     wrap_long_title(sheet, last_column)
     set_page(sheet, plan, last_column, last_row)
     if len(views) == 1 and plan.pages.count > 1:
-        sheet.print_title_rows = f"1:{views[0].header_row}"
+        sheet.print_title_rows = f"{first_header_row(views[0])}:{views[0].header_row}"
+
+
+def first_header_row(placed: Placed) -> int:
+    return placed.group_row or placed.header_row
 
 
 def last_cell(view_sheet: ViewSheet, views: list[Placed], charts: list[PlacedChart]) -> tuple[int, int]:
@@ -173,7 +179,7 @@ def fitted_plan(sheet, view_sheet: ViewSheet, views: list[Placed], charts: list[
     fit_view_columns(sheet, view_sheet, views, is_tight)
     last_row, last_column = last_cell(view_sheet, views, charts)
     heights = {row: sheet_row_pixels(sheet, row) for row in range(1, last_row + 1)}
-    repeated = sum(heights[row] for row in range(1, views[0].header_row + 1)) if len(views) == 1 else 0.0
+    repeated = sum(heights[row] for row in range(first_header_row(views[0]), views[0].header_row + 1)) if len(views) == 1 else 0.0
     width = max(pixels_across(widths_of(sheet, 1, last_column)), narrowest_pixels(sheet, view_sheet, charts))
     return page_plan(width, view_blocks(view_sheet, views, charts, last_row), heights, repeated)
 
@@ -226,6 +232,8 @@ def view_blocks(view_sheet: ViewSheet, views: list[Placed], charts: list[PlacedC
         return [(start, following - 1) for start, following in zip(starts, [*view_sheet.page_starts, last_row + 1])]
     rows_of_charts: dict[int, int] = {}
     for chart in charts:
+        if any(placed.spot.rows_for_charts and placed.first_row <= chart.spot.row <= placed.last_row for placed in views):
+            continue
         rows_of_charts[chart.spot.row] = max(chart.last_row, rows_of_charts.get(chart.spot.row, 0))
     first, *rest = sorted([*((placed.first_row, placed.last_row) for placed in views), *rows_of_charts.items()])
     return [(1, first[1]), *rest]
@@ -292,6 +300,7 @@ def narrow_text_columns(sheet, text_columns: list[int], last_column: int, last_r
 
 def write_footer(sheet, look: Look) -> None:
     title = sheet.parent.properties.title
-    named = SHEET_NAME + (f" · {title.replace('&', '&&')}" if title and title != sheet.title else "")
+    is_said_beside = title and title != sheet.title and len(title) <= LONGEST_FOOTER_TITLE
+    named = SHEET_NAME + (f" · {title.replace('&', '&&')}" if is_said_beside else "")
     for part, text in ((sheet.oddFooter.left, named), (sheet.oddFooter.right, PAGE_NUMBERS)):
         part.text, part.size, part.color = text, FOOTER_POINTS, look.print["muted"]

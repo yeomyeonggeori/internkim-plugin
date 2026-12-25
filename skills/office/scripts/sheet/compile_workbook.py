@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from functools import partial
 import json
 import os
@@ -11,8 +12,8 @@ from core.office_result import Issue
 from core.office_schema import require_valid
 from core.text_script import has_hangul
 from sheet.declared.assumptions import Assumptions, compiled_assumptions
-from sheet.declared.layout import ROWS_BETWEEN_PARTS, Part, ViewSheet, view_sheets
-from sheet.declared.placed import Placed, Spot
+from sheet.declared.layout import Part, ViewSheet, view_sheets
+from sheet.declared.placed import ROWS_BETWEEN_PARTS, Placed, Spot
 from sheet.declared.plots import ChartSpot, PlacedChart, charts_beside, placed_chart
 from sheet.declared.schedules import compiled_schedule
 from sheet.declared.source_tables import SourceTable, distinct, invalid, source_table
@@ -21,6 +22,7 @@ from sheet.workbook_declaration import WORKBOOK_DECLARATION
 
 
 TABLE_EXTENSIONS = (".csv", ".tsv")
+MOST_ROWS_ABOVE_A_CHART = 32
 
 
 class Compiler:
@@ -48,16 +50,14 @@ class Compiler:
             for part, spot, lane in zip(sheet.parts, sheet.spots, sheet.lane_of_part):
                 placed = part.compile(spot)
                 self.views.append(placed)
-                self.charts += charts_under(placed, part.charts, sheet.lanes[lane].last_column if sheet.is_side_by_side else placed.last_column)
+                self.charts += charts_of_view(placed, part.charts, sheet.lanes[lane].last_column if sheet.is_side_by_side else placed.last_column)
 
     def parts(self) -> list[Part]:
         drawn, parts = set(), []
         for entry, compile_at in self.compilers():
             charts = () if entry["title"] in drawn else self.charts_of(entry["title"])
             drawn.add(entry["title"])
-            measured = compile_at(Spot())
-            last_row = max((chart.last_row for chart in charts_under(measured, charts, measured.last_column)), default=measured.last_row)
-            parts.append(Part(entry["title"], entry.get("sheet"), compile_at, measured, charts, last_row))
+            parts.append(measured_part(entry, compile_at, charts))
         return parts
 
     def compilers(self) -> list[tuple[dict, Callable[[Spot], Placed]]]:
@@ -110,8 +110,21 @@ class Compiler:
         return context.placed
 
 
-def charts_under(placed: Placed, charts: tuple[tuple[str, dict], ...], last_column: int) -> list[PlacedChart]:
-    drawn, row, beside = [], placed.last_row + 1 + ROWS_BETWEEN_PARTS, charts_beside(placed.centimetres, len(charts))
+def measured_part(entry: dict, compile_at: Callable[[Spot], Placed], charts: tuple[tuple[str, dict], ...]) -> Part:
+    measured = compile_at(Spot())
+    drawn = charts_of_view(measured, charts, measured.last_column)
+    last_row = max((chart.last_row for chart in drawn), default=measured.last_row)
+    if not drawn or len(measured.body_rows) <= MOST_ROWS_ABOVE_A_CHART:
+        return Part(entry["title"], entry.get("sheet"), compile_at, measured, charts, last_row)
+
+    def compile_under_charts(spot: Spot) -> Placed:
+        return compile_at(replace(spot, rows_for_charts=last_row - measured.last_row))
+
+    return Part(entry["title"], entry.get("sheet"), compile_under_charts, compile_under_charts(Spot()), charts, last_row)
+
+
+def charts_of_view(placed: Placed, charts: tuple[tuple[str, dict], ...], last_column: int) -> list[PlacedChart]:
+    drawn, row, beside = [], placed.first_chart_row, charts_beside(placed.centimetres, len(charts))
     for first in range(0, len(charts), beside):
         shelf = charts[first:first + beside]
         drawn += [placed_chart(chart, placed.title, placed.plot(chart["type"]), ChartSpot(placed.sheet, row, placed.first_column, last_column, slot, len(shelf)), location) for slot, (location, chart) in enumerate(shelf)]

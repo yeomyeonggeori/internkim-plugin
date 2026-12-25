@@ -336,7 +336,7 @@ def value_label_room(scale: Scale, axis_format: str | None, look: TextLook) -> f
 def axis_area(model: ChartModel, plot: Plot, look: ChartLook, horizontal: bool, value_room: float, secondary_room: float | None) -> Plot:
     value_width = value_room if look.value_axis_shown and not horizontal else 0
     category_width = category_axis_width(model.categories, look.text) if horizontal else 0
-    right_width = secondary_room if secondary_room is not None and look.secondary_axis_shown else end_label_room(look) if horizontal else 0
+    right_width = secondary_room if secondary_room is not None and look.secondary_axis_shown else max(end_label_room(look), longest_end_label(model, look)) if horizontal else 0
     bottom = CATEGORY_LABEL_HEIGHT if not horizontal or look.value_axis_shown else 0
     top = 0 if horizontal and not look.value_axis_shown else look.text.size * (LABEL_ABOVE_BAR_SHARE if not horizontal and has_outside_labels(look) else 0.5)
     return Plot(plot.left + value_width + category_width, plot.top + top, plot.width - value_width - category_width - right_width, plot.height - bottom - top)
@@ -344,6 +344,11 @@ def axis_area(model: ChartModel, plot: Plot, look: ChartLook, horizontal: bool, 
 
 def end_label_room(look: ChartLook) -> float:
     return look.text.size * END_LABEL_SHARE if look.value_axis_shown or has_outside_labels(look) else 0
+
+
+def longest_end_label(model: ChartModel, look: ChartLook) -> float:
+    labels = ((series, position, point_label(look, index, position)) for index, series in enumerate(model.series) for position in range(len(model.categories)))
+    return max((LABEL_GAP * 2 + text_width(label_text(model, series, position, label), label.text) for series, position, label in labels if label is not None and not label.is_inside), default=0.0)
 
 
 def has_outside_labels(look: ChartLook) -> bool:

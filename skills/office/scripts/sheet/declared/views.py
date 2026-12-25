@@ -130,7 +130,7 @@ class ViewContext:
         shares = [expression.arguments[1].name for expression in self.expressions if isinstance(expression, Call) and expression.function == "share" and isinstance(expression.arguments[1], Path)]
         base = [BaseColumn(member, self.measures[0], True) for member in self.members_across] if self.across else [BaseColumn(measure.name, measure, False) for measure in self.measures]
         across_name = self.across.name if self.across else None
-        header_row = self.spot.caption_row + 1 + int(has_group_row)
+        header_row = self.spot.caption_row + 1 + self.spot.rows_for_charts + int(has_group_row)
         body_rows = [header_row + 1 + index for index in range(len(self.combinations))]
         has_a_total = any(measure.column.adds_up and measure.unit_of({}) is not None for measure in self.measures)
         needs_total_row = bool(self.entry.get("totals")) and has_a_total or any(share != across_name for share in shares)

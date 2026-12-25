@@ -71,6 +71,8 @@ def style_data_cell(cell) -> None:
 def format_number(cell) -> None:
     if is_number(cell.value):
         cell.number_format = "#,##0" if isinstance(cell.value, int) else "#,##0.00"
+    elif cell.data_type == "f" and cell.row > 1:
+        cell.number_format = cell.parent.cell(cell.row - 1, cell.column).number_format
 
 
 def style_header_cell(cell) -> None:

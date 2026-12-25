@@ -37,16 +37,15 @@ def create_declared(arguments, written, declaration_path):
     set_up_pages(workbook, compiler, look)
     issues = save_atomically(lambda temporary_path: save_editing(editing, temporary_path), str(output_path))
     contents = shown_contents(str(output_path), compiler)
-    write_source(output_path, {
-        "declaration": declaration_path,
-        "compiled": compiled_ranges(compiler),
-        "blanks": blanks,
-        "claims": declaration_claims(declaration),
-        **contents,
-        "charts": declaration.get("charts") or [],
-    })
-    summary = f"created {output_path}" + (f"; {len(blanks)} blank input cells for the person to fill or send: {', '.join(blank['label'] for blank in blanks)}" if blanks else "; no blank cells")
-    return Result(summary=summary, output_path=str(output_path), issues=(*compiler.issues, *issues), details={"blanks": blanks, "views": contents["views"], "look": look_details(look, output_path, given_look)})
+    snapshot = {"declaration": declaration_path, "compiled": compiled_ranges(compiler), "blanks": blanks, "claims": declaration_claims(declaration), **contents, "charts": declaration.get("charts") or []}
+    write_source(output_path, snapshot)
+    return Result(summary=created_summary(output_path, blanks), output_path=str(output_path), issues=(*compiler.issues, *issues), details={"blanks": blanks, "views": contents["views"], "look": look_details(look, output_path, given_look)})
+
+
+def created_summary(output_path: Path, blanks: list[dict]) -> str:
+    if not blanks:
+        return f"created {output_path}; no blank cells"
+    return f"created {output_path}; {len(blanks)} blank input cells for the person to fill or send: {', '.join(blank['label'] for blank in blanks)}"
 
 
 def subject_of(declaration: dict, output_path: Path) -> FileSubject:

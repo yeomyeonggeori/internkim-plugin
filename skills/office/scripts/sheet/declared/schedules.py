@@ -11,6 +11,7 @@ from schemas.expression import PERIOD_FUNCTIONS, Binary, Call, Negate, Path, Sco
 from sheet.column_fit import WIDEST_FONT_SHARE
 from sheet.declared.assumptions import Assumptions
 from sheet.declared.hierarchy import DETAIL, LINE, RESULT, TOTAL, LineLevel, line_levels
+from sheet.declared.layout import LANE_CENTIMETRES, MOST_COLUMNS_BESIDE, MOST_ROWS_BESIDE, PAGE_CENTIMETRES
 from sheet.declared.periods import period_labels
 from sheet.declared.placed import TOTAL_WORDS, Finding, Mark, Placed, Spot, caption_text, cell_name, comparison_label
 from sheet.declared.plots import Plot, Series
@@ -208,10 +209,16 @@ class ScheduleContext:
         return number_format(unit, computed_decimals(unit, values, 0 if unit.type == "percent" else given))
 
     def place_findings(self) -> None:
-        spans = finding_spans([found.needed_width for found in self.every_found()], self.placed.widths)
+        spans = finding_spans([found.needed_width for found in self.every_found()], self.widths_on_the_page)
         self.written(finding_strips=spans[-1].strip + 1)
         for found, span in zip(self.every_found(), spans):
             self.write_finding(found, self.first_finding_row + span.strip * (FINDING_ROWS + 1), span)
+
+    @property
+    def widths_on_the_page(self) -> dict[int, float]:
+        stands_alone = self.placed.column_count > MOST_COLUMNS_BESIDE or len(self.placed.body_rows) > MOST_ROWS_BESIDE
+        share = max(1.0, (PAGE_CENTIMETRES if stands_alone else LANE_CENTIMETRES) / self.placed.centimetres)
+        return {column: width * share for column, width in self.placed.widths.items()}
 
     @property
     def first_finding_row(self) -> int:
@@ -225,7 +232,7 @@ class ScheduleContext:
         self.write()
 
     def placement(self, finding_strips: int) -> Placed:
-        header_row = self.first_finding_row + finding_strips * (FINDING_ROWS + 1) if finding_strips else self.spot.caption_row + 1
+        header_row = self.spot.rows_for_charts + (self.first_finding_row + finding_strips * (FINDING_ROWS + 1) if finding_strips else self.spot.caption_row + 1)
         across, down = (self.periods, self.names) if self.runs_across else (self.names, self.periods)
         body_rows = [header_row + 1 + index for index in range(len(down))]
         has_total = any(line.entry.get("total") for line in self.lines.values())

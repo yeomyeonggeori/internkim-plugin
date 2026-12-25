@@ -70,6 +70,13 @@ class WorkbookLookTest(DeclaredWorkbookFixture):
         sheet = workbook["Plan"]
         self.assertEqual((sheet.page_setup.fitToWidth, sheet.page_setup.fitToHeight, len(sheet.row_breaks.brk)), (1, 1, 0))
 
+    def test_a_schedule_longer_than_a_page_draws_its_chart_above_it_and_repeats_only_its_header(self):
+        _, workbook = self.build({**schedule(60, ROWS), "charts": [{"view": "Plan", "type": "line"}]})
+        sheet = workbook["Plan"]
+        header_row = next(row for row in range(1, sheet.max_row) if sheet.cell(row, 1).style == "Column Header")
+        self.assertLess(sheet._charts[0].anchor.to.row + 1, header_row)
+        self.assertEqual(sheet.print_title_rows, f"${header_row}:${header_row}")
+
     def test_a_table_too_wide_for_any_page_splits_into_even_parts_that_repeat_its_first_column(self):
         columns = [{"name": "Site"}, *({"name": f"Reading {letter}", "type": "quantity"} for letter in "ABCDEFGHIJKLMNOPQRSTUVWX")]
         table = {"name": "Readings", "columns": columns, "rows": [["North", *range(1000, 1024)]]}

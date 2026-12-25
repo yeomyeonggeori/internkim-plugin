@@ -109,9 +109,10 @@ class DefaultTableStyleTest(WorkbookFixture):
 
     def test_a_new_table_takes_the_style_the_workbook_already_has(self):
         self.apply([{"op": "format_range", "sheet": "Sales", "range": "A1:B1", "fill": OWN_HEADER_COLOR[2:], "fontColor": "FFFFFF"}])
-        sheet = self.apply([{"op": "add_sheet", "name": "Costs"}, {"op": "set_range", "sheet": "Costs", "cell": "A1", "values": [["item", "cost"], ["rent", 300]]}])["Costs"]
+        sheet = self.apply([{"op": "add_sheet", "name": "Costs"}, {"op": "set_range", "sheet": "Costs", "cell": "A1", "values": [["item", "cost"], ["rent", 300], ["total", "=SUM(B2:B2)"]]}])["Costs"]
         self.assertEqual([sheet[cell].fill.fgColor.rgb for cell in ("A1", "B1")], [f"00{OWN_HEADER_COLOR[2:]}"] * 2)
         self.assertIsNone(sheet["A2"].fill.fill_type)
+        self.assertEqual(sheet["B3"].number_format, "#,##0")
 
     def test_a_native_table_is_ruled_unless_the_workbook_has_a_table_style(self):
         sheet = self.apply([{"op": "add_table", "sheet": "Sales", "range": "A1:B3", "style": "TableStyleDark3"}, {"op": "add_table", "sheet": "Calculated", "range": "A1:B3"}])["Calculated"]

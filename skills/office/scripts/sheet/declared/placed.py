@@ -27,6 +27,7 @@ CAPTION_SEPARATOR = " · "
 COMPARISON_SIGNS = {">=": "≥", "<=": "≤"}
 MORE_LABELS = {"ko": " 외 {count}개", "en": " and {count} more"}
 SHOWN_LABELS = 6
+ROWS_BETWEEN_PARTS = 1
 
 
 @dataclass(frozen=True)
@@ -35,6 +36,7 @@ class Spot:
     row: int = 1
     column: int = 1
     has_heading: bool = True
+    rows_for_charts: int = 0
 
     @property
     def caption_row(self) -> int:
@@ -116,6 +118,12 @@ class Placed:
     @property
     def last_row(self) -> int:
         return max(row for row, _ in self.cells)
+
+    @property
+    def first_chart_row(self) -> int:
+        if self.spot.rows_for_charts:
+            return (self.group_row or self.header_row) - self.spot.rows_for_charts
+        return self.last_row + 1 + ROWS_BETWEEN_PARTS
 
     @property
     def spanning_rows(self) -> set[int]:

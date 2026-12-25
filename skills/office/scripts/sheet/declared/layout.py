@@ -5,14 +5,15 @@ from dataclasses import dataclass, field
 from itertools import accumulate
 
 from core.excel_limits import fitting_sheet_name
-from sheet.declared.placed import Placed, Spot
+from sheet.declared.placed import ROWS_BETWEEN_PARTS, Placed, Spot
 
 
 SUMMARY_SHEETS = {"ko": "요약", "en": "Summary"}
 MOST_COLUMNS_BESIDE = 6
 MOST_ROWS_BESIDE = 40
 WIDEST_BESIDE_CENTIMETRES = 18
-ROWS_BETWEEN_PARTS = 1
+PAGE_CENTIMETRES = 17.5
+LANE_CENTIMETRES = 12.5
 ROWS_WITH_SHEET_TITLE = 2
 ROWS_ON_A_COMFORTABLE_PAGE = 30
 ROWS_ON_A_READABLE_PAGE = 34
