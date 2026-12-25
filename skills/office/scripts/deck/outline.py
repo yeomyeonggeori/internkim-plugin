@@ -1,34 +1,28 @@
 # Adapted from GenOffice packages/pipelines/src/slides/outline.ts (Apache-2.0, Copyright 2026 Mainfunc, Inc.); see NOTICE.
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 import json
 import pathlib
+import re
 
 from core.office_result import ERROR, WARNING, Issue, IssueKind
 from core.text_checks import PLACEHOLDER_LEFT, PLACEHOLDER_PATTERN
 from charts.numbers import chart_number
-from deck.chart_data import spaced_unit
-from deck.deck_kit import KIT_PATH
+from deck.chart_data import with_unit
 from powerpoint.definitions import SLIDE_COUNT_MISMATCH
 
 
-LIBRARY = json.loads((KIT_PATH / "layouts.json").read_text(encoding="utf-8"))
-LAYOUTS = LIBRARY["layouts"]
-PAGE_TYPES = tuple(LIBRARY["types"])
-BODY_TYPES = ("content", "data")
-VARIETY_MINIMUM = 3
-VARIETY_MINIMUM_BODY_PAGES = 4
+VALUE_PATTERN = re.compile(r"[+\-−±]?\d[\d,.]*(?:\s?[조억만천]\s?\d[\d,.]*)*(?:[:~–/-]\d[\d,.]*)*")
+UNGROUPED_PATTERN = re.compile(r"(?<![\d.])\d{5,}")
+PAGE_TYPES = ("cover", "content", "data", "closing")
 
-OUTLINE_INVALID = IssueKind("OUTLINE_INVALID", ERROR, "outline.json is not the outline shape", 'write {"core_hook": "...", "pages": [{"title": "...", "type": "cover", "brief": ["..."], "photos": []}]} as references/deck.md shows')
+OUTLINE_INVALID = IssueKind("OUTLINE_INVALID", ERROR, "outline.json is not the outline shape", 'write {"core_hook": "...", "pages": [{"title": "...", "type": "cover", "brief": ["..."], "arrangement": "..."}]} as office guide design shows')
 OUTLINE_INCOMPLETE = IssueKind("OUTLINE_INCOMPLETE", ERROR, "the outline lacks a value every deck needs", "add the value the message names")
 PHOTO_NOT_LISTED = IssueKind("PHOTO_NOT_LISTED", ERROR, "an outline page plans a photo that is not one of the images office guide design lists", "use a path office guide design lists, or plan the page without a photo")
-LAYOUT_INVALID = IssueKind("LAYOUT_INVALID", ERROR, "an outline page names a layout that is not in the library for its type, or a photo layout for a page without a photo", "choose a layout office guide design lists for the page's type; photo layouts only for a page that plans a photo")
-LAYOUT_REPEATED = IssueKind("LAYOUT_REPEATED", ERROR, "two body pages in a row share one layout", "vary the composition: give the second page another layout its content fits")
-LAYOUT_VARIETY = IssueKind("LAYOUT_VARIETY", ERROR, f"the body pages use fewer than {VARIETY_MINIMUM} layouts", f"give the body pages at least {VARIETY_MINIMUM} different layouts, each chosen from its page's content")
-FIGURE_INVALID = IssueKind("FIGURE_INVALID", ERROR, "an outline figure lacks its label, a plain number as its value, or its unit", 'write each figure as {"label": "what it measures", "value": "64", "unit": "곳"}; the unit is "" only for a bare count, and a figure of a chart with several series names it in "series"')
+FIGURE_INVALID = IssueKind("FIGURE_INVALID", ERROR, "an outline figure lacks its label, a number as its value, or its unit", 'write each figure as {"label": "what it measures", "value": "64", "unit": "곳"}, with words such as 만 원 in the unit; the unit is "" only for a bare count, and a figure of a chart with several series names it in "series"')
 OUTLINE_ORDER = IssueKind("OUTLINE_ORDER", WARNING, "the first page is not a cover or the last page is not a closing page", "open with a cover and end with the decision or next step, unless the request asks otherwise")
-OUTLINE_ISSUE_KINDS = (OUTLINE_INVALID, OUTLINE_INCOMPLETE, FIGURE_INVALID, PHOTO_NOT_LISTED, LAYOUT_INVALID, LAYOUT_REPEATED, LAYOUT_VARIETY, OUTLINE_ORDER)
+OUTLINE_ISSUE_KINDS = (OUTLINE_INVALID, OUTLINE_INCOMPLETE, FIGURE_INVALID, PHOTO_NOT_LISTED, OUTLINE_ORDER)
 
 
 @dataclass(frozen=True)
@@ -43,8 +37,12 @@ class OutlineFigure:
     def number(self) -> float | None:
         return chart_number(self.value)
 
+    @property
+    def amount(self) -> str:
+        return with_unit(self.value, self.unit or "")
+
     def shown(self) -> str:
-        return " ".join(part for part in (self.label, self.series, self.qualifier, f"{self.value}{spaced_unit(self.unit or '')}") if part)
+        return " ".join(part for part in (self.label, self.series, self.qualifier, self.amount) if part)
 
     def to_json(self) -> dict:
         return {"label": self.label, "value": self.value, "unit": self.unit} | ({"series": self.series} if self.series else {}) | ({"qualifier": self.qualifier} if self.qualifier else {})
@@ -56,19 +54,14 @@ class OutlinePage:
     type: str
     brief: tuple[str, ...]
     photos: tuple[str, ...]
-    layout: str = ""
+    arrangement: str = ""
     figures: tuple[OutlineFigure, ...] = ()
-
-    @property
-    def is_body(self) -> bool:
-        return self.type in BODY_TYPES
 
     def figure(self, series: str, label: str) -> OutlineFigure | None:
         return next((figure for figure in self.figures if (figure.series, figure.label) == (series, label)), None)
 
     def to_json(self) -> dict:
-        record = {"title": self.title, "type": self.type, "brief": list(self.brief), "figures": [figure.to_json() for figure in self.figures], "photos": list(self.photos)}
-        return record | ({"layout": self.layout} if self.layout else {})
+        return {"title": self.title, "type": self.type, "brief": list(self.brief), "figures": [figure.to_json() for figure in self.figures], "photos": list(self.photos), "arrangement": self.arrangement}
 
 
 @dataclass(frozen=True)
@@ -78,9 +71,6 @@ class Outline:
 
     def to_json(self) -> dict:
         return {"core_hook": self.core_hook, "pages": [page.to_json() for page in self.pages]}
-
-    def with_layouts(self, layouts: list[str]) -> "Outline":
-        return replace(self, pages=tuple(replace(page, layout=layout) for page, layout in zip(self.pages, layouts)))
 
 
 def page_location(index: int) -> str:
@@ -109,7 +99,7 @@ def texts_of(value: object) -> tuple[str, ...]:
 def outline_page(entry: object) -> OutlinePage:
     fields = entry if isinstance(entry, dict) else {}
     figures = fields.get("figures") if isinstance(fields.get("figures"), list) else []
-    return OutlinePage(text_of(fields.get("title")), text_of(fields.get("type")), texts_of(fields.get("brief")), texts_of(fields.get("photos")), text_of(fields.get("layout")), tuple(outline_figure(figure) for figure in figures))
+    return OutlinePage(text_of(fields.get("title")), text_of(fields.get("type")), texts_of(fields.get("brief")), texts_of(fields.get("photos")), text_of(fields.get("arrangement")), tuple(outline_figure(figure) for figure in figures))
 
 
 def outline_figure(entry: object) -> OutlineFigure:
@@ -134,7 +124,7 @@ def outline_issues(outline: Outline, listed_photos: set[str], requested_page_cou
 
 def page_issues(index: int, page: OutlinePage, listed_photos: set[str]) -> list[Issue]:
     location = page_location(index)
-    missing = [name for name, value in (("title", page.title), ("brief", page.brief)) if not value]
+    missing = [name for name, value in (("title", page.title), ("brief", page.brief), ("arrangement", page.arrangement)) if not value]
     issues = [OUTLINE_INCOMPLETE.issue(f'{location} has no "{name}"', location) for name in missing]
     if page.type not in PAGE_TYPES:
         issues.append(OUTLINE_INCOMPLETE.issue(f'{location} "type" is "{page.type}"; it is one of {", ".join(PAGE_TYPES)}', location))
@@ -146,7 +136,7 @@ def page_issues(index: int, page: OutlinePage, listed_photos: set[str]) -> list[
 def figure_issues(location: str, page: OutlinePage) -> list[Issue]:
     issues = []
     for figure in page.figures:
-        problems = [problem for problem, is_missing in (("no label", not figure.label), (f'value "{figure.value}" is not a plain number', figure.number is None), ('no "unit"', figure.unit is None)) if is_missing]
+        problems = [problem for problem, is_missing in (("no label", not figure.label), (f'value "{figure.value}" is not a number', not VALUE_PATTERN.fullmatch(figure.value)), ('no "unit"', figure.unit is None), (f'value "{figure.value}" has no thousands separator, so the page would show it without one', UNGROUPED_PATTERN.search(figure.value) is not None)) if is_missing]
         if problems:
             issues.append(FIGURE_INVALID.issue(f"{location} figure {figure.label or figure.value or '?'}: {', '.join(problems)}", location))
     keys = [(figure.series, figure.label) for figure in page.figures]
@@ -176,30 +166,3 @@ def order_issues(outline: Outline) -> list[Issue]:
         issues.append(OUTLINE_ORDER.issue("the last page is not a closing page", page_location(len(pages) - 1)))
     return issues
 
-
-def valid_layouts(page: OutlinePage) -> list[str]:
-    return [name for name, layout in LAYOUTS.items() if layout["type"] == page.type and (page.photos or not layout.get("photo"))]
-
-
-def layout_issues(outline: Outline) -> list[Issue]:
-    issues = []
-    for index, page in enumerate(outline.pages):
-        if page.type in PAGE_TYPES and page.layout not in valid_layouts(page):
-            issues.append(LAYOUT_INVALID.issue(f'{page_location(index)} layout "{page.layout}"; a {page.type} page{" with a photo" if page.photos else " without a photo"} takes one of {", ".join(valid_layouts(page))}', page_location(index)))
-    return issues + repeat_issues(outline) + variety_issues(outline)
-
-
-def consecutive_body_pairs(pages: tuple[OutlinePage, ...]) -> list[int]:
-    return [index for index in range(1, len(pages)) if pages[index].is_body and pages[index - 1].is_body]
-
-
-def repeat_issues(outline: Outline) -> list[Issue]:
-    pages = outline.pages
-    return [LAYOUT_REPEATED.issue(f"{page_location(index)} repeats {pages[index].layout}, the layout of the page before it", page_location(index)) for index in consecutive_body_pairs(pages) if pages[index].layout and pages[index].layout == pages[index - 1].layout]
-
-
-def variety_issues(outline: Outline) -> list[Issue]:
-    body = [page.layout for page in outline.pages if page.is_body]
-    if len(body) < VARIETY_MINIMUM_BODY_PAGES or len(set(body)) >= VARIETY_MINIMUM:
-        return []
-    return [LAYOUT_VARIETY.issue(f"{len(body)} body pages use only {', '.join(sorted(set(body)))}", "outline")]

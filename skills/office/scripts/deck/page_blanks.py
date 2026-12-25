@@ -7,7 +7,8 @@ import pathlib
 from core.office_routing import OUTLINE_FILE_NAME
 from deck.deck_claims import ROLE_NAMES, blank_labels, blanked_deck, deck_units, renumbered_path, renumbered_place
 from deck.outline import Outline, read_outline, write_outline
-from deck.page_files import deck_language, lone_section, page_path, section_title, titled_section
+from deck.page_figures import without_changed_bindings
+from deck.page_files import deck_language, filled_section, lone_section, page_path, section_title
 from deck.slide_source import split_slide_sources
 from schemas.blank_paths import WITHDRAWN, WITHDRAWN_SLIDE
 
@@ -47,7 +48,7 @@ def blanked_section(outline: Outline, section: str, index: int, paths: list[str]
     if not own_paths and not own_replacements:
         return section
     blanked = split_slide_sources(blanked_deck(unscoped_deck(outline, [section], is_titled=index == 0), own_paths, own_replacements))
-    return blanked[0] if blanked else None
+    return without_changed_bindings(blanked[0], outline.pages[index]) if blanked else None
 
 
 def blanked_texts(document: str, paths: list[str]) -> set[str]:
@@ -99,7 +100,7 @@ def planned_blanks(directory: pathlib.Path, paths: list[str], replacements: dict
     outline, _ = read_outline(directory / OUTLINE_FILE_NAME)
     if outline is None or not (paths or replacements):
         return None
-    sections = [titled_section(lone_section(page_path(directory, number).read_text(encoding="utf-8")) or "", page.title) for number, page in enumerate(outline.pages, start=1)]
+    sections = [filled_section(lone_section(page_path(directory, number).read_text(encoding="utf-8")) or "", page) for number, page in enumerate(outline.pages, start=1)]
     return BlankPlan(outline, sections, [blanked_section(outline, section, index, paths, replacements) for index, section in enumerate(sections)])
 
 

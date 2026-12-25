@@ -4,43 +4,33 @@
   const barBandFill = 0.6;
   const clusterBandFill = 0.72;
   const clusterGapShare = 0.12;
-  const barDepthShare = 0.4;
-  const chartShareMinimum = 0.5;
-  const chartFitPasses = 3;
-  const chartFitTolerance = 24;
-  const roundSideMinimum = 480;
-  const columnKinds = new Set(["column", "stacked", "stacked100", "combo"]);
-  const roundKinds = new Set(["donut", "pie"]);
-  const lineInsetShare = 5;
-  const coverBleedRatio = 1.3;
-  const coverFigureClass = "kpi";
-  const coverLogoHeight = 44;
-  const footerLogoHeight = 24;
-  const backdropSelector = ".kit-scrim, .kit-cover-bleed > img:not(.kit-logo), .kit-logo";
   const groupedNumberPattern = /^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$/;
   const twoAxisTypes = new Set(["combo", "scatter"]);
+  const faintAxisTypes = new Set(["line", "area"]);
   const separateAxisRatio = 4;
   const donutCenterWidthShare = 0.5;
   const smallerUnitShare = 0.75;
-  const unitGap = "0.06em";
+  const unitGap = "0.07em";
   const lastDigitTag = "kit-last-digit";
   const textNodeType = 3;
   const belowLabelShare = 0.12;
   const insideLabelSeries = 3;
-  const insideLabelInks = ["var(--on-accent)", "var(--text)", "var(--ground)"];
+  const insideLabelInks = ["var(--on-accent)", "var(--ink)", "var(--paper)"];
+  const seriesInks = ["var(--ink)", "var(--support)", "var(--accent-soft)", "var(--muted)", "var(--faint)", "var(--support-tint)", "var(--line)"];
+  const restInk = "var(--chart-rest)";
+  const labelSizes = ["heading", "table", "small"];
+  const barLabelShare = 1 - barScaleShare;
+  const displayLines = 3;
+  const displayStep = 0.88;
+  const footedTypes = new Set(["content", "data"]);
+  const numberCell = /^[\p{Sc}+\-−±]?\s?(?:\d[\d,.]*\s?[조억만]\s?)*\d[\d,.]*\s?\D{0,8}$/u;
   const scatterLabelSwitchShare = 70;
   const edgeTickClasses = { 0: "kit-from-start", 100: "kit-from-end" };
   const tickIntervals = 4;
   const roundStepMultiples = [1, 2, 5, 10];
-  const iconHostClasses = ["card", "kpi", "step"];
-  const iconListLayouts = ["agenda", "closing"];
   const logoContrastMinimum = 3;
   function slides() {
     return Array.from(document.querySelectorAll("section"));
-  }
-
-  function directChildren(slide, className) {
-    return Array.from(slide.children).filter((child) => child.classList.contains(className));
   }
 
   function locale() {
@@ -136,9 +126,17 @@
     });
   }
 
-  function seriesColors(count) {
-    const palette = ["var(--accent)", "var(--secondary)", "var(--chart-muted)", "var(--muted)", "color-mix(in srgb, var(--accent) 45%, var(--ground))", "color-mix(in srgb, var(--secondary) 45%, var(--ground))", "var(--text-soft)", "var(--line)"];
-    return Array.from({ length: count }, (_, index) => palette[index % palette.length]);
+  function seriesColors(count, lead = 0) {
+    const others = Array.from({ length: count }, (_, index) => seriesInks[index % seriesInks.length]);
+    return [...others.slice(0, lead), "var(--accent)", ...others.slice(lead)].slice(0, count);
+  }
+
+  function leadSeries(figure, series) {
+    return Math.max(0, series.findIndex((item) => item.name && item.name === highlighted(figure)));
+  }
+
+  function chartColors(figure, series) {
+    return seriesColors(series.length, leadSeries(figure, series));
   }
 
   function legendFor(series, colors) {
@@ -208,7 +206,7 @@
   }
 
   function barColor(figure, data, seriesIndex, label, colors) {
-    if (isMuted(figure, data, label)) return "var(--chart-muted)";
+    if (isMuted(figure, data, label)) return restInk;
     return colors[seriesIndex];
   }
 
@@ -246,6 +244,12 @@
     return { area, categories };
   }
 
+  function addSlottedCategory(categories, label) {
+    const categoryLabel = element("span", "kit-category kit-slotted");
+    categoryLabel.textContent = label;
+    categories.appendChild(categoryLabel);
+  }
+
   function addCategory(categories, label, left) {
     const categoryLabel = element("span", "kit-category", { left: percent(left) });
     categoryLabel.textContent = label;
@@ -261,7 +265,7 @@
 
   function renderColumns(figure, data, chart, formats, mode, fixedRange) {
     const { area, categories } = categoryAxis(chart, "");
-    const colors = seriesColors(data.series.length);
+    const colors = chartColors(figure, data.series);
     const stacks = mode === "stacked" || mode === "percent";
     const totals = data.labels.map((_, category) => data.series.reduce((sum, item) => sum + Math.max(0, item.values[category]), 0));
     const range = fixedRange || columnRange(data, mode, totals);
@@ -300,7 +304,7 @@
           labels.push(valueLabel(formats[seriesIndex].format(value), `${value < 0 ? "kit-below" : ""}${muted}`, { left: percent(barLeft + barWidth / 2), top: percent(value < 0 ? barTop + height : barTop) }, { series: seriesIndex, index: category }));
         });
       }
-      addCategory(categories, label, center);
+      addSlottedCategory(categories, label);
     });
     area.appendChild(element("div", "kit-baseline", { top: percent(zero) }));
     labels.forEach((label) => area.appendChild(label));
@@ -310,7 +314,7 @@
   function renderBars(figure, data, chart, formats) {
     const rows = element("div", "kit-bar-rows");
     chart.appendChild(rows);
-    const colors = seriesColors(data.series.length);
+    const colors = chartColors(figure, data.series);
     const range = niceRange(data.series.flatMap((item) => item.values), true);
     const slot = 100 / data.labels.length;
     const bars = barsPerGroup(data.series.length, false);
@@ -343,7 +347,7 @@
   }
 
   function lineX(count) {
-    return (index) => (count === 1 ? 50 : lineInsetShare + (index * (100 - 2 * lineInsetShare)) / (count - 1));
+    return (index) => ((index + 0.5) * 100) / count;
   }
 
   function polylineLayer(color, points, filled) {
@@ -357,7 +361,7 @@
     values.forEach((value, index) => {
       const isLast = index === values.length - 1;
       const point = position(index, value);
-      area.appendChild(element("i", `kit-dot${isLast ? " kit-last" : ""}`, { left: percent(point.x), top: percent(point.y), "border-color": color, background: isLast ? color : "var(--ground)" }));
+      area.appendChild(element("i", `kit-dot${isLast ? " kit-last" : ""}`, { left: percent(point.x), top: percent(point.y), "border-color": color, background: isLast ? color : "var(--paper)" }));
     });
   }
 
@@ -367,9 +371,11 @@
       if (!labelEveryPoint && !isLast) return [];
       const point = position(index, value);
       const below = isBelow(index, value);
+      const slope = isLast ? 0 : Math.sign(values[index + 1] - value);
+      const aside = slope > 0 ? " kit-rising" : slope < 0 ? " kit-falling" : "";
       const ink = inkOver(index, point.y);
       const placement = { left: percent(point.x), top: percent(point.y), ...(ink ? { color: ink } : {}) };
-      return [valueLabel(format(value), `${below ? "kit-below" : ""}${isLast || ink ? "" : " kit-muted"}`, placement, { series: seriesIndex, index, position: below ? "b" : "t" })];
+      return [valueLabel(format(value), `${below ? "kit-below" : aside}${isLast || ink ? "" : " kit-muted"}`, placement, { series: seriesIndex, index, position: below ? "b" : "t" })];
     });
   }
 
@@ -386,11 +392,10 @@
 
   function renderLine(figure, data, chart, formats) {
     const { area, categories } = categoryAxis(chart, "kit-line-area");
-    const colors = seriesColors(data.series.length);
+    const colors = chartColors(figure, data.series);
     const range = niceRange(data.series.flatMap((item) => item.values), lineStartsAtZero(figure));
     const xOf = lineX(data.labels.length);
     const position = (index, value) => ({ x: xOf(index), y: (1 - range.share(value)) * 100 });
-    [0, 50, 100].forEach((share) => area.appendChild(element("div", "kit-gridline", { top: percent(share) })));
     const labelEveryPoint = data.series.length <= 2 && data.labels.length <= 8;
     data.series.forEach((item, seriesIndex) => {
       const points = item.values.map((value, index) => [position(index, value).x * 10, position(index, value).y * 10]);
@@ -399,18 +404,17 @@
     data.series.forEach((item, seriesIndex) => addDots(area, item.values, colors[seriesIndex], position));
     const isBelow = (seriesIndex) => (index, value) => data.series.length === 2 && seriesIndex === 1 && value < data.series[0].values[index];
     data.series.flatMap((item, seriesIndex) => lineLabels(item.values, seriesIndex, formats[seriesIndex].format, position, labelEveryPoint, isBelow(seriesIndex))).forEach((label) => area.appendChild(label));
-    data.labels.forEach((label, index) => addCategory(categories, label, xOf(index)));
+    data.labels.forEach((label) => addSlottedCategory(categories, label));
     area.appendChild(element("div", "kit-baseline kit-faint", { top: "100%" }));
   }
 
   function renderArea(figure, data, chart, formats) {
     const { area, categories } = categoryAxis(chart, "kit-line-area");
-    const colors = seriesColors(data.series.length);
+    const colors = chartColors(figure, data.series);
     const totals = data.labels.map((_, index) => data.series.reduce((sum, item) => sum + Math.max(0, item.values[index]), 0));
     const range = niceRange(totals, true);
     const xOf = lineX(data.labels.length);
     const yOf = (value) => (1 - range.share(value)) * 100;
-    [0, 50, 100].forEach((share) => area.appendChild(element("div", "kit-gridline", { top: percent(share) })));
     let floor = data.labels.map(() => 0);
     const labels = [];
     data.series.forEach((item, seriesIndex) => {
@@ -426,7 +430,7 @@
       floor = ceiling;
     });
     labels.forEach((label) => area.appendChild(label));
-    data.labels.forEach((label, index) => addCategory(categories, label, xOf(index)));
+    data.labels.forEach((label) => addSlottedCategory(categories, label));
     area.appendChild(element("div", "kit-baseline kit-faint", { top: "100%" }));
   }
 
@@ -476,7 +480,7 @@
     const columns = { labels: data.labels, series: data.series.slice(0, -1) };
     const line = data.series[data.series.length - 1];
     const lineIndex = data.series.length - 1;
-    const color = seriesColors(data.series.length)[lineIndex];
+    const color = chartColors(figure, data.series)[lineIndex];
     const columnValues = columns.series.flatMap((item) => item.values);
     const ownAxis = lineNeedsOwnAxis(columnValues, line.values, withUnit("", formats[0]) !== withUnit("", formats[lineIndex]));
     const [columnScale, lineScale] = comboRanges(columnValues, line.values, ownAxis);
@@ -485,7 +489,7 @@
     const points = line.values.map((value, index) => [position(index, value).x * 10, position(index, value).y * 10]);
     area.appendChild(polylineLayer(color, points, false));
     addDots(area, line.values, color, position);
-    const inkOver = columnInkOver(figure, columns, columnScale, seriesColors(data.series.length));
+    const inkOver = columnInkOver(figure, columns, columnScale, chartColors(figure, data.series));
     lineLabels(line.values, lineIndex, formats[lineIndex].format, position, data.labels.length <= 8, (index, value) => value < 0, inkOver).forEach((label) => area.appendChild(label));
     if (ownAxis) addRightTicks(chart, area, lineScale, formats[lineIndex]);
     chart.primaryRange = columnScale;
@@ -521,7 +525,7 @@
 
   function scatterColor(figure, label) {
     const highlight = highlighted(figure);
-    return !highlight || label === highlight ? "var(--accent)" : "var(--chart-muted)";
+    return !highlight || label === highlight ? "var(--accent)" : restInk;
   }
 
   function renderScatter(figure, data, chart, formats) {
@@ -555,7 +559,7 @@
     data.labels.forEach((label, index) => {
       const point = position(index);
       const onLeft = point.x > scatterLabelSwitchShare;
-      const muted = scatterColor(figure, label) === "var(--chart-muted)" ? " kit-muted" : "";
+      const muted = scatterColor(figure, label) === restInk ? " kit-muted" : "";
       area.appendChild(valueLabel(label, `${onLeft ? "kit-start" : "kit-end"} kit-point-name${muted}`, { left: percent(point.x), top: percent(point.y) }, { series: 0, index, position: onLeft ? "l" : "r" }));
     });
     chart.primaryRange = xRange;
@@ -645,7 +649,7 @@
     const chart = element("div", `kit-chart kit-chart-${type}`);
     figure.insertBefore(chart, figure.firstChild);
     const legend = legendSeries(type, data);
-    if (legend.length) chart.appendChild(legendFor(legend, seriesColors(legend.length)));
+    if (legend.length) chart.appendChild(legendFor(legend, chartColors(figure, legend)));
     const formats = seriesFormats(figure, type, data.series);
     renderer(figure, data, chart, formats);
     chart.setAttribute("data-native-chart", "");
@@ -676,7 +680,7 @@
   function pointColors(figure, type, data) {
     if (type === "donut" || type === "pie") return [seriesColors(data.labels.length)];
     if (type === "scatter") return [data.labels.map((label) => scatterColor(figure, label))];
-    const colors = seriesColors(data.series.length);
+    const colors = chartColors(figure, data.series);
     const usesHighlight = type === "column" || type === "bar";
     return data.series.map((_, seriesIndex) => data.labels.map((label) => (usesHighlight ? barColor(figure, data, seriesIndex, label, colors) : colors[seriesIndex])));
   }
@@ -700,7 +704,7 @@
       secondaryRange: rangeLimits(chart.secondaryRange),
       gapWidth: gapWidth(type, data),
       overlap: barOverlap(type, data),
-      colors: { series: seriesColors(data.series.length), points: pointColors(figure, type, data), grid: "var(--line)", background: "var(--ground)" },
+      colors: { series: chartColors(figure, data.series), points: pointColors(figure, type, data), grid: "var(--line)", axis: faintAxisTypes.has(type) ? "var(--faint)" : "var(--ink)", background: "var(--paper)" },
       text: { category: ".kit-category", legend: ".kit-legend > span, .kit-donut-legend span", share: ".kit-donut-legend b", axisTitle: ".kit-axis-title", tick: ".kit-tick" },
     };
   }
@@ -746,8 +750,279 @@
       const room = boxSize(text.parentElement).width * donutCenterWidthShare;
       const width = boxSize(text).width;
       if (width > room) text.style.setProperty("font-size", `${Math.floor((fontSize(text) * room) / width)}px`);
+      text.parentElement.classList.toggle("kit-long-label", boxSize(text.nextElementSibling).height > 2.5 * fontSize(text.nextElementSibling));
     });
     if (layOut) await layOut(slide);
+  }
+
+  const headingSelector = "[data-title], h1, h2, h3, h4, .title, .heading, .display, .lead";
+  const tightGap = 8;
+  const neighbourGap = 24;
+  const widestRowPadding = 40;
+
+  function wordBoxes(target) {
+    const words = [];
+    const range = document.createRange();
+    const visit = (node) => {
+      if (node.nodeType !== textNodeType) return Array.from(node.childNodes).forEach(visit);
+      for (const match of node.textContent.matchAll(/\S+/g)) {
+        range.setStart(node, match.index);
+        range.setEnd(node, match.index + match[0].length);
+        const rects = Array.from(range.getClientRects());
+        if (rects.length) words.push({ width: rects.reduce((sum, rect) => sum + rect.right - rect.left, 0), top: rects[0].top });
+      }
+    };
+    visit(target);
+    return words;
+  }
+
+  function lineCount(words, space, width) {
+    let lines = 1;
+    let used = 0;
+    words.forEach((word) => {
+      const needed = used ? used + space + word.width : word.width;
+      if (used && needed > width) lines += 1;
+      used = used && needed > width ? word.width : needed;
+    });
+    return lines;
+  }
+
+  function balancedWidth(words, space, width) {
+    const lines = lineCount(words, space, width);
+    let [narrow, wide] = [Math.max(...words.map((word) => word.width)), width];
+    while (wide - narrow > 1) {
+      const middle = (narrow + wide) / 2;
+      if (lineCount(words, space, middle) > lines) narrow = middle;
+      else wide = middle;
+    }
+    return Math.ceil(wide);
+  }
+
+  async function balanceHeadings(slide, layOut) {
+    const headings = Array.from(slide.querySelectorAll(headingSelector)).filter((heading) => !heading.closest("aside, table, .kit-foot"));
+    headings.forEach((heading) => heading.style.removeProperty("max-width"));
+    if (!headings.length) return;
+    if (layOut) await layOut(slide);
+    const wrapped = headings.map((heading) => ({ heading, words: wordBoxes(heading) })).filter(({ words }) => new Set(words.map((word) => Math.round(word.top / tightGap))).size > 1);
+    wrapped.forEach(({ heading, words }) => heading.style.setProperty("max-width", `${balancedWidth(words, fontSize(heading) * 0.28, boxSize(heading).width) + tightGap}px`));
+    if (wrapped.length && layOut) await layOut(slide);
+  }
+
+  function stackSpace(upper, lower) {
+    if (lower.matches(".rule, .label")) return "var(--s3)";
+    if (upper.matches("h1, h2, h3, h4, .title, .heading, .label, .figure-medium") || lower.matches("li")) return "var(--s1)";
+    return "var(--s2)";
+  }
+
+  function standsTight(upper, lower) {
+    const [above, below] = [upper.getBoundingClientRect(), lower.getBoundingClientRect()];
+    if (!above.width || !below.width || getComputedStyle(lower).position === "absolute" || getComputedStyle(upper).position === "absolute") return false;
+    return above.left < below.right && below.left < above.right && Math.abs(below.top - above.bottom) < tightGap;
+  }
+
+  function releasePlacedParts(slide) {
+    Array.from(slide.children).filter((part) => getComputedStyle(part).position === "absolute").forEach((part) => part.style.setProperty("margin-top", "0"));
+  }
+
+  function lookSpace(slide, name) {
+    const probe = element("i", "", { position: "absolute", "margin-top": `var(--${name})` });
+    slide.appendChild(probe);
+    const space = parseFloat(getComputedStyle(probe).marginTop) || 0;
+    probe.remove();
+    return space;
+  }
+
+  async function openUnderTitle(slide, layOut) {
+    const title = slide.querySelector("[data-title]");
+    const lower = title?.nextElementSibling;
+    if (!lower || !footedTypes.has(slide.getAttribute("data-type"))) return;
+    if (layOut) await layOut(slide);
+    const [above, below] = [title.getBoundingClientRect(), lower.getBoundingClientRect()];
+    const missing = lookSpace(slide, lower.matches("p:not(:has(.figure))") ? "s3" : "s4") - (below.top - above.bottom);
+    if (!above.width || !below.width || missing <= 1) return;
+    lower.style.setProperty("margin-top", `${(parseFloat(getComputedStyle(lower).marginTop) || 0) + missing}px`);
+    if (layOut) await layOut(slide);
+  }
+
+  function firstRowSlack(table) {
+    const cells = Array.from(table.querySelector("tr")?.children || []);
+    const slacks = cells.map((cell) => {
+      const style = getComputedStyle(cell);
+      const texts = wordBoxes(cell);
+      return texts.length ? boxSize(cell).height - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) - linesHeight(cell, texts) : Infinity;
+    });
+    return slacks.length ? Math.min(...slacks) : 0;
+  }
+
+  function linesHeight(cell, words) {
+    return new Set(words.map((word) => Math.round(word.top / tightGap))).size * parseFloat(getComputedStyle(cell).lineHeight);
+  }
+
+  async function spreadTables(slide, layOut) {
+    if (layOut) await layOut(slide);
+    const stretched = Array.from(slide.querySelectorAll("table")).map((table) => ({ table, slack: firstRowSlack(table) })).filter(({ slack }) => Number.isFinite(slack) && slack > tightGap);
+    stretched.forEach(({ table, slack }) => {
+      const rows = Array.from(table.querySelectorAll("tr"));
+      const body = rows.filter((row) => row.querySelector("td"));
+      const added = Math.min(widestRowPadding, (slack * rows.length) / (2 * body.length));
+      ["flex", "height"].forEach((name) => table.style.setProperty(name, name === "flex" ? "none" : "auto"));
+      body.flatMap((row) => Array.from(row.children)).forEach((cell) => ["padding-top", "padding-bottom"].forEach((name) => cell.style.setProperty(name, `${parseFloat(getComputedStyle(cell)[name === "padding-top" ? "paddingTop" : "paddingBottom"]) + added}px`)));
+    });
+    if (stretched.length && layOut) await layOut(slide);
+  }
+
+  async function separateStacks(slide, layOut) {
+    releasePlacedParts(slide);
+    if (layOut) await layOut(slide);
+    const parts = Array.from(slide.querySelectorAll("*")).filter((part) => !part.closest("aside, table, figure, svg, .rows > *, .kit-foot") || part.matches("table, figure"));
+    const tight = parts.filter((part) => part.previousElementSibling && !part.parentElement.closest("p, span, h1, h2, h3, h4, table, figure, svg, .rows") && standsTight(part.previousElementSibling, part));
+    tight.forEach((part) => part.style.setProperty("margin-top", stackSpace(part.previousElementSibling, part)));
+    if (tight.length && layOut) await layOut(slide);
+  }
+
+  const smallerSpaces = { s6: "s5", s5: "s4", s4: "s3", s3: "s2" };
+
+  async function tightenFullPage(slide, layOut) {
+    const names = Object.keys(smallerSpaces);
+    names.forEach((name) => slide.style.removeProperty(`--${name}`));
+    if (layOut) await layOut(slide);
+    if (contentReach(slide) <= 1.01) return;
+    const spaces = Object.fromEntries(names.map((name) => [name, `${lookSpace(slide, smallerSpaces[name])}px`]));
+    names.forEach((name) => slide.style.setProperty(`--${name}`, spaces[name]));
+    if (layOut) await layOut(slide);
+  }
+
+  const sparseReach = 0.62;
+  const largerCopy = { table: "body", body: "lead", lead: "heading" };
+
+  function contentReach(slide) {
+    const frame = slide.getBoundingClientRect();
+    const style = getComputedStyle(slide);
+    const [top, bottom] = [frame.top + parseFloat(style.paddingTop), frame.bottom - parseFloat(style.paddingBottom)];
+    const parts = Array.from(slide.querySelectorAll("*")).filter((part) => !part.closest("aside, style, .kit-foot, .kit-logo"));
+    const lowest = Math.max(top, ...parts.filter((part) => !part.children.length || part.matches("figure, svg, .panel, .tint, .inverse, .fill")).map((part) => part.getBoundingClientRect().bottom));
+    return (lowest - top) / (bottom - top);
+  }
+
+  async function enlargeSparseCopy(slide, layOut) {
+    Object.keys(largerCopy).forEach((name) => slide.style.removeProperty(`--size-${name}`));
+    if (!footedTypes.has(slide.getAttribute("data-type"))) return;
+    if (layOut) await layOut(slide);
+    if (contentReach(slide) > sparseReach) return;
+    const sizes = Object.entries(largerCopy).map(([name, larger]) => [name, lookSize(slide, larger)]);
+    sizes.forEach(([name, size]) => slide.style.setProperty(`--size-${name}`, `${size}px`));
+    if (layOut) await layOut(slide);
+    if (contentReach(slide) > 1) sizes.forEach(([name]) => slide.style.removeProperty(`--size-${name}`));
+  }
+
+  function lookSize(host, name) {
+    const probe = element("i", "", { "font-size": `var(--size-${name})` });
+    host.appendChild(probe);
+    const size = fontSize(probe);
+    probe.remove();
+    return size;
+  }
+
+  function drawnWidth(target) {
+    const range = document.createRange();
+    range.selectNodeContents(target);
+    const rects = Array.from(range.getClientRects());
+    return rects.length ? Math.max(...rects.map((rect) => rect.right)) - Math.min(...rects.map((rect) => rect.left)) : 0;
+  }
+
+  function labelRoom(chart) {
+    const { type, labels, series } = chart.nativeChart;
+    const bars = type === "bar" || type === "column" ? series.length : 1;
+    const area = boxSize(chart.querySelector(".kit-plot-area, .kit-bar-area"));
+    const slots = labels.length * bars;
+    return type === "bar" ? { width: area.width * barLabelShare, height: area.height / slots } : { width: area.width / slots, height: Infinity };
+  }
+
+  function fittingLabelSize(chart, labels) {
+    if (labels.some((label) => label.classList.contains("kit-inside"))) return "table";
+    const room = labelRoom(chart);
+    const drawn = fontSize(labels[0]);
+    const widest = Math.max(...labels.map(drawnWidth));
+    return labelSizes.find((name) => {
+      const size = lookSize(chart, name);
+      return (widest * size) / drawn <= room.width * 0.94 && size * 1.3 <= room.height;
+    }) || "small";
+  }
+
+  async function fitDataLabels(slide, layOut) {
+    const charts = Array.from(slide.querySelectorAll("[data-native-chart]")).filter((chart) => chart.querySelector(".kit-data-label:not(.kit-point-name)"));
+    if (!charts.length) return;
+    charts.forEach((chart) => chart.setAttribute("data-label-size", labelSizes[0]));
+    if (layOut) await layOut(slide);
+    charts.forEach((chart) => chart.setAttribute("data-label-size", fittingLabelSize(chart, Array.from(chart.querySelectorAll(".kit-data-label:not(.kit-point-name)")))));
+    if (layOut) await layOut(slide);
+  }
+
+  function roomEnd(slide, figure) {
+    const margin = slide.getBoundingClientRect().right - parseFloat(getComputedStyle(slide).paddingRight);
+    const own = figure.getBoundingClientRect();
+    const beside = Array.from(slide.querySelectorAll("*"))
+      .filter((part) => !part.contains(figure) && !figure.contains(part) && !part.closest("aside, style, .kit-foot"))
+      .map((part) => part.getBoundingClientRect())
+      .filter((box) => box.right > box.left && box.left > own.left + 1 && box.top < own.bottom && box.bottom > own.top);
+    return Math.min(margin, ...beside.map((box) => box.left - neighbourGap));
+  }
+
+  async function fitFigures(slide, layOut) {
+    const figures = Array.from(slide.querySelectorAll(".figure"));
+    if (!figures.length) return;
+    if (layOut) await layOut(slide);
+    if (!boxSize(slide).width) return;
+    const tooWide = figures.filter((figure) => figure.getBoundingClientRect().left + drawnWidth(figure) > roomEnd(slide, figure) + 1);
+    tooWide.forEach((figure) => figure.classList.replace("figure", "figure-medium"));
+    if (tooWide.length && layOut) await layOut(slide);
+  }
+
+  function runsLong(text) {
+    const size = fontSize(text);
+    return boxSize(text).height > size * 1.08 * (displayLines + 0.5) || drawnWidth(text) > boxSize(text).width + 1;
+  }
+
+  async function fitDisplays(slide, layOut) {
+    let long = Array.from(slide.querySelectorAll(".display, [data-title]")).filter((text) => fontSize(text) > lookSize(slide, "title"));
+    long.forEach((text) => text.style.removeProperty("font-size"));
+    if (layOut && long.length) await layOut(slide);
+    for (long = long.filter(runsLong); long.length; long = long.filter(runsLong)) {
+      const smallest = lookSize(slide, "title");
+      long = long.filter((text) => fontSize(text) > smallest);
+      long.forEach((text) => {
+        text.style.setProperty("font-size", `${Math.max(smallest, Math.round(fontSize(text) * displayStep))}px`);
+        text.setAttribute("data-kit-fitted", "");
+      });
+      if (layOut) await layOut(slide);
+      if (!long.length) return;
+    }
+  }
+
+  function alignNumbers() {
+    document.querySelectorAll("section table").forEach((table) => {
+      const rows = Array.from(table.querySelectorAll("tr")).map((row) => Array.from(row.children));
+      const body = rows.filter((cells) => cells.some((cell) => cell.tagName === "TD"));
+      const width = Math.max(0, ...body.map((cells) => cells.length));
+      if (body.some((cells) => cells.length !== width || cells.some((cell) => cell.hasAttribute("colspan") || cell.hasAttribute("rowspan")))) return;
+      for (let column = 1; column < width; column += 1) {
+        const texts = body.map((cells) => cells[column].textContent.trim()).filter(Boolean);
+        if (texts.length && texts.every((text) => numberCell.test(text))) rows.forEach((cells) => cells[column]?.classList.add("number"));
+      }
+    });
+  }
+
+  function drawFeet() {
+    document.querySelectorAll(".kit-foot").forEach((foot) => foot.remove());
+    slides().filter((slide) => footedTypes.has(slide.getAttribute("data-type"))).forEach((slide) => {
+      const foot = element("div", "kit-foot");
+      const title = element("span", "kit-foot-title");
+      title.textContent = document.querySelector("title")?.textContent || "";
+      const number = element("span", "kit-page-number");
+      number.textContent = slide.getAttribute("data-page");
+      foot.append(title, number);
+      slide.appendChild(foot);
+    });
   }
 
   function lastTextNode(node) {
@@ -793,11 +1068,12 @@
 
   const logoHeight = 56;
   const logoInset = 48;
+  const logoSide = 96;
   const logoCorners = [
-    { bottom: logoInset, left: logoInset },
-    { bottom: logoInset, right: logoInset },
-    { top: logoInset, right: logoInset },
-    { top: logoInset, left: logoInset },
+    { bottom: logoInset, left: logoSide },
+    { bottom: logoInset, right: logoSide },
+    { top: logoInset, right: logoSide },
+    { top: logoInset, left: logoSide },
   ];
 
   function logoSlides() {
@@ -815,9 +1091,9 @@
       image.setAttribute("src", logo.src);
       image.setAttribute("alt", "");
       image.style.setProperty("aspect-ratio", String(logo.ratio));
-      if (logoNeedsPlate(logo, image)) image.classList.add("kit-plated");
       if (getComputedStyle(slide).position === "static") slide.style.setProperty("position", "relative");
       slide.appendChild(image);
+      if (logoNeedsPlate(logo, image)) image.classList.add("kit-plated");
     });
   }
 
@@ -874,18 +1150,29 @@
     document.body.setAttribute("data-kit-prepared", "true");
     window.drawKitIcons();
     drawLogos();
+    drawFeet();
+    alignNumbers();
     separateUnits();
     document.querySelectorAll("section figure[data-chart]").forEach(renderChart);
   }
 
   async function render(layOut) {
     prepare();
-    await placeLogos(layOut);
     for (const slide of slides()) {
+      await fitDisplays(slide, layOut);
+      await balanceHeadings(slide, layOut);
+      await fitFigures(slide, layOut);
+      await separateStacks(slide, layOut);
+      await openUnderTitle(slide, layOut);
+      await spreadTables(slide, layOut);
+      await tightenFullPage(slide, layOut);
+      await enlargeSparseCopy(slide, layOut);
+      await fitDataLabels(slide, layOut);
       await fitTickGutters(slide, layOut);
       await squareRings(slide, layOut);
       await fitDonutCenters(slide, layOut);
     }
+    await placeLogos(layOut);
   }
 
   async function renderWhenFontsLoad() {

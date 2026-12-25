@@ -1,0 +1,109 @@
+from __future__ import annotations
+
+import html
+import re
+import unicodedata
+
+from deck.chart_data import CURRENCY_SYMBOL, currency_prefix, unit_after
+from deck.deck_claims import FIGURE_ATTRIBUTE, Node, has_own_text, parsed
+from deck.deck_look import TEXT_STYLES
+from deck.outline import OutlineFigure, OutlinePage
+
+
+HEADING_TAGS = {"h1", "h2", "h3", "h4"}
+CELL_TAGS = {"td", "th"}
+OTHER_SYMBOL = "So"
+LEADING_STYLE, FOLLOWING_STYLE = "figure", "figure-medium"
+FIGURE_NUMBER_PATTERN = re.compile(r"[1-9]\d*")
+CLASS_OPENING_PATTERN = re.compile(r"(\sclass\s*=\s*[\"']?)", re.IGNORECASE)
+TAG_NAME_PATTERN = re.compile(r"<[a-zA-Z][\w-]*")
+FIGURE_BINDING_PATTERN = re.compile(rf"\s{FIGURE_ATTRIBUTE}\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s>]+)", re.IGNORECASE)
+
+
+def bound_figures(section: str) -> list[Node]:
+    return [node for node in parsed(section).elements() if FIGURE_ATTRIBUTE in node.attributes]
+
+
+def named_figure(node: Node, entry: OutlinePage) -> OutlineFigure | None:
+    written = node.attributes[FIGURE_ATTRIBUTE].strip()
+    if not FIGURE_NUMBER_PATTERN.fullmatch(written) or int(written) > len(entry.figures):
+        return None
+    return entry.figures[int(written) - 1]
+
+
+def with_figures(section: str, entry: OutlinePage) -> str:
+    styles = default_styles(section)
+    for node in reversed(bound_figures(section)):
+        figure = named_figure(node, entry)
+        if figure is not None:
+            opening = with_style(section[node.start:node.inner_start], styles.get(node.start, ""))
+            section = section[:node.start] + opening + bound_markup(section, node, figure) + section[node.inner_end:]
+    return section
+
+
+def default_styles(section: str) -> dict[int, str]:
+    unstyled = [node for node in bound_figures(section) if not is_in_a_sentence(node) and not is_styled(node)]
+    has_leading = any(LEADING_STYLE in node.classes for node in parsed(section).elements())
+    return {node.start: FOLLOWING_STYLE if has_leading or index else LEADING_STYLE for index, node in enumerate(unstyled)}
+
+
+def is_in_a_sentence(node: Node) -> bool:
+    return node.tag in CELL_TAGS or any(ancestor.tag in CELL_TAGS or has_own_text(ancestor) for ancestor in node.ancestors() if ancestor.tag != "section")
+
+
+def is_styled(node: Node) -> bool:
+    return any(element.tag in HEADING_TAGS or element.classes & set(TEXT_STYLES) for element in (node, *node.ancestors()))
+
+
+def with_style(opening: str, style: str) -> str:
+    if not style:
+        return opening
+    if CLASS_OPENING_PATTERN.search(opening):
+        return CLASS_OPENING_PATTERN.sub(lambda match: f"{match.group(1)}{style} ", opening, count=1)
+    return TAG_NAME_PATTERN.sub(lambda match: f'{match.group(0)} class="{style}"', opening, count=1)
+
+
+def bound_markup(section: str, node: Node, figure: OutlineFigure) -> str:
+    if not is_in_a_sentence(node):
+        return standing_markup(figure)
+    before, after = section[:node.start].rstrip(), section[node.end:].lstrip()
+    qualifier = "" if ends_with_word(before, figure.qualifier) else figure.qualifier
+    unit = unit_after(figure.unit or "")
+    is_unit_written = names_currency(before) or bool(unit) and starts_with_word(after, unit.strip())
+    amount = figure.value if is_unit_written else figure.amount
+    return html.escape(" ".join(part for part in (qualifier, amount) if part), quote=False)
+
+
+def is_raised_sign(unit: str) -> bool:
+    return len(unit) == 1 and unicodedata.category(unit) == OTHER_SYMBOL
+
+
+def names_currency(text: str) -> bool:
+    return bool(text) and unicodedata.category(text[-1]) == CURRENCY_SYMBOL
+
+
+def ends_with_word(text: str, word: str) -> bool:
+    return bool(word) and re.search(rf"(?<!\w){re.escape(word)}$", text, re.IGNORECASE) is not None
+
+
+def starts_with_word(text: str, word: str) -> bool:
+    return re.match(rf"{re.escape(word)}(?!\w)", text, re.IGNORECASE) is not None
+
+
+def standing_markup(figure: OutlineFigure) -> str:
+    unit = figure.unit or ""
+    sign = unit.strip() if is_raised_sign(unit.strip()) else ""
+    number = html.escape(f"{currency_prefix(unit)}{figure.value}{sign}", quote=False)
+    return f"{part('qualifier', f'{figure.qualifier} ' if figure.qualifier else '')}{number}{part('unit', '' if sign else unit_after(unit))}"
+
+
+def part(name: str, text: str) -> str:
+    return f'<span class="{name}">{html.escape(text, quote=False)}</span>' if text else ""
+
+
+def without_changed_bindings(section: str, entry: OutlinePage) -> str:
+    for node in reversed(bound_figures(section)):
+        figure = named_figure(node, entry)
+        if figure is None or section[node.inner_start:node.inner_end] != bound_markup(section, node, figure):
+            section = section[:node.start] + FIGURE_BINDING_PATTERN.sub("", section[node.start:node.inner_start]) + section[node.inner_start:]
+    return section

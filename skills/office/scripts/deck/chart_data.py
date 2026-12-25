@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import itertools
 import re
+import unicodedata
 
 from charts.kinds import COMBO_CHART_KIND, SCATTER_CHART_KIND
 from charts.numbers import split_chart_list
@@ -8,6 +10,7 @@ from charts.numbers import split_chart_list
 
 TWO_AXIS_CHARTS = (COMBO_CHART_KIND, SCATTER_CHART_KIND)
 WORD_UNIT_PATTERN = re.compile(r"[A-Za-zÀ-ɏ]{2,}")
+CURRENCY_SYMBOL = "Sc"
 
 
 def chart_series(attributes: dict[str, str]) -> list[tuple[str, list[str]]] | str:
@@ -39,6 +42,14 @@ def axis_unit_texts(chart_type: str, unit_text: str) -> list[str]:
     return [units[0], units[1] if len(units) > 1 else units[0]]
 
 
-def spaced_unit(unit: str) -> str:
-    trimmed = unit.strip()
+def currency_prefix(unit: str) -> str:
+    return "".join(itertools.takewhile(lambda character: unicodedata.category(character) == CURRENCY_SYMBOL, unit.strip()))
+
+
+def unit_after(unit: str) -> str:
+    trimmed = unit.strip().removeprefix(currency_prefix(unit)).strip()
     return f" {trimmed}" if WORD_UNIT_PATTERN.match(trimmed) else trimmed
+
+
+def with_unit(value: str, unit: str) -> str:
+    return f"{currency_prefix(unit)}{value}{unit_after(unit)}"

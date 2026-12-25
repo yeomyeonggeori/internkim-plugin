@@ -23,7 +23,6 @@ from core.office_schema import closest_name, guess_text
 from schemas.schema_document import is_schema_reference
 
 
-DESIGN_FILE_NAME = "DESIGN.md"
 OUTLINE_FILE_NAME = "outline.json"
 LOOK_FILE_NAME = "look.json"
 LOOK_SUFFIX = ".look.json"
@@ -103,7 +102,7 @@ def named_kind(verb_name: str, subject: str, output: str | None) -> str | None:
         return "form"
     if verb_name == "check" and (path.name == LOOK_FILE_NAME or path.name.endswith(LOOK_SUFFIX)):
         return "look"
-    if path.is_dir() or (verb_name == "check" and path.name in (DESIGN_FILE_NAME, OUTLINE_FILE_NAME)):
+    if path.is_dir() or (verb_name == "check" and path.name == OUTLINE_FILE_NAME):
         return "slides"
     if verb_name == "create" and is_designed_page(path, output):
         return "page"

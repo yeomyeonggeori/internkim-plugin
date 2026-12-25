@@ -7,11 +7,13 @@ import itertools
 import re
 
 from charts.numbers import split_chart_list
-from deck.chart_data import axis_unit_texts, chart_series, series_axes, spaced_unit
+from deck.chart_data import axis_unit_texts, chart_series, series_axes, with_unit
 from schemas.blank_paths import withdrawn_marked
 from schemas.claims import sentences
 
 UNIT_TAGS = ("h1", "h2", "h3", "h4", "p", "li", "td", "th", "figcaption", "blockquote")
+FIGURE_ATTRIBUTE = "data-figure"
+FIGURE_STYLES = {"figure", "figure-medium"}
 VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
 FRAMED_ROLES = ("title", "stat", "cell", "deck")
 DECK_TITLE_PATH = "deck.title"
@@ -146,7 +148,11 @@ def unit_role(node: Node) -> str:
 
 
 def text_role(node: Node) -> str:
-    return "stat" if "value" in node.classes else "text"
+    return "stat" if is_figure(node) else "text"
+
+
+def is_figure(node: Node) -> bool:
+    return FIGURE_ATTRIBUTE in node.attributes or bool(node.classes & FIGURE_STYLES)
 
 
 def has_own_text(node: Node) -> bool:
@@ -189,7 +195,7 @@ def plotted_values(attributes: dict[str, str]) -> list[str]:
     units = axis_unit_texts(chart_type, attributes.get("data-unit", ""))
     axes = series_axes(chart_type, len(series))
     return [
-        " ".join(part for part in (label, name, f"{value}{spaced_unit(units[axis])}") if part)
+        " ".join(part for part in (label, name, with_unit(value, units[axis])) if part)
         for (name, values), axis in zip(series, axes)
         for label, value in zip(labels, values)
     ]
