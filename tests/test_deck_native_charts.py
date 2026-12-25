@@ -23,6 +23,8 @@ sys.path.insert(0, str(SCRIPTS_PATH))
 
 from deck.deck_kit import chart_types  # noqa: E402
 from deck.pptx_export.editable import read_text_layers, write_editable_pptx  # noqa: E402
+from deck.pptx_export.theme import deck_theme  # noqa: E402
+from look.plain import plain_look  # noqa: E402
 from deck.pptx_export.charts import NATIVE_CHART_TYPES  # noqa: E402
 from powerpoint.preview.chart_look import chart_look, chart_model  # noqa: E402
 from powerpoint.description import chart_details  # noqa: E402
@@ -56,7 +58,9 @@ def chart_layout(kind: str, series: list[dict], **overrides) -> dict:
         "type": kind, "labels": labels, "series": series, "units": ["억"] * len(series), "decimals": [0] * len(series), "startsAtZero": kind != "line",
         "valueRange": {"minimum": 50, "maximum": 150} if kind == "line" else None, "secondaryRange": None, "gapWidth": 100,
         "box": {"left": 100, "top": 200, "right": 1100, "bottom": 800},
-        "colors": {"series": series_colors, "points": points, "grid": "rgb(213, 221, 232)", "background": "rgb(255, 255, 255)"},
+        "plot": None if is_round else {"left": 0, "top": 0.1, "width": 1, "height": 0.8},
+        "legend": None if is_round else {"left": 0, "top": 0, "width": 0.3, "height": 0.1},
+        "colors": {"series": series_colors, "points": points, "grid": "rgb(213, 221, 232)", "axis": "rgb(12, 26, 48)", "background": "rgb(255, 255, 255)"},
         "text": {"base": TEXT, "category": TEXT, "legend": TEXT, "share": STRONG, "axisTitle": TEXT},
         "pointLabels": [] if is_round else [{"series": 0, "point": point, "position": "", "text": STRONG} for point in range(len(labels))],
     }
@@ -84,7 +88,7 @@ class NativeChartPackageTest(unittest.TestCase):
 
     def write(self, charts: list[dict]):
         write_layers(self.directory / "review", charts)
-        written = write_editable_pptx(read_text_layers(self.directory / "review", len(charts)), [""] * len(charts), self.directory / "deck.pptx")
+        written = write_editable_pptx(read_text_layers(self.directory / "review", len(charts)), [""] * len(charts), self.directory / "deck.pptx", deck_theme(plain_look(), "Deck"))
         return written, Presentation(str(self.directory / "deck.pptx"))
 
     def test_every_kit_chart_type_has_a_native_chart_type(self):
@@ -116,7 +120,7 @@ class NativeChartPackageTest(unittest.TestCase):
         self.assertEqual(rows, [[None, "프리미엄", "일반"], ["1분기", 38, 52], ["2분기", 47, 50], ["3분기", 61, 49.5]])
 
     def test_series_and_highlight_colors_and_the_kits_labels_are_kept(self):
-        highlighted = chart_layout("column", [{"name": "", "values": [96, 104, 128]}], colors={"series": [ACCENT], "points": [[MUTED, MUTED, ACCENT]], "grid": "rgb(213, 221, 232)", "background": "rgb(255, 255, 255)"})
+        highlighted = chart_layout("column", [{"name": "", "values": [96, 104, 128]}], colors={"series": [ACCENT], "points": [[MUTED, MUTED, ACCENT]], "grid": "rgb(213, 221, 232)", "axis": "rgb(12, 26, 48)", "background": "rgb(255, 255, 255)"})
         _, presentation = self.write([highlighted])
         chart = chart_frame(presentation.slides[0]).chart
         series = chart.plots[0].series[0]._element
@@ -138,7 +142,7 @@ class NativeChartPackageTest(unittest.TestCase):
         self.assertFalse(any(shape.has_text_frame for shape in presentation.slides[0].shapes))
 
     def test_the_preview_draws_the_charts_own_colors_and_only_its_labels(self):
-        highlighted = chart_layout("column", [{"name": "", "values": [96, 104, 128]}], colors={"series": [ACCENT], "points": [[MUTED, MUTED, ACCENT]], "grid": "rgb(213, 221, 232)", "background": "rgb(255, 255, 255)"})
+        highlighted = chart_layout("column", [{"name": "", "values": [96, 104, 128]}], colors={"series": [ACCENT], "points": [[MUTED, MUTED, ACCENT]], "grid": "rgb(213, 221, 232)", "axis": "rgb(12, 26, 48)", "background": "rgb(255, 255, 255)"})
         highlighted["pointLabels"] = [{"series": 0, "point": 2, "position": "", "text": STRONG}]
         _, presentation = self.write([highlighted])
         slide = presentation.slides[0]
@@ -163,8 +167,8 @@ class NativeChartPackageTest(unittest.TestCase):
     def test_a_scatter_chart_plots_the_first_series_across_and_names_each_point(self):
         stores = ["강남점", "판교점", "부산점"]
         scatter = chart_layout("scatter", [{"name": "매출", "values": [120, 95, 70]}, {"name": "이익률", "values": [14.5, 12.1, 9.8]}], labels=stores, units=["억", "%"], decimals=[0, 1],
-                               valueRange={"minimum": 50, "maximum": 140}, secondaryRange={"minimum": 8, "maximum": 16},
-                               colors={"series": [ACCENT, SECOND], "points": [[ACCENT, MUTED, MUTED]], "grid": "rgb(213, 221, 232)", "background": "rgb(255, 255, 255)"})
+                               valueRange={"minimum": 50, "maximum": 140, "step": 30}, secondaryRange={"minimum": 8, "maximum": 16, "step": 2},
+                               colors={"series": [ACCENT, SECOND], "points": [[ACCENT, MUTED, MUTED]], "grid": "rgb(213, 221, 232)", "axis": "rgb(12, 26, 48)", "background": "rgb(255, 255, 255)"})
         _, presentation = self.write([scatter])
         slide = presentation.slides[0]
         chart = chart_frame(slide).chart

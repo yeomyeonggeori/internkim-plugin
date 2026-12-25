@@ -5,17 +5,16 @@ import tempfile
 import unittest
 
 from host_fixture import FakeHost
-from staged_deck_fixture import style_sheet_markdown
+from staged_deck_fixture import look_text
 from task_context_fixture import CONTEXT_VARIABLE, write_context_at
 
 from deck.check_deck import check_outline  # noqa: E402
-from deck.layout_choice import assigned_layouts, decided_choices, layout_request, request_digest  # noqa: E402
 from deck.draft_claims import outline_claims  # noqa: E402
-from deck.outline import Outline, OutlineFigure, OutlinePage, layout_issues, outline_issues, outline_page, read_outline  # noqa: E402
+from deck.outline import Outline, OutlineFigure, OutlinePage, outline_issues, outline_page, read_outline  # noqa: E402
 
 
-def page(title: str, page_type: str, brief: tuple[str, ...] = ("a fact from the request",), photos: tuple[str, ...] = (), layout: str = "") -> OutlinePage:
-    return OutlinePage(title, page_type, brief, photos, layout)
+def page(title: str, page_type: str, brief: tuple[str, ...] = ("a fact from the request",), photos: tuple[str, ...] = (), arrangement: str = "one figure leads, its context stands beside it") -> OutlinePage:
+    return OutlinePage(title, page_type, brief, photos, arrangement)
 
 
 def outline(*pages: OutlinePage, core_hook: str = "Margins fell 40% while volume grew") -> Outline:
@@ -26,12 +25,6 @@ def codes(issues) -> list[tuple[str, str | None]]:
     return [(issue.kind.code, issue.location) for issue in issues]
 
 
-def body_deck(*layouts: str) -> Outline:
-    pages = [page("Cover", "cover", layout="cover_typography_hero")]
-    pages += [page(f"Body {index}", "content", layout=layout) for index, layout in enumerate(layouts, start=1)]
-    return outline(*pages, page("Close", "closing", layout="closing_cta"))
-
-
 class OutlineContentTest(unittest.TestCase):
     def test_a_complete_outline_passes(self):
         self.assertEqual(outline_issues(outline(page("Cover", "cover"), page("Point", "content"), page("Close", "closing")), set(), 3), [])
@@ -39,6 +32,10 @@ class OutlineContentTest(unittest.TestCase):
     def test_an_unknown_type_or_a_missing_brief_or_core_hook_is_refused(self):
         issues = outline_issues(outline(page("Cover", "cover"), page("Point", "slide", brief=()), core_hook=""), set(), None)
         self.assertEqual(sorted(codes(issues)), sorted([("OUTLINE_INCOMPLETE", "outline"), ("OUTLINE_INCOMPLETE", "outline page 2"), ("OUTLINE_INCOMPLETE", "outline page 2")]))
+
+    def test_every_page_says_how_it_stands(self):
+        issues = outline_issues(outline(page("Cover", "cover"), page("Point", "content", arrangement="")), set(), None)
+        self.assertEqual(codes(issues), [("OUTLINE_INCOMPLETE", "outline page 2")])
 
     def test_placeholder_copy_is_refused(self):
         issues = outline_issues(outline(page("Cover", "cover"), page("Growth", "content", brief=("revenue grew XX% TBD",))), set(), None)
@@ -57,10 +54,14 @@ class OutlineContentTest(unittest.TestCase):
             {"label": "Yield", "value": "17%"},
             {"label": "", "value": 11, "unit": "%"},
             {"label": "Farms", "value": "70", "unit": "farms"},
+            {"label": "Grant", "value": "60000", "unit": "pounds"},
+            {"label": "Budget", "value": "2억 4,000", "unit": "만 원"},
+            {"label": "Opens", "value": "05:30", "unit": ""},
         ]})
         messages = [issue.message for issue in outline_issues(outline(page("Cover", "cover"), entry), set(), None) if issue.kind.code == "FIGURE_INVALID"]
-        self.assertEqual(len(messages), 3, messages)
-        self.assertTrue(any('"17%" is not a plain number' in message and 'no "unit"' in message for message in messages), messages)
+        self.assertEqual(len(messages), 4, messages)
+        self.assertTrue(any('"60000" has no thousands separator' in message for message in messages), messages)
+        self.assertTrue(any('"17%" is not a number' in message and 'no "unit"' in message for message in messages), messages)
         self.assertTrue(any("no label" in message for message in messages), messages)
         self.assertTrue(any('"Farms" twice' in message for message in messages), messages)
 
@@ -77,90 +78,24 @@ class OutlineContentTest(unittest.TestCase):
         self.assertEqual({issue.kind.severity for issue in issues}, {"warning"})
 
 
-class OutlineLayoutTest(unittest.TestCase):
-    def test_a_layout_of_another_type_or_a_photo_layout_without_a_photo_is_refused(self):
-        deck = outline(page("Cover", "cover", layout="kpi_cards_row"), page("Point", "content", layout="left_text_right_image"), page("Close", "closing", layout="closing_cta"))
-        self.assertEqual(codes(layout_issues(deck)), [("LAYOUT_INVALID", "outline page 1"), ("LAYOUT_INVALID", "outline page 2")])
-
-    def test_a_photo_layout_is_valid_for_a_page_with_a_photo(self):
-        deck = outline(page("Cover", "cover", photos=("a.jpg",), layout="cover_split_image"), page("Close", "closing", layout="closing_cta"))
-        self.assertEqual(layout_issues(deck), [])
-
-    def test_a_body_layout_repeated_back_to_back_is_refused(self):
-        self.assertEqual(codes(layout_issues(body_deck("hero_big_number", "hero_big_number"))), [("LAYOUT_REPEATED", "outline page 3")])
-
-    def test_four_body_pages_need_three_layouts(self):
-        self.assertEqual(codes(layout_issues(body_deck("hero_big_number", "three_column_cards", "hero_big_number", "three_column_cards"))), [("LAYOUT_VARIETY", "outline")])
-        self.assertEqual(layout_issues(body_deck("hero_big_number", "three_column_cards", "timeline_horizontal", "three_column_cards")), [])
-
-
-def answer(*rankings: dict) -> dict:
-    return {f"page_{index:02d}": {"option": max(ranking, key=ranking.get), "probabilities": ranking} for index, ranking in enumerate(rankings, start=1)}
-
-
-class LayoutChoiceTest(unittest.TestCase):
-    def test_each_page_is_one_question_whose_options_are_the_layouts_it_can_take(self):
-        deck = outline(page("Cover", "cover"), page("Point", "content", photos=("a.jpg",)), page("Data", "data"), page("Close", "closing"))
-        request = layout_request(deck)
-        self.assertEqual(sorted(request["questions"]), ["page_01", "page_02", "page_03", "page_04"])
-        self.assertNotIn("cover_split_image", request["questions"]["page_01"]["options"])
-        self.assertIn("left_text_right_image", request["questions"]["page_02"]["options"])
-        self.assertEqual(set(request["questions"]["page_03"]["options"]), {"kpi_cards_row", "chart_with_insight", "two_by_two_grid"})
-        self.assertIn("Page 2 of 4, a content page. Title: Point.", request["questions"]["page_02"]["instructions"])
-        self.assertIn("Do not count points", request["instructions"])
-        self.assertIn("one key number for hero_big_number", request["instructions"])
-
-    def test_an_answer_counts_only_for_the_outline_it_was_asked_about(self):
-        deck = outline(page("Cover", "cover"), page("Close", "closing"))
-        changed = outline(page("Cover", "cover"), page("Close again", "closing"))
-        decision = {"digest": request_digest(deck), "choices": answer({"cover_dark_minimal": 0.9}, {"closing_cta": 0.9})}
-        self.assertIsNotNone(decided_choices(deck, decision))
-        self.assertIsNone(decided_choices(changed, decision))
-        self.assertIsNone(decided_choices(deck, None))
-        self.assertIsNone(decided_choices(deck, decision | {"failure": "timeout"}))
-
-    def test_the_most_likely_layout_is_taken_unless_it_repeats_the_body_page_before(self):
-        deck = body_deck("", "")
-        choices = answer({"cover_typography_hero": 0.9}, {"hero_big_number": 0.8, "three_column_cards": 0.1}, {"hero_big_number": 0.7, "timeline_horizontal": 0.2}, {"closing_cta": 0.9})
-        self.assertEqual(assigned_layouts(deck, choices), ["cover_typography_hero", "hero_big_number", "timeline_horizontal", "closing_cta"])
-
-    def test_the_page_with_the_smallest_margin_moves_to_its_next_layout_until_three_are_used(self):
-        deck = body_deck("", "", "", "")
-        choices = answer(
-            {"cover_typography_hero": 0.9},
-            {"hero_big_number": 0.9, "two_column_comparison": 0.05},
-            {"three_column_cards": 0.9, "timeline_horizontal": 0.05},
-            {"hero_big_number": 0.5, "two_column_comparison": 0.45},
-            {"three_column_cards": 0.9, "timeline_horizontal": 0.05},
-            {"closing_cta": 0.9},
-        )
-        layouts = assigned_layouts(deck, choices)
-        self.assertEqual(layouts, ["cover_typography_hero", "hero_big_number", "three_column_cards", "two_column_comparison", "three_column_cards", "closing_cta"])
-        self.assertEqual(layout_issues(deck.with_layouts(layouts)), [])
-
-
 class AnsweringHost:
     def __init__(self, flagged: tuple[str, ...] = ()):
         self.flagged = flagged
 
     def decide(self, body: dict) -> dict:
         claims = body["state"].get("claims")
-        answers = {name: self.claim_answer(claims[name]) if claims else self.layout_answer(question) for name, question in body["questions"].items()}
+        answers = {name: self.claim_answer(claims[name]) for name in body["questions"]}
         return {"answers": answers, "modelName": "jev", "usage": {"costUSD": 0.001}}
 
     def claim_answer(self, claim: dict) -> dict:
         kind = "claim" if claim["text"] in self.flagged else "source"
         return {"type": "choice", "choice": kind, "probabilities": {kind: 0.9}}
 
-    def layout_answer(self, question: dict) -> dict:
-        first = sorted(question["criteria"])[0]
-        return {"type": "choice", "choice": first, "probabilities": {option: 0.5 for option in question["criteria"]} | {first: 0.9}}
-
 
 OUTLINE = {"core_hook": "Delivery got faster and repeat orders rose", "pages": [
-    {"title": "Faster delivery", "type": "cover", "brief": ["Third quarter review"], "photos": []},
-    {"title": "Repeat orders rose", "type": "content", "brief": ["Repeat orders rose 12 percent", "A rival cut prices"], "photos": []},
-    {"title": "Approve the budget", "type": "closing", "brief": ["Budget of 6 million"], "photos": []},
+    {"title": "Faster delivery", "type": "cover", "brief": ["Third quarter review"], "photos": [], "arrangement": "one line leads and the rest stands under it"},
+    {"title": "Repeat orders rose", "type": "content", "brief": ["Repeat orders rose 12 percent", "A rival cut prices"], "photos": [], "arrangement": "one line leads and the rest stands under it"},
+    {"title": "Approve the budget", "type": "closing", "brief": ["Budget of 6 million"], "photos": [], "arrangement": "one line leads and the rest stands under it"},
 ]}
 
 
@@ -169,7 +104,7 @@ class OutlineStageTest(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.directory = Path(self.temporary.name)
-        (self.directory / "DESIGN.md").write_text(style_sheet_markdown(), encoding="utf-8")
+        (self.directory / "look.json").write_text(look_text(), encoding="utf-8")
         (self.directory / "outline.json").write_text(json.dumps(OUTLINE), encoding="utf-8")
         context = write_context_at(self.directory / "task" / "task-context.json", {"today": "2026-10-05", "request": ["Third quarter review: delivery faster, repeat orders up 12 percent"]})
         previous = os.environ.get(CONTEXT_VARIABLE)
@@ -181,18 +116,12 @@ class OutlineStageTest(unittest.TestCase):
             result = check_outline(self.directory / "outline.json", None)
         return result, fake.requests_to("decide")
 
-    def test_the_outline_gains_a_layout_per_page_in_the_same_check(self):
+    def test_an_outline_that_passes_is_left_as_it_was_written_and_opens_the_first_page(self):
         ready, asked = self.check(AnsweringHost())
-        written, _ = read_outline(self.directory / "outline.json")
         self.assertEqual(ready.status, "ok", ready.summary)
-        self.assertTrue(all(page.layout for page in written.pages))
-        self.assertIn(written.pages[1].layout, ready.summary)
-        self.assertEqual(len(asked), 2)
-
-    def test_layouts_chosen_for_the_same_outline_are_not_asked_again(self):
-        self.check(AnsweringHost())
-        _, asked = self.check(AnsweringHost())
-        self.assertEqual([body for body in asked if "claims" not in body["state"]], [])
+        self.assertEqual(json.loads((self.directory / "outline.json").read_text(encoding="utf-8")), OUTLINE)
+        self.assertIn("one line leads and the rest stands under it", ready.summary)
+        self.assertEqual(len(asked), 1)
 
     def test_a_statement_the_judge_flags_is_refused_once_before_any_page_exists(self):
         refused, asked = self.check(AnsweringHost(flagged=("A rival cut prices",)))

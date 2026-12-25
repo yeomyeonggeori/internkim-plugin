@@ -17,29 +17,8 @@ sys.path.insert(0, str(SCRIPTS_PATH))
 from host_fixture import FakeHost  # noqa: E402
 from task_context_fixture import environment_with_context, write_context_at  # noqa: E402
 from deck.deck_logo import read_logo  # noqa: E402
+from deck.deck_look import STYLE_NAMES  # noqa: E402
 from deck.deck_photos import focal_point, focus_photos  # noqa: E402
-from deck.typeface import TYPEFACE, decided_type  # noqa: E402
-
-
-def decided(**options_by_axis: dict[str, float]) -> dict:
-    return {"choices": {axis: {"option": max(probabilities, key=probabilities.get), "probabilities": probabilities} for axis, probabilities in options_by_axis.items()}}
-
-
-class TypefaceTest(unittest.TestCase):
-    def test_each_type_choice_names_bundled_fonts(self):
-        from fonts.registry import bundled_family
-
-        for faces in TYPEFACE["types"].values():
-            for role in ("display", "body"):
-                self.assertIsNotNone(bundled_family(faces[role]), faces[role])
-            for weight in faces["weights"]:
-                self.assertIn(weight, [face.weight for face in bundled_family(faces["display"]).faces])
-
-    def test_an_unsure_or_unknown_type_decision_falls_back_to_paperlogy(self):
-        self.assertEqual(decided_type(decided(type={"a2z": 0.9, "paperlogy": 0.1})), "a2z")
-        self.assertEqual(decided_type(decided(type={"a2z": 0.3, "paperlogy": 0.2})), "paperlogy")
-        self.assertEqual(decided_type(decided(type={"helvetica": 1.0})), "paperlogy")
-        self.assertEqual(decided_type(None), "paperlogy")
 
 
 class LogoTest(unittest.TestCase):
@@ -93,10 +72,6 @@ class PhotoFocusTest(unittest.TestCase):
 FACTS = {"requester": {"name": "이샘플", "email": "a@example.com"}, "today": "2026-10-04", "request": ["딸기 농장 소개 발표자료 만들어 줘"]}
 
 
-def typeface_answer(body: dict) -> dict:
-    return {"answers": {name: {"type": "choice", "choice": "freesentation", "probabilities": {"freesentation": 0.8, "paperlogy": 0.2}} for name in body["questions"]}, "modelName": "jev", "usage": {"costUSD": 0.001}}
-
-
 class DeckPreparationGuideTest(unittest.TestCase):
     def setUp(self):
         self.directory = Path(tempfile.mkdtemp())
@@ -114,46 +89,38 @@ class DeckPreparationGuideTest(unittest.TestCase):
         download = {"result": {"downloadURL": photo.as_uri()}, "files": [], "isError": False}
         return {"company_info_get": lambda body: {"result": {}, "files": [], "isError": False}, "company_document_list": lambda body: listing, "company_document_download": lambda body: download}
 
-    def test_the_design_guide_prepares_the_deck_once_with_the_data_room_photos(self):
+    def test_the_design_guide_prepares_the_deck_once_with_the_data_room_photos_and_asks_no_model(self):
         photo = self.directory / "source.jpg"
         Image.new("RGB", (1600, 1000), (40, 120, 60)).save(photo)
-        with FakeHost(decide=typeface_answer, tools=self.data_room_tools(photo)) as host:
+        with FakeHost(tools=self.data_room_tools(photo)) as host:
             text = self.run_guide("design")
             again = self.run_guide("design")
-        asked = host.requests_to("decide")
-        self.assertEqual(len(asked), 1)
-        self.assertEqual(list(asked[0]["questions"]), ["type"])
-        self.assertEqual(asked[0]["state"]["request"], FACTS["request"])
-        self.assertEqual([image["name"] for image in asked[0]["state"]["images"]], ["greenhouse.jpg"])
+        self.assertEqual(host.requests_to("decide"), [])
         kept = self.state / "deck-images" / "greenhouse.jpg"
         self.assertTrue(kept.is_file())
         for answer in (text, again):
-            self.assertIn("Typeface: Freesentation", answer)
             self.assertIn(f"{kept} (1600x1000, dataroom, OP, 2026-08-02) Greenhouse rows: Strawberry rows", answer)
 
-    def test_a_host_without_a_script_host_prepares_nothing_and_sets_paperlogy(self):
+    def test_a_host_without_a_script_host_prepares_nothing(self):
         text = self.run_guide("design")
-        self.assertIn("Typeface: Paperlogy", text)
         self.assertIn("Photos: none", text)
         self.assertFalse((self.state / "deck-preparation.json").exists())
 
     def test_the_slides_guide_points_at_the_design_guide_and_asks_nothing(self):
-        with FakeHost(decide=typeface_answer) as host:
+        with FakeHost() as host:
             text = self.run_guide("slides")
         self.assertIn("office guide design", text)
         self.assertEqual(host.requests, [])
 
-    def test_the_design_guide_names_the_typeface_the_stages_and_every_image(self):
+    def test_the_design_guide_names_the_stages_the_classes_and_every_image(self):
         photo = self.directory / "greenhouse.jpg"
         Image.new("RGB", (1600, 1000), (40, 120, 60)).save(photo)
         missing = self.directory / "gone.jpg"
         prepared = {
-            "deckDesign": decided(type={"freesentation": 0.8, "paperlogy": 0.2}),
             "images": [{"path": str(photo), "name": "greenhouse.jpg", "source": "dataroom", "title": "Greenhouse rows", "summary": "Strawberry rows", "width": 1600, "height": 1000}, {"path": str(missing), "name": "gone.jpg", "source": "dataroom", "width": 10, "height": 10}],
         }
         text = self.run_guide("design", prepared=prepared)
-        self.assertIn("Typeface: Freesentation", text)
-        for stage in ("Stage 1, the style sheet", "Stage 2, the outline", "Stage 3, pages", "Layout library", "Avoid"):
+        for stage in ("The outline, outline.json", "The pages, pages/NN.html", "Avoid", *STYLE_NAMES):
             self.assertIn(stage, text)
         self.assertIn(f"{photo} (1600x1000, dataroom) Greenhouse rows: Strawberry rows", text)
         self.assertIn(f"not readable from here, so not listed: {missing}", text)

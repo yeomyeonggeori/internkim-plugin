@@ -13,23 +13,21 @@ FILL_STYLE = """
 .columns > div:first-child { border-right: 2px solid var(--line); padding-left: 0; }
 .hairline-row { flex: 1; display: flex; gap: 48px; }
 .hairline { width: 2px; background: var(--line); }
+.down { display: flex; flex-direction: column; }
 .split { flex: 1; display: flex; gap: 64px; }
 .split > div { flex: 1; }
-.number-card { display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 28px; background: var(--surface); border-radius: var(--radius); }
-.number-card b { font-size: 160px; line-height: 1; color: var(--accent); }
+.number-card { display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 28px; background: var(--surface); border-radius: var(--corner); }
+.number-card b { font-size: var(--size-figure); line-height: 1; color: var(--accent); }
 .timeline { flex: 1; display: flex; gap: 32px; }
-.step { flex: 1; display: flex; flex-direction: column; padding: 40px; background: var(--surface); border-radius: var(--radius); }
-.step h3 { font-size: 44px; }
+.step { flex: 1; display: flex; flex-direction: column; padding: 40px; background: var(--surface); border-radius: var(--corner); }
 .step i { margin-top: auto; height: 24px; border-radius: 12px; background: var(--accent); }
 .fitted { display: flex; gap: 32px; }
-.fitted > div { flex: 1; display: flex; flex-direction: column; gap: 16px; padding: 40px; background: var(--surface); border-radius: var(--radius); }
-.fitted b { font-size: 120px; line-height: 1; color: var(--accent); }
-.apart { flex: 1; display: flex; flex-direction: column; justify-content: space-between; padding: 40px; background: var(--surface); border-radius: var(--radius); }
-.centred { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 16px; padding: 40px; background: var(--surface); border-radius: var(--radius); }
-.centred b { font-size: 120px; line-height: 1; color: var(--accent); }
-.set-height { height: 540px; flex: none; display: flex; flex-direction: column; gap: 32px; }
-.set-height > .table { flex: 1; display: flex; flex-direction: column; justify-content: space-around; padding: 32px; background: var(--surface); border-radius: var(--radius); }
-""" + f'.photo {{ flex: 1; display: flex; align-items: flex-end; padding: 32px; border-radius: var(--radius); background: #14213D url("{PICTURE_SOURCE}") center / cover; color: #FFFFFF; }}'
+.fitted > div { flex: 1; display: flex; flex-direction: column; gap: 16px; padding: 40px; background: var(--surface); border-radius: var(--corner); }
+.fitted b { font-size: var(--size-figure-medium); line-height: 1; color: var(--accent); }
+.apart { flex: 1; display: flex; flex-direction: column; justify-content: space-between; padding: 40px; background: var(--surface); border-radius: var(--corner); }
+.centred { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 16px; padding: 40px; background: var(--surface); border-radius: var(--corner); }
+.centred b { font-size: var(--size-figure-medium); line-height: 1; color: var(--accent); }
+""" + f'.photo {{ flex: 1; display: flex; align-items: flex-end; padding: 32px; border-radius: var(--corner); background: #14213D url("{PICTURE_SOURCE}") center / cover; color: #FFFFFF; }}'
 
 HEADING = "<h2>The pilot cut losses at every farm</h2>"
 LEAD = "<p>Disease was found two weeks earlier on all 64 farms.</p>"
@@ -42,29 +40,20 @@ STEPS_HELD_UP_BY_BARS = f'{HEADING}<div class="timeline"><div class="step"><p>Mo
 CARDS_FILLED_BY_WHAT_THEY_HOLD = f'{HEADING}<div class="fitted"><div><p>Farms in the pilot</p><b>64</b><p>Up from 12 in the first year, across three provinces.</p></div><div><p>Yield gain</p><b>17%</b><p>Average across the 64 farms over two seasons.</p></div></div>'
 TWO_LINES_PUSHED_APART = f'{HEADING}<div class="apart"><p>Losses fell by a third in the first season.</p><p>Measured on all 64 farms.</p></div>'
 ONE_NUMBER_CENTRED_IN_A_STRETCHED_CARD = f'{HEADING}<div class="centred"><b>64</b><p>farms in the pilot</p></div>'
-CONTENT_HELD_UP_BY_A_SET_HEIGHT = f'<div class="set-height">{HEADING}<div class="table"><p>Sensors report every minute from all 64 greenhouses.</p><p>Harvest dates are predicted a month ahead.</p><p>Losses fell by a third in the first season.</p></div></div>'
+GROUP_ON_THE_FOOT_LINE = f'{HEADING}<div class="down">{LEAD}<div style="margin-top: auto"><h3>Next season</h3><p>Two hundred farms join in March.</p></div></div>'
 PHOTO_WITH_A_CAPTION =f'{HEADING}<div class="photo"><p>The Nonsan pilot greenhouse in its second season</p></div>'
 
 
 @unittest.skipUnless(can_render(), "the renderer is not available")
-class PageFillIgnoresRulesTest(unittest.TestCase):
-    def test_a_column_border_does_not_fill_the_band_below_short_columns(self):
-        envelope = self.checked([SHORT_BESIDE_DIVIDER])
-        self.assertIn("PAGE_NOT_FILLED", codes_at(envelope, "page 2"), envelope["summary"])
+class FootLineIgnoresRulesTest(unittest.TestCase):
+    def test_a_column_border_or_a_hairline_does_not_reach_the_foot_for_short_text(self):
+        envelope = self.checked([SHORT_BESIDE_DIVIDER, SHORT_BESIDE_HAIRLINE])
+        for page in ("page 2", "page 3"):
+            self.assertIn("FOOT_NOT_REACHED", codes_at(envelope, page), envelope["summary"])
 
-    def test_a_full_height_hairline_does_not_fill_the_band_below_short_text(self):
-        envelope = self.checked([SHORT_BESIDE_HAIRLINE])
-        self.assertIn("PAGE_NOT_FILLED", codes_at(envelope, "page 2"), envelope["summary"])
-
-    def test_the_refusal_names_a_box_whose_set_height_stops_the_content_short(self):
-        envelope = self.checked([CONTENT_HELD_UP_BY_A_SET_HEIGHT])
-        message = next(issue["message"] for issue in issues_at(envelope, "PAGE_NOT_FILLED") if issue["location"] == "page 2")
-        self.assertRegex(message, r"it all sits in div\.set-height, whose height is set to 540px, so its content ends at \d+px")
-
-    def test_a_page_without_a_set_height_box_names_none(self):
-        envelope = self.checked([SHORT_BESIDE_DIVIDER])
-        message = next(issue["message"] for issue in issues_at(envelope, "PAGE_NOT_FILLED") if issue["location"] == "page 2")
-        self.assertNotIn("whose height is set", message)
+    def test_space_left_open_above_a_group_on_the_foot_line_is_no_defect(self):
+        envelope = self.checked([GROUP_ON_THE_FOOT_LINE])
+        self.assertNotIn("FOOT_NOT_REACHED", codes_at(envelope, "page 2"), envelope["summary"])
 
     def checked(self, sections: list) -> dict:
         with tempfile.TemporaryDirectory() as directory:

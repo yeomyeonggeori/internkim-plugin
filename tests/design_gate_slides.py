@@ -10,21 +10,20 @@ SEEDED_STYLE = """
 .callout { border-left: 10px solid var(--accent); padding: 24px 28px; background: var(--surface); }
 .strip { position: relative; padding: 28px 40px; background: var(--surface); }
 .strip > i.bar { position: absolute; left: 0; top: 0; width: 8px; height: 100%; background: var(--accent); }
-.narrow-cell { width: 110px; word-break: break-all; font-size: 28px; }
+.narrow-cell { width: 110px; word-break: break-all; }
 .spill { position: absolute; left: 1200px; top: 400px; width: 700px; margin: 0; }
-.short-card { height: 70px; padding: 28px; background: var(--surface); border-radius: var(--radius); }
+.short-card { height: 70px; padding: 28px; background: var(--surface); border-radius: var(--corner); }
 .stacked-a { position: absolute; left: 96px; top: 300px; width: 700px; margin: 0; }
 .stacked-b { position: absolute; left: 160px; top: 312px; width: 700px; margin: 0; }
-.tall-number { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 28px; background: var(--surface); border-radius: var(--radius); }
-.boxed-lower { flex: 1; padding: 28px; background: var(--surface); border-radius: var(--radius); }
-.amount { width: 330px; margin: 0; font-size: 150px; font-weight: 800; line-height: 1; }
-.amount small { font-size: 48px; margin-left: 10px; }
+.tall-number { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 28px; background: var(--surface); border-radius: var(--corner); }
+.amount { width: 330px; font-size: var(--size-figure); line-height: 1; }
+.amount .unit { font-size: 0.3em; margin-left: 10px; }
 """
 
 FOOT = PICTURE
 
 
-UNFOOTED = {"EMPTY_LOWER_BAND", "PAGE_NOT_FILLED", "CARD_NOT_FILLED"}
+UNFOOTED = {"FOOT_NOT_REACHED", "CARD_NOT_FILLED"}
 
 
 def footed(content):
@@ -34,17 +33,18 @@ def footed(content):
 
 SEEDED = {name: content if name in UNFOOTED else footed(content) for name, content in {
     "CANVAS_NOT_FILLED": (' class="short"', f'{HEADING}{BODY}'),
-    "ONE_SIDED_ACCENT_BAR": f'{HEADING}<div class="callout">{BODY}</div>',
+    "ONE_SIDED_ACCENT_BAR": f'{HEADING}<div><div class="callout">{BODY}</div></div>',
     "BROKEN_WORD": f'{HEADING}<div class="narrow-cell">Subscription renews monthly</div>',
     "OUT_OF_FRAME": f'{HEADING}<p class="spill">The logistics business closed the quarter above its plan in every region.</p>',
-    "CONTENT_OVERFLOW": f'{HEADING}<div class="short-card"><p>The logistics business closed the quarter above its plan in every region.</p><p>Costs fell in each of the four quarters while volume grew.</p></div>',
+    "CONTENT_OVERFLOW": f'{HEADING}<div><div class="short-card"><p>The logistics business closed the quarter above its plan in every region.</p><p>Costs fell in each of the four quarters while volume grew.</p></div></div>',
     "CONTENT_OVERLAP": f'{HEADING}<p class="stacked-a">The logistics business closed the quarter above its plan in every region.</p><p class="stacked-b">The logistics business closed the quarter above its plan in every region.</p>',
-    "EMPTY_LOWER_BAND": f'{HEADING}<div class="boxed-lower">{BODY * 11}</div>',
-    "PAGE_NOT_FILLED": f'{HEADING}{BODY}',
+    "FOOT_NOT_REACHED": f'{HEADING}{BODY}',
     "CARD_NOT_FILLED": f'{HEADING}<div class="tall-number"><p class="big">18%</p></div>',
-    "TEXT_TOO_SMALL": f'{HEADING}<p style="font-size: 16px">The logistics business closed the quarter above its plan in every region.</p>',
-    "CHART_COLLAPSED": f'{HEADING}<figure data-chart="bar" data-labels="Q1, Q2" data-values="10, 12" style="width: 600px; height: 120px"></figure>',
-    "TEXT_RUNT": f'{HEADING}<p class="amount">4.5<small>억 원</small></p>',
+    "SIZE_OUTSIDE_LOOK": f'{HEADING}<p style="font-size: 27px">The logistics business closed the quarter above its plan in every region.</p>',
+    "COLOR_OUTSIDE_LOOK": f'{HEADING}<p style="color: #7A00FF">The logistics business closed the quarter above its plan in every region.</p>',
+    "FONT_OUTSIDE_LOOK": f'{HEADING}<p style="font-family: MaruBuri">The logistics business closed the quarter above its plan in every region.</p>',
+    "CHART_COLLAPSED": f'{HEADING}<figure data-chart="bar" data-labels="Q1, Q2" data-values="10, 12" style="flex: none; width: 600px; height: 120px; min-height: 0"></figure>',
+    "TEXT_RUNT": f'{HEADING}<p class="amount">4.5<span class="unit">억 원</span></p>',
 }.items()}
 
 CLEAN_STYLE = """
@@ -53,21 +53,16 @@ CLEAN_STYLE = """
 .split.spread { flex: none; align-items: center; }
 .split > * { flex: 1; }
 .split > p, .split > div { align-self: center; }
-.big { font-size: 160px; font-family: var(--font-display); color: var(--accent); line-height: 1; }
-table { border-collapse: collapse; width: 100%; font-size: 28px; height: 560px; }
-th, td { text-align: left; padding: 14px 0; border-bottom: 1px solid var(--line); }
-th { color: var(--muted); font-weight: 600; }
+table { height: 560px; }
 .steps { display: flex; flex-direction: column; justify-content: space-between; flex: 1; list-style: none; padding: 0; margin: 0; }
-.steps li { display: flex; flex: 1; gap: 24px; align-items: center; border-bottom: 1px solid var(--line); font-size: 30px; }
+.steps li { display: flex; flex: 1; gap: 24px; align-items: center; border-bottom: 1px solid var(--line); }
 .steps b { width: 220px; color: var(--accent); }
 .wide { flex: 2; }
 .narrow { flex: 1; }
-.dark { background: var(--text); color: var(--ground); }
-.dark h2 { color: var(--ground); }
-figure { width: 900px; height: 620px; margin: 0; }
+figure { width: 900px; height: 560px; }
 .stretch { flex: 1; align-items: stretch; }
 .stretch > .card { justify-content: center; }
-.split.spread > .narrow { align-self: center; display: flex; flex-direction: column; gap: 16px; padding: 48px; background: var(--surface); border-radius: var(--radius); }
+.split.spread > .narrow { align-self: center; display: flex; flex-direction: column; gap: 16px; padding: 48px; background: var(--surface); border-radius: var(--corner); }
 """
 
 CLEAN = [
@@ -79,7 +74,7 @@ CLEAN = [
     ],
     [
         '<div class="centered"><h1>Cold chain readiness review</h1><p>Prepared for the operations committee</p></div>',
-        '<div class="split spread"><div class="wide"><h2>Spoilage fell to 0.8 percent</h2><p>Sensors on all 41 trucks report every minute, and alerts reach the dispatcher in under two.</p></div><div class="narrow"><div class="big">0.8%</div><p>spoilage, down from 2.1%</p></div></div>' + PICTURE,
+        '<div class="split spread"><div class="wide"><h2>Spoilage fell to 0.8 percent</h2><p>Sensors on all 41 trucks report every minute, and alerts reach the dispatcher in under two.</p></div><div class="narrow"><div class="figure accent">0.8%</div><p>spoilage, down from 2.1%</p></div></div>' + PICTURE,
         '<h2>Where the losses came from</h2><div class="row stretch"><div class="card" style="flex:2"><h3>Door openings</h3><p>Most losses followed long loading stops at two depots, which now have a second dock door and a fixed stop limit.</p></div><div class="card"><h3>Power cuts</h3><p>Two events, both covered by backup units.</p></div></div>',
     ],
     [
@@ -92,21 +87,19 @@ CLEAN = [
 VARIANT_STYLE = SEEDED_STYLE + """
 .topbar { border-top: 8px solid var(--accent); padding: 28px; background: var(--surface); }
 .clipper { height: 40px; overflow: hidden; }
-.torn-number { width: 340px; margin: 0; font-size: 190px; font-weight: 800; line-height: 1; }
-.torn-number small { font-size: 60px; margin-left: 14px; }
+.torn-number { width: 270px; font-size: var(--size-figure); line-height: 1; }
+.torn-number .unit { font-size: 0.3em; margin-left: 14px; }
 .icon-over { position: absolute; left: 100px; top: 306px; width: 90px; height: 90px; }
 .low-column { position: absolute; left: 96px; top: 860px; width: 500px; margin: 0; }
-.centered-track { flex: 1; display: flex; flex-direction: column; justify-content: center; }
 """
 
 SEEDED_VARIANTS = [
-    ("ONE_SIDED_ACCENT_BAR", f'{HEADING}<div class="topbar">{BODY}</div>'),
-    ("ONE_SIDED_ACCENT_BAR", f'{HEADING}<div class="strip"><i class="bar"></i>{BODY}</div>'),
-    ("CONTENT_OVERFLOW", f'{HEADING}<div class="clipper"><p>The logistics business closed the quarter above its plan in every region.</p><p>Costs fell in each of the four quarters while volume grew.</p></div>'),
+    ("ONE_SIDED_ACCENT_BAR", f'{HEADING}<div><div class="topbar">{BODY}</div></div>'),
+    ("ONE_SIDED_ACCENT_BAR", f'{HEADING}<div><div class="strip"><i class="bar"></i>{BODY}</div></div>'),
+    ("CONTENT_OVERFLOW", f'{HEADING}<div><div class="clipper"><p>The logistics business closed the quarter above its plan in every region.</p><p>Costs fell in each of the four quarters while volume grew.</p></div></div>'),
     ("OUT_OF_FRAME", f'{HEADING}<p class="low-column">The logistics business closed the quarter above its plan in every region and beyond.</p>'),
     ("OUT_OF_FRAME", f'{HEADING}<svg class="icon-over" style="left:1540px" aria-hidden="true" width="90" height="90"></svg>{BODY}'),
     ("CONTENT_OVERLAP", f'{HEADING}<svg class="icon-over" aria-hidden="true" width="90" height="90"></svg><p class="stacked-a">The logistics business closed the quarter above its plan in every region.</p>'),
-    ("PAGE_NOT_FILLED", f'{HEADING}<div class="centered-track">{BODY}</div>'),
-    ("BROKEN_WORD", f'{HEADING}<table style="width: 160px"><tr><td style="word-break: break-all">$19/month</td></tr></table>'),
-    ("BROKEN_WORD", f'{HEADING}<p class="torn-number">8.4<small>%</small></p>'),
+    ("BROKEN_WORD", f'{HEADING}<table style="width: 110px"><tr><td style="word-break: break-all">$19/month</td></tr></table>'),
+    ("BROKEN_WORD", f'{HEADING}<p class="torn-number">8.4<span class="unit">%</span></p>'),
 ]

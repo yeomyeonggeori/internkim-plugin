@@ -21,14 +21,14 @@ MEASURED_SLIDES = [
 ]
 CLIPPED = (
     "<h2>이 슬라이드는 상자가 넘칩니다</h2>"
-    '<div style="width: 400px; height: 60px; overflow: hidden; font-size: 28px">길고 긴 문장이 상자 높이를 넘도록 계속 이어집니다 길고 긴 문장이 상자 높이를 넘도록 계속 이어집니다 길고 긴 문장이 상자 높이를 넘도록 계속 이어집니다</div>'
+    '<div><div style="width: 400px; height: 60px; overflow: hidden">길고 긴 문장이 상자 높이를 넘도록 계속 이어집니다 길고 긴 문장이 상자 높이를 넘도록 계속 이어집니다 길고 긴 문장이 상자 높이를 넘도록 계속 이어집니다</div></div>'
 )
-CARDS_STYLE = ".cards { display: flex; gap: 24px; height: 420px; } .card { flex: 1; overflow: hidden; background: var(--surface); padding: 24px; }"
+CARDS_STYLE = ".cards { display: flex; gap: 24px; height: 580px; } .card { flex: 1; overflow: hidden; background: var(--surface); padding: 24px; }"
 
 
 def cards_page(sentence_count: int) -> str:
     paragraph = "매장 운영 시간을 줄이고 발주 정확도를 높입니다. " * sentence_count
-    cards = "".join(f'<div class="card" style="flex: {weight}"><h3>{title}</h3><p>{paragraph}</p></div>' for weight, title in ((3, "품절 알림"), (2, "발주 추천"), (1, "매출 정산")))
+    cards = "".join(f'<div class="card" style="flex: {weight}"><h3>{title}</h3><p>{paragraph}</p></div>' for weight, title in ((3, "품절 알림"), (3, "발주 추천"), (2, "매출 정산")))
     return f'<h2>세 기능이 재고 업무를 줄입니다</h2><div class="cards">{cards}</div>'
 
 

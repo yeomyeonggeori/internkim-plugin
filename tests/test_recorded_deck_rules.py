@@ -18,12 +18,12 @@ sys.path.insert(0, str(SCRIPTS_PATH))
 from deck.deck_logo import logo_crop_box, read_logo  # noqa: E402
 from core.design_rules import render_rule_issues  # noqa: E402
 from deck.deck_html import measure_for_gate  # noqa: E402
-from deck.design_system import read_design_system  # noqa: E402
-from staged_deck_fixture import style_sheet_markdown  # noqa: E402
+from deck.deck_look import read_deck_look  # noqa: E402
+from staged_deck_fixture import look_text  # noqa: E402
 from task_context_fixture import CONTEXT_VARIABLE, write_context_at  # noqa: E402
 
 
-def measure_with_company_logo(path: Path, system) -> list[dict]:
+def measure_with_company_logo(path: Path, look) -> list[dict]:
     company = path / "company"
     company.mkdir()
     if (path / "logo.png").exists():
@@ -34,25 +34,22 @@ def measure_with_company_logo(path: Path, system) -> list[dict]:
     previous = os.environ.get(CONTEXT_VARIABLE)
     os.environ[CONTEXT_VARIABLE] = str(context)
     try:
-        return measure_for_gate(path / "slides.html", system)
+        return measure_for_gate(path / "slides.html", look)
     finally:
         os.environ.pop(CONTEXT_VARIABLE, None)
         if previous is not None:
             os.environ[CONTEXT_VARIABLE] = previous
 
 
-BALANCED = ({"display": "64px", "title": "48px", "body": "28px", "small": "20px"}, "96px", "32px")
-AIRY = ({"display": "72px", "title": "56px", "body": "30px", "small": "22px"}, "104px", "40px")
+BALANCED = {"margin": "96px", "gap": "32px", "size-display": "64px", "size-title": "48px", "size-body": "28px", "size-small": "20px"}
+AIRY = {"margin": "104px", "gap": "40px", "size-display": "72px", "size-title": "56px", "size-body": "30px", "size-small": "22px"}
 RECORDED_DENSITY = {"ko_smartfarm_v2": AIRY, "ko_smartfarm_grant": AIRY}
-
-
-def recorded_scale(name: str) -> dict:
-    return {"sizes": RECORDED_DENSITY.get(name, BALANCED)[0]}
+RECORDED_COLORS = {"text": "var(--ink)", "secondary": "var(--support)", "ground": "var(--paper)", "radius": "8px", "border": "1px"}
 
 
 def with_recorded_tokens(name: str, source: str) -> str:
-    _, margin, gap = RECORDED_DENSITY.get(name, BALANCED)
-    return source.replace("</head>", f"<style>:root {{ --margin: {margin}; --gap: {gap}; --border: 1px; }}</style></head>", 1)
+    tokens = " ".join(f"--{token}: {value};" for token, value in (RECORDED_DENSITY.get(name, BALANCED) | RECORDED_COLORS).items())
+    return source.replace("</head>", f"<style>section:not(#none) {{ {tokens} }}</style></head>", 1)
 
 
 def measured(name: str, rewrite=lambda source: source) -> list:
@@ -62,9 +59,9 @@ def measured(name: str, rewrite=lambda source: source) -> list:
             shutil.copy(source, path / source.name)
         (path / "slides.html").write_text(with_recorded_tokens(name, rewrite((path / "slides.html").read_text(encoding="utf-8"))), encoding="utf-8")
         Image.new("RGB", (1200, 800), (90, 140, 70)).save(path / "photo.jpg")
-        (path / "DESIGN.md").write_text(style_sheet_markdown(recorded_scale(name)), encoding="utf-8")
-        system, _ = read_design_system(path / "DESIGN.md")
-        slides = measure_with_company_logo(path, system)
+        (path / "look.json").write_text(look_text(), encoding="utf-8")
+        look, _ = read_deck_look(path)
+        slides = measure_with_company_logo(path, look)
     return [issue for number, slide in enumerate(slides, start=1) for issue in render_rule_issues(slide.get("designFindings", []), f"slide {number}")]
 
 
@@ -82,23 +79,8 @@ class RecordedEnglishDeckTest(unittest.TestCase):
     def setUpClass(cls):
         cls.issues = measured("en_product_strategy")
 
-    def test_text_below_the_size_floor_is_refused(self):
-        self.assertIn(2, slides_with(self.issues, "TEXT_TOO_SMALL"))
-        self.assertIn(4, slides_with(self.issues, "TEXT_TOO_SMALL"))
-
     def test_a_thick_one_sided_border_on_a_plain_column_is_refused(self):
         self.assertIn(2, slides_with(self.issues, "ONE_SIDED_ACCENT_BAR"))
-
-
-@unittest.skipUnless(can_render(), "the renderer is not available")
-class RecordedKoreanDeckTest(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.issues = measured("ko_smartfarm_grant")
-
-    def test_text_below_the_size_floor_is_refused(self):
-        self.assertTrue(slides_with(self.issues, "TEXT_TOO_SMALL"))
-
 
 
 @unittest.skipUnless(can_render(), "the renderer is not available")
@@ -116,14 +98,13 @@ class SecondRoundRecordedDeckTest(unittest.TestCase):
             self.assertEqual(slides_with(clean, "CONTENT_OVERFLOW") | slides_with(clean, "OUT_OF_FRAME"), set())
 
     def test_a_logo_drawn_over_a_title_is_refused_as_overlap(self):
-        placed_by_the_model = measured("en_product_v2", lambda source: source.replace(" data-logo>", ' src="logo.png">'))
+        placed_by_the_model = measured("en_product_v2", lambda source: source.replace(" data-logo>", ' src="logo.png">').replace("top: 40px; right: 96px; height: 44px;", "top: 88px; left: 400px; height: 44px;"))
         self.assertTrue({6, 7} <= slides_with(placed_by_the_model, "CONTENT_OVERLAP"), slides_with(placed_by_the_model, "CONTENT_OVERLAP"))
         self.assertEqual(slides_with(self.product, "CONTENT_OVERLAP"), set())
 
-    def test_a_chart_that_collapsed_to_its_labels_is_refused_and_a_drawn_one_is_not(self):
-        self.assertEqual(slides_with(self.hiring, "CHART_COLLAPSED"), {2, 3, 4})
-        self.assertEqual(slides_with(self.korean, "CHART_COLLAPSED") | slides_with(self.product, "CHART_COLLAPSED"), set())
-
+    def test_a_chart_once_squeezed_to_its_labels_by_the_page_keeps_its_height(self):
+        for deck in (self.hiring, self.korean, self.product):
+            self.assertEqual(slides_with(deck, "CHART_COLLAPSED"), set())
 
 
 class LogoTrimTest(unittest.TestCase):

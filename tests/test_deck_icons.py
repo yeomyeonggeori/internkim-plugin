@@ -7,8 +7,8 @@ from free_deck_fixture import write_free_deck
 from render_fixture import can_render
 
 
-STYLE = ".row { display: flex; gap: 16px; align-items: center; font-size: 40px; } .stack { display: flex; flex-direction: column; gap: 24px; }"
-ROW = '<div class="row"><i data-icon="lightbulb"></i><span>연구개발에 씁니다</span></div>'
+STYLE = ".row { display: flex; gap: var(--s2); align-items: center; } .stack { display: flex; flex-direction: column; gap: var(--s3); }"
+ROW = '<div class="row heading"><i data-icon="lightbulb"></i><span>연구개발에 씁니다</span></div>'
 INLINE = '<p><i data-icon="megaphone"></i> 영업에 씁니다</p>'
 
 

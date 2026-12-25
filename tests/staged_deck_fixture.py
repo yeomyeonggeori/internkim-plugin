@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections import Counter
 import json
 import os
 from pathlib import Path
@@ -10,64 +9,58 @@ import sys
 
 SCRIPTS_PATH = Path(os.environ.get("OFFICE_SCRIPTS_PATH") or Path(__file__).resolve().parents[1] / "skills" / "office" / "scripts")
 OFFICE_ENTRY = SCRIPTS_PATH / "office"
+FREE_PAGE_CSS = Path(__file__).resolve().parent / "office_with_free_page_css.py"
 if str(SCRIPTS_PATH) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_PATH))
 
-from deck.layout_choice import assigned_layouts  # noqa: E402
 from charts.numbers import split_chart_list  # noqa: E402
 from deck.chart_data import axis_unit_texts, chart_series, series_axes  # noqa: E402
-from deck.outline import Outline, OutlineFigure, OutlinePage, valid_layouts  # noqa: E402
+from deck.outline import Outline, OutlineFigure, OutlinePage  # noqa: E402
 from deck.deck_source import find_all, parse_source  # noqa: E402
-from deck.outline import LAYOUTS  # noqa: E402
 
 
-STYLE_SHEET = {
-    "style": "a calm update: white pages, one green accent",
-    "colors": {"text": "#14213D", "accent": "#0E7C66", "secondary": "#B7791F", "surface": "#EEF5F2", "line": "#D5E2DC"},
-    "backgrounds": {"cover": "#FFFFFF", "content": "#FFFFFF", "data": "#FFFFFF", "closing": "#FFFFFF"},
-    "sizes": {"display": "96px", "title": "56px", "body": "28px", "small": "22px"},
+LOOK = {
+    "subject": "A parcel depot at dawn: sorting belts, green vests, white route boards",
+    "signature": "The one figure a page is about stands large on its left",
+    "paper": "#FFFFFF",
+    "ink": "#14213D",
+    "accent": "#0E7C66",
+    "support": "#B7791F",
+    "display": "Pretendard",
+    "text": "Pretendard",
+    "contrast": "firm",
+    "corner": "soft",
+    "grouping": "tint",
+    "density": "regular",
 }
 
 PAGE_STYLE = """
-section { padding: 96px; box-sizing: border-box; font-size: var(--size-body); display: flex; flex-direction: column; gap: 32px; }
-h1, h2 { font-size: var(--size-title); margin: 0; }
-h3 { font-size: 30px; margin: 0; }
-p { margin: 0; }
-.card { padding: 28px; background: var(--surface); border-radius: var(--radius); display: flex; flex-direction: column; gap: 12px; }
-.row { display: flex; gap: 32px; }
+section { gap: var(--s3); }
+.row { display: flex; gap: var(--s4); }
 .row > .card { flex: 1; }
-.fill { display: flex; flex-direction: column; gap: 12px; padding: 28px; background: var(--surface); border-radius: var(--radius); }
+.card { display: flex; flex-direction: column; gap: var(--s1); }
 """
 
 NOTES = '<aside class="notes">notes</aside>'
 PICTURE_SOURCE = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1600' height='900'%3E%3Crect width='1600' height='900' fill='%23EEF5F2'/%3E%3Ccircle cx='800' cy='450' r='240' fill='%23D5E2DC'/%3E%3C/svg%3E"
-PICTURE = f'<figure style="flex: 1; min-height: 0; margin: 0; border-radius: var(--radius); background: url(&quot;{PICTURE_SOURCE}&quot;) center / cover"></figure>'
+PICTURE = f'<img alt="" src="{PICTURE_SOURCE}" style="flex: 1 1 0; min-height: 0; width: 100%; object-fit: cover">'
 HEADING_PATTERN = re.compile(r"<(h[1-3])\b[^>]*>(.*?)</\1>", re.IGNORECASE | re.DOTALL)
 TAG_PATTERN = re.compile(r"<[^>]+>")
 HEADING_OPEN_PATTERN = re.compile(r"<(h[1-3])(?=[\s>])", re.IGNORECASE)
 FIGURE_OPEN_PATTERN = re.compile(r"<figure\b[^>]*>", re.IGNORECASE)
 
 
-def style_sheet_markdown(overrides: dict | None = None) -> str:
-    sheet = json.loads(json.dumps(STYLE_SHEET))
-    for key, value in (overrides or {}).items():
-        if isinstance(value, dict) and isinstance(sheet.get(key), dict):
-            sheet[key] = {name: entry for name, entry in (sheet[key] | value).items() if entry is not None}
-        elif value is None:
-            sheet.pop(key, None)
-        else:
-            sheet[key] = value
-    lines = ["---"]
-    for key, value in sheet.items():
-        if isinstance(value, dict):
-            lines += [f"{key}:", *(f'  {name}: "{entry}"' for name, entry in value.items())]
-        else:
-            lines.append(f'{key}: "{value}"')
-    return "\n".join(lines + ["---"]) + "\n"
+def look_text(overrides: dict | None = None) -> str:
+    seeds = {name: value for name, value in (LOOK | (overrides or {})).items() if value is not None}
+    return json.dumps(seeds, ensure_ascii=False, indent=2)
 
 
 def section_parts(content) -> tuple[str, str]:
     return ("", content) if isinstance(content, str) else content
+
+
+def with_card_ground(markup: str) -> str:
+    return markup.replace('class="card"', 'class="card panel"')
 
 
 def with_bound_title(markup: str) -> str:
@@ -78,7 +71,7 @@ def with_bound_title(markup: str) -> str:
 
 def page_markup(content, style: str = "") -> str:
     attributes, markup = section_parts(content)
-    markup = with_bound_title(markup)
+    markup = with_card_ground(with_bound_title(markup))
     notes = "" if 'class="notes"' in markup else NOTES
     return f"<section{attributes}>\n<style>{PAGE_STYLE}{style}</style>\n{markup}{notes}\n</section>\n"
 
@@ -103,7 +96,7 @@ def page_type(number: int, count: int, markup: str) -> str:
 def outline_page(number: int, count: int, content, photos: list[str]) -> OutlinePage:
     _, markup = section_parts(content)
     visible = plain_text(re.sub(r"<aside\b.*?</aside>|<style\b.*?</style>", "", markup, flags=re.S)) or "the page"
-    return OutlinePage(page_title(markup, number), page_type(number, count, markup), (visible,), tuple(photos), figures=chart_figures(markup))
+    return OutlinePage(page_title(markup, number), page_type(number, count, markup), (visible,), tuple(photos), "one part leads and the rest stands beside it", chart_figures(markup))
 
 
 def chart_figures(markup: str) -> tuple[OutlineFigure, ...]:
@@ -120,46 +113,16 @@ def chart_figures(markup: str) -> tuple[OutlineFigure, ...]:
     return tuple(figures)
 
 
-STRUCTURE_TAGS = {"style", "script", "aside", "br"}
-LAYOUT_BLOCKS = {"three_column_cards": (3, 3), "two_column_comparison": (2, 2), "timeline_horizontal": (3, 6), "kpi_cards_row": (2, 5), "two_by_two_grid": (4, 4)}
-CHART_LAYOUTS = {"chart_with_insight"}
-
-
-def has_parallel_blocks(section, fewest: int, most: int) -> bool:
-    for element in (section, *section.descendants()):
-        kinds = Counter((child.tag, child.attributes.get("class", "").strip()) for child in element.child_elements() if child.tag not in STRUCTURE_TAGS)
-        if any(fewest <= count <= most for count in kinds.values()):
-            return True
-    return False
-
-
-def fitting_layouts(page: OutlinePage, markup: str) -> dict:
-    section = find_all(parse_source(f"<section>{markup}</section>"), "section")[0]
-    probabilities = {}
-    for name in valid_layouts(page):
-        layout = LAYOUTS[name]
-        fits = name not in CHART_LAYOUTS or "data-chart" in markup
-        blocks = LAYOUT_BLOCKS.get(name)
-        fits = fits and (not blocks or has_parallel_blocks(section, *blocks))
-        probabilities[name] = 0.9 if fits and not layout.get("photo") else 0.5 if fits else 0.01
-    return {"probabilities": probabilities}
-
-
-def staged_outline(sections: list, photos: dict[int, list[str]] | None = None, layouts: list[str] | None = None) -> Outline:
+def staged_outline(sections: list, photos: dict[int, list[str]] | None = None) -> Outline:
     count = len(sections)
-    pages = tuple(outline_page(number, count, content, (photos or {}).get(number, [])) for number, content in enumerate(sections, start=1))
-    outline = Outline("A sample deck for the tests", pages)
-    if layouts is not None:
-        return outline.with_layouts(layouts)
-    choices = {f"page_{index + 1:02d}": fitting_layouts(page, section_parts(content)[1]) for index, (page, content) in enumerate(zip(pages, sections))}
-    return outline.with_layouts(assigned_layouts(outline, choices))
+    return Outline("A sample deck for the tests", tuple(outline_page(number, count, content, (photos or {}).get(number, [])) for number, content in enumerate(sections, start=1)))
 
 
-def write_staged_deck(directory: Path, sections: list, style: str = "", design: dict | None = None, photos: dict[int, list[str]] | None = None, layouts: list[str] | None = None) -> Path:
+def write_staged_deck(directory: Path, sections: list, style: str = "", look: dict | None = None, photos: dict[int, list[str]] | None = None) -> Path:
     pages_directory = directory / "pages"
     pages_directory.mkdir(parents=True, exist_ok=True)
-    (directory / "DESIGN.md").write_text(style_sheet_markdown(design), encoding="utf-8")
-    (directory / "outline.json").write_text(json.dumps(staged_outline(sections, photos, layouts).to_json(), ensure_ascii=False, indent=2), encoding="utf-8")
+    (directory / "look.json").write_text(look_text(look), encoding="utf-8")
+    (directory / "outline.json").write_text(json.dumps(staged_outline(sections, photos).to_json(), ensure_ascii=False, indent=2), encoding="utf-8")
     for number, content in enumerate(sections, start=1):
         (pages_directory / f"{number:02d}.html").write_text(page_markup(content, style), encoding="utf-8")
     return directory
@@ -170,12 +133,16 @@ def run_office(arguments: list[str], working_directory: Path, environment: dict 
     return json.loads(completed.stdout)
 
 
+def run_office_with_free_page_css(arguments: list[str], working_directory: Path, environment: dict | None = None) -> dict:
+    return run_office(["python", str(FREE_PAGE_CSS), *arguments], working_directory, environment)
+
+
 def build_deck(directory: Path, name: str = "deck", extension: str = "pptx", extra: list[str] | None = None, environment: dict | None = None) -> dict:
-    return run_office(["create", f"build/{name}.{extension}", ".", *(extra or [])], directory, environment)
+    return run_office_with_free_page_css(["create", f"build/{name}.{extension}", ".", *(extra or [])], directory, environment)
 
 
 def check_deck(directory: Path, target: str = ".", extra: list[str] | None = None, environment: dict | None = None) -> dict:
-    return run_office(["check", target, *(extra or [])], directory, environment)
+    return run_office_with_free_page_css(["check", target, *(extra or [])], directory, environment)
 
 
 def issue_codes(envelope: dict) -> set[str]:

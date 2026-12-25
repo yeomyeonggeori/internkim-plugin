@@ -11,22 +11,22 @@ FIGURE_STYLE = """
 .block-chart figure[data-chart] { display: block; height: 560px; }
 .squeezed-chart figure[data-chart] { height: 560px; }
 .squeezed-chart figcaption { height: 530px; }
-.number { width: 340px; margin: 0; font-size: 190px; font-weight: 800; line-height: 1; }
-.number small { font-size: 60px; margin-left: 14px; }
-.amount { width: 330px; margin: 0; font-size: 150px; font-weight: 800; line-height: 1; }
+.reading { width: 340px; font-size: 190px; font-weight: 800; line-height: 1; }
+.reading small { font-size: 60px; margin-left: 14px; }
+.amount { width: 330px; font-size: 150px; font-weight: 800; line-height: 1; }
 .amount small { font-size: 48px; margin-left: 10px; }
 .roomy { width: 900px; }
-.label { width: 330px; margin: 0; }
+.narrow { width: 330px; font-size: 28px; }
 """
 
 CHART = '<figure data-chart="bar" data-labels="Brakes, Steering, Housings" data-values="38, 27, 19" data-unit="억"><figcaption>Sales by product line</figcaption></figure>'
 BLOCK_CHART = ' class="block-chart"', f"<h2>Brakes lead sales by product line</h2>{CHART}"
 SQUEEZED_CHART = ' class="squeezed-chart"', f"<h2>Brakes lead sales by product line</h2>{CHART}"
-SYMBOL_TORN_FROM_ITS_NUMBER = "<h2>Margin fell this quarter</h2><p class=\"number\">8.4<small>%</small></p><p>Down from 9.7% a year ago.</p>"
-SYMBOL_WITH_ROOM = "<h2>Margin fell this quarter</h2><p class=\"number roomy\">8.4<small>%</small></p><p>Down from 9.7% a year ago.</p>"
+SYMBOL_TORN_FROM_ITS_NUMBER = "<h2>Margin fell this quarter</h2><p class=\"reading\">8.4<small>%</small></p><p>Down from 9.7% a year ago.</p>"
+SYMBOL_WITH_ROOM = "<h2>Margin fell this quarter</h2><p class=\"reading roomy\">8.4<small>%</small></p><p>Down from 9.7% a year ago.</p>"
 UNIT_LEFT_ON_A_LINE_OF_ITS_OWN = "<h2>정부 지원금은 4.5억 원입니다</h2><p class=\"amount\">4.5<small>억 원</small></p><p>총 사업비의 75%</p>"
-LABEL_LEFT_WITH_ONE_SYLLABLE = "<h2>시범 농가 64곳이 서비스를 썼습니다</h2><p class=\"label\">시범 사업에 참여한 딸기농가 수</p><p>2025년 시범 사업 기준</p>"
-YEAR_BESIDE_ITS_QUARTER = "<h2>양산은 2027년 1분기에 시작합니다</h2><p class=\"number\">2027<small>1분기</small></p><p>신규 수주 2건, 연간 32억 원</p>"
+LABEL_LEFT_WITH_ONE_SYLLABLE = "<h2>시범 농가 64곳이 서비스를 썼습니다</h2><p class=\"narrow\">시범 사업에 참여한 딸기농가 수</p><p>2025년 시범 사업 기준</p>"
+YEAR_BESIDE_ITS_QUARTER = "<h2>양산은 2027년 1분기에 시작합니다</h2><p class=\"reading\">2027<small>1분기</small></p><p>신규 수주 2건, 연간 32억 원</p>"
 UNIT_WITH_ROOM = "<h2>정부 지원금은 4.5억 원입니다</h2><p class=\"amount roomy\">4.5<small>억 원</small></p><p>총 사업비의 75%</p>"
 
 

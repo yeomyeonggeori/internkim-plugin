@@ -8,8 +8,8 @@ from pptx.util import Pt
 from free_deck_fixture import build_pptx, write_free_deck
 from render_fixture import can_render
 
-NUMBER_STYLE = ".number { font-size: 144px; line-height: 1; } .number span { font-size: 42px; }"
-NUMBERS = '<h2>처리 현황</h2><p class="number">74<span>일</span></p><p class="number">3.5<span> 시간</span></p>'
+NUMBER_STYLE = ".reading { font-size: var(--size-figure); line-height: 1; } .reading .unit { font-size: 0.3em; }"
+NUMBERS = '<h2>처리 현황</h2><p class="reading">74<span class="unit">일</span></p><p class="reading">3.5<span class="unit"> 시간</span></p>'
 RING = '<h2>비중</h2><figure data-chart="donut" data-labels="동부 물류 거점, 그 밖의 거점" data-values="62, 38" data-unit="%" data-center="동부 거점 62%"><figcaption>단위: %</figcaption></figure>'
 
 

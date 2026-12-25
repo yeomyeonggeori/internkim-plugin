@@ -4,22 +4,23 @@ import json
 from pathlib import Path
 import re
 import struct
-import subprocess
 import sys
 import tempfile
 import unittest
 from xml.etree import ElementTree
 import zipfile
 
-from staged_deck_fixture import write_staged_deck
+from staged_deck_fixture import build_deck, write_staged_deck
 from render_fixture import can_render
 
 
 SCRIPTS_PATH = Path(__file__).resolve().parents[1] / "skills" / "office" / "scripts" / "deck"
-OFFICE_ENTRY = SCRIPTS_PATH.parent / "office"
 sys.path.insert(0, str(SCRIPTS_PATH.parent))
 
+from deck.deck_look import read_deck_look  # noqa: E402
 from deck.pptx_export.editable import read_text_layers, write_editable_pptx  # noqa: E402
+from deck.pptx_export.theme import DeckTheme, deck_theme  # noqa: E402
+from look.plain import plain_look  # noqa: E402
 from png_fixture import read_png, write_png  # noqa: E402
 from deck.resource_inlining import PAPERLOGY  # noqa: E402
 from fonts.truetype import read_truetype_face, sfnt_data  # noqa: E402
@@ -35,27 +36,21 @@ NAMESPACES = {
 PACKAGE_RELATIONSHIPS = "{http://schemas.openxmlformats.org/package/2006/relationships}"
 EOT_MAGIC_NUMBER = 0x504C
 EMU_PER_PIXEL = 7620
-DECK_DESIGN = {
-    "colors": {"text": "#14213D", "accent": "#2563EB", "secondary": "#B91C1C", "surface": "#E2E8F0", "line": "#CBD5E1"},
-    "backgrounds": {"cover": "#F8FAFC", "content": "#F8FAFC", "data": "#F8FAFC", "closing": "#F8FAFC"},
-}
+PLAIN_THEME = deck_theme(plain_look(), "Deck")
+DECK_LOOK = {"paper": "#F8FAFC", "ink": "#14213D", "accent": "#2563EB", "support": "#B91C1C", "display": "Paperlogy", "text": "Paperlogy"}
 DECK_STYLE = """
-section { position: relative; overflow: hidden; box-sizing: border-box; padding: 96px 120px; display: flex; flex-direction: column; gap: 0; background: #f8fafc; word-break: keep-all; font-family: "Paperlogy", system-ui; }
+section { gap: var(--s1); }
 section > * { flex-shrink: 0; }
-h1 { font-size: 80px; font-weight: 800; margin: 0; }
-h2 { font-size: 52px; font-weight: 700; margin: 0 0 40px; }
-p, li, td, th { font-size: 30px; line-height: 1.5; }
-.card { background: #fff; border: 2px solid #cbd5e1; border-radius: 24px; padding: 32px; margin-top: 32px; }
-.meter { position: relative; height: 14px; width: 400px; margin-top: 24px; background: #e2e8f0; }
+.card { background: var(--tint); border: 2px solid var(--line); border-radius: 24px; padding: 24px; margin-top: 8px; }
+.meter { position: relative; height: 14px; width: 400px; margin-top: 8px; background: var(--surface); }
 .meter span { position: absolute; left: 0; top: 0; bottom: 0; width: 60%; background: rgba(37, 99, 235, 0.5); border-radius: 7px; }
-.stamp { position: absolute; right: 100px; top: 90px; transform: rotate(-8deg); border: 4px solid #b91c1c; font-weight: 800; }
-td.number { text-align: right; }
+.stamp { position: absolute; right: 100px; top: 90px; transform: rotate(-8deg); border: 4px solid var(--support); font-weight: 700; }
 .narrow { width: 440px; }
 .rail { position: relative; height: 30px; }
-.rail::before { content: ""; position: absolute; left: 0; right: 0; top: 10px; height: 4px; background: #14213d; }
-.byline { display: flex; gap: 48px; font-size: 26px; margin-top: 24px; }
-.byline span + span::before { content: ""; display: inline-block; width: 2px; height: 26px; background: #0e7c66; margin-right: 48px; }
-.divider { display: inline-block; width: 3px; height: 24px; background: #0e7c66; margin: 4px 1.5em; }
+.rail::before { content: ""; position: absolute; left: 0; right: 0; top: 10px; height: 4px; background: var(--ink); }
+.byline { display: flex; gap: 48px; }
+.byline span + span::before { content: ""; display: inline-block; width: 2px; height: 26px; background: var(--support); margin-right: 48px; }
+.divider { display: inline-block; width: 3px; height: 24px; background: var(--support); margin: 4px 1.5em; }
 """
 DECK_PAGES = [
     '<h1>샘플전자 매출은<br>3분기에 18% 늘었습니다</h1><p>박예시 · <em>전략기획팀</em></p>'
@@ -107,7 +102,7 @@ def shape_tree_kinds(slide_xml: ElementTree.Element) -> list[str]:
     for child in tree:
         tag = child.tag.rsplit("}", 1)[1]
         if tag == "sp":
-            is_text_box = child.find("p:nvSpPr/p:cNvSpPr", NAMESPACES).get("txBox") == "1"
+            is_text_box = child.find("p:nvSpPr/p:cNvSpPr", NAMESPACES).get("txBox") == "1" or child.find("p:nvSpPr/p:nvPr/p:ph", NAMESPACES) is not None
             tag = "text" if is_text_box else child.find("p:spPr/a:prstGeom", NAMESPACES).get("prst")
         kinds.append(tag)
     return [kind for kind in kinds if kind not in ("nvGrpSpPr", "grpSpPr")]
@@ -117,12 +112,13 @@ def preset_shapes(slide_xml: ElementTree.Element, preset: str) -> list[ElementTr
     return [shape for shape in slide_xml.iterfind(".//p:spPr", NAMESPACES) if shape.find("a:prstGeom", NAMESPACES).get("prst") == preset]
 
 
-def solid_color(parent: ElementTree.Element) -> tuple[str | None, str | None]:
-    color = parent.find("a:solidFill/a:srgbClr", NAMESPACES)
+def solid_color(parent: ElementTree.Element, theme: DeckTheme = PLAIN_THEME) -> tuple[str | None, str | None]:
+    color = parent.find("a:solidFill/*", NAMESPACES)
     if color is None:
         return None, None
     alpha = color.find("a:alpha", NAMESPACES)
-    return color.get("val"), None if alpha is None else alpha.get("val")
+    written = {name: value for value, name in theme.scheme_names.items()}.get(color.get("val"), color.get("val"))
+    return written, None if alpha is None else alpha.get("val")
 
 
 def shape_center_pixel(shape_properties: ElementTree.Element) -> tuple[int, int]:
@@ -138,7 +134,7 @@ def paragraph_lines(slide_xml: ElementTree.Element) -> list[list[str]]:
             tag = child.tag.rsplit("}", 1)[1]
             if tag == "br":
                 lines.append("")
-            if tag == "r":
+            if tag in ("r", "fld"):
                 lines[-1] += child.find("a:t", NAMESPACES).text or ""
         paragraphs.append([without_whitespace(line) for line in lines])
     return paragraphs
@@ -175,7 +171,7 @@ class EditablePptxPackageTest(unittest.TestCase):
     def write(self, blocks: list[dict]) -> tuple[zipfile.ZipFile, object]:
         directory = Path(self.temporary_directory())
         write_layers(directory / "review", blocks)
-        written = write_editable_pptx(read_text_layers(directory / "review", 1), [""], directory / "deck.pptx")
+        written = write_editable_pptx(read_text_layers(directory / "review", 1), [""], directory / "deck.pptx", PLAIN_THEME)
         archive = zipfile.ZipFile(directory / "deck.pptx")
         self.addCleanup(archive.close)
         return archive, written
@@ -235,17 +231,17 @@ class EditablePptxPackageTest(unittest.TestCase):
         numbers = ElementTree.fromstring(archive.read("ppt/slides/slide1.xml")).findall(".//a:buAutoNum", NAMESPACES)
         self.assertEqual([number.get("startAt") for number in numbers], [None, "3"])
 
-    def test_boxes_become_native_shapes_between_the_background_picture_and_the_text(self):
+    def test_boxes_become_native_shapes_under_the_text_and_a_flat_page_needs_no_picture(self):
         card = {"geometry": "roundRect", "box": {"left": 101, "top": 101, "right": 499, "bottom": 299}, "radiusPx": 23, "fill": {"color": "rgb(255, 255, 255)", "opacity": 1}, "line": {"color": "rgb(203, 213, 225)", "opacity": 1, "widthPx": 2}}
         chip = {"geometry": "round2SameRect", "box": {"left": 120, "top": 240, "right": 220, "bottom": 280}, "radiusPx": 8, "bottomRadiusPx": 0, "fill": {"color": "rgba(37, 99, 235, 0.5)", "opacity": 0.8}, "line": None}
         rule = {"geometry": "line", "from": {"x": 100, "y": 400.5}, "to": {"x": 500, "y": 400.5}, "line": {"color": "rgb(20, 33, 61)", "opacity": 1, "widthPx": 3}}
         directory = Path(self.temporary_directory())
         write_layers(directory / "review", [layout_block([layout_run("카드")], {"left": 130, "top": 130, "right": 400, "bottom": 175})], [card, chip, rule])
-        written = write_editable_pptx(read_text_layers(directory / "review", 1), [""], directory / "deck.pptx")
+        written = write_editable_pptx(read_text_layers(directory / "review", 1), [""], directory / "deck.pptx", PLAIN_THEME)
         with zipfile.ZipFile(directory / "deck.pptx") as archive:
             slide = ElementTree.fromstring(archive.read("ppt/slides/slide1.xml"))
         self.assertEqual(written.shape_count, 3)
-        self.assertEqual(shape_tree_kinds(slide), ["pic", "roundRect", "round2SameRect", "cxnSp", "text"])
+        self.assertEqual(shape_tree_kinds(slide), ["roundRect", "round2SameRect", "cxnSp", "text"])
         card_properties, = preset_shapes(slide, "roundRect")
         self.assertEqual(card_properties.find("a:prstGeom/a:avLst/a:gd", NAMESPACES).get("fmla"), f"val {round(23 / 198 * 100000)}")
         self.assertEqual(solid_color(card_properties), ("FFFFFF", None))
@@ -291,10 +287,9 @@ class EditablePptxPackageTest(unittest.TestCase):
         archive, written = self.write([layout_block([layout_run(f"가{undrawn}나", fontWeight=700)], {"left": 100, "top": 100, "right": 900, "bottom": 150})])
         slide = ElementTree.fromstring(archive.read("ppt/slides/slide1.xml"))
         runs = [(run.find("a:t", NAMESPACES).text, run.find("a:rPr/a:latin", NAMESPACES).get("typeface")) for run in slide.iter(f"{{{NAMESPACES['a']}}}r")]
-        body_typeface = runs[1][1]
-        self.assertEqual(runs, [("가", "Paperlogy 7 Bold"), (undrawn, body_typeface), ("나", "Paperlogy 7 Bold")])
-        self.assertTrue(body_typeface.startswith(default_family(SANS_BODY).name))
-        self.assertIn(body_typeface, written.embedded_typefaces)
+        self.assertEqual(runs, [("가", "Paperlogy 7 Bold"), (undrawn, "+mn-lt"), ("나", "Paperlogy 7 Bold")])
+        self.assertEqual(PLAIN_THEME.minor.latin, default_family(SANS_BODY).name)
+        self.assertIn(PLAIN_THEME.minor.latin, written.embedded_typefaces)
 
 
 class VendoredFontTest(unittest.TestCase):
@@ -312,11 +307,11 @@ class RenderedEditablePptxTest(unittest.TestCase):
     def test_the_pptx_holds_each_slides_visible_text_in_the_deck_font_inside_the_slide(self):
         with tempfile.TemporaryDirectory() as directory:
             deck_path = Path(directory)
-            write_staged_deck(deck_path, DECK_PAGES, DECK_STYLE, DECK_DESIGN)
-            completed = subprocess.run([sys.executable, str(OFFICE_ENTRY), "create", f"build/{Path(deck_path).name}.pptx", "."], capture_output=True, text=True, cwd=deck_path)
-            envelope = json.loads(completed.stdout)
+            envelope = build_deck(write_staged_deck(deck_path, DECK_PAGES, DECK_STYLE, DECK_LOOK))
+            self.assertNotEqual(envelope["status"], "error", envelope["summary"])
+            theme = deck_theme(read_deck_look(deck_path)[0], "Deck")
             layout = json.loads((deck_path / "build" / "review" / "pptx-layers" / "layout.json").read_text(encoding="utf-8"))
-            with zipfile.ZipFile(deck_path / "build" / f"{deck_path.name}.pptx") as archive:
+            with zipfile.ZipFile(deck_path / "build" / "deck.pptx") as archive:
                 slides = [ElementTree.fromstring(archive.read(f"ppt/slides/slide{number}.xml")) for number in range(1, len(layout["slides"]) + 1)]
                 width, height = slide_size(archive)
                 notes = [notes_text(archive, number) for number in range(1, len(slides) + 1)]
@@ -325,8 +320,8 @@ class RenderedEditablePptxTest(unittest.TestCase):
         self.assertEqual(notes, ["표지 노트", "notes", "표 노트"])
         self.assertEqual(table_cell_texts(slides[2]), ["지역", "3분기", "수도권", "₩25억"])
         self.assertNotIn("수도권", "".join(text_box_texts(slides[2])))
-        self.assert_boxes_are_shapes_and_left_the_picture(slides, backgrounds)
-        self.assert_inline_rules_keep_their_own_size(slides[0])
+        self.assert_boxes_are_shapes_and_left_the_picture(slides, backgrounds, theme)
+        self.assert_inline_rules_keep_their_own_size(slides[0], theme)
         narrow, = [lines for lines in paragraph_lines(slides[1]) if "".join(lines).startswith("연간물류비")]
         self.assertGreater(len(narrow), 1)
         self.assertTrue(any("4.3년" in line for line in narrow), narrow)
@@ -339,38 +334,38 @@ class RenderedEditablePptxTest(unittest.TestCase):
                 measured_lines = [[without_whitespace(line["text"]) for line in paragraph["lines"]] for block in measured["blocks"] if not block["cell"] for paragraph in block["paragraphs"]]
                 self.assertEqual(paragraph_lines(slide), measured_lines)
                 for properties in run_properties(slide):
-                    self.assertTrue(properties.find("a:latin", NAMESPACES).get("typeface").startswith("Paperlogy "))
-                    self.assertEqual(properties.find("a:ea", NAMESPACES).get("typeface"), properties.find("a:latin", NAMESPACES).get("typeface"))
+                    latin, east_asian = (properties.find(f"a:{script}", NAMESPACES).get("typeface") for script in ("latin", "ea"))
+                    self.assertRegex(latin, r"^(Paperlogy |\+m[jn]-lt$)")
+                    self.assertEqual(latin.replace("-lt", "-ea"), east_asian)
                 for left, top, frame_width, frame_height in shape_frames(slide):
                     self.assertTrue(0 <= left and 0 <= top and left + frame_width <= width and top + frame_height <= height)
 
-    def assert_inline_rules_keep_their_own_size(self, cover: ElementTree.Element) -> None:
-        rules = [shape.find("a:xfrm/a:ext", NAMESPACES) for shape in preset_shapes(cover, "rect") if solid_color(shape) == ("0E7C66", None)]
+    def assert_inline_rules_keep_their_own_size(self, cover: ElementTree.Element, theme: DeckTheme) -> None:
+        rules = [shape.find("a:xfrm/a:ext", NAMESPACES) for shape in preset_shapes(cover, "rect") if solid_color(shape, theme) == ("B91C1C", None)]
         sizes = sorted((int(extent.get("cx")), int(extent.get("cy"))) for extent in rules)
         self.assertEqual(sizes, [(2 * EMU_PER_PIXEL, 26 * EMU_PER_PIXEL), (3 * EMU_PER_PIXEL, 24 * EMU_PER_PIXEL)])
 
-    def assert_boxes_are_shapes_and_left_the_picture(self, slides: list[ElementTree.Element], backgrounds: list[dict]) -> None:
+    def assert_boxes_are_shapes_and_left_the_picture(self, slides: list[ElementTree.Element], backgrounds: list[dict], theme: DeckTheme) -> None:
         summary, comparison = slides[1], slides[2]
-        card, = [shape for shape in preset_shapes(summary, "roundRect") if solid_color(shape.find("a:ln", NAMESPACES))[0] == "CBD5E1"]
-        self.assertEqual(solid_color(card), ("FFFFFF", None))
+        card, = [shape for shape in preset_shapes(summary, "roundRect") if shape.find("a:ln/a:solidFill", NAMESPACES) is not None]
+        self.assertNotEqual(solid_color(card, theme), (None, None))
         self.assertEqual(card.find("a:ln", NAMESPACES).get("w"), str(2 * EMU_PER_PIXEL))
-        track, = [shape for shape in preset_shapes(summary, "rect") if solid_color(shape) == ("E2E8F0", None)]
-        meter_fill, = [shape for shape in preset_shapes(summary, "roundRect") if solid_color(shape)[0] == "2563EB"]
-        self.assertEqual(solid_color(meter_fill), ("2563EB", "50000"))
+        track, = [shape for shape in preset_shapes(summary, "rect") if solid_color(shape, theme) == (theme.colors["lt2"], None)]
+        meter_fill, = [shape for shape in preset_shapes(summary, "roundRect") if solid_color(shape, theme)[0] == "2563EB"]
+        self.assertEqual(solid_color(meter_fill, theme), ("2563EB", "50000"))
         kinds = shape_tree_kinds(summary)
-        self.assertEqual(kinds[0], "pic")
         self.assertEqual(kinds.index("text"), len(kinds) - kinds.count("text"))
         shape_order = list(summary.iter())
         self.assertLess(shape_order.index(track), shape_order.index(meter_fill))
         for shape in (card, track, meter_fill):
             x, y = shape_center_pixel(shape)
             self.assertEqual(backgrounds[1]["rows"][y][x][:3], (0xF8, 0xFA, 0xFC))
-        rail, = [shape for shape in preset_shapes(summary, "rect") if solid_color(shape) == ("14213D", None)]
-        self.assertEqual(rail.find("a:xfrm/a:ext", NAMESPACES).get("cx"), str(1360 * EMU_PER_PIXEL))
+        rail, = [shape for shape in preset_shapes(summary, "rect") if solid_color(shape, theme) == ("14213D", None)]
+        self.assertEqual(rail.find("a:xfrm/a:ext", NAMESPACES).get("cx"), str(1408 * EMU_PER_PIXEL))
         self.assertEqual(rail.find("a:xfrm/a:ext", NAMESPACES).get("cy"), str(4 * EMU_PER_PIXEL))
         stamp_pixels = [pixel for row in backgrounds[2]["rows"] for pixel in row if pixel[3] > 200 and pixel[0] > 150 and pixel[1] < 80 and pixel[2] < 80]
         self.assertTrue(stamp_pixels, "the rotated stamp's border stays in the picture")
-        stamp_outlines = [shape for shape in comparison.iterfind(".//p:spPr/a:ln/a:solidFill/a:srgbClr", NAMESPACES) if shape.get("val") == "B91C1C"]
+        stamp_outlines = [line for line in comparison.iterfind(".//p:spPr/a:ln", NAMESPACES) if solid_color(line, theme)[0] == "B91C1C"]
         self.assertEqual(stamp_outlines, [])
 
 

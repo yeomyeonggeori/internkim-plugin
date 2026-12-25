@@ -49,13 +49,11 @@ class RepeatedCompositionRuleTest(unittest.TestCase):
 
 
 PAGE_STYLE = """
-section { padding: 88px 96px; }
 .cards { display: flex; gap: 32px; flex: 1; }
 .cards > .card { flex: 1; justify-content: center; }
 .list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; flex: 1; }
-.list li { flex: 1; display: flex; align-items: center; gap: 32px; border-bottom: 1px solid var(--line); font-size: 32px; }
-table { border-collapse: collapse; width: 100%; font-size: 30px; flex: 1; }
-td { border-bottom: 1px solid var(--line); }
+.list li { flex: 1; display: flex; align-items: center; gap: 32px; border-bottom: 1px solid var(--line); }
+table { flex: 1; }
 """
 
 
