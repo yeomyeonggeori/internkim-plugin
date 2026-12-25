@@ -1,0 +1,98 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+import json
+from pathlib import Path
+
+from core.office_result import INPUT_NOT_FOUND, Issue, OfficeFailure
+from core.office_routing import LOOK_SUFFIX
+from core.office_schema import Choice
+from deck.deck_decisions import request_wordings
+from host import script_host
+from look.derive import Look
+from look.facts import brand_color, recent_looks
+from look.families import family_lines
+from look.plain import plain_look
+from look.seeds import LOOK_SEEDS, read_seeds, seeds_of
+
+
+CHOSEN = "chosen"
+ATTEMPTS = 2
+LEFT_TO_THE_WRITER = ("figures",)
+INSTRUCTIONS = (
+    "Choose the look of a business file from its subject. You are given the request, the file's title and headings, the company's brand color when it has one, and the looks of this person's recent files. "
+    "Fill every field, in the order the schema lists them. "
+    "subject: three things a person in this subject's world sees every day, a phrase each, taken from the request and the headings. "
+    "paper, ink, accent, support: colors of those things, as #RRGGBB. Ink reads on paper at 7:1 and accent stands out from both. When a brand color is given, it is the accent. "
+    "display, text: one of the listed families each, by its character. "
+    "contrast, corner, grouping, density: one of the listed words each. "
+    "signature: one device for setting numbers or labels, in a sentence. "
+    "When the request names a color, a mood or a font, use it. Do not repeat a recent look unless the subject is the same. "
+    "Do not choose a look because it is common for business files, such as white with a corporate blue or teal, or cream with terracotta; choose from the subject. "
+    "Do not add any word about the file's content: you choose the look only, and nothing you write appears in the file."
+)
+
+
+@dataclass(frozen=True)
+class FileSubject:
+    title: str
+    headings: tuple[str, ...]
+
+
+def look_path_for(output_path: Path) -> Path:
+    return output_path.with_name(output_path.stem + LOOK_SUFFIX)
+
+
+def look_for(output_path: Path, subject: FileSubject, given: Path | None = None) -> Look:
+    path = given or look_path_for(output_path)
+    if path.is_file():
+        return written_look(path)
+    if given is not None:
+        raise OfficeFailure(INPUT_NOT_FOUND.issue(f"{given}: no such look file", str(given)))
+    brand = brand_color()
+    look = chosen_look(path, subject, brand)
+    if look is None:
+        return plain_look(brand)
+    path.write_text(json.dumps(look.seeds.to_json(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return look
+
+
+def written_look(path: Path) -> Look:
+    seeds, issues = read_seeds(path)
+    if seeds is None:
+        raise OfficeFailure(*issues)
+    return Look(seeds)
+
+
+def chosen_look(path: Path, subject: FileSubject, brand: str) -> Look | None:
+    problems: list[Issue] = []
+    for _ in range(ATTEMPTS):
+        try:
+            answer = script_host.generate(prompt(path, subject, brand, problems), schema(), INSTRUCTIONS)
+        except (script_host.HostFailure, script_host.HostUnavailable):
+            return None
+        written = answer.get("answer")
+        document = {**written, "accent": f"#{brand}"} if brand and isinstance(written, dict) else written
+        seeds, problems = seeds_of(document, path.name)
+        if seeds is not None:
+            return Look(seeds, CHOSEN)
+    return None
+
+
+def prompt(path: Path, subject: FileSubject, brand: str, problems: list[Issue]) -> str:
+    facts = {
+        "request": request_wordings(),
+        "title": subject.title,
+        "headings": list(subject.headings),
+        "brandColor": f"#{brand}" if brand else None,
+        "families": family_lines(),
+        "recentLooks": [look.line() for look in recent_looks(path.parent, path)],
+    }
+    refused = {"refused": [issue.message for issue in problems]} if problems else {}
+    return json.dumps(facts | refused, ensure_ascii=False)
+
+
+def schema() -> dict:
+    fields = [field for field in LOOK_SEEDS.fields if field.name not in LEFT_TO_THE_WRITER]
+    properties = {field.name: {"type": "string", "description": field.description} | ({"enum": list(field.shape.values)} if isinstance(field.shape, Choice) else {}) for field in fields}
+    return {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}

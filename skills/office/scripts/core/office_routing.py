@@ -25,6 +25,8 @@ from schemas.schema_document import is_schema_reference
 
 DESIGN_FILE_NAME = "DESIGN.md"
 OUTLINE_FILE_NAME = "outline.json"
+LOOK_FILE_NAME = "look.json"
+LOOK_SUFFIX = ".look.json"
 PAGES_DIRECTORY_NAME = "pages"
 FORM_NAME = re.compile(r"[a-z]+/[a-z0-9]+(?:-[a-z0-9]+)*")
 SNIFFED_KINDS = {kind.name for kind in (DOCX, XLSX, PPTX, PDF)}
@@ -99,6 +101,8 @@ def named_kind(verb_name: str, subject: str, output: str | None) -> str | None:
         return "schema"
     if verb_name == "merge" and FORM_NAME.fullmatch(subject) and not path.exists():
         return "form"
+    if verb_name == "check" and (path.name == LOOK_FILE_NAME or path.name.endswith(LOOK_SUFFIX)):
+        return "look"
     if path.is_dir() or (verb_name == "check" and path.name in (DESIGN_FILE_NAME, OUTLINE_FILE_NAME)):
         return "slides"
     if verb_name == "create" and is_designed_page(path, output):
