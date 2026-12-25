@@ -17,7 +17,7 @@ FILL_STYLE = """
 .split { flex: 1; display: flex; gap: 64px; }
 .split > div { flex: 1; }
 .number-card { display: flex; flex-direction: column; padding: 28px; background: var(--surface); border-radius: var(--corner); }
-.number-card b { font-size: var(--size-figure); line-height: 1; color: var(--accent); }
+.number-card b { font-size: var(--size-figure-medium); line-height: 1; color: var(--accent); }
 .timeline { flex: 1; display: flex; gap: 32px; }
 .step { flex: 1; display: flex; flex-direction: column; padding: 40px; background: var(--surface); border-radius: var(--corner); }
 .step i { margin-top: auto; height: 24px; border-radius: 12px; background: var(--accent); }

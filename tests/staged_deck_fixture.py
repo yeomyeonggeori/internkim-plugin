@@ -101,6 +101,11 @@ def outline_page(number: int, count: int, content, photos: list[str]) -> Outline
     return OutlinePage(page_title(markup, number), page_type(number, count, markup), (visible,), tuple(photos), "one part leads and the rest stands beside it", chart_figures(markup), str(number))
 
 
+def grouped(value: str) -> str:
+    whole, point, decimals = value.partition(".")
+    return f"{int(whole):,}{point}{decimals}" if whole.lstrip("-").isdigit() else value
+
+
 def chart_figures(markup: str) -> tuple[OutlineFigure, ...]:
     figures = []
     for opening in FIGURE_OPEN_PATTERN.findall(markup):
@@ -111,7 +116,7 @@ def chart_figures(markup: str) -> tuple[OutlineFigure, ...]:
         chart_type = attributes["data-chart"].strip()
         units = axis_unit_texts(chart_type, attributes.get("data-unit", ""))
         for (name, values), axis in zip(series, series_axes(chart_type, len(series))):
-            figures += [OutlineFigure(label, value, units[axis], name) for label, value in zip(split_chart_list(attributes.get("data-labels", "")), values)]
+            figures += [OutlineFigure(label, grouped(value), units[axis], name) for label, value in zip(split_chart_list(attributes.get("data-labels", "")), values)]
     return tuple(figures)
 
 
