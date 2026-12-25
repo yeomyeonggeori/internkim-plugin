@@ -11,7 +11,7 @@ from doc.model.body import PARAGRAPH_TAG, has_title, heading_level, is_list_item
 from doc.operations.editing import DocxEditing, placement, require_style, resolve_block
 from doc.model.lists import LIST_LEVEL_COUNT, LIST_PARAGRAPH_STYLE, start_list
 from doc.blocks.composition import Section, inserted
-from doc.blocks.docx import WordWriter, add_block
+from doc.blocks.docx import WordWriter, add_blocks
 from doc.blocks.word_styles import LOOK_TABLE, body_style, has_look
 from doc.document_look import open_document_design
 from doc.operations.tracking import mark_block_deleted, mark_block_inserted, record_paragraph_property_change, snapshot_paragraph_properties
@@ -181,8 +181,7 @@ def written_elements(editing: DocxEditing, blocks: list, reads_markdown: bool = 
     body = editing.document.element.body
     existing = set(body)
     writer = WordWriter(editing.document, open_document_design(editing.document, editing.path), Path("."), reads_markdown=reads_markdown, is_continuing=True)
-    for block in blocks:
-        add_block(writer, block)
+    add_blocks(writer, blocks)
     written = [child for child in body if child not in existing and child.tag != qn("w:sectPr")]
     for element in written:
         body.remove(element)

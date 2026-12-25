@@ -16,7 +16,7 @@ from docx.text.paragraph import Paragraph as WordParagraph
 from core.office_result import Issue
 from core.office_theme import HYPERLINK_COLOR
 from doc.blocks.charts import Chart
-from doc.blocks.composition import Caption, FieldStrip, FigureRow, Kind, Lead, Section, Title, document_title, running_kind, running_title
+from doc.blocks.composition import Caption, FieldStrip, FigureRow, Kind, Lead, Section, Title, document_title, introduces, running_kind, running_title
 from doc.blocks.design import POINTS_PER_MILLIMETRE, WIDTHS, Design, Page
 from doc.blocks.grids import field_grid, figure_grid, number_width, table_grid, unit_gap
 from doc.blocks.latex_math import OMML_NAMESPACE, LatexNotReadable, latex_omml
@@ -76,7 +76,7 @@ def word_document(blocks: list, design: Design, source_directory: Path) -> tuple
     name_document(document, document_title(blocks))
     drop_template_parts(document)
     writer = WordWriter(document, design, source_directory)
-    return document, [issue for block in blocks for issue in add_block(writer, block)]
+    return document, add_blocks(writer, blocks)
 
 
 def set_page(section, page: Page) -> None:
@@ -105,6 +105,23 @@ def drop_template_parts(document: Document) -> None:
     for relationships in (document.part.package.rels, document.part.rels):
         for identifier in [identifier for identifier, relationship in relationships.items() if relationship.reltype in TEMPLATE_RELATIONSHIPS]:
             del relationships[identifier]
+
+
+def add_blocks(writer: WordWriter, blocks: list) -> list[Issue]:
+    issues = []
+    for index, block in enumerate(blocks):
+        issues += add_block(writer, block)
+        if introduces(blocks, index):
+            writer.document.paragraphs[-1].paragraph_format.keep_with_next = True
+        if isinstance(block, Caption) and writer.has_look:
+            align_with_its_table(writer, blocks[index + 1] if block.is_above else blocks[index - 1])
+    return issues
+
+
+def align_with_its_table(writer: WordWriter, captioned) -> None:
+    indent = table_grid(writer.design, captioned).indent if isinstance(captioned, Table) else None
+    if indent == 0.0 and writer.design.indent:
+        writer.document.paragraphs[-1].paragraph_format.left_indent = Pt(indent)
 
 
 def add_block(writer: WordWriter, block) -> list[Issue]:

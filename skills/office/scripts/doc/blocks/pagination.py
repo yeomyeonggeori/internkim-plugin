@@ -7,7 +7,7 @@ import re
 import pypdfium2
 
 from balance.measure import TEXT_OBJECT, Body, placed_objects
-from doc.blocks.composition import Section
+from doc.blocks.composition import Section, introduces
 from doc.blocks.html import inline_html
 
 
@@ -17,29 +17,41 @@ WHITESPACE = re.compile(r"\s+")
 DRAWN_BELOW = "\n"
 
 
-def stranded_section(pdf_path: Path, blocks: list, body: Body, sections_on_new_page: frozenset[int]) -> int | None:
+def stranded_block(pdf_path: Path, blocks: list, body: Body, blocks_on_new_page: frozenset[int]) -> int | None:
     sections = [(index, compact(block.number + plain_text(block.text))) for index, block in enumerate(blocks) if isinstance(block, Section)]
     sections = [(index, text) for index, text in sections if text]
     cursor = 0
-    for page_text in body_texts(pdf_path, body)[:-1]:
-        last_on_page, cursor, position = sections_on_page(page_text, sections, cursor)
-        if last_on_page is None or position != len(page_text):
-            continue
-        start = section_run_start(blocks, last_on_page)
-        if start not in sections_on_new_page:
+    page_texts = body_texts(pdf_path, body)
+    for page_text, next_page_text in zip(page_texts, page_texts[1:]):
+        cursor, position = sections_on_page(page_text, sections, cursor)
+        current = sections[cursor - 1][0] if cursor else -1
+        following = sections[cursor][0] if cursor < len(sections) else len(blocks)
+        start = page_foot_start(blocks, current, following, page_text[position:], next_page_text, is_section_on_page=position > 0)
+        if start is not None and start not in blocks_on_new_page:
             return start
     return None
 
 
-def sections_on_page(page_text: str, sections: list[tuple[int, str]], cursor: int) -> tuple[int | None, int, int]:
-    last_on_page, position = None, 0
+def sections_on_page(page_text: str, sections: list[tuple[int, str]], cursor: int) -> tuple[int, int]:
+    position = 0
     while cursor < len(sections):
         found = page_text.find(sections[cursor][1], position)
         if found < 0:
             break
-        last_on_page, position = sections[cursor][0], found + len(sections[cursor][1])
+        position = found + len(sections[cursor][1])
         cursor += 1
-    return last_on_page, cursor, position
+    return cursor, position
+
+
+def page_foot_start(blocks: list, section: int, following: int, text_below: str, next_page_text: str, is_section_on_page: bool) -> int | None:
+    if is_section_on_page and not text_below:
+        return section_run_start(blocks, section)
+    introductions = [(index, compact(plain_text(blocks[index].text))) for index in range(section + 1, following) if introduces(blocks, index)]
+    stranded = next(((index, text) for index, text in introductions if text and text_below.endswith(text) and text not in next_page_text), None)
+    if stranded is None:
+        return None
+    index, text = stranded
+    return section_run_start(blocks, section) if is_section_on_page and text_below == text else index
 
 
 def section_run_start(blocks: list, index: int) -> int:

@@ -103,7 +103,7 @@ Markdown, a JSON spec, a report or letter schema and a converted file all become
 
 The Word writer (`docx.py`, `word_styles.py`) and the PDF writer (`html.py`, `pdf.py`) draw from those two and hold no number of their own, which is what makes a Word file and its PDF the same document. The Word file names its styles, its theme carries the look's colors and fonts, and its section numbers and page numbers are Word's own. Styles also name each font literally, because viewers such as macOS Quick Look read no theme.
 
-Text in Latin script hangs from a side column that the section headings start in. Korean text runs the full width, since its lines are already short in characters. Tables of twelve rows or fewer are never split across pages.
+Text in Latin script hangs from a side column that the section headings start in. Korean text runs the full width, since its lines are already short in characters. Tables of twelve rows or fewer are never split across pages, and a heading or a short paragraph that introduces a table, chart or list moves to the next page with it.
 
 A document's look is chosen once and kept in `<title>.look.json`. A letter asks no model for one: it takes the look file beside it, or the plain look in the company's brand color. Company forms and contracts keep their stationery.
 

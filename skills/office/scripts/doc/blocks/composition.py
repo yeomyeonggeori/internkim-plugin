@@ -16,6 +16,7 @@ from schemas.text_blanks import display_width
 
 KIND_WIDTH_MAXIMUM = 60
 LEAD_WIDTH_MAXIMUM = 320
+INTRODUCTION_WIDTH_MAXIMUM = 200
 SECTION_DEPTH = 3
 NUMBERED_SECTIONS_MINIMUM = 3
 LETTER_OPENING_BLOCKS = 2
@@ -91,6 +92,7 @@ class Caption:
 
 
 OBJECTS = (Table, Chart, Image)
+INTRODUCED = (*OBJECTS, FigureRow, ListItem, CodeBlock, Equation)
 TITLE_BLOCK = (Kind, Title, Lead, FieldStrip, FigureRow)
 OPENING = (ThematicBreak, Paragraph, ListItem, Table, FigureRow)
 
@@ -227,13 +229,30 @@ def with_captions(blocks: list) -> list:
 
 def captioned(blocks: list, index: int):
     text = emphasized_whole(blocks[index].text)
-    if not text:
+    is_under, is_over = isinstance(block_at(blocks, index - 1), OBJECTS), isinstance(block_at(blocks, index + 1), OBJECTS)
+    if not text or not is_under and not is_over:
         return blocks[index]
-    if index and isinstance(blocks[index - 1], OBJECTS):
-        return Caption(text)
-    if index + 1 < len(blocks) and isinstance(blocks[index + 1], OBJECTS):
-        return Caption(text, is_above=True)
-    return blocks[index]
+    return Caption(text, is_above=is_over and (not is_under or names_the_next(blocks, index)))
+
+
+def names_the_next(blocks: list, index: int) -> bool:
+    if is_emphasized(block_at(blocks, index - 2)):
+        return True
+    return isinstance(blocks[index + 1], Table) and not is_emphasized(block_at(blocks, index + 2))
+
+
+def is_emphasized(block) -> bool:
+    return isinstance(block, Paragraph) and bool(emphasized_whole(block.text))
+
+
+def block_at(blocks: list, index: int):
+    return blocks[index] if 0 <= index < len(blocks) else None
+
+
+def introduces(blocks: list, index: int) -> bool:
+    block, following = blocks[index], block_at(blocks, index + 1)
+    is_introduced = isinstance(following, INTRODUCED) or isinstance(following, Caption) and following.is_above
+    return is_introduced and isinstance(block, Paragraph) and display_width(block.text) <= INTRODUCTION_WIDTH_MAXIMUM
 
 
 def sections_leveled(blocks: list, is_authored: bool) -> list:

@@ -28,8 +28,8 @@ def space_above(previous, block, spaces: Spaces) -> float:
         return spaces.callout
     if isinstance(previous, Caption) and previous.is_above:
         return spaces.caption
-    if isinstance(block, Caption) and not block.is_above:
-        return spaces.caption
+    if isinstance(block, Caption):
+        return spaces.object if block.is_above else spaces.caption
     if isinstance(previous, (Title, Lead, *OBJECTS)) or isinstance(block, OBJECTS):
         return spaces.object
     if isinstance(block, ListItem) and isinstance(previous, ListItem) and not block.starts_list:
