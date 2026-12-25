@@ -112,6 +112,30 @@ The deck's geometry checks then measure the page with the thresholds under `page
 
 The snapshot beside the PDF names the HTML it came from, and `office read` returns that path as `source`.
 
+## Decks
+
+A deck is five things the model writes, and the build draws the rest:
+
+| File | What it decides |
+| --- | --- |
+| `look.json` | the colors, typefaces and scale of the whole deck, taken from the subject's physical things |
+| `outline.json` | each page's title, facts and figures, its `mark`, and its `arrangement` in the writer's own words |
+| `signature.svg` | one small drawing of the subject, with a solid shape that holds each page's mark |
+| `pages/NN.html` | one page, composed from the classes of `assets/deck-kit/look.css` |
+| the speaker notes | what is said, inside each page |
+
+The page frame, the title's place, the footer, the signature and the figures come from the build. A figure is written once in the outline with its label, value and unit, and `data-figure` sets it on the page as one phrase: the currency sign before the number, a percent or a degree at the number's height, a word unit after it and smaller. The same spans become runs of one text box in the PPTX.
+
+### Shapes instead of layouts
+
+An earlier build sorted pages into named layouts and asked a model which one a page was. Decks came out as the same few templates, and a page whose content fitted none was pushed into the nearest. The outline now asks what shape the content has, and the stylesheet has a class for the shapes that recur: `steps` for an order, `sides` for one thing against another, `rows` and tables for the same facts of several things, `drawing` for a thing with positions, and charts. Everything else is composed with columns and figures.
+
+The kit measures after it lays a page out. It sizes the numerals of steps, spreads a list to the foot, sets sparse copy a size larger and keeps a figure inside its column. The gate then refuses what is still wrong, by geometry alone: a page that leaves its height or width empty (`FOOT_NOT_REACHED`, `WIDTH_NOT_REACHED`), more than a third of the pages as rows of text (`ROWS_REPEATED`), a cover that carries more than its title and three lines (`COVER_CROWDED`), and a size, color or typeface outside the look.
+
+### The PPTX
+
+Colors are the theme's scheme colors and typefaces its theme fonts, so a person who changes the theme in PowerPoint restyles the deck. The title is the layout's title placeholder, and the footer and slide number are fields. Tables, charts, text and the labels of a drawing are native; a drawing and the signature are SVG pictures.
+
 ## Page balance
 
 A document is fitted to its pages by how it is drawn. The document PDF layout (`document-pdf.css`), the company form layout (`paperwork.css`) and the Word writer take their vertical spacing, type size and line height from one `Rhythm` (`scripts/balance/`). When a document's last page is filled under 30%, it is drawn again with spacing, line height and type tightened within bounds, in the smallest step that removes that page. When no step does, the document is left as drawn and `office check` reports it. A short document stays at the top of its page, as a memo or letter does. A form keeps only the last line of its final section with the signature, so a long closing section, such as a meeting's action items, breaks across the page instead of moving to the next page whole.
