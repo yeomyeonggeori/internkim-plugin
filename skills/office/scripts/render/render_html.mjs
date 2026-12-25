@@ -8,6 +8,7 @@ import { Renderer } from "@takumi-rs/core";
 import { fromHtml } from "@takumi-rs/helpers/html";
 import { render as renderPdf } from "takumi-pdf";
 import { createBackdropSampler, hiddenTextStyle } from "./backdrop_pixels.mjs";
+import { snapBorderWidths } from "./border_widths.mjs";
 import { exportedAfterShapeAttribute, exportedBeforeShapeAttribute, exportedShapeAttribute, extractBoxLayout, hideExportedBoxes } from "./box_layout.mjs";
 import { writeContactSheets } from "./contact_sheets.mjs";
 import { readFontMetrics } from "./font_metrics.mjs";
@@ -280,6 +281,7 @@ async function main() {
   runScripts(window, document, request.scriptSelector);
   await new Promise((resolve) => setTimeout(resolve, 0));
   materializeGeneratedContent(document, topLevelPages(document, request.pageSelector), layout.styles);
+  snapBorderWidths(topLevelPages(document, request.pageSelector), layout.styles);
   if (typeof window.renderHook === "function") await window.renderHook((element) => layout.layOut(element));
   const pages = topLevelPages(document, request.pageSelector);
   materializeGeneratedContent(document, pages, layout.styles);

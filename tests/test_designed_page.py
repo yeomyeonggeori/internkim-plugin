@@ -61,6 +61,14 @@ class DesignedPageTest(unittest.TestCase):
         families = {re.sub(r"^/[A-Z]{6}\+(Pretendard|NanumMyeongjo).*", r"\1", name) for name in embedded_font_names(self.directory / "page.pdf")}
         self.assertEqual(families, {"Pretendard", "NanumMyeongjo"})
 
+    def test_a_line_thinner_than_a_whole_pixel_adds_no_empty_line_to_its_box(self):
+        def drawn_with(border: str) -> bytes:
+            chips = "".join(f'<span style="border: {border} solid #067a8c; padding: 6px 14px">{text}</span>' for text in ("봄 숲 캠프", "텐트와 침낭"))
+            details = draw_page(self.directory, designed(f'<h1>캠프</h1><div style="display: flex; gap: 8px">{chips}</div>{FOOTER}'))["details"]
+            return Path(details["pages"][0]).read_bytes()
+
+        self.assertEqual(drawn_with("0.4mm"), drawn_with("1px"))
+
     def test_each_defect_is_reported_on_the_page_that_has_it(self):
         write_png(self.directory / "small.png", 30, 20, [[(90, 120, 110, 255)] * 30] * 20)
         defects = {
