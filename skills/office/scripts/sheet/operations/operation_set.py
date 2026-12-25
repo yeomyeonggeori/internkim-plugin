@@ -12,6 +12,7 @@ from sheet.formulas.references import COLUMN_AXIS, ROW_AXIS, Shift
 from core.office_operations import Change, OperationSet
 from core.office_result import OfficeFailure
 from sheet.operations.charts import plan_add_chart, plan_delete_chart, plan_edit_chart
+from sheet.operations.fitting import SourceCells, fit_before_saving, fit_saved_columns, widened_columns
 from sheet.operations.data import plan_find_replace, plan_sort_range
 from sheet.sheet_definitions import CIRCULAR_REFERENCE, CONTENT_DROPPED, CONTENT_WOULD_BE_LOST, OPERATIONS
 from sheet.operations.formatting import plan_format_range, plan_hide_columns, plan_hide_rows, plan_hide_sheet, plan_merge_cells, plan_set_row_height, plan_unmerge_cells
@@ -26,7 +27,7 @@ from sheet.operations.styling import data_bounds, style_written_cells
 from sheet.workbook.access import column_index, open_workbook, parse_cell, parse_range, resolve_sheet, sheet_of
 from sheet.workbook.fidelity import EditRecord, preserve_source_content
 from sheet.workbook.package import Package, read_package, write_package
-from sheet.operations.structure import isolate_column, rename_sheet_references, shift_workbook
+from sheet.operations.structure import rename_sheet_references, set_column_width, shift_workbook
 from sheet.formulas.evaluation import evaluate_workbook
 from sheet.operations.written_cells import require_writable
 
@@ -41,6 +42,7 @@ class SheetEditing:
     package_patches: list = field(default_factory=list)
     reserved_names: set = field(default_factory=set)
     warnings: list = field(default_factory=list)
+    widened: dict[str, dict[str, int]] = field(default_factory=dict)
 
 
 def load_editing(path: str, allows_loss: bool = False) -> SheetEditing:
@@ -48,12 +50,17 @@ def load_editing(path: str, allows_loss: bool = False) -> SheetEditing:
     return SheetEditing(workbook, read_package(path), allows_loss, path)
 
 
-def save_editing(editing: SheetEditing, path: str) -> list:
+def save_editing(editing: SheetEditing, path: str, is_fitted: bool = True) -> list:
     refuse_new_formula_names(editing)
+    before = SourceCells(editing.source_path)
+    texts = fit_before_saving(editing.workbook, before) if is_fitted else {}
     evaluation = save_workbook_with_values(editing.workbook, path)
     refuse_new_circular_references(editing, evaluation)
     issues = [issue for issue in evaluation_issues(evaluation) if issue.kind is not CIRCULAR_REFERENCE]
     output = read_package(path)
+    if is_fitted:
+        results = fit_saved_columns(output, editing.workbook, before, evaluation)
+        editing.widened = widened_columns([texts, results], before)
     for patch in editing.package_patches:
         patch(output)
     lost = preserve_source_content(editing.source, output, editing.record) if editing.source is not None else []
@@ -145,14 +152,9 @@ def plan_set_column_width(workbook, operation: dict, location: str) -> Change:
     index = column_index(operation["column"], f"{location}.column")
 
     def change() -> str:
-        dimension = isolate_column(worksheet, index) if has_group_over(worksheet, index) else worksheet.column_dimensions[get_column_letter(index)]
-        dimension.width = operation["width"]
+        set_column_width(worksheet, index, operation["width"])
         return f"set column {get_column_letter(index)} of {worksheet.title} to width {operation['width']}"
     return change
-
-
-def has_group_over(worksheet, index: int) -> bool:
-    return any((dimension.min or 1) <= index <= (dimension.max or dimension.min or 1) for dimension in worksheet.column_dimensions.values())
 
 
 def plan_freeze_panes(workbook, operation: dict, location: str) -> Change:

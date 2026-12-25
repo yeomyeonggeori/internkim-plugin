@@ -6,7 +6,8 @@ from openpyxl.styles import Alignment, Font
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 
-from sheet.column_fit import HeaderFit, column_width, fit_columns, fit_row_height, fit_table_rows, title_width
+from sheet.cell_room import column_width
+from sheet.column_fit import HeaderFit, fit_columns, fit_row_height, fit_table_rows, title_width
 from sheet.declared.hierarchy import DETAIL, LINE, RESULT, SUBTOTAL, TOTAL
 from sheet.declared.layout import ViewSheet
 from sheet.declared.placed import Finding, Placed
@@ -20,6 +21,11 @@ TABLE_ROW_POINTS = 17
 LABEL_ROW_POINTS = 17
 FIGURE_ROW_POINTS = 25
 SPACE_ROW_POINTS = 12
+ROWS_BEFORE_NOTE = 2
+OPEN_CELL_NOTES = {
+    "ko": "색이 든 칸은 값이 없는 칸입니다. 채우면 이 칸을 읽는 계산이 따라 바뀝니다.",
+    "en": "A tinted cell has no value yet. Fill it in, and the figures that read it follow.",
+}
 STYLE_OF_LEVEL = {DETAIL: styles.DETAIL, LINE: styles.LINE, SUBTOTAL: styles.SUBTOTAL, RESULT: styles.SUBTOTAL, TOTAL: styles.TOTAL}
 STYLE_OF_LEVEL_TOTAL = {DETAIL: styles.LINE, LINE: styles.SUBTOTAL, SUBTOTAL: styles.SUBTOTAL, RESULT: styles.SUBTOTAL, TOTAL: styles.TOTAL}
 
@@ -37,21 +43,25 @@ def new_sheet(workbook: Workbook, name: str, title: str | None, row_points: floa
 
 def write_source_table(workbook: Workbook, table: SourceTable, compiler) -> None:
     sheet = new_sheet(workbook, table.sheet, table.name, TABLE_ROW_POINTS, shows_gridlines=True)
+    open_cells = table.blanks_in(compiler.columns_read(table))
     for index, column in enumerate(table.columns, start=1):
         indent = int(index > 1 and not column.holds_numbers and table.columns[index - 2].holds_numbers)
         dress(sheet.cell(HEADER_ROW, index, table.header(column)), styles.HEADER, "right" if column.holds_numbers else "left", indent=indent, wraps=True)
         for position, row in enumerate(table.rows):
-            write_source_cell(sheet.cell(FIRST_ROW + position, index, row[index - 1]), table, position, column, indent)
+            write_source_cell(sheet.cell(FIRST_ROW + position, index, row[index - 1]), table, position, column, indent, is_open=(position, column.name) in open_cells)
             if row[index - 1] is None:
                 compiler.blanks.append({"field": f"{table.sheet}!{get_column_letter(index)}{FIRST_ROW + position}", "label": f"{table.record_label(row)} {column.name}"})
     sheet.freeze_panes = f"A{FIRST_ROW}"
     sheet.auto_filter.ref = f"A{HEADER_ROW}:{get_column_letter(len(table.columns))}{table.last_row}"
     fit_table_columns(sheet)
     fit_source_rows(sheet, table.last_row)
+    if open_cells:
+        table.note_row = table.last_row + ROWS_BEFORE_NOTE
+        dress(sheet.cell(table.note_row, 1, OPEN_CELL_NOTES[table.language]), styles.NOTE)
 
 
-def write_source_cell(cell, table: SourceTable, position: int, column, indent: int) -> None:
-    style = styles.INPUT if cell.value is None else styles.LINE
+def write_source_cell(cell, table: SourceTable, position: int, column, indent: int, is_open: bool) -> None:
+    style = styles.INPUT if is_open else styles.LINE
     if column.holds_numbers:
         shown_as = table.cell_format(position, column)
         dress(cell, style, "right", (shown_as if table.has_mixed_units(column) else shown_as.bare).code)
@@ -60,7 +70,7 @@ def write_source_cell(cell, table: SourceTable, position: int, column, indent: i
 
 
 def fit_table_columns(sheet) -> None:
-    fit_columns(sheet, {1}, frozenset({HEADER_ROW}), HeaderFit(styles.HEADER_POINTS / styles.BODY_POINTS))
+    fit_columns(sheet, {1}, frozenset({HEADER_ROW}), HeaderFit(styles.HEADER_POINTS / styles.BODY_POINTS, is_tight=True))
     shortfall = title_width(sheet.cell(1, 1)) - sum(column_width(sheet, column) for column in range(1, sheet.max_column + 1))
     if shortfall > 0:
         sheet.column_dimensions["A"].width += shortfall

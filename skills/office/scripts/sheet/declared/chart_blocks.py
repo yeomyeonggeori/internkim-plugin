@@ -9,12 +9,11 @@ from openpyxl.utils.units import cm_to_EMU
 
 from core.number_format import displayed
 from core.units import CSS_PIXELS_PER_INCH, PIXELS_PER_CENTIMETRE, POINTS_PER_INCH
-from sheet.column_fit import column_width
+from sheet.cell_room import column_pixels, column_width
 from sheet.declared.plots import PlacedChart, Plot, Series, category_formula, point_formula
 from sheet.declared.styles import HEADER_POINTS
 from sheet.declared.units import number_format
 from sheet.declared.vocabulary import CHART_OPERATIONS
-from sheet.preview.pages import column_pixels
 from sheet.workbook.display_width import display_width
 
 
@@ -99,7 +98,7 @@ def written_block(sheet, chart: PlacedChart, first_column: int, has_labels: bool
 
 
 def own_format(series: Series) -> str:
-    return next((point.number_format.bare.code for point in series.points if point.number_format), "General")
+    return next((point.number_format.bare.unmarked.code for point in series.points if point.number_format), "General")
 
 
 def axis_format(series: Series) -> str:

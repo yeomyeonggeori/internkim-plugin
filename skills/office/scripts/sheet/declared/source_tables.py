@@ -72,6 +72,7 @@ class SourceTable:
     rows: list[list]
     language: str
     cell_units: dict = field(default_factory=dict)
+    note_row: int | None = None
 
     @property
     def sheet(self) -> str:
@@ -91,6 +92,9 @@ class SourceTable:
     def range(self, name: str) -> str:
         letter = self.named(name).letter
         return f"{quoted(self.sheet)}!${letter}${FIRST_ROW}:${letter}${self.last_row}"
+
+    def blanks_in(self, column_names: set[str]) -> set[tuple[int, str]]:
+        return {(position, column.name) for index, column in enumerate(self.columns) if column.name in column_names for position, row in enumerate(self.rows) if row[index] is None}
 
     def record_label(self, row: list) -> str:
         members = [row[self.index(name)] for name in self.identifying_dimensions]

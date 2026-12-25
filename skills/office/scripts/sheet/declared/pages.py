@@ -10,7 +10,8 @@ from openpyxl.worksheet.pagebreak import Break
 from core.page_sizes import DEFAULT_PAPER
 from core.units import MILLIMETRES_PER_INCH, PIXELS_PER_CENTIMETRE, millimetres_to_pixels
 from look.derive import Look
-from sheet.column_fit import column_width, title_width
+from sheet.cell_room import MAXIMUM_DIGIT_PIXELS, column_pixels, column_width
+from sheet.column_fit import is_formula, title_width, width_clear_of_the_next
 from sheet.compile_workbook import Compiler
 from sheet.declared.layout import ViewSheet
 from sheet.declared.placed import Placed
@@ -19,7 +20,7 @@ from sheet.declared.source_tables import HEADER_ROW
 from sheet.declared.styles import BODY_POINTS, TITLE
 from sheet.declared.written_sheets import fit_source_rows, fit_view_rows, merge_across
 from sheet.operations.objects import apply_page_setup
-from sheet.preview.pages import MAXIMUM_DIGIT_PIXELS, column_pixels, sheet_row_pixels
+from sheet.preview.pages import sheet_row_pixels
 from sheet.sheet_definitions import READABLE_PRINT_POINTS
 
 
@@ -158,7 +159,7 @@ def fit_view_pages(sheet, view_sheet: ViewSheet, views: list[Placed], charts: li
     natural, tight = (fitted_plan(sheet, view_sheet, views, charts, is_tight) for is_tight in (False, True))
     is_natural = natural.rank[:PAGE_COUNT_RANKS] <= tight.rank[:PAGE_COUNT_RANKS]
     plan = fitted_plan(sheet, view_sheet, views, charts, is_tight=False) if is_natural else tight
-    spread_over_the_page(sheet, view_sheet, plan, charts)
+    spread_over_the_page(sheet, view_sheet, plan, views, charts)
     fit_view_rows(sheet, views)
     last_row, last_column = last_cell(view_sheet, views, charts)
     wrap_long_title(sheet, last_column)
@@ -195,19 +196,38 @@ def fit_view_columns(sheet, view_sheet: ViewSheet, views: list[Placed], is_tight
     fit_view_rows(sheet, views)
 
 
-def spread_over_the_page(sheet, view_sheet: ViewSheet, plan: PagePlan, charts: list[PlacedChart]) -> None:
-    if view_sheet.is_side_by_side:
-        lane_pixels = (plan.width - column_pixels(SPACE_BETWEEN_LANES)) / len(view_sheet.lanes)
-        for lane in view_sheet.lanes:
-            set_widths(sheet, stretched(widths_of(sheet, lane.first_column, lane.last_column), lane_pixels))
+def spread_over_the_page(sheet, view_sheet: ViewSheet, plan: PagePlan, views: list[Placed], charts: list[PlacedChart]) -> None:
+    header_rows = [placed.header_row for placed in views]
+    if not view_sheet.is_side_by_side:
+        spread_columns(sheet, view_sheet.lanes[0].last_column, plan.width, header_rows, narrowest_pixels(sheet, view_sheet, charts))
         return
-    spread_columns(sheet, view_sheet.lanes[0].last_column, plan.width, narrowest_pixels(sheet, view_sheet, charts))
+    lanes = [widths_of(sheet, lane.first_column, lane.last_column) for lane in view_sheet.lanes]
+    for widths, pixels in zip(lanes, shares_of(plan.width - column_pixels(SPACE_BETWEEN_LANES), list(map(pixels_across, lanes)))):
+        set_widths(sheet, with_parted_headers(sheet, header_rows, widths, stretched(widths, pixels), pixels))
 
 
-def spread_columns(sheet, last_column: int, page_pixels: float, narrowest: float = 0.0) -> None:
+def shares_of(available: float, natural: list[float]) -> list[float]:
+    equal = available / len(natural)
+    return [equal] * len(natural) if max(natural) <= equal else [available * pixels / sum(natural) for pixels in natural]
+
+
+def spread_columns(sheet, last_column: int, page_pixels: float, header_rows: list[int], narrowest: float = 0.0) -> None:
     widths = widths_of(sheet, 1, last_column)
     roomy = last_column * ROOMY_COLUMN_CENTIMETRES * PIXELS_PER_CENTIMETRE
-    set_widths(sheet, stretched(widths, min(page_pixels, max(pixels_across(widths), roomy, narrowest))))
+    spread = stretched(widths, min(page_pixels, max(pixels_across(widths), roomy, narrowest)))
+    set_widths(sheet, with_parted_headers(sheet, header_rows, widths, spread, page_pixels))
+
+
+def with_parted_headers(sheet, header_rows: list[int], natural: dict[int, float], spread: dict[int, float], page_pixels: float) -> dict[int, float]:
+    _, *others = spread
+    parted = dict(spread)
+    for header in (sheet.cell(row, column) for row in header_rows for column in others):
+        if isinstance(header.value, str) and not is_formula(header.value) and header.alignment.horizontal == "right":
+            parted[header.column] = width_clear_of_the_next(header, parted[header.column])
+    slack = {column: max(width - natural[column], 0) for column, width in spread.items() if parted[column] == width}
+    excess = max(pixels_across(parted) - page_pixels, 0) / MAXIMUM_DIGIT_PIXELS
+    share = min(excess / sum(slack.values()), 1) if any(slack.values()) else 0
+    return parted | {column: spread[column] - spare * share for column, spare in slack.items()}
 
 
 def narrowest_pixels(sheet, view_sheet: ViewSheet, charts: list[PlacedChart]) -> float:
@@ -257,7 +277,7 @@ def set_up_pages(workbook, compiler: Compiler, look: Look) -> None:
     for table in compiler.tables:
         sheet = workbook[table.sheet]
         narrow_text_columns(sheet, [index for index, column in enumerate(table.columns, start=1) if column.role == "dimension"], len(table.columns), table.last_row)
-        set_up_table_page(sheet, len(table.columns), table.last_row)
+        set_up_table_page(sheet, len(table.columns), table.last_row, table.note_row)
     if compiler.assumptions.entries:
         sheet = workbook[compiler.assumptions.sheet]
         set_up_table_page(sheet, sheet.max_column, sheet.max_row)
@@ -267,13 +287,14 @@ def set_up_pages(workbook, compiler: Compiler, look: Look) -> None:
             dimension.reindex()
 
 
-def set_up_table_page(sheet, last_column: int, last_row: int) -> None:
-    heights = {row: sheet_row_pixels(sheet, row) for row in range(1, last_row + 1)}
+def set_up_table_page(sheet, last_column: int, last_row: int, note_row: int | None = None) -> None:
+    printed_row = note_row or last_row
+    heights = {row: sheet_row_pixels(sheet, row) for row in range(1, printed_row + 1)}
     width = pixels_across(widths_of(sheet, 1, last_column))
-    plan = page_plan(width, [(1, last_row)], heights, sum(heights[row] for row in range(1, HEADER_ROW + 1)))
-    spread_columns(sheet, last_column, plan.width)
+    plan = page_plan(width, [(1, printed_row)], heights, sum(heights[row] for row in range(1, HEADER_ROW + 1)))
+    spread_columns(sheet, last_column, plan.width, [HEADER_ROW])
     fit_source_rows(sheet, last_row)
-    set_page(sheet, plan, last_column, last_row)
+    set_page(sheet, plan, last_column, printed_row)
     sheet.print_title_rows = f"1:{HEADER_ROW}"
 
 

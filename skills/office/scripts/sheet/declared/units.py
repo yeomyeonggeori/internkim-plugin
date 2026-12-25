@@ -37,10 +37,11 @@ class NumberFormat:
     symbol: str = ""
     suffix: str = ""
     nothing: str = ""
+    mark: str = ""
 
     @property
     def code(self) -> str:
-        shown = f"{self.symbol}{self.digits}{self.suffix}"
+        shown = f"{self.symbol}{self.digits}{self.suffix}{self.mark}"
         return ";".join(section for section in (shown, f'"{UNICODE_MINUS}"{shown}', self.nothing) if section)
 
     @property
@@ -48,7 +49,11 @@ class NumberFormat:
         return replace(self, symbol="")
 
     def marked(self, mark: str) -> NumberFormat:
-        return replace(self, suffix=f'{self.suffix}"{mark}"')
+        return replace(self, mark=f'"{mark}"')
+
+    @property
+    def unmarked(self) -> NumberFormat:
+        return replace(self, mark="")
 
 
 def declared_unit(value_type: str, name: str) -> Unit:

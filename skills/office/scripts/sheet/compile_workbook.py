@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
-from functools import partial
+from functools import cached_property, partial
 import json
 import os
 from pathlib import Path as FilePath
@@ -71,6 +71,13 @@ class Compiler:
     @property
     def source_sheets(self) -> list[str]:
         return [table.sheet for table in self.tables] + ([self.assumptions.sheet] if self.assumptions.entries else [])
+
+    @cached_property
+    def written_formulas(self) -> str:
+        return "\n".join(content for placed in self.views for content in placed.cells.values() if isinstance(content, str) and content.startswith("="))
+
+    def columns_read(self, table: SourceTable) -> set[str]:
+        return {column.name for column in table.columns if table.range(column.name) in self.written_formulas}
 
     def require_known_charts(self, titles: list[str]) -> None:
         for index, chart in enumerate(self.declaration.get("charts") or []):

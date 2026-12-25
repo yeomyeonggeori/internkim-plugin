@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
-import math
 from collections import defaultdict
 
 from openpyxl.utils import range_boundaries
@@ -9,13 +8,14 @@ from openpyxl.utils import range_boundaries
 from sheet.formulas.cache import evaluation_issues
 from sheet.formulas.names import name_issues, sheet_is_missing
 from sheet.formulas.references import formula_references, referenced_sheet_names
-from sheet.checks.number_display import displayed_number_width
+from sheet.cell_room import is_hidden_column
+from sheet.checks.number_display import computed_values, number_width_issues
 from core.number_format import displayed
 from core.office_arguments import route_arguments
 from core.office_result import Issue, Result, run_command
 from sheet.checks.chart_references import chart_reference_issues
 from sheet.formulas.stale_values import stale_cached_value_issues
-from sheet.sheet_definitions import BROKEN_DEFINED_NAME, FORMULA_ERROR, NUMBER_TOO_WIDE, PIVOT_VALUES_EMPTY
+from sheet.sheet_definitions import BROKEN_DEFINED_NAME, FORMULA_ERROR, PIVOT_VALUES_EMPTY
 from core.text_checks import PLACEHOLDER_LEFT, PLACEHOLDER_PATTERN, text_presence_issues
 from sheet.checks.text_values import text_value_issues
 from sheet.checks.tables import table_findings
@@ -24,9 +24,7 @@ from sheet.formulas.evaluation import evaluate_workbook
 from sheet.preview.pages import sheet_print_issues
 
 
-DEFAULT_COLUMN_WIDTH = 8.43
 LISTED_CELL_LIMIT = 20
-WIDTH_MARGIN = 2
 
 
 def main() -> Result:
@@ -57,17 +55,14 @@ def content_issues(workbook, workbook_path: str, evaluation) -> list[Issue]:
 
 
 def visible_text(workbook, evaluation) -> str:
-    return "\n".join(shown_text(cell, worksheet.title, evaluation) for worksheet in workbook.worksheets for row in worksheet.iter_rows() for cell in row if cell.value is not None)
+    value_of = computed_values(evaluation)
+    return "\n".join(shown_text(cell, value_of(cell)) for worksheet in workbook.worksheets for row in worksheet.iter_rows() for cell in row if cell.value is not None)
 
 
-def shown_text(cell, sheet: str, evaluation) -> str:
-    if cell.data_type != "f":
-        return displayed(cell.value, cell.number_format).text
-    value = evaluation.values.get((sheet, cell.coordinate))
-    if value is None:
-        return ""
-    number = number_shown_in(cell, sheet, evaluation)
-    return displayed(number, cell.number_format).text if number is not None else value.text
+def shown_text(cell, value) -> str:
+    if value is None or cell.data_type == "f" and isinstance(value, str):
+        return value or ""
+    return displayed(value, cell.number_format).text
 
 
 def cell_label(sheet: str, coordinate: str) -> str:
@@ -116,57 +111,6 @@ def defined_name_is_broken(workbook, reference_text: str) -> bool:
     if "#REF!" in reference_text:
         return True
     return any(sheet_is_missing(workbook, name) for reference in references for name in referenced_sheet_names(reference))
-
-
-def column_width(worksheet, column: int) -> float:
-    for dimension in worksheet.column_dimensions.values():
-        if (dimension.min or 1) <= column <= (dimension.max or dimension.min or 1) and dimension.width:
-            return dimension.width
-    return worksheet.sheet_format.defaultColWidth or DEFAULT_COLUMN_WIDTH
-
-
-def is_hidden_column(worksheet, column: int) -> bool:
-    return any(dimension.hidden and (dimension.min or 1) <= column <= (dimension.max or dimension.min or 1) for dimension in worksheet.column_dimensions.values())
-
-
-def number_width_issues(workbook, evaluation) -> list[Issue]:
-    issues = []
-    for worksheet in workbook.worksheets:
-        widest = widest_number_per_column(worksheet, evaluation)
-        for column, (needed, coordinate) in sorted(widest.items()):
-            issues.append(too_wide_issue(worksheet, column, needed, coordinate))
-    return issues
-
-
-def widest_number_per_column(worksheet, evaluation) -> dict:
-    merged = {coordinate for merged_range in worksheet.merged_cells.ranges for row in worksheet[merged_range.coord] for coordinate in (cell.coordinate for cell in row)}
-    widest = {}
-    for row in worksheet.iter_rows():
-        for cell in row:
-            number = number_shown_in(cell, worksheet.title, evaluation)
-            if number is None or cell.coordinate in merged or is_hidden_column(worksheet, cell.column):
-                continue
-            needed = displayed_number_width(number, cell.number_format)
-            if needed > column_width(worksheet, cell.column) and needed > widest.get(cell.column, (0, ""))[0]:
-                widest[cell.column] = (needed, cell.coordinate)
-    return widest
-
-
-def number_shown_in(cell, sheet: str, evaluation) -> float | None:
-    if cell.data_type == "f":
-        value = evaluation.values.get((sheet, cell.coordinate))
-        return float(value.text) if value is not None and value.cell_type == "n" else None
-    if isinstance(cell.value, bool) or not isinstance(cell.value, (int, float)):
-        return None
-    return cell.value
-
-
-def too_wide_issue(worksheet, column: int, needed: int, coordinate: str) -> Issue:
-    letter = coordinate.rstrip("0123456789")
-    width = math.ceil(needed) + WIDTH_MARGIN
-    location = cell_label(worksheet.title, coordinate)
-    widening = {"op": "set_column_width", "sheet": worksheet.title, "column": letter, "width": width}
-    return NUMBER_TOO_WIDE.issue(f"{location} needs about {needed} characters but column {letter} holds {column_width(worksheet, column):g}", location, fix=[widening])
 
 
 def empty_pivot_issues(workbook) -> list[Issue]:

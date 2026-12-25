@@ -9,13 +9,13 @@ from openpyxl.utils import get_column_letter
 
 from core.units import PIXELS_PER_CENTIMETRE
 from schemas.expression import Binary, Number
+from sheet.cell_room import column_pixels
 from sheet.column_fit import FittedCell, HeaderFit, fitted_widths
 from sheet.declared.hierarchy import LINE, TOTAL, LineLevel
 from sheet.declared.plots import Point
 from sheet.declared.styles import BODY_POINTS, HEADER_POINTS
 from sheet.declared.units import NumberFormat
 from sheet.declared.vocabulary import COUNTED, PARTIAL_MARK, SUMMED
-from sheet.preview.pages import column_pixels
 
 
 TOTAL_WORDS = {

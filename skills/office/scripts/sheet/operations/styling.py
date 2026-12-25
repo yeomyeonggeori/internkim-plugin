@@ -6,8 +6,9 @@ from dataclasses import dataclass
 from openpyxl.styles import Alignment, Border, Color, Side
 from openpyxl.utils import get_column_letter
 
+from core.number_format import displayed
 from core.office_theme import THEME_SLOTS
-from sheet.workbook.display_width import display_width
+from sheet.cell_room import needed_width
 
 
 INK = Color(theme=THEME_SLOTS.index("dk1"))
@@ -175,5 +176,6 @@ def model_table(written_sheet, existing: tuple[int, int, int, int] | None) -> Mo
 
 def fit_column_widths(worksheet) -> None:
     for column_cells in worksheet.iter_cols():
-        content_width = max(display_width(cell.value) for cell in column_cells)
-        worksheet.column_dimensions[get_column_letter(column_cells[0].column)].width = min(max(content_width + 2, MINIMUM_COLUMN_WIDTH), MAXIMUM_COLUMN_WIDTH)
+        lines = [(cell.font, line) for cell in column_cells if cell.data_type != "f" for line in displayed(cell.value, cell.number_format).text.split("\n")]
+        content_width = max((needed_width(font, line) for font, line in lines), default=0)
+        worksheet.column_dimensions[get_column_letter(column_cells[0].column)].width = min(max(content_width + 1, MINIMUM_COLUMN_WIDTH), MAXIMUM_COLUMN_WIDTH)

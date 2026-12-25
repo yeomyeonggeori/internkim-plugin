@@ -11,8 +11,9 @@ from openpyxl.utils import get_column_letter, range_boundaries
 from core.number_format import Displayed, displayed
 from render.office_preview import PageGeometry, Preview, escaped, page_section, pixels, positioned, style_attribute
 from core.units import emu_to_pixels, inches_to_pixels, millimetres_to_pixels, points_to_pixels
-from fonts.registry import OFFICE_KOREAN_FAMILY, shipped_family
+from fonts.registry import OFFICE_KOREAN_FAMILY
 from fonts.preview import FontRegistry, FontRequest, css_font_family, draws_scripts_apart, script_font_family, script_runs
+from sheet.cell_room import CELL_PADDING_PIXELS, column_pixels, default_column_width, font_request, is_general, raised_row_points, row_points
 from sheet.operations.formatting import STACKED_ROTATION, rotation_degrees
 from core.office_result import Issue
 from sheet.sheet_definitions import READABLE_PRINT_POINTS, SHEET_PRINTS_SMALL, SHEET_PRINTS_WIDE
@@ -24,12 +25,9 @@ from sheet.preview.charts import VISIBLE_PIXELS, chart_html, chart_kind, chart_t
 from core.page_sizes import DEFAULT_PAPER, PAPER_BY_SPREADSHEET_CODE
 
 
-DEFAULT_COLUMN_CHARACTERS = 8.43
-DEFAULT_ROW_POINTS = 15
 FIT_SEARCH_STEPS = 30
-MAXIMUM_DIGIT_PIXELS = 7
-CELL_PADDING_PIXELS = 2
 CELL_SEAT_PIXELS = 2
+GENERAL_DECIMALS = 9
 INDENT_PIXELS = 9
 GRIDLINE = "1px solid #d0d0d0"
 BORDER_STYLES = {
@@ -135,16 +133,17 @@ class SheetPreviewer:
         widths = {column: column_pixels(column_settings.get(column, {}).get("width") or default_column_width(worksheet)) for column in columns}
         merges, covered = merge_maps(worksheet)
         # Excel's row AutoFit ignores merged cells (Microsoft support, "Change the column width or row height in Excel")
-        heights = {row: self.row_height(worksheet, sheet_values, row, [column for column in columns if (row, column) not in covered], widths) for row in rows}
+        heights = {row: self.row_height(worksheet, sheet_values, row, [column for column in columns if (row, column) not in covered or (row, column) in merges], widths, merges) for row in rows}
         title_rows = print_title_rows(worksheet, rows)
         return SheetFrame(worksheet, sheet_values, columns, rows, widths, heights, merges, covered, title_rows)
 
-    def row_height(self, worksheet, sheet_values, row: int, columns: list[int], widths: dict) -> float:
+    def row_height(self, worksheet, sheet_values, row: int, columns: list[int], widths: dict, merged: dict) -> float:
         dimension = worksheet.row_dimensions.get(row) if hasattr(worksheet.row_dimensions, "get") else None
         if dimension is not None and dimension.height:
             return points_to_pixels(dimension.height)
-        default = default_row_pixels(worksheet)
-        wrapped = [column for column in columns if worksheet.cell(row=row, column=column).alignment.wrap_text and sheet_values.cell(row=row, column=column).value is not None]
+        tallest = max((worksheet.cell(row=row, column=column).font.sz or DEFAULT_FONT.sz for column in columns if sheet_values.cell(row=row, column=column).value is not None), default=DEFAULT_FONT.sz)
+        default = points_to_pixels(raised_row_points(worksheet, tallest))
+        wrapped = [column for column in columns if worksheet.cell(row=row, column=column).alignment.wrap_text and (row, column) not in merged and sheet_values.cell(row=row, column=column).value is not None]
         if not wrapped:
             return default
         return max(default, *(self.wrapped_height(worksheet, sheet_values, row, column, widths[column]) for column in wrapped))
@@ -233,8 +232,8 @@ class SheetPreviewer:
         content = stacked(text.text) if alignment.textRotation == STACKED_ROTATION else text.text
         self.fonts.use(request, content)
         wraps = bool(alignment.wrap_text)
-        if text.is_number and not wraps and self.fonts.width(request, content) > width - 2 * CELL_PADDING_PIXELS * scale:
-            content = "#" * max(1, int((width - 2 * CELL_PADDING_PIXELS * scale) // max(self.fonts.width(request, "#"), 1)))
+        if text.is_number:
+            content = self.fitted_number(cell, value, content, request, width - 2 * CELL_PADDING_PIXELS * scale)
         span = placement
         if not wraps and not text.is_number and horizontal == "left" and (row, column) not in frame.merges:
             span = {**placement, "grid-column": f"{placement['grid-column'].split(' / ')[0]} / span {spill_span(frame, row, column, columns)}"}
@@ -259,6 +258,11 @@ class SheetPreviewer:
         }
         span = {"text-decoration": text_decoration(font), **rotation_style(alignment.textRotation)}
         return f"<div{style_attribute(declarations)}><span{style_attribute(span)}>{script_spans(request, content)}</span></div>"
+
+    def fitted_number(self, cell, value, content: str, request: FontRequest, room: float) -> str:
+        rounded = (f"{value:.{decimals}f}" for decimals in range(GENERAL_DECIMALS, -1, -1)) if is_general(cell.number_format) and isinstance(value, float) else ()
+        shown = next((text for text in (content, *rounded) if self.fonts.width(request, text) <= room), None)
+        return shown or "#" * max(1, int(room // max(self.fonts.width(request, "#"), 1)))
 
     def border_css(self, frame: SheetFrame, row: int, column: int, last_row: int, last_column: int, scale: float) -> dict:
         worksheet = frame.worksheet
@@ -362,11 +366,6 @@ def rotation_style(rotation: int | None) -> dict:
     return {"display": "inline-block", "transform": f"rotate({-rotation_degrees(rotation)}deg)"}
 
 
-def font_request(font, scale: float = 1.0) -> FontRequest:
-    name = font.name or DEFAULT_FONT.name
-    return FontRequest(name, name if shipped_family(name) is not None else OFFICE_KOREAN_FAMILY, (font.sz or DEFAULT_FONT.sz) * scale, bool(font.b))
-
-
 def fill_color(cell, palette: tuple) -> str | None:
     fill = cell.fill
     if getattr(fill, "patternType", None) != "solid":
@@ -463,7 +462,7 @@ def sheet_row_pixels(worksheet, row: int) -> float:
     dimension = worksheet.row_dimensions.get(row) if hasattr(worksheet.row_dimensions, "get") else None
     if dimension is not None and dimension.height:
         return points_to_pixels(dimension.height)
-    return default_row_pixels(worksheet)
+    return points_to_pixels(row_points(worksheet))
 
 
 def column_dimension_map(worksheet) -> dict[int, dict]:
@@ -479,18 +478,6 @@ def column_dimension_map(worksheet) -> dict[int, dict]:
 def row_hidden(worksheet, row: int) -> bool:
     dimension = worksheet.row_dimensions.get(row) if hasattr(worksheet.row_dimensions, "get") else None
     return bool(dimension is not None and dimension.hidden)
-
-
-def default_row_pixels(worksheet) -> float:
-    return points_to_pixels(worksheet.sheet_format.defaultRowHeight or DEFAULT_ROW_POINTS)
-
-
-def default_column_width(worksheet) -> float:
-    return worksheet.sheet_format.defaultColWidth or DEFAULT_COLUMN_CHARACTERS
-
-
-def column_pixels(characters: float) -> float:
-    return int(((256 * characters + int(128 / MAXIMUM_DIGIT_PIXELS)) / 256) * MAXIMUM_DIGIT_PIXELS)
 
 
 def merge_maps(worksheet) -> tuple[dict, set]:
@@ -582,7 +569,7 @@ def beside_chart_moves(worksheet, frame: SheetFrame) -> tuple[list[ChartMove], P
         return [], frame_extent(frame)
     kept = used_bounds(worksheet, frame.values, [*images, *(chart for index, chart in enumerate(charts) if index not in beside)])
     sizes = [chart_pixels(charts[index], frame) for index in beside]
-    row_pixels = default_row_pixels(worksheet)
+    row_pixels = points_to_pixels(row_points(worksheet))
     return stacked_moves(beside, sizes, kept, row_pixels), moved_extent(worksheet, frame, kept, sizes, row_pixels)
 
 

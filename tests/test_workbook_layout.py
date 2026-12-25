@@ -157,5 +157,62 @@ class HeaderWidthTest(LayoutFixture):
         self.assertGreaterEqual(sheet.column_dimensions["A"].width, len("Customer relationship management") + 2)
 
 
+class UnevenLanesTest(LayoutFixture):
+    def test_a_view_that_needs_more_than_half_the_page_is_not_squeezed_to_half(self):
+        measures = ["Items to order", "Packs needed", "Units to order", "Units on hand"]
+        columns = [{"name": "Site"}, {"name": "State"}] + [{"name": name, "type": "quantity"} for name in measures]
+        rows = [[site, state, 3, 4, 5, 6] for site in ("North", "South") for state in ("Ready", "Unknown, count is missing")]
+        narrow = {"title": "Short", "sheet": "Summary", "rows": ["Site"], "measures": measures[:1], "totals": True}
+        wide = {"title": "Long", "sheet": "Summary", "rows": ["Site", "State"], "measures": measures, "totals": True}
+        sheet = self.build(declaration({"name": "Data", "columns": columns, "rows": rows}, [narrow, wide]))
+        labelled = [cell for row in sheet.iter_rows() for cell in row if cell.value == "Unknown, count is missing"]
+        self.assertGreater(labelled[0].column, 2)
+        self.assertEqual([sheet.row_dimensions[cell.row].height for cell in labelled], [None, None])
+
+
+class ChartUnitTest(LayoutFixture):
+    def chart_of_two_units(self, **chosen):
+        data = {"name": "Data", "columns": [{"name": "Store"}, {"name": "Packs", "type": "quantity", "unit": "packs"}, {"name": "Cost", "type": "amount", "unit": "USD"}], "rows": [["Alpha", 3, 120], ["Beta", 4, 90]]}
+        return self.create(declaration(data, [{"sheet": "Summary", "title": "By store", "rows": ["Store"], "measures": ["Packs", "Cost"]}], [{"view": "By store", "type": "column", "title": "Cost by store", **chosen}]))
+
+    def test_a_chart_of_measures_in_two_units_says_which_it_draws(self):
+        issue = self.chart_of_two_units()["issues"][0]
+        self.assertEqual((issue["code"], issue["location"]), ("DECLARATION_INVALID", "declaration.charts[0].series"))
+        self.assertIn("Packs (packs), Cost (USD)", issue["message"])
+        self.assertEqual(self.chart_of_two_units(series=["Cost"])["status"], "ok")
+
+    def test_only_the_incomplete_bar_of_a_chart_is_marked(self):
+        data = table([["Alpha", None], ["Alpha", 5], ["Beta", 4]], ["Store"])
+        sheet = self.build(declaration(data, [{"sheet": "Summary", "title": "By store", "rows": ["Store"], "measures": ["Units"]}], [{"view": "By store", "type": "column"}]))
+        self.assertNotIn("*", sheet._charts[0].dLbls.numFmt)
+        marked = [cell.value for row in sheet.iter_rows() for cell in row if isinstance(cell.value, str) and cell.value.endswith('"*"')]
+        self.assertEqual(len(marked), 1)
+
+
+class SourceTableTest(LayoutFixture):
+    def source_sheet(self, rows, view_measure="Units"):
+        data = {"name": "Data", "columns": [{"name": "Store"}, {"name": "Units", "type": "quantity"}, {"name": "Pack size (units per pack)", "type": "quantity"}, {"name": "Remark"}], "rows": rows}
+        self.build(declaration(data, [{"sheet": "Summary", "title": "By store", "rows": ["Store"], "measures": [view_measure]}]))
+        return load_workbook(Path(self.directory.name) / "book.xlsx")["Data"]
+
+    def inputs(self, sheet):
+        return [cell.coordinate for row in sheet.iter_rows() for cell in row if cell.style == "Input"]
+
+    def test_only_a_blank_a_formula_reads_is_tinted_and_the_sheet_says_what_the_tint_means(self):
+        sheet = self.source_sheet([["Alpha", None, None, None], ["Beta", 4, 12, None]])
+        self.assertEqual(self.inputs(sheet), ["B3"])
+        self.assertEqual(sheet["A6"].style, "Explanatory Text")
+        self.assertIn("tinted", sheet["A6"].value.casefold())
+        self.assertTrue(sheet.print_area.endswith("$6"), sheet.print_area)
+
+    def test_blanks_no_formula_reads_leave_no_mark_and_no_note(self):
+        sheet = self.source_sheet([["Alpha", 3, None, None], ["Beta", 4, 12, None]])
+        self.assertEqual((self.inputs(sheet), sheet["A6"].value), ([], None))
+
+    def test_a_long_header_takes_no_more_width_than_its_own_words_need(self):
+        sheet = self.source_sheet([["Alpha", 3, 20, "Counted twice by two people on the same afternoon"], ["Beta", 4, 12, "ok"]])
+        self.assertLess(sheet.column_dimensions["C"].width, 1.5 * sheet.column_dimensions["B"].width)
+
+
 if __name__ == "__main__":
     unittest.main()

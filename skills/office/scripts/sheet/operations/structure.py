@@ -9,6 +9,7 @@ from openpyxl.utils.cell import column_index_from_string, coordinate_from_string
 from openpyxl.worksheet.cell_range import CellRange, MultiCellRange
 from openpyxl.worksheet.dimensions import ColumnDimension
 
+from sheet.cell_room import column_span, covering_dimensions
 from sheet.formulas.references import COLUMN_AXIS, REFERENCE_ERROR, ROW_AXIS, Shift, rename_sheet_reference, rewrite_formula, shift_reference, shift_single, shift_span
 from core.office_operations import OPERATION_NOT_APPLICABLE
 from core.office_result import OfficeFailure
@@ -214,7 +215,7 @@ def shift_row_dimensions(worksheet, shift: Shift) -> None:
 def shift_column_dimensions(worksheet, shift: Shift) -> None:
     moved = {}
     for dimension in list(worksheet.column_dimensions.values()):
-        span = shift_span(dimension.min or 1, dimension.max or dimension.min or 1, shift)
+        span = shift_span(*column_span(dimension), shift)
         if span is not None:
             dimension.index = get_column_letter(span[0])
             dimension.min, dimension.max = span
@@ -223,9 +224,14 @@ def shift_column_dimensions(worksheet, shift: Shift) -> None:
     worksheet.column_dimensions.update(moved)
 
 
+def set_column_width(worksheet, index: int, width: float) -> None:
+    dimension = isolate_column(worksheet, index) if covering_dimensions(worksheet, index) else worksheet.column_dimensions[get_column_letter(index)]
+    dimension.width = width
+
+
 def isolate_column(worksheet, index: int) -> ColumnDimension:
     for dimension in list(worksheet.column_dimensions.values()):
-        first, last = dimension.min or 1, dimension.max or dimension.min or 1
+        first, last = column_span(dimension)
         if first <= index <= last and first != last:
             del worksheet.column_dimensions[dimension.index]
             for piece_first, piece_last in ((first, index - 1), (index, index), (index + 1, last)):
