@@ -86,6 +86,12 @@ class FiguresView(ViewContext):
         return SpokenView([], [], figures)
 
 
+def summary_of(table: SourceTable) -> dict | None:
+    dimensions = [column.name for column in table.columns if column.role == "dimension"]
+    declared = {"title": table.name, "table": table.name, "rows": dimensions, "measures": [column.name for column in table.columns if column.name not in dimensions]}
+    return declared if shows_each_record(table, declared) else None
+
+
 def write_table_cell(view: ViewContext, place: tuple[int, int], position: int, measure: Measure) -> None:
     placed, table, (row, column) = view.placed, view.table, place
     content, value = table.content(position, measure.column), table.rows[position][table.index(measure.name)]

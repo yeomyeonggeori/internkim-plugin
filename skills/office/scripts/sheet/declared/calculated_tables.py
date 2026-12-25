@@ -182,6 +182,13 @@ class Calculation:
         aggregated = {(column, self.names.column(node.arguments[0].name, self.tables[column.table], column.location)[0].name) for column in self.computed for node in nodes_in(column.expression) if is_aggregate(node) and isinstance(node.arguments[0], Path) and not self.names.is_single(node.arguments[0].name)}
         return {(column.table, other) for column, other in aggregated if other != column.table and missed_rows(self.tables[column.table], self.tables[other], matching_keys(self.tables[other], self.tables[column.table], column.location))}
 
+    @property
+    def gathering_tables(self) -> set[str]:
+        typed = {table.name for table in self.tables.values() if any(column.holds_numbers for column in table.typed_columns)}
+        aggregates = {(column.table, owner) for column in self.computed for node in nodes_in(column.expression) if is_aggregate(node) for owner, _ in self.columns_read_by(column, node)}
+        read = {owner for column in self.computed for owner, _ in self.columns_read_by(column, column.expression) if owner != column.table}
+        return {table for table, owner in aggregates if owner != table} - typed - read
+
     def missed_by(self, column: ComputedColumn, other: str) -> list[int]:
         own = self.tables[column.table]
         return missed_rows(own, self.tables[other], lookup_keys(self.tables[other], own, column.location))

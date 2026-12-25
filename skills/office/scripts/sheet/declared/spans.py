@@ -25,6 +25,16 @@ def spans_fitting(needed: list[float], widths: list[float]) -> list[tuple[int, i
     return list(best(0, 0)[1])
 
 
+def leading_spans(needed: list[float], widths: list[float]) -> list[tuple[int, int]]:
+    spans, start = [], 0
+    for index, wanted in enumerate(needed):
+        last_start = len(widths) - (len(needed) - index)
+        end = next((end for end in range(start, last_start + 1) if sum(widths[start:end + 1]) >= wanted), last_start)
+        spans.append((start, end))
+        start = end + 1
+    return spans
+
+
 def widths_filling(natural: list[float], is_text: list[bool], room: float) -> list[float]:
     fixed = sum(width for width, stretches in zip(natural, is_text) if not stretches)
     texts = [width for width, stretches in zip(natural, is_text) if stretches]

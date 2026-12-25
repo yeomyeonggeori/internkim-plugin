@@ -1,17 +1,18 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from sheet.cell_room import MAXIMUM_DIGIT_PIXELS, column_pixels
 from sheet.column_fit import FittedCell, fitted_widths
 from sheet.declared.opening import FIRST_SENTENCE_ROW, Opening, free_name
-from sheet.declared.placed import ROWS_BETWEEN_PARTS, Placed, Spot
+from sheet.declared.placed import ROWS_BETWEEN_PARTS, Placed, Spot, centimetres_across
 
 
-MOST_COLUMNS_STACKED = 8
-WIDEST_STACKED_CENTIMETRES = 17.5
+UPRIGHT_CENTIMETRES = 17.5
+STACKED_WIDENING = 1.1
 ROWS_ON_A_PAGE = 40
+ROWS_ON_A_WIDE_PAGE = 28
 READING_CHARACTERS = 84
 READING_PIXELS = READING_CHARACTERS * MAXIMUM_DIGIT_PIXELS
 NARROWEST_MARGIN_PIXELS = READING_PIXELS / 4
@@ -37,10 +38,6 @@ class Part:
     def is_figures(self) -> bool:
         return not self.measured.has_header
 
-    @property
-    def is_small(self) -> bool:
-        return self.measured.column_count <= MOST_COLUMNS_STACKED and self.measured.centimetres <= WIDEST_STACKED_CENTIMETRES
-
 
 @dataclass
 class ViewSheet:
@@ -60,12 +57,9 @@ class ViewSheet:
     def spots(self) -> list[Spot]:
         spots, row = [], self.opening.first_part_row if self.opening is not None else FIRST_SENTENCE_ROW
         for part in self.parts:
-            spots.append(Spot(
-                self.name, row, has_heading=part.title != self.title, sentence_count=part.sentence_count,
-                sentences_apart=FIRST_SENTENCE_ROW if part is self.lead else None, has_notes=self.opening is not None and part is self.parts[-1],
-            ))
+            spots.append(Spot(self.name, row, has_heading=part.title != self.title, sentence_count=part.sentence_count, sentences_apart=FIRST_SENTENCE_ROW if part is self.lead else None))
             row = self.row_under(part, spots[-1])
-        return spots
+        return [*spots[:-1], replace(spots[-1], closing_row=row if self.opening is not None else None)]
 
     def row_under(self, part: Part, spot: Spot) -> int:
         return spot.row + part.rows_at(spot) + ROWS_BETWEEN_PARTS
@@ -74,7 +68,10 @@ class ViewSheet:
         next_row = self.row_under(self.parts[-1], self.spots[-1])
         if part.is_figures:
             return next_row <= ROWS_ON_A_PAGE
-        return all(other.is_small or other.is_figures for other in (*self.parts, part)) and next_row + part.rows + self.note_count <= ROWS_ON_A_PAGE
+        across = stacked_centimetres([*self.parts, part])
+        widest = max(other.measured.centimetres for other in (*self.parts, part))
+        most_rows = ROWS_ON_A_PAGE if across <= UPRIGHT_CENTIMETRES else ROWS_ON_A_WIDE_PAGE
+        return across <= max(UPRIGHT_CENTIMETRES, widest * STACKED_WIDENING) and next_row + part.rows + self.note_count <= most_rows
 
     @property
     def longest_view(self) -> Placed | None:
@@ -114,6 +111,13 @@ class ViewSheet:
 
     def margin_pixels(self, widths: dict[int, float]) -> float:
         return READING_PIXELS - sum(map(column_pixels, widths.values()))
+
+
+def stacked_centimetres(parts: list[Part]) -> float:
+    widths: dict[int, float] = {}
+    for column, width in (entry for part in parts for entry in part.measured.widths.items()):
+        widths[column] = max(width, widths.get(column, 0))
+    return centimetres_across(widths.values())
 
 
 def view_sheets(parts: list[Part], opening: Opening, taken: set[str], input_cells: list[FittedCell], note_count: int) -> list[ViewSheet]:

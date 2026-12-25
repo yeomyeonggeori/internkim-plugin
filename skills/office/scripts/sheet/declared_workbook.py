@@ -28,7 +28,7 @@ LEFT_OUT_ROWS = "…"
 def declared_workbook(compiler: Compiler, look: Look) -> tuple[Workbook, list[dict]]:
     workbook = styled_workbook(compiler.declaration.get("title"), look)
     for page in compiler.pages:
-        write_document(workbook, page, compiler.legend_beside(page))
+        write_document(workbook, page, compiler)
     for view_sheet in compiler.sheets:
         sheet = write_view_sheet(workbook, view_sheet, compiler)
         fit_view_pages(sheet, view_sheet, [chart for chart in compiler.charts if chart.sheet == view_sheet.name])
@@ -61,7 +61,8 @@ def compiled_ranges(compiler: Compiler) -> list[dict]:
     ranges = [{"sheet": table.sheet, "range": f"A1:{get_column_letter(len(table.columns))}{table.last_row}"} for table in compiler.listed_tables]
     ranges += [{"sheet": page.sheet, "range": f"A1:{get_column_letter(page.last_column)}{page.last_row}"} for page in compiler.pages]
     if compiler.assumptions.listed:
-        ranges.append({"sheet": compiler.assumptions.sheet, "range": f"A1:{'C' if compiler.assumptions.has_notes else 'B'}{max(entry.row for entry in compiler.assumptions.listed)}"})
+        last_letter = get_column_letter(compiler.inputs_page.last_column) if compiler.inputs_page else "C" if compiler.assumptions.has_notes else "B"
+        ranges.append({"sheet": compiler.assumptions.sheet, "range": f"A1:{last_letter}{max(entry.row for entry in compiler.assumptions.listed)}"})
     ranges += [{"sheet": sheet.name, "range": f"A1:A{sheet.spots[0].row}"} for sheet in compiler.sheets]
     ranges += [{"sheet": placed.sheet, "range": f"{get_column_letter(placed.first_column)}{placed.first_row}:{get_column_letter(placed.last_column)}{placed.last_row}"} for placed in compiler.views]
     return ranges + [{"sheet": sheet, "range": block} for sheet, block in compiler.chart_blocks]

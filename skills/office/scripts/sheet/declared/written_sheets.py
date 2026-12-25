@@ -110,7 +110,8 @@ def offer_periods(sheet, compiler) -> None:
     choices = {name: periods for placed in reversed(compiler.views) for name, periods in placed.period_choices.items()}
     for name, periods in choices.items():
         offered = DataValidation(type="list", formula1=f"={periods}", allow_blank=True, showErrorMessage=True)
-        offered.add(sheet.cell(compiler.assumptions.entries[name].row, 2))
+        entry = compiler.assumptions.entries[name]
+        offered.add(sheet[f"{entry.letter}{entry.row}"])
         sheet.add_data_validation(offered)
 
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from math import ceil
+from typing import NamedTuple
 
 from openpyxl.styles import Alignment
 from openpyxl.utils import get_column_letter
@@ -17,7 +18,7 @@ from sheet.declared.page_plan import SURE_FIT, WIDEST_SHEET, ColumnPages, PagePl
 from sheet.declared.placed import Placed
 from sheet.declared.plots import NARROWEST_CHART_CENTIMETRES, PlacedChart
 from sheet.declared.places import FIRST_ROW, HEADER_ROW
-from sheet.declared.styles import TITLE
+from sheet.declared.styles import ROW_POINTS, TITLE
 from sheet.declared.written_sheets import fit_source_rows, fit_view_rows, merge_across
 from sheet.operations.objects import apply_page_setup
 from sheet.preview.pages import sheet_row_pixels
@@ -27,7 +28,7 @@ ROOMY_COLUMN_CENTIMETRES = 4.5
 NARROWEST_TABLE_CENTIMETRES = 11
 WIDEST_TITLE_CENTIMETRES = 17
 TITLE_LINE_SHARE = 1.35
-PAGE_COUNT_RANKS = 4
+PAGE_COUNT_RANKS, MARGIN_RANKS = 4, 5
 KEY_COLUMNS = 1
 MOST_ROWS_WITHOUT_FREEZING = 28
 MOST_COLUMNS_WITHOUT_FREEZING = 12
@@ -61,12 +62,13 @@ def stretched(widths: dict[int, float], wanted_pixels: float) -> dict[int, float
 
 def fit_view_pages(sheet, view_sheet: ViewSheet, charts: list[PlacedChart]) -> None:
     natural, tight = (fitted_plan(sheet, view_sheet, charts, is_tight) for is_tight in (False, True))
-    is_natural = natural.rank[:PAGE_COUNT_RANKS] <= tight.rank[:PAGE_COUNT_RANKS]
-    plan = fitted_plan(sheet, view_sheet, charts, is_tight=False) if is_natural else tight
+    is_natural = natural.plan.rank[:PAGE_COUNT_RANKS] <= tight.plan.rank[:PAGE_COUNT_RANKS]
+    plan, heights = fitted_plan(sheet, view_sheet, charts, is_tight=False) if is_natural else tight
     if not view_sheet.has_margin_column:
         columns = columns_on_pages(sheet, view_sheet.last_column, view_sheet.title_count)
         spread_columns(sheet, view_sheet.last_column, columns.sheet_width(plan), [placed.header_row for placed in view_sheet.placed if placed.has_header], narrowest_pixels(sheet, view_sheet, charts))
     fit_view_rows(sheet, view_sheet)
+    lower_rows(sheet, charts, heights)
     wrap_long_title(sheet, view_sheet.last_column)
     set_page(sheet, plan, view_sheet.last_column, last_printed_row(view_sheet, charts), columns_on_pages(sheet, view_sheet.last_column, view_sheet.title_count))
     if view_sheet.longest_view is not None:
@@ -74,7 +76,7 @@ def fit_view_pages(sheet, view_sheet: ViewSheet, charts: list[PlacedChart]) -> N
 
 
 def repeat_header(sheet, placed: Placed, plan: PagePlan) -> None:
-    if plan.pages.count > 1:
+    if any(first <= placed.header_row <= last for first, last in plan.pages.broken):
         sheet.print_title_rows = f"{first_header_row(placed)}:{placed.header_row}"
     is_long = len(placed.body_rows) > MOST_ROWS_WITHOUT_FREEZING and placed.header_row <= LOWEST_FROZEN_ROW
     is_wide = placed.column_count > MOST_COLUMNS_WITHOUT_FREEZING
@@ -90,15 +92,48 @@ def last_printed_row(view_sheet: ViewSheet, charts: list[PlacedChart]) -> int:
     return max(part.last_row for part in [*view_sheet.placed, *charts])
 
 
-def fitted_plan(sheet, view_sheet: ViewSheet, charts: list[PlacedChart], is_tight: bool) -> PagePlan:
+class Heights(NamedTuple):
+    charts: float = 1
+    lines: float = 1
+
+
+class FittedPlan(NamedTuple):
+    plan: PagePlan
+    heights: Heights
+
+
+FULL_HEIGHTS = Heights()
+LOWER_LINES = Heights(lines=0.9)
+LOWER_CHARTS = (Heights(charts=0.9), Heights(charts=0.8), Heights(charts=0.7), Heights(charts=0.8, lines=0.9), Heights(charts=0.7, lines=0.9))
+
+
+def lower_rows(sheet, charts: list[PlacedChart], heights: Heights) -> None:
+    if heights == FULL_HEIGHTS:
+        return
+    sheet.sheet_format.defaultRowHeight = ROW_POINTS * heights.lines
+    for row in chart_rows(charts):
+        sheet.row_dimensions[row].height = ROW_POINTS * heights.charts
+
+
+def lowered(sheet, pixels: dict[int, float], drawn: set[int], heights: Heights) -> dict[int, float]:
+    return {row: height * (heights.charts if row in drawn else 1 if sheet.row_dimensions[row].height else heights.lines) for row, height in pixels.items()}
+
+
+def chart_rows(charts: list[PlacedChart]) -> set[int]:
+    return {row for chart in charts for row in range(chart.spot.row, chart.last_row + 1)}
+
+
+def fitted_plan(sheet, view_sheet: ViewSheet, charts: list[PlacedChart], is_tight: bool) -> FittedPlan:
     set_widths(sheet, view_sheet.widths(is_tight))
     fit_view_rows(sheet, view_sheet)
     longest, last_row = view_sheet.longest_view, last_printed_row(view_sheet, charts)
-    heights = {row: sheet_row_pixels(sheet, row) for row in range(1, last_row + 1)}
-    repeated = sum(heights[row] for row in range(first_header_row(longest), longest.header_row + 1)) if longest is not None else 0.0
+    pixels = {row: sheet_row_pixels(sheet, row) for row in range(1, last_row + 1)}
+    repeated = sum(pixels[row] for row in range(first_header_row(longest), longest.header_row + 1)) if longest is not None else 0.0
     columns = columns_on_pages(sheet, view_sheet.last_column, view_sheet.title_count)
     width = max(columns.width, narrowest_pixels(sheet, view_sheet, charts))
-    return page_plan(width, view_blocks(view_sheet.placed, charts), heights, repeated, pages_wide=columns.count)
+    blocks, drawn = view_blocks(view_sheet.placed, charts), chart_rows(charts)
+    plans = [FittedPlan(page_plan(width, blocks, lowered(sheet, pixels, drawn, heights), repeated, pages_wide=columns.count), heights) for heights in (FULL_HEIGHTS, *(LOWER_CHARTS if drawn else (LOWER_LINES,)))]
+    return min(plans, key=lambda fitted: fitted.plan.rank[:MARGIN_RANKS])
 
 
 def columns_on_pages(sheet, last_column: int, title_count: int) -> ColumnPages:
@@ -145,7 +180,8 @@ def view_blocks(views: list[Placed], charts: list[PlacedChart]) -> list[tuple[in
         if any(placed.spot.rows_for_charts and placed.first_row <= chart.spot.row <= placed.last_row for placed in views):
             continue
         rows_of_charts[chart.spot.row] = max(chart.last_row, rows_of_charts.get(chart.spot.row, 0))
-    first, *rest = sorted([*((placed.first_row, placed.last_row) for placed in views), *rows_of_charts.items()])
+    closing = [(placed.closing_rows[0], placed.closing_rows[-1]) for placed in views if placed.closing_rows]
+    first, *rest = sorted([*((placed.first_row, placed.last_row_before_closing) for placed in views), *rows_of_charts.items(), *closing])
     return [(1, first[1]), *rest]
 
 
@@ -215,9 +251,14 @@ def narrow_text_columns(sheet, text_columns: list[int], last_column: int, last_r
     fit_source_rows(sheet, last_row)
 
 
+def is_cut_title(sheet) -> bool:
+    heading = sheet.cell(1, 1).value
+    return isinstance(heading, str) and len(sheet.title) < len(heading) <= LONGEST_FOOTER_TITLE and heading.startswith(sheet.title)
+
+
 def write_footer(sheet, look: Look) -> None:
     title = sheet.parent.properties.title
     is_said_beside = title and title != sheet.title and len(title) <= LONGEST_FOOTER_TITLE
-    named = SHEET_NAME + (f" · {title.replace('&', '&&')}" if is_said_beside else "")
+    named = (SHEET_NAME if not is_cut_title(sheet) else sheet.cell(1, 1).value.replace("&", "&&")) + (f" · {title.replace('&', '&&')}" if is_said_beside else "")
     for part, text in ((sheet.oddFooter.left, named), (sheet.oddFooter.right, PAGE_NUMBERS)):
         part.text, part.size, part.color = text, FOOTER_POINTS, look.print["muted"]

@@ -42,6 +42,7 @@ class Pages:
     starts: tuple[int, ...]
     count: int
     last_fill: float
+    broken: tuple[tuple[int, int], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -103,7 +104,7 @@ def column_pages(widths: list[float], title_count: int) -> ColumnPages:
 
 
 def paginated(blocks: list[tuple[int, int]], heights: dict[int, float], capacity: float, repeated: float) -> Pages:
-    starts, count, used, previous_end = [], 1, 0.0, blocks[0][0] - 1
+    starts, broken, count, used, previous_end = [], [], 1, 0.0, blocks[0][0] - 1
     for first, last in blocks:
         gap, height = (sum(heights[row] for row in range(*span)) for span in ((previous_end + 1, first), (first, last + 1)))
         previous_end = last
@@ -111,9 +112,10 @@ def paginated(blocks: list[tuple[int, int]], heights: dict[int, float], capacity
             starts.append(first)
             count, used, gap = count + 1, 0.0, 0.0
         used += gap + height
+        broken += [(first, last)] if used > capacity else []
         while used > capacity:
             count, used = count + 1, used - capacity + repeated
-    return Pages(tuple(starts), count, used / capacity)
+    return Pages(tuple(starts), count, used / capacity, tuple(broken))
 
 
 def page_plan(width: float, blocks: list[tuple[int, int]], heights: dict[int, float], repeated: float = 0.0, shapes: tuple[PageShape, ...] = SHAPES, pages_wide: int = 1) -> PagePlan:

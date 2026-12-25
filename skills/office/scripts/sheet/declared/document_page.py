@@ -8,19 +8,20 @@ from itertools import groupby
 from openpyxl.utils import get_column_letter
 
 from core.number_format import displayed
-from schemas.expression import referenced_paths
+from schemas.expression import Path, referenced_paths
 from sheet.cell_room import MAXIMUM_DIGIT_PIXELS, column_pixels
 from sheet.column_fit import INDENT_WIDTH, LINE_POINTS, HeaderFit, drawn_line_count, padding, text_characters
 from sheet.declared import styles
-from sheet.declared.assumptions import Assumptions
+from sheet.declared.assumptions import Assumption, Assumptions
 from sheet.declared.declared_names import DeclaredNames
 from sheet.declared.documents import Document
+from sheet.declared.opening import MOST_INPUTS_ON_THE_FIRST_SHEET
 from sheet.declared.page_plan import SURE_FIT, PagePlan, PageShape, page_plan
 from sheet.declared.placed import ROWS_BETWEEN_PARTS, marked_partial
 from sheet.declared.places import FiguresPlace, GroupedPlace, ListPlace
 from sheet.declared.sentences import SLOT, SentenceReader
 from sheet.declared.source_tables import Column, SourceTable, invalid, plain_number, typed_label
-from sheet.declared.spans import spans_fitting, widths_filling
+from sheet.declared.spans import leading_spans, spans_fitting, widths_filling
 from sheet.declared.units import DAY_FORMAT, NOTHING_DUE, NumberFormat, labelled_format, written_number
 from sheet.declared.view_formulas import SUBTOTAL_CODES
 
@@ -41,6 +42,7 @@ FIRST_FACT_ROW = 3
 PORTRAIT, LANDSCAPE = PageShape("portrait", 15), PageShape("landscape", 15)
 MOST_COLUMNS_UPRIGHT = 9
 PIXELS_PER_POINT = 96 / 72
+INPUT_PARTS = 2
 
 
 @dataclass(frozen=True)
@@ -120,7 +122,7 @@ class DocumentPage:
 
     def natural_width(self, column: Column) -> float:
         header = HeaderFit(styles.HEADER_POINTS / styles.BODY_POINTS, is_tight=True).width(self.items.header(column))
-        shown = [text_characters(self.shown_cell(self.items, position, column)) for position in range(len(self.items.rows))]
+        shown = [text_characters(self.shown_cell(self.items, position, column)) + self.indent_of(self.items, column) * INDENT_WIDTH for position in range(len(self.items.rows))]
         if column.name == self.amount_column.name:
             shown += [text_characters(self.shown_total(step)) * BOLD_SHARE * styles.GRAND_TOTAL_POINTS / styles.BODY_POINTS for step in self.steps]
         return max([header, *shown]) + padding(0) + (0 if column.type == "text" else SPACE_AROUND_NUMBERS)
@@ -141,6 +143,10 @@ class DocumentPage:
     @property
     def amount_index(self) -> int:
         return self.index_of(self.amount_column)
+
+    @cached_property
+    def given_steps(self) -> dict[str, str]:
+        return {step.name: step.expression.name for step in self.steps[:-1] if isinstance(step.expression, Path) and step.expression.name in self.assumptions.entries}
 
     @cached_property
     def rates(self) -> dict[str, str]:
@@ -219,7 +225,31 @@ class DocumentPage:
         for table in self.document.tables:
             table.place = ListPlace(self.sheet, {column.name: get_column_letter(first) for column, (first, _) in zip(table.columns, self.table_spans(table))}, self.table_rows[table.name] + 2)
         for step, name in self.rates.items():
-            self.assumptions.stand_beside_a_step(name, self.sheet, get_column_letter(self.amount_index - 1), self.step_rows[step])
+            self.assumptions.stand_in_a_step(name, self.sheet, get_column_letter(self.amount_index - 1), self.step_rows[step])
+        for step, name in self.given_steps.items():
+            self.assumptions.stand_in_a_step(name, self.sheet, get_column_letter(self.amount_index), self.step_rows[step])
+
+    @property
+    def legend_row(self) -> int:
+        return self.last_row + 1 + ROWS_BETWEEN_PARTS
+
+    def has_room_under_it(self, inputs: list[Assumption]) -> bool:
+        return 0 < len(inputs) <= MOST_INPUTS_ON_THE_FIRST_SHEET and self.last_column >= INPUT_PARTS
+
+    def input_spans(self, assumptions: Assumptions) -> list[tuple[int, int]]:
+        names, values = zip(*((text_characters(entry.name), text_characters(assumptions.shown(entry.name))) for entry in assumptions.listed))
+        return leading_spans([max(names) + padding(0), max(values) + padding(0)], self.widths)
+
+    def inputs_place(self, assumptions: Assumptions) -> tuple[str, int, str]:
+        return self.sheet, self.legend_row + 1, get_column_letter(self.input_spans(assumptions)[1][0] + 1)
+
+    def input_blocks(self, assumptions: Assumptions) -> Iterator[Block]:
+        (_, name_end), (first, last) = self.input_spans(assumptions)
+        for entry in assumptions.listed:
+            yield Block(entry.row, 1, name_end + 1, entry.name, styles.LINE)
+            yield Block(entry.row, first + 1, last + 1, entry.cell_value, styles.INPUT, "right", assumptions.number_format(entry.name))
+            if last + 1 < self.last_column:
+                yield Block(entry.row, last + 2, self.last_column, entry.note, styles.DETAIL, indent=1)
 
     def fact(self, entry: dict, location: str) -> Fact:
         value = entry.get("value")
@@ -340,9 +370,10 @@ class DocumentPage:
             if label_end:
                 yield Block(row, 1, label_end, step.name, style, "right", shown=step.name)
             if rate is not None:
-                shown = displayed(self.assumptions.entries[rate].cell_value, self.assumptions.number_format(rate)).text if self.assumptions.value(rate) is not None else ""
-                yield Block(row, self.amount_index - 1, self.amount_index - 1, self.assumptions.entries[rate].cell_value, styles.INPUT, "right", self.assumptions.number_format(rate), shown)
-            yield Block(row, self.amount_index, self.amount_index, self.document.totals.content(0, step), style, "right", self.total_format(step).code if step.holds_numbers else None, self.shown_total(step))
+                yield Block(row, self.amount_index - 1, self.amount_index - 1, self.assumptions.entries[rate].cell_value, styles.INPUT, "right", self.assumptions.number_format(rate), self.assumptions.shown(rate))
+            given = self.given_steps.get(step.name)
+            content = self.assumptions.entries[given].cell_value if given else self.document.totals.content(0, step)
+            yield Block(row, self.amount_index, self.amount_index, content, styles.INPUT if given else style, "right", self.total_format(step).code if step.holds_numbers else None, self.shown_total(step))
             yield from (Block(row, column, column, None, style) for column in range(self.amount_index + 1, self.last_column + 1))
 
     def further_blocks(self) -> Iterator[Block]:
@@ -372,6 +403,11 @@ class DocumentPage:
     def plan(self) -> PagePlan:
         heights = {row: points * PIXELS_PER_POINT for row, points in self.heights().items()}
         return page_plan(sum(map(column_pixels, self.widths)), self.unbroken_rows, heights, heights[self.header_row], (self.shape,))
+
+    def breaks_its_lines(self, plan: PagePlan) -> bool:
+        last_line = max(row for rows in (self.line_rows, self.subtotal_rows, self.step_rows) for row in rows.values())
+        starts = [*plan.pages.starts, *(row for first, last in plan.pages.broken for row in range(first + 1, last + 1))]
+        return any(self.header_row < row <= last_line for row in starts)
 
     @property
     def unbroken_rows(self) -> list[tuple[int, int]]:

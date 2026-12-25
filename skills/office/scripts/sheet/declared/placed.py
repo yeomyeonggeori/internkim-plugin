@@ -37,7 +37,7 @@ class Spot:
     sentences_apart: int | None = None
     sentence_count: int = 0
     rows_for_charts: int = 0
-    has_notes: bool = False
+    closing_row: int | None = None
 
     @property
     def first_sentence_row(self) -> int:
@@ -83,6 +83,7 @@ class Placed:
     formats: dict = field(default_factory=dict)
     partial: set = field(default_factory=set)
     note_rows: list = field(default_factory=list)
+    closing_rows: list = field(default_factory=list)
     marks: list = field(default_factory=list)
     groups: list = field(default_factory=list)
     has_even_columns: bool = False
@@ -131,10 +132,14 @@ class Placed:
         return max(row for row, _ in self.cells)
 
     @property
+    def last_row_before_closing(self) -> int:
+        return max(row for row, _ in self.cells if row not in self.closing_rows)
+
+    @property
     def first_chart_row(self) -> int:
         if self.spot.rows_for_charts:
             return (self.group_row or self.header_row) - self.spot.rows_for_charts
-        return self.last_row + 1 + ROWS_BETWEEN_PARTS
+        return self.last_row_before_closing + 1 + ROWS_BETWEEN_PARTS
 
     @property
     def spanning_rows(self) -> set[int]:

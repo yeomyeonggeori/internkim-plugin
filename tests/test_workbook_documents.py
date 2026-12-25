@@ -51,7 +51,7 @@ class DocumentTest(CompiledOnce):
         return self.create(declaration, "refused")["issues"][0]["message"]
 
     def test_the_document_opens_the_workbook_and_its_items_stand_only_there(self):
-        self.assertEqual(self.workbook.sheetnames, ["Roof repair quotation", "Inputs"])
+        self.assertEqual(self.workbook.sheetnames, ["Roof repair quotation"])
         self.assertEqual(self.result["details"].get("tables"), None)
         shown = self.shown("Roof repair quotation")
         self.assertEqual(shown["facts"], [["Prepared for", "Alex Sample"], ["Date", "2027-05-04"], ["Site contact", ""], ["Total including VAT", "€2,074.90"]])
@@ -74,7 +74,14 @@ class DocumentTest(CompiledOnce):
         label, rate, amount = self.cells(self.row("Overheads"))
         self.assertEqual((rate.value, rate.style, rate.column), (0.08, "Input", amount.column - 1))
         self.assertIn(rate.coordinate, amount.value.replace("$", ""))
-        self.assertEqual([row[0].value for row in self.workbook["Inputs"].iter_rows(min_row=3)], ["Deposit rate"])
+
+    def test_an_input_the_page_does_not_show_stands_under_what_is_printed(self):
+        deposit = self.row("Deposit rate")
+        self.assertGreater(deposit, int(self.sheet.print_area.split("$")[-1]))
+        name, value = self.cells(deposit)
+        self.assertEqual((value.value, value.style), (0.25, "Input"))
+        due = self.cells(self.row("On signing"))[-1]
+        self.assertIn(value.coordinate, due.value.replace("$", ""))
 
     def test_the_page_is_filled_and_every_row_reaches_its_edge(self):
         self.assertEqual((self.sheet.page_setup.orientation, self.sheet.page_setup.fitToWidth, self.sheet.page_setup.fitToHeight), ("portrait", 1, 1))

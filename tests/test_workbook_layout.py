@@ -71,6 +71,14 @@ class ChartPageTest(LayoutFixture):
     def test_a_chart_under_a_longer_view_prints_whole(self):
         self.assert_charts_whole(self.weekly(36, [{"view": "By week", "type": "column"}]), 1)
 
+    def test_a_chart_is_lowered_before_it_leaves_its_plan_and_the_notes_close_the_page(self):
+        lines = [{"name": f"Cost {number}", "type": "amount", "unit": "EUR", "formula": f"{number}000000 + {number}"} for number in range(1, 13)]
+        plan = {"title": "Plan", "firstPeriod": "2027-01", "periods": 12, "rows": lines}
+        self.create({"kind": "workbook", "language": "en", "schedules": [plan], "charts": [{"view": "Plan", "type": "line", "series": ["Cost 1", "Cost 2"]}], "notes": ["One remark.", "Another remark."]})
+        page, = self.render_pages()
+        self.assertEqual([drawing["shown"] for drawing in page["drawings"]], ["whole"])
+        self.assertEqual(load_workbook(Path(self.directory.name) / "book.xlsx")["Plan"][f"A{page['cells'].split('M')[-1]}"].value, "Another remark.")
+
     def test_every_chart_of_several_prints_whole(self):
         self.assert_charts_whole(self.weekly(10, [{"view": "By week", "type": kind} for kind in ("line", "column", "bar")]), 3)
 
@@ -180,12 +188,17 @@ class SheetOfItsOwnTest(LayoutFixture):
         workbook = load_workbook(Path(self.directory.name) / "book.xlsx")
         return [sheet.title for sheet in workbook.worksheets if sheet.title != "Data"]
 
-    def test_small_views_stand_under_one_another_and_a_wide_or_long_one_takes_its_own_sheet(self):
+    def test_short_views_stand_under_one_another_and_a_long_one_takes_its_own_sheet(self):
         small = {"rows": ["Shift"], "measures": self.MEASURES[2:4], "title": "More by shift"}
         wide = {"rows": ["Shift"], "measures": self.MEASURES, "title": "Every count"}
         long = {"rows": ["Site", "Shift"], "measures": self.MEASURES[:2], "title": "By site"}
         self.assertEqual(self.sheets_of(small), ["By shift"])
-        self.assertEqual(self.sheets_of(wide, long), ["By shift", "Every count", "By site"])
+        self.assertEqual(self.sheets_of(wide, long), ["By shift", "By site"])
+
+    def test_a_table_that_only_gathers_another_stands_with_the_views(self):
+        gathered = {"name": "Shift totals", "columns": [{"name": "Shift"}, {"name": "Counted", "formula": "sum(Data.Count A)"}], "rows": [["Day"], ["Night"]]}
+        shown = self.create({"kind": "workbook", "language": "en", "tables": [self.DATA, gathered], "views": [{"rows": ["Shift"], "measures": self.MEASURES[:2], "title": "By shift"}]})["details"]["views"]
+        self.assertEqual([(view["title"], view["sheet"]) for view in shown], [("By shift", "By shift"), ("Shift totals", "By shift")])
 
     def test_one_table_is_never_shown_twice(self):
         again = {"rows": ["Shift"], "measures": self.MEASURES[1::-1], "title": "By shift again"}

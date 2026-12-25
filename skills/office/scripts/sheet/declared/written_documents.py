@@ -1,34 +1,48 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 from openpyxl import Workbook
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
 
 from core.number_format import displayed
 from sheet.declared import styles
-from sheet.declared.document_page import DocumentPage
+from sheet.declared.document_page import Block, DocumentPage
 from sheet.declared.pages import set_page
 from sheet.declared.source_tables import SourceTable
-from sheet.declared.written_sheets import merge_across, new_sheet, within_sheet
+from sheet.declared.written_sheets import merge_across, new_sheet, offer_periods, within_sheet
 
 
-def write_document(workbook: Workbook, page: DocumentPage, legend: str) -> None:
+def write_document(workbook: Workbook, page: DocumentPage, compiler) -> None:
     sheet = new_sheet(workbook, page.sheet, None, styles.ROW_POINTS, shows_gridlines=False)
-    for block in page.blocks():
-        for column in range(block.first, block.last + 1):
-            styles.dress(sheet.cell(block.row, column), block.style, block.horizontal, block.number_format, block.indent, block.wraps, block.vertical)
-        sheet.cell(block.row, block.first).value = within_sheet(block.content, page.sheet)
-        merge_across(sheet, block.row, block.first, block.last)
+    write_blocks(sheet, page.blocks())
     for column, width in enumerate(page.widths, start=1):
         sheet.column_dimensions[get_column_letter(column)].width = width
     for row, height in page.heights().items():
         sheet.row_dimensions[row].height = height
     plan = page.plan
     set_page(sheet, plan, page.last_column, page.last_row)
-    if plan.pages.count > 1:
+    if page.breaks_its_lines(plan):
         sheet.print_title_rows = f"{page.header_row}:{page.header_row}"
+    write_under_the_page(sheet, page, compiler)
+
+
+def write_blocks(sheet: Worksheet, blocks: Iterable[Block]) -> None:
+    for block in blocks:
+        for column in range(block.first, block.last + 1):
+            styles.dress(sheet.cell(block.row, column), block.style, block.horizontal, block.number_format, block.indent, block.wraps, block.vertical)
+        sheet.cell(block.row, block.first).value = within_sheet(block.content, sheet.title)
+        merge_across(sheet, block.row, block.first, block.last)
+
+
+def write_under_the_page(sheet: Worksheet, page: DocumentPage, compiler) -> None:
+    legend = compiler.legend_beside(page)
     if legend:
-        styles.dress(sheet.cell(page.last_row + 2, 1, legend), styles.NOTE)
+        styles.dress(sheet.cell(page.legend_row, 1, legend), styles.NOTE)
+    if page is compiler.inputs_page:
+        write_blocks(sheet, page.input_blocks(compiler.assumptions))
+        offer_periods(sheet, compiler)
 
 
 def shown_document(sheet: Worksheet, page: DocumentPage) -> dict:

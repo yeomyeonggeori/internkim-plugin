@@ -23,7 +23,7 @@ from sheet.declared.opening import INPUT_SHEETS, free_name, inputs_place, legend
 from sheet.declared.placed import ROWS_BETWEEN_PARTS, Placed, Spot
 from sheet.declared.places import FIRST_ROW
 from sheet.declared.plots import ChartSpot, PlacedChart, charts_beside, placed_chart
-from sheet.declared.record_views import FiguresView, RecordView, shows_each_record
+from sheet.declared.record_views import FiguresView, RecordView, shows_each_record, summary_of
 from sheet.declared.schedules import ScheduleContext
 from sheet.declared.sentences import SentenceReader, sentences_of
 from sheet.declared.source_tables import SourceTable, distinct, invalid, source_table
@@ -81,8 +81,9 @@ class Compiler:
         self.require_distinct_views()
         taken = {INPUT_SHEETS[self.language].casefold()}
         self.set_documents(taken)
+        self.inputs_page = next((page for page in self.pages[:1] if page.has_room_under_it(self.assumptions.listed)), None)
         self.opening = opening_of(self.entries, self.declaration.get("title"), len(self.assumptions.listed), bool(self.pages), taken)
-        self.assumptions.list_from(*inputs_place(self.opening, self.language))
+        self.assumptions.list_from(*(self.inputs_page.inputs_place(self.assumptions) if self.inputs_page else inputs_place(self.opening, self.language)))
         self.sheets = view_sheets(self.parts(), self.opening, taken, self.assumptions.fitted_cells, len(self.first_notes))
         self.place_views()
         self.name_table_sheets(taken)
@@ -128,9 +129,12 @@ class Compiler:
             if table.document is None and table.name not in held and (table.holds_single_figures or shows_each_record(table, entry.declared)):
                 entry.holds = table
                 held.add(table.name)
-        figures = [Entry({"title": table.name, "table": table.name}, table.location, holds=table) for table in self.tables if table.holds_single_figures and table.document is None and table.name not in held]
+        named = {self.table_for(entry.declared, entry.location).name for entry in views}
+        unnamed = [table for table in self.tables if table.document is None and table.name not in named]
+        figures = [Entry({"title": table.name, "table": table.name}, table.location, holds=table) for table in unnamed if table.holds_single_figures]
         entries = [*views, *schedules]
-        return [*entries[:1], *figures, *entries[1:]] if entries or self.documents else []
+        summaries = [Entry(declared, table.location, holds=table) for table in unnamed if table.name in self.calculation.gathering_tables and (declared := summary_of(table)) is not None]
+        return [*entries[:1], *figures, *entries[1:], *summaries] if entries or self.documents else []
 
     def parts(self) -> list[Part]:
         drawn, parts = set(), []
@@ -158,9 +162,9 @@ class Compiler:
     def explained(self, context, entry: Entry) -> Placed:
         placed = context.placed
         placed.sentences = sentences_of(entry.declared.get("says") or [], SentenceReader(self.names, self.language, f"{entry.location}.says", context.spoken()))
-        for position, note in enumerate(self.first_notes if placed.spot.has_notes else []):
-            row = placed.last_row + (1 if position else 1 + ROWS_BETWEEN_PARTS)
-            placed.note_rows.append(row)
+        placed.closing_rows = [placed.spot.closing_row + index for index in range(len(self.first_notes))] if placed.spot.closing_row else []
+        placed.note_rows += placed.closing_rows
+        for row, note in zip(placed.closing_rows, self.first_notes):
             placed.put(row, placed.first_column, note)
         return placed
 
@@ -179,7 +183,7 @@ class Compiler:
 
     @property
     def input_sheets(self) -> list[str]:
-        return [self.assumptions.sheet] if self.assumptions.listed and not self.opening.has_inputs else []
+        return [self.assumptions.sheet] if self.assumptions.listed and not self.opening.has_inputs and self.inputs_page is None else []
 
     @property
     def tinted_sheets(self) -> list[str]:
@@ -199,7 +203,7 @@ class Compiler:
         return documents + [placed.title for placed in self.views if placed.title in held or any(reads(placed, address) for address in addresses)]
 
     def legend_beside(self, page: DocumentPage) -> str:
-        has_inputs = any(block.style == INPUT for block in page.blocks())
+        has_inputs = page is self.inputs_page or any(block.style == INPUT for block in page.blocks())
         return legend(self.language, [sheet for sheet in self.tinted_sheets if sheet != page.sheet], is_beside_inputs=True) if has_inputs else ""
 
     @cached_property
@@ -254,7 +258,7 @@ def with_notes_of_the_whole(declaration: dict) -> list[dict]:
     documents, notes = declaration.get("documents") or [], declaration.get("notes") or []
     if not documents or declaration.get("views") or declaration.get("schedules"):
         return documents
-    return [documents[0] | {"notes": [*(documents[0].get("notes") or []), *notes]}, *documents[1:]]
+    return [documents[0] | {"notes": distinct([*(documents[0].get("notes") or []), *notes])}, *documents[1:]]
 
 
 def reads(placed: Placed, address: str) -> bool:

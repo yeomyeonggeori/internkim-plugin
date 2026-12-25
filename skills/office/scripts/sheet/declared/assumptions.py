@@ -4,6 +4,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
 
+from core.number_format import displayed
 from schemas.typed_values import parse_number
 from sheet.column_fit import FittedCell
 from sheet.declared.periods import period_labels
@@ -47,7 +48,7 @@ class Assumptions:
     language: str
     sheet: str
     entries: dict[str, Assumption] = field(default_factory=dict)
-    beside_a_step: set[str] = field(default_factory=set)
+    in_a_step: set[str] = field(default_factory=set)
 
     @property
     def words(self) -> dict[str, str]:
@@ -80,16 +81,19 @@ class Assumptions:
 
     @property
     def listed(self) -> list[Assumption]:
-        return [entry for entry in self.entries.values() if entry.name not in self.beside_a_step]
+        return [entry for entry in self.entries.values() if entry.name not in self.in_a_step]
 
-    def stand_beside_a_step(self, name: str, sheet: str, letter: str, row: int) -> None:
-        self.beside_a_step.add(name)
+    def stand_in_a_step(self, name: str, sheet: str, letter: str, row: int) -> None:
+        self.in_a_step.add(name)
         self.entries[name] = replace(self.entries[name], sheet=sheet, letter=letter, row=row)
 
-    def list_from(self, sheet: str, first_row: int) -> None:
+    def list_from(self, sheet: str, first_row: int, letter: str = "B") -> None:
         self.sheet = sheet
         for row, entry in enumerate(self.listed, start=first_row):
-            self.entries[entry.name] = replace(entry, sheet=sheet, row=row)
+            self.entries[entry.name] = replace(entry, sheet=sheet, row=row, letter=letter)
+
+    def shown(self, name: str) -> str:
+        return "" if self.value(name) is None else displayed(self.entries[name].cell_value, self.number_format(name)).text
 
     @property
     def fitted_cells(self) -> list[FittedCell]:
