@@ -9,10 +9,13 @@ import sys
 import tempfile
 import unittest
 
+from docx import Document
 from PIL import Image
 
 from doc_fixture import OFFICE_ENTRY, SCRIPTS_PATH, run_office, run_office_python
 from render_fixture import assert_pages_drawn, can_render, pdf_page_count
+from doc.model.lists import start_list
+from doc.preview.numbering import Numbering
 
 
 REPORT = """
@@ -380,6 +383,15 @@ class PaginationTest(unittest.TestCase):
         completed = subprocess.run([sys.executable, str(OFFICE_ENTRY), "python", "-c", reader], capture_output=True, text=True, check=True, cwd=self.directory, env={**os.environ, "PYTHONPATH": str(SCRIPTS_PATH)})
         first_item, second_item = json.loads(completed.stdout)
         self.assertEqual((first_item[1], second_item[0]), (0, 0))
+
+
+class ListNumberTest(unittest.TestCase):
+    def test_a_second_numbered_list_shows_its_own_first_number(self):
+        document = Document()
+        numbering = document.part.numbering_part.element
+        first, second = start_list(document, True), start_list(document, True)
+        shown = Numbering(numbering)
+        self.assertEqual([shown.label(str(number), 0).text for number in (first, first, second, second)], ["1.", "2.", "1.", "2."])
 
 
 def washed_pixel(base64_png):
