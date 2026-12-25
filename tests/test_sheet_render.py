@@ -126,6 +126,7 @@ class NumberFormatTest(unittest.TestCase):
             (3.14159, "General", "3.14159"),
             (14.2, '#,##0.0"%"', "14.2%"),
             (5, "0\\%", "5%"),
+            (10.5, '#,##0.0" litres per 100 km"', "10.5 litres per 100 km"),
         ]
         self.assertEqual([displayed(value, number_format).text for value, number_format, _ in cases], [expected for _, _, expected in cases])
         self.assertEqual(displayed(-3, "#,##0;[Red]-#,##0").color, "#ff0000")

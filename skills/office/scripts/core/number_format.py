@@ -91,44 +91,42 @@ def general_number(value: float) -> str:
     return f"{value:.{GENERAL_SIGNIFICANT_DIGITS}g}"
 
 
-def literal_text(section: str) -> str:
-    text = CURRENCY_TAG.sub(lambda match: match.group(1), section)
-    result, index = "", 0
+def spelled_characters(section: str) -> list[tuple[str, bool]]:
+    text = CURRENCY_TAG.sub(lambda match: f'"{match.group(1)}"', section)
+    characters, index = [], 0
     while index < len(text):
-        character = text[index]
+        character, following = text[index], text[index + 1:index + 2]
         if character == '"':
             end = text.find('"', index + 1)
             end = len(text) if end < 0 else end
-            result += text[index + 1:end]
+            characters += [(letter, True) for letter in text[index + 1:end]]
             index = end + 1
-            continue
-        if character == "\\" and index + 1 < len(text):
-            result += text[index + 1]
+        elif character in "\\_*" and following:
+            characters += {"\\": [(following, True)], "_": [(" ", True)], "*": []}[character]
             index += 2
-            continue
-        if character == "_" and index + 1 < len(text):
-            result += " "
-            index += 2
-            continue
-        if character == "*" and index + 1 < len(text):
-            index += 2
-            continue
-        result += character
-        index += 1
-    return result
+        else:
+            characters.append((character, False))
+            index += 1
+    return characters
+
+
+def literal_text(section: str) -> str:
+    return "".join(character for character, _ in spelled_characters(section))
 
 
 def number_text(value: float, section: str) -> str:
-    text = literal_text(section)
-    placeholder_positions = [index for index, character in enumerate(text) if character in "0#?"]
+    characters = spelled_characters(section)
+    text = "".join(character for character, _ in characters)
+    code = "".join("\0" if is_literal else character for character, is_literal in characters)
+    placeholder_positions = [index for index, character in enumerate(code) if character in "0#?"]
     if not placeholder_positions:
         return text
     start, end = placeholder_positions[0], placeholder_positions[-1] + 1
-    while end < len(text) and text[end] == ",":
+    while code[end:end + 1] == ",":
         end += 1
-    if end + 1 < len(text) and text[end] in "Ee" and text[end + 1] in "+-":
+    if code[end:end + 1] in ("E", "e") and code[end + 1:end + 2] in ("+", "-"):
         end += 2
-        while end < len(text) and text[end] in "0#":
+        while code[end:end + 1] in ("0", "#"):
             end += 1
     prefix, pattern, suffix = text[:start], text[start:end], text[end:]
     return prefix + formatted_digits(value * 100 ** literal_text_without_quotes(section).count("%"), pattern) + suffix
