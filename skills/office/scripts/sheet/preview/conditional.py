@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from openpyxl.styles.colors import Color
 from openpyxl.utils import range_boundaries
 
 from sheet.preview.colors import css_color
@@ -113,10 +114,15 @@ def differential_style(dxf, palette: tuple) -> dict:
     if dxf.font is not None and dxf.font.b:
         style["bold"] = True
     if dxf.fill is not None:
-        fill_color = css_color(getattr(dxf.fill, "bgColor", None), palette) or css_color(getattr(dxf.fill, "fgColor", None), palette)
+        fill_color = written_color(dxf.fill, "bgColor", palette) or written_color(dxf.fill, "fgColor", palette)
         if fill_color:
             style["background"] = fill_color
     return {name: value for name, value in style.items() if value}
+
+
+def written_color(fill, name: str, palette: tuple) -> str | None:
+    color = getattr(fill, name, None)
+    return None if color == Color() else css_color(color, palette)
 
 
 def scale_color(color_scale, value: float, numbers: list[float], palette: tuple) -> str | None:

@@ -42,6 +42,7 @@ sheet.column_dimensions["B"].width = 14
 sheet.column_dimensions["D"].width = 18
 sheet.column_dimensions["E"].width = 5
 sheet.conditional_formatting.add("C3:C4", CellIsRule(operator="lessThan", formula=["1"], font=Font(color="C00000"), fill=PatternFill("solid", bgColor="FCE4E4")))
+sheet.conditional_formatting.add("B3:B4", CellIsRule(operator="greaterThan", formula=["500000000"], fill=PatternFill("solid", fgColor="FFC7CE")))
 chart = BarChart()
 chart.add_data(Reference(sheet, min_col=2, min_row=2, max_row=4), titles_from_data=True)
 chart.set_categories(Reference(sheet, min_col=1, min_row=3, max_row=4))
@@ -87,6 +88,7 @@ class SheetPreviewTest(unittest.TestCase):
         for text in ("548,300,000", "105.4%", "2026년 10월 1일", "3분기 실적"):
             self.assertIn(f">{text}<", first)
         self.assertRegex(first, r"color:#c00000[^>]*><span>92\.7%<")
+        self.assertIn("grid-column:2 / span 1;grid-row:3 / span 1;box-sizing:border-box;background:#ffc7ce", first)
         self.assertRegex(first, r">#{2,}<")
         self.assertIn("grid-column:1 / span 4", first)
         self.assertIn("<svg", first)
