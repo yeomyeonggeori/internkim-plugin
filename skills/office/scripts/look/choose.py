@@ -23,7 +23,7 @@ INSTRUCTIONS = (
     "Choose the look of a business file from its subject. You are given the request, the file's title and headings, the company's brand color when it has one, and the looks of this person's recent files. "
     "Settle the subject first and take every other value from it; each field holds its own value only. "
     "subject: three physical things a person at work in this subject's world touches or sees every day, a phrase each with its material or color, such as a tool, a surface, a uniform or a sign. Do not repeat the headings: a heading names a topic, and a topic has no color. "
-    "paper, ink, accent, support: colors of those three things, as #RRGGBB. Paper is the lightest or the darkest of them, whatever its hue: white, grey, green, blue, pink or black as the things are. Ink reads on paper at 7:1 and accent stands out from both. When a brand color is given, it is the accent. "
+    "paper, ink, accent, support: colors of those three things, as #RRGGBB. Paper is the lightest or the darkest of them: its hue is kept, and code sets it as pale or as deep as reading needs. Ink reads on paper at 7:1 and accent stands out from both. When a brand color is given, it is the accent. "
     "display, text: the name of one listed family each, by its character. "
     "contrast, corner, grouping, density: one of the listed words each. "
     "When the request names a color, a mood or a listed family, use it. Do not repeat a recent look unless the subject is the same. "

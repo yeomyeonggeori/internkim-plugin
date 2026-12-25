@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import json
 from pathlib import Path
 
-from core.css_color import contrast_ratio, hex_oklch
+from core.css_color import contrast_ratio, hex_oklch, oklch_hex, relative_luminance
 from core.office_result import ERROR, Issue, IssueKind
 from core.office_schema import Choice, Field, HexColor, Record, Text
 from fonts.registry import shipped_family
@@ -13,6 +13,10 @@ from fonts.registry import shipped_family
 INK_CONTRAST = 7.0
 ACCENT_CONTRAST = 3.0
 NEAREST_ACCENT_DISTANCE = 0.08
+LIGHTEST_DARK_PAPER = 0.3
+DARKEST_LIGHT_PAPER = 0.95
+DARK_PAPER_CHROMA = 0.06
+LIGHT_PAPER_CHROMA = {"quiet": 0.025, "firm": 0.045, "loud": 0.08}
 COLOR_FIELDS = ("paper", "ink", "accent", "support")
 FAMILY_FIELDS = ("display", "text", "figures")
 CONTRASTS = ("quiet", "firm", "loud")
@@ -22,7 +26,7 @@ DENSITIES = ("airy", "regular", "compact")
 
 LOOK_SEEDS = Record("look", "what a file looks like, decided once from its subject; code derives every other color, size and space", (
     Field("subject", Text(non_empty=True), "three things a person in this subject's world sees every day, in a phrase each", required=True),
-    Field("paper", HexColor(), "the page: a color of something the subject names", required=True),
+    Field("paper", HexColor(), "the page: a color of something the subject names, light or dark; code keeps its hue and sets it as pale or as deep as reading needs", required=True),
     Field("ink", HexColor(), "the text, reading on paper at 7:1", required=True),
     Field("accent", HexColor(), "the one color kept for what matters most", required=True),
     Field("support", HexColor(), "a second color for charts and inputs"),
@@ -75,9 +79,18 @@ def seeds_of(document: object, name: str, known_families: tuple[str, ...] = ()) 
         return None, problems
     values = {field: str(document.get(field) or "").strip() for field in Seeds.__dataclass_fields__}
     colors = {field: values[field].lstrip("#").upper() for field in COLOR_FIELDS}
+    colors["paper"] = rested_paper(colors["paper"], colors["ink"], values["contrast"])
     seeds = Seeds(**{**values, **colors, "figures": values["figures"] or values["display"]})
     problems = [*family_problems(seeds, name, known_families), *contrast_problems(seeds, name)]
     return (None, problems) if problems else (seeds, [])
+
+
+def rested_paper(paper: str, ink: str, contrast: str) -> str:
+    lightness, chroma, hue = hex_oklch(paper)
+    is_dark = relative_luminance(paper) < relative_luminance(ink)
+    rested_lightness = min(lightness, LIGHTEST_DARK_PAPER) if is_dark else max(lightness, DARKEST_LIGHT_PAPER)
+    rested_chroma = min(chroma, DARK_PAPER_CHROMA if is_dark else LIGHT_PAPER_CHROMA[contrast])
+    return paper if (rested_lightness, rested_chroma) == (lightness, chroma) else oklch_hex(rested_lightness, rested_chroma, hue).lstrip("#").upper()
 
 
 def family_problems(seeds: Seeds, name: str, known_families: tuple[str, ...]) -> list[Issue]:
