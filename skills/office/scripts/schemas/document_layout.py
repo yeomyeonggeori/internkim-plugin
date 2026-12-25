@@ -201,7 +201,8 @@ def column_decimals(column: dict, index: int, rows: list, location: str) -> int:
 def column_header(column: dict) -> str:
     unit = column.get("unit") or ""
     name = column.get("name") or ""
-    return f"{name} ({unit})" if unit and column.get("type") in ("amount", "quantity") else name
+    names_its_unit = f"({unit})" in name.replace(" ", "")
+    return f"{name} ({unit})" if unit and not names_its_unit and column.get("type") in ("amount", "quantity") else name
 
 
 def chart_number(value: object) -> str:

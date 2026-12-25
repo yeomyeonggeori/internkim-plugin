@@ -66,10 +66,15 @@ def delivered_file_notes(filename: str, blanks: list[dict], checks: list[ClaimCh
         notes.append(f"{filename}: left blank, for the reply to offer to complete" + "".join(blank_clauses(blanked.never_given, blanked.taken_values)))
     if blanked.taken_text:
         notes.append(f"{filename}: text the check took out of these places; each place keeps whatever else it holds, so the reply says text was taken out of it, never that the place is empty or left blank, and never repeats what was there: {', '.join(blanked.taken_text)}")
-    notes += left_in_file_notes(filename, checks)
+    notes += corrected_notes(filename, checks) + left_in_file_notes(filename, checks)
     if leftover_slides:
         notes.append(f"{filename}: slides that still show a defect after the visual review, for the reply to say what remains: {leftover_slide_names(leftover_slides)}")
     return notes
+
+
+def corrected_notes(filename: str, checks: list[ClaimCheck]) -> list[str]:
+    corrected = "; ".join(f"{verdict.place} now says {json.dumps(verdict.claim.text, ensure_ascii=False)} ({verdict.correction})" for check in checks for verdict in check.corrected)
+    return [f"{filename}: the check calculated these again from the attached tables and corrected them, so the reply states them as they stand now and need not mention the correction: {corrected}"] if corrected else []
 
 
 def blank_clauses(never_given: list[str], taken_out: list[str]) -> list[str]:

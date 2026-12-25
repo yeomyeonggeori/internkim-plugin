@@ -20,6 +20,7 @@ CHANGE_FROM_BASE = "changeFromBase"
 DIFFERENCE_FROM_BASE = "differenceFromBase"
 HIGHEST = "highest"
 LOWEST = "lowest"
+STATEMENT_WORDS_MINIMUM = 3
 
 
 def text_field(description: str) -> dict:
@@ -73,14 +74,26 @@ INSTRUCTIONS = (
 @dataclass(frozen=True)
 class Calculation:
     statement: str
-    calculated: float | None
-    is_right: bool
+    result: str = ""
+    is_right: bool = False
+
+    @property
+    def is_settled(self) -> bool:
+        return bool(self.result)
+
+    @property
+    def difference(self) -> str:
+        return f"{self.statement} but {self.result}"
 
 
 @dataclass(frozen=True)
 class FigureResult:
     status: str
     calculations: tuple[Calculation, ...] = ()
+
+    @property
+    def differences(self) -> list[str]:
+        return [calculation.difference for calculation in self.calculations if calculation.is_settled and not calculation.is_right]
 
 
 @dataclass
@@ -93,11 +106,14 @@ class FigureCheck:
         found = self.results.get(claim.path)
         return found.status if found else UNSETTLED
 
+    def correction(self, claim: Claim) -> str:
+        return "; ".join(self.results[claim.path].differences)
+
 
 def check_figures(sources: Sources, claims: list[Claim]) -> FigureCheck:
     check = FigureCheck()
     tables = {table.name: table for attachment in sources.attachments for table in attachment.tables}
-    units = {f"unit{index}": claim for index, claim in enumerate(claims) if any(character.isdigit() for character in claim.text) or claim.is_free}
+    units = {f"unit{index}": claim for index, claim in enumerate(claims) if can_be_calculated(claim.text)}
     if not tables or not units:
         return check
     first = calculated_units(check, sources, tables, units, "")
@@ -107,8 +123,12 @@ def check_figures(sources: Sources, claims: list[Claim]) -> FigureCheck:
     return check
 
 
+def can_be_calculated(text: str) -> bool:
+    return any(character.isdigit() for character in text) or len(text.split()) >= STATEMENT_WORDS_MINIMUM
+
+
 def second_look(first: dict[str, FigureResult], doubted: dict[str, Claim]) -> str:
-    differences = {key: [f"{calculation.statement} but the calculation gave {calculation.calculated:g}" for calculation in first[key].calculations if not calculation.is_right and calculation.calculated is not None] for key in doubted}
+    differences = {key: first[key].differences for key in doubted}
     return ("\nA first description of these units gave a different result. Describe again, from the unit's own words and place, the calculation the unit means; keep the first description when it was already what the unit means.\nFirst results: "
             + json.dumps(differences, ensure_ascii=False))
 
@@ -128,7 +148,7 @@ def calculated_units(check: FigureCheck, sources: Sources, tables: dict[str, Dat
 
 def unit_result(tables: dict[str, DataTable], unit: dict) -> FigureResult:
     calculations = tuple(calculation for calculation in [*(figure_calculation(tables, figure) for figure in unit.get("figures") or ()), *(ranking_calculation(tables, ranking) for ranking in unit.get("rankings") or ())])
-    settled = [calculation for calculation in calculations if calculation.calculated is not None]
+    settled = [calculation for calculation in calculations if calculation.is_settled]
     if any(not calculation.is_right for calculation in settled):
         return FigureResult(CONTRADICTED, calculations)
     if settled and len(settled) == len(calculations):
@@ -138,18 +158,19 @@ def unit_result(tables: dict[str, DataTable], unit: dict) -> FigureResult:
 
 def figure_calculation(tables: dict[str, DataTable], figure: dict) -> Calculation:
     stated = str(figure.get("stated") or "")
+    statement = f"{stated} is stated"
     try:
-        number, tolerance = stated_number(stated, float(figure["multiplier"]))
-        value = related(tables[str(figure["table"])], figure)
-    except (NotCalculable, KeyError, TypeError, ValueError):
-        return Calculation(f"{stated} is stated", None, False)
-    return Calculation(f"{stated} is stated", value, any(math.isclose(number, candidate, abs_tol=tolerance) for candidate in readings(value)))
+        multiplier = float(figure["multiplier"])
+        number, decimals = stated_number(stated)
+        value = min((reading / multiplier for reading in readings(related(tables[str(figure["table"])], figure))), key=lambda reading: abs(reading - number))
+    except (NotCalculable, KeyError, TypeError, ValueError, ZeroDivisionError):
+        return Calculation(statement)
+    return Calculation(statement, f"the calculation gives {value:,.{decimals}f}", math.isclose(number, value, abs_tol=0.5000001 * 10 ** -decimals))
 
 
-def stated_number(stated: str, multiplier: float) -> tuple[float, float]:
+def stated_number(stated: str) -> tuple[float, int]:
     digits = stated.replace(",", "").strip()
-    decimals = len(digits.partition(".")[2])
-    return abs(float(digits)) * multiplier, 0.5000001 * 10 ** -decimals * multiplier
+    return abs(float(digits)), len(digits.partition(".")[2])
 
 
 def readings(value: float) -> tuple[float, float]:
@@ -167,6 +188,10 @@ def related(table: DataTable, figure: dict) -> float:
     return divided(value, base) - (1 if relation == CHANGE_FROM_BASE else 0)
 
 
+def plain(value: float) -> str:
+    return f"{value:,.2f}".rstrip("0").rstrip(".")
+
+
 def ranking_calculation(tables: dict[str, DataTable], ranking: dict) -> Calculation:
     member, place = str(ranking.get("member") or ""), str(ranking.get("place") or "")
     statement = f"{member} is said to be {place}"
@@ -176,6 +201,6 @@ def ranking_calculation(tables: dict[str, DataTable], ranking: dict) -> Calculat
         groups = {group: measured(table.where([{"column": column, "comparison": "equals", "value": group}]), ranking["measure"]) for group in Counter(str(cell) for cell in table.cells(column))}
         value = next(value for group, value in groups.items() if group.casefold() == member.strip().casefold())
     except (NotCalculable, KeyError, TypeError, ValueError, StopIteration):
-        return Calculation(statement, None, False)
-    extreme = max(groups.values()) if place == HIGHEST else min(groups.values())
-    return Calculation(statement, value, math.isclose(value, extreme, rel_tol=1e-9))
+        return Calculation(statement)
+    first = (max if place == HIGHEST else min)(groups, key=groups.get)
+    return Calculation(statement, f"{first} is {place} with {plain(groups[first])} and {member} has {plain(value)}", math.isclose(value, groups[first], rel_tol=1e-9))

@@ -359,7 +359,7 @@ class ReportMergeTest(unittest.TestCase):
             self.assertEqual([blank["label"] for blank in result["details"]["blanks"]], ["B Cost"])
 
     def test_a_total_row_adds_only_the_columns_said_to_add_up(self):
-        columns = [{"name": "Depot", "type": "text"}, {"name": "Orders", "type": "quantity", "summed": True}, {"name": "Average days", "type": "quantity", "overall": 2.4}, {"name": "Score", "type": "quantity"}]
+        columns = [{"name": "Depot", "type": "text"}, {"name": "Orders", "type": "quantity", "summed": True}, {"name": "Average wait (days)", "type": "quantity", "unit": "days", "overall": 2.4}, {"name": "Score", "type": "quantity"}]
         values = {"language": "en", "title": "Depots", "sections": [{"heading": "By depot", "blocks": [{"type": "table", "columns": columns, "rows": [["East", 30, 2.0, 4], ["West", 10, 3.6, 5]]}]}]}
         with tempfile.TemporaryDirectory() as directory:
             write_json(Path(directory, "values.json"), values)
@@ -367,6 +367,7 @@ class ReportMergeTest(unittest.TestCase):
             result = run_office_with_context(["merge", "intl/report", "values.json", "depots.docx"], directory, Path(directory, "context.json"))
             self.assertEqual(result["status"], "ok", result)
             rows = [[cell.text for cell in row.cells] for row in Document(str(Path(directory, "depots.docx"))).tables[-1].rows]
+        self.assertEqual(rows[0], ["Depot", "Orders", "Average wait (days)", "Score"])
         self.assertEqual(rows[1:], [["East", "30", "2.0", "4"], ["West", "10", "3.6", "5"], ["Total", "40", "2.4", ""]])
 
     def test_an_emptied_unit_leaves_no_shell_and_an_emptied_section_keeps_one_line_to_fill(self):

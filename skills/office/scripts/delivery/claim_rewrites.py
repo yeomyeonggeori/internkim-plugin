@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 import json
+from typing import Callable
 
-from delivery.claim_kinds import BLANK, COMPACT_PROFILE, DERIVED, ERROR, REWRITE, Claim, Judgment, Profile, Sources, Verdict, batch_state, judge
+from delivery.claim_kinds import BLANK, COMPACT_PROFILE, CORRECT, DERIVED, ERROR, REWRITE, Claim, Judgment, Profile, Sources, Verdict, batch_state, judge
 from host import script_host
 
 
@@ -32,8 +33,12 @@ class Outcome:
     replaced: list = field(default_factory=list)
     removed: list = field(default_factory=list)
     kept: list = field(default_factory=list)
+    corrected: list = field(default_factory=list)
     cost: float = 0.0
     calls: int = 0
+
+    def leave(self, original: Verdict) -> None:
+        (self.blank if original.treatment == CORRECT else self.kept).append(original)
 
     def changes_nothing(self) -> bool:
         return not (self.blank or self.removed or self.replaced)
@@ -86,12 +91,12 @@ def recompute_prompt(sources: Sources, derived: dict[str, Verdict]) -> str:
             "Check every unit in checks, with your working before your verdict.\nSources: " + sources_state(sources) + "\nUnits: " + units)
 
 
-def treat(sources: Sources, judgment: Judgment, profile: Profile = COMPACT_PROFILE) -> Outcome:
+def treat(sources: Sources, judgment: Judgment, profile: Profile = COMPACT_PROFILE, recheck: Callable[[Sources, list[Claim]], Judgment] = judge) -> Outcome:
     outcome = Outcome(blank=judgment.treated(BLANK))
-    rewrites, rewritten = rewritten_units(outcome, profile, sources, judgment.treated(REWRITE))
+    rewrites, rewritten = rewritten_units(outcome, profile, sources, judgment.treated(REWRITE) + judgment.treated(CORRECT))
     if not rewrites:
         return outcome
-    rechecked = judge(sources, rewrites, profile)
+    rechecked = recheck(sources, rewrites)
     outcome.cost += rechecked.cost
     outcome.calls += rechecked.calls
     for original, rewrite in zip(rewritten, rechecked.verdicts):
@@ -101,13 +106,14 @@ def treat(sources: Sources, judgment: Judgment, profile: Profile = COMPACT_PROFI
 
 def place(outcome: Outcome, original: Verdict, rewrite: Verdict) -> None:
     if rewrite.defect:
-        outcome.kept.append(original)
+        outcome.leave(original)
     elif rewrite.claim.text.strip():
         outcome.replaced.append(rewrite.claim)
-    elif original.claim.is_free:
+        outcome.corrected += [replace(original, claim=rewrite.claim)] if original.treatment == CORRECT else []
+    elif original.claim.is_free and original.treatment != CORRECT:
         outcome.removed.append(original)
     else:
-        outcome.kept.append(original)
+        outcome.leave(original)
 
 
 def rewritten_units(outcome: Outcome, profile: Profile, sources: Sources, verdicts: list[Verdict]) -> tuple[list[Claim], list[Verdict]]:
@@ -116,13 +122,13 @@ def rewritten_units(outcome: Outcome, profile: Profile, sources: Sources, verdic
         try:
             answer = script_host.generate(rewrite_prompt(profile, sources, verdict), REWRITE_SCHEMA)
         except script_host.HostFailure:
-            outcome.kept.append(verdict)
+            outcome.leave(verdict)
             continue
         outcome.cost += script_host.cost_of(answer)
         outcome.calls += 1
         text = (answer.get("answer") or {}).get("text") if isinstance(answer.get("answer"), dict) else None
         if not isinstance(text, str):
-            outcome.kept.append(verdict)
+            outcome.leave(verdict)
             continue
         rewrites.append(Claim(path=verdict.claim.path, at=verdict.claim.at, text=text.strip(), is_free=verdict.claim.is_free))
         rewritten.append(verdict)
@@ -130,5 +136,14 @@ def rewritten_units(outcome: Outcome, profile: Profile, sources: Sources, verdic
 
 
 def rewrite_prompt(profile: Profile, sources: Sources, verdict: Verdict) -> str:
+    if verdict.treatment == CORRECT:
+        return correction_prompt(verdict)
     return (f"You rewrite one unit of a business document. {profile.rewrites.get(verdict.defect, '')}\nSources: {sources_state(sources)}\nUnit: {verdict.claim.text}\n"
             "Answer with the rewritten unit as the text field. Keep every fact, number and name the unit already has, and add none.")
+
+
+def correction_prompt(verdict: Verdict) -> str:
+    return ("You correct one unit of a business document. A program calculated its figures and rankings from the attached tables, and these differ: "
+            f"{verdict.correction}.\nPlace: {verdict.claim.at}\nUnit: {verdict.claim.text}\n"
+            "Answer with the corrected unit as the text field, in the same language, tone and length. Use the calculated values, change nothing that did not differ, and add no fact. "
+            "Where a ranking was wrong, name the group the calculation found or say only what still holds.")

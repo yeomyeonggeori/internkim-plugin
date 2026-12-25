@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from delivery.claim_kinds import BLANK, CLAIM, ERROR, Claim, Judgment, Sources, Verdict, judge
+from delivery.claim_kinds import CLAIM, CORRECT, ERROR, Claim, Judgment, Sources, Verdict, judge
 from delivery.claim_rewrites import recompute
 from delivery.figure_check import CONTRADICTED, VERIFIED, FigureCheck, check_figures
 from host import script_host
@@ -37,7 +37,7 @@ def settled_by_calculation(sources: Sources, judgment: Judgment) -> Judgment:
 def verdict_with_figures(figures: FigureCheck, verdict: Verdict) -> Verdict:
     status = figures.status(verdict.claim)
     if status == CONTRADICTED:
-        return replace(verdict, defect=ERROR, treatment=BLANK)
+        return replace(verdict, defect=ERROR, treatment=CORRECT, correction=figures.correction(verdict.claim))
     if status != VERIFIED:
         return verdict
     calculated = replace(verdict, claim=replace(verdict.claim, is_calculated=True), is_doubted=False)

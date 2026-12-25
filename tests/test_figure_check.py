@@ -9,6 +9,7 @@ SCRIPTS_PATH = Path(__file__).resolve().parents[1] / "skills" / "office" / "scri
 sys.path.insert(0, str(SCRIPTS_PATH))
 
 from delivery.claim_kinds import AttachmentText, Claim, Sources  # noqa: E402
+from delivery.claim_rewrites import treat  # noqa: E402
 from delivery.data_tables import parsed_table  # noqa: E402
 from delivery.figure_check import CONTRADICTED, UNSETTLED, VERIFIED, check_figures  # noqa: E402
 from delivery.settled_claims import settled  # noqa: E402
@@ -62,7 +63,7 @@ class FigureCheckTest(unittest.TestCase):
         wrong, right = {"unit0": {"figures": [figure("1,500")]}}, {"unit0": {"figures": [figure("1,500", filters=(test_on("clinic", "equals", "South"),))]}}
         with FakeHost(generate=described(wrong, wrong)) as host:
             self.assertEqual(check_figures(SOURCES, [claim]).status(claim), CONTRADICTED)
-            self.assertIn("1600", host.requests_to("generate")[1]["prompt"])
+            self.assertIn("the calculation gives 1,600", host.requests_to("generate")[1]["prompt"])
         with FakeHost(generate=described(wrong, right)):
             self.assertEqual(check_figures(SOURCES, [claim]).status(claim), VERIFIED)
 
@@ -93,6 +94,31 @@ class FigureCheckTest(unittest.TestCase):
         with FakeHost(decide=judge_answer, generate=generate_answer):
             judgment, _ = settled(SOURCES, [kept, invented])
         self.assertEqual({verdict.claim.path: verdict.treatment for verdict in judgment.verdicts}, {"a": "", "b": "blank"})
+
+    def test_a_contradicted_statement_is_corrected_and_blanked_only_when_the_correction_is_wrong_too(self):
+        ranking = {"table": "visits.csv", "groupColumn": "clinic", "place": "highest", "measure": VISITS_SUM, "filters": []}
+
+        def generate_answer(corrected_text: str):
+            def answer(body: dict) -> dict:
+                properties = body["schema"]["properties"]
+                if "text" in properties:
+                    self.assertIn("South is highest with 1,500 and North has 100", body["prompt"])
+                    return {"answer": {"text": corrected_text}}
+                if "checks" in properties:
+                    return {"answer": {"checks": []}}
+                member = "South" if "South saw the most" in body["prompt"] else "North"
+                return described({"unit0": {"rankings": [ranking | {"member": member}]}})(body)
+            return answer
+
+        def corrected_by(text: str):
+            with FakeHost(decide=lambda body: {"answers": {name: {"choice": "derived", "probabilities": {"derived": 1.0}} for name in body["state"]["claims"]}}, generate=generate_answer(text)):
+                judgment, _ = settled(SOURCES, [Claim(path="a", text="North saw the most visits.")])
+                self.assertEqual([verdict.claim.path for verdict in judgment.unsupported()], ["a"])
+                return treat(SOURCES, judgment, recheck=lambda sources, claims: settled(sources, claims)[0])
+
+        right, wrong = corrected_by("South saw the most visits."), corrected_by("North saw the most patients.")
+        self.assertEqual(([claim.text for claim in right.replaced], right.blank), (["South saw the most visits."], []))
+        self.assertEqual((wrong.replaced, [verdict.claim.text for verdict in wrong.blank]), ([], ["North saw the most visits."]))
 
 
 if __name__ == "__main__":

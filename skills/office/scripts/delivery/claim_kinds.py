@@ -20,6 +20,7 @@ HOLLOW = "hollow"
 
 BLANK = "blank"
 REWRITE = "rewrite"
+CORRECT = "correct"
 
 ABOUT = ("The sources are request (the requester's own words), attachments (the text of the files they attached) "
          "and runtimeFacts (what the system knew when it made the document: today, the requester, the document number and the company profile). "
@@ -158,6 +159,7 @@ class Verdict:
     treatment: str = ""
     is_copied: bool = False
     is_doubted: bool = False
+    correction: str = ""
 
     @property
     def place(self) -> str:
@@ -165,7 +167,7 @@ class Verdict:
 
     def to_json(self) -> dict:
         document = self.claim.to_json() | {"kind": self.kind}
-        return document | ({"defect": self.defect, "treatment": self.treatment} if self.defect else {})
+        return document | ({"defect": self.defect, "treatment": self.treatment} if self.defect else {}) | ({"correction": self.correction} if self.correction else {})
 
 
 @dataclass(frozen=True)
@@ -205,6 +207,9 @@ class Judgment:
 
     def treated(self, treatment: str) -> list[Verdict]:
         return [verdict for verdict in self.flagged() if verdict.treatment == treatment]
+
+    def unsupported(self) -> list[Verdict]:
+        return [verdict for verdict in self.flagged() if verdict.treatment in (BLANK, CORRECT)]
 
     def asked(self) -> int:
         return sum(1 for verdict in self.verdicts if not verdict.is_copied)

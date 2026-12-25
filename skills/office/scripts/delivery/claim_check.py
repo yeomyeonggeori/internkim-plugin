@@ -11,7 +11,7 @@ from core.source_snapshot import SOURCE_SUFFIX, read_source
 from delivery.attachment_text import attachment_tables, attachment_text
 from deck.deck_claims import renumbered_path, renumbered_place, slide_index_of
 from deck.page_blanks import slides_a_blanking_removes
-from delivery.claim_kinds import BLANK, REWRITE, AttachmentText, Claim, Sources, Verdict, judge
+from delivery.claim_kinds import BLANK, REWRITE, AttachmentText, Claim, Judgment, Sources, Verdict, judge
 from delivery.claim_rewrites import Outcome, treat
 from delivery.deck_refusal import is_deck, may_refuse, remember_refusal
 from delivery.file_text import OFFICE_ENTRY, REMAKE_VARIABLE, blank_in_place, text_claims
@@ -44,6 +44,7 @@ class ClaimCheck:
     flagged: list = field(default_factory=list)
     hollow: list = field(default_factory=list)
     blanked: list = field(default_factory=list)
+    corrected: list = field(default_factory=list)
     losing_slides: list = field(default_factory=list)
     outcome: str = ""
     detail: str = ""
@@ -52,7 +53,7 @@ class ClaimCheck:
 
     def to_json(self) -> dict:
         document = {"file": self.file, "asked": self.asked, "outcome": self.outcome, "calls": self.calls, "costUSD": round(self.cost, 6)}
-        optional = {"flagged": [verdict.to_json() for verdict in self.flagged], "hollow": [verdict.to_json() for verdict in self.hollow], "blanked": self.blanked, "detail": self.detail}
+        optional = {"flagged": [verdict.to_json() for verdict in self.flagged], "hollow": [verdict.to_json() for verdict in self.hollow], "blanked": self.blanked, "corrected": [verdict.to_json() for verdict in self.corrected], "detail": self.detail}
         return document | {name: value for name, value in optional.items() if value}
 
     def add_cost(self, cost: float, calls: int) -> None:
@@ -80,7 +81,7 @@ def check_file(context: TaskContext, file_path: Path, claims: list[Claim]) -> Cl
     check.asked = judgment.asked()
     check.add_cost(judgment.cost, judgment.calls)
     check.hollow = judgment.treated(REWRITE)
-    treated = treated_claims(check, sources, judgment)
+    treated = treated_claims(check, sources, judgment) if is_every_source_read else Outcome(blank=judgment.unsupported())
     check.flagged = list(treated.blank)
     act_on_flagged(check, file_path, snapshot, treated, is_every_source_read)
     judge_what_the_blanks_left(check, file_path, sources, treated.blank + treated.removed)
@@ -89,14 +90,18 @@ def check_file(context: TaskContext, file_path: Path, claims: list[Claim]) -> Cl
 
 def treated_claims(check: ClaimCheck, sources: Sources, judgment) -> Outcome:
     try:
-        treated = treat(sources, judgment)
+        treated = treat(sources, judgment, recheck=settled_judgment)
     except script_host.HostUnavailable:
-        return Outcome(blank=judgment.treated(BLANK))
+        return Outcome(blank=judgment.unsupported())
     except script_host.HostFailure as failure:
         check.detail = check.detail or f"rewrite_failed: {failure}"
-        return Outcome(blank=judgment.treated(BLANK))
+        return Outcome(blank=judgment.unsupported())
     check.add_cost(treated.cost, treated.calls)
     return treated
+
+
+def settled_judgment(sources: Sources, claims: list[Claim]) -> Judgment:
+    return settled(sources, claims)[0]
 
 
 def act_on_flagged(check: ClaimCheck, file_path: Path, snapshot: dict, treated: Outcome, is_every_source_read: bool) -> None:
@@ -120,6 +125,7 @@ def act_on_flagged(check: ClaimCheck, file_path: Path, snapshot: dict, treated: 
         check.outcome, check.detail = REMAKE_FAILED, failure
         return
     check.outcome = BLANKED if paths else REWRITTEN
+    check.corrected = on_the_remade_deck(treated.corrected, losing)
     check.losing_slides = losing
     check.flagged = on_the_remade_deck(check.flagged, losing)
     check.blanked = [verdict.place for verdict in on_the_remade_deck(treated.blank, losing)] + [slide["label"] for slide in losing]
@@ -249,7 +255,7 @@ def check_text(context: TaskContext, file_path: Path, snapshot: dict) -> ClaimCh
         return check
     check.asked = judgment.asked()
     check.add_cost(judgment.cost, judgment.calls)
-    check.flagged = judgment.treated(BLANK)
+    check.flagged = judgment.unsupported()
     blank_text_in_place(check, file_path, snapshot, is_every_source_read)
     return check
 
