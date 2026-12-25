@@ -1,25 +1,44 @@
 from __future__ import annotations
 
 import itertools
-import json
 from pathlib import Path
 import tempfile
 import unittest
 
-from free_deck_fixture import build_pptx, chart_section, write_free_deck
+from composed_deck_fixture import draw_pages
 from native_chart_boxes import SHARE_LIMITS, Box, native_charts
 from render_fixture import can_render
 
+from deck.compose.forms import outline_of  # noqa: E402
+from deck.compose.sections import DeckFrame, Setting, section_markup  # noqa: E402
 
-MONTHS = "Jan, Feb, Mar, Apr, May, Jun, Jul, Aug, Sep, Oct, Nov, Dec"
+
+DECK_TITLE = "차트 라벨 점검"
+MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+
+def series(values: list[int], name: str = "") -> dict:
+    return {"name": name, "values": values}
+
+
+def chart_fields(shows: str, labels: list[str], lines: list[dict], unit: str = "", highlight: str = "") -> dict:
+    return {"shows": shows, "labels": labels, "series": lines, "unit": unit, "highlight": highlight, "reading": "모양이 뜻하는 바입니다."}
+
+
 CHARTS = {
-    "one column leads": '<figure data-chart="column" data-labels="1분기, 2분기, 3분기, 4분기" data-values="412, 468, 531, 1240" data-unit="명" data-highlight="4분기"></figure>',
-    "a loss below zero": '<figure data-chart="column" data-labels="Q1, Q2, Q3" data-values="12, -7, 18" data-unit="t"></figure>',
-    "two halls beside each other": '<figure data-chart="column" data-labels="봄, 여름, 가을, 송년" data-series="대강당: 960, 885, 1058, 1418; 아트홀: 930, 885, 930, 1860"></figure>',
-    "a ranking": '<figure data-chart="bar" data-labels="Punctures, Brakes, Gears, Wheels, Rebuilds" data-values="1498, 341, 262, 133, 78" data-unit="repairs"></figure>',
-    "two lines a year long": f'<figure data-chart="line" data-labels="{MONTHS}" data-series="Repaired: 70, 78, 98, 120, 131, 136, 134, 138, 130, 118, 101, 90; Turned away: 60, 61, 72, 80, 84, 92, 96, 99, 97, 95, 93, 91"></figure>',
-    "shares of a whole": '<figure data-chart="stacked100" data-labels="2024, 2025, 2026" data-series="Bus: 50, 46, 41; Bike: 30, 33, 37; Car: 20, 21, 22" data-unit="%"></figure>',
+    "one column leads": ("column", chart_fields("change", ["1분기", "2분기", "3분기", "4분기"], [series([412, 468, 531, 1240])], "명", "4분기")),
+    "a loss below zero": ("column", chart_fields("change", ["Q1", "Q2", "Q3"], [series([12, -7, 18])], "t")),
+    "two halls beside each other": ("column", chart_fields("change", ["봄", "여름", "가을", "송년"], [series([960, 885, 1058, 1418], "대강당"), series([930, 885, 930, 1860], "아트홀")])),
+    "a ranking": ("bar", chart_fields("ranking", ["Punctures", "Brakes", "Gears", "Wheels", "Rebuilds"], [series([1498, 341, 262, 133, 78])], "repairs")),
+    "two lines a year long": ("line", chart_fields("change", MONTHS, [series([70, 78, 98, 120, 131, 136, 134, 138, 130, 118, 101, 90], "Repaired"), series([60, 61, 72, 80, 84, 92, 96, 99, 97, 95, 93, 91], "Turned away")])),
+    "shares of a whole": ("stacked100", chart_fields("share", ["2024", "2025", "2026"], [series([50, 46, 41], "Bus"), series([30, 33, 37], "Bike"), series([20, 21, 22], "Car")], "%")),
 }
+
+
+def chart_sections() -> list[str]:
+    pages = outline_of({"pages": [{"title": name, "chart": fields} for name, (_, fields) in CHARTS.items()]}).pages
+    frame = DeckFrame(DECK_TITLE, "tint")
+    return [section_markup(page, number, Setting("chart-over", "regular", kind), frame) for number, (page, (kind, _)) in enumerate(zip(pages, CHARTS.values()), start=1)]
 
 
 def crossings(first: tuple[Box, ...], second: tuple[Box, ...]) -> list[tuple[Box, Box]]:
@@ -31,11 +50,9 @@ class ChartLabelTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         with tempfile.TemporaryDirectory() as directory:
-            deck_path = write_free_deck(Path(directory) / "labels", [chart_section(name, figure) for name, figure in CHARTS.items()])
-            built = build_pptx(deck_path)
-            cls.native = dict(zip(CHARTS, native_charts(Path(built["details"]["outputs"]["pptx"]))))
-            slides = json.loads((deck_path / "build" / "review" / "pptx-layers" / "layout.json").read_text(encoding="utf-8"))["slides"]
-            cls.drawn = dict(zip(CHARTS, (slide["charts"][0] for slide in slides)))
+            drawn = draw_pages(Path(directory), chart_sections())
+            cls.native = dict(zip(CHARTS, native_charts(drawn.pptx_path)))
+            cls.drawn = dict(zip(CHARTS, (slide["charts"][0] for slide in drawn.layout["slides"])))
 
     def test_every_value_axis_carries_the_limits_the_page_was_drawn_with(self):
         for name, chart in self.native.items():

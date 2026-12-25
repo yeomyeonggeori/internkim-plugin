@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import tempfile
 
-from core.design_rules import PAGE_RULE_KINDS, PAGE_RULES, render_rule_issues, render_rule_requests
+from core.design_rules import render_rule_issues, render_rule_requests
 from core.office_arguments import route_arguments
 from core.office_outputs import preview_directory
 from core.office_result import ERROR, Issue, OfficeFailure, Result, run_command
@@ -14,14 +14,14 @@ from core.skill_paths import ASSETS_PATH
 from core.source_snapshot import write_source
 from core.text_checks import text_presence_issues
 from deck.deck_kit import KIT_MARKER
-from deck.deck_look import look_colors
 from deck.layout_thresholds import large_text_thresholds, renderer_thresholds
 from deck.review.geometry_checks import geometry_warnings
 from doc.blocks.pdf import draw
 from fonts.registry import CSS_GENERIC_FAMILIES, SANS_BODY, default_family, drawn_family_names
+from look.charts import SERIES_TONES, series_color
 from look.choose import look_path_for
 from look.derive import Look
-from look.palette import WHITE
+from look.palette import WHITE, filled_palette, inverse_palette
 from look.requested_look import read_requested_look
 from look.variables import color_declarations, font_declarations, rule
 from page.page_definitions import CSS_NOT_DRAWN, UNREADABLE_KINDS
@@ -62,9 +62,14 @@ def page_look(output_path: Path) -> tuple[Look | None, list[Issue]]:
     return look, issues
 
 
+def look_colors(look: Look) -> list[str]:
+    palettes = (look.screen, inverse_palette(look.screen), filled_palette(look.screen))
+    return sorted({color for palette in palettes for color in (*palette.values(), *(series_color(palette, index) for index in range(len(SERIES_TONES))))})
+
+
 def page_thresholds(sheet: Sheet, look: Look | None) -> dict[str, object]:
     limits = {"lookColors": [*look_colors(look), WHITE]} if look else {}
-    return renderer_thresholds() | large_text_thresholds(sheet.width) | {"imageUpscaleMaximum": IMAGE_UPSCALE_MAXIMUM, "designRules": render_rule_requests(PAGE_RULES, limits)}
+    return renderer_thresholds() | large_text_thresholds(sheet.width) | {"imageUpscaleMaximum": IMAGE_UPSCALE_MAXIMUM, "designRules": render_rule_requests(limits)}
 
 
 def render_request(source: PageSource, look: Look | None, html_path: Path, pdf_path: Path, geometry_path: Path) -> RenderRequest:
@@ -96,7 +101,7 @@ def css_issues(source: PageSource, rendered: RenderedPages) -> list[Issue]:
 
 
 def measured_issues(measured: dict, location: str) -> list[Issue]:
-    return render_rule_issues(measured["designFindings"], location, PAGE_RULE_KINDS) + [located(issue, location) for issue in geometry_warnings(measured)]
+    return render_rule_issues(measured["designFindings"], location) + [located(issue, location) for issue in geometry_warnings(measured)]
 
 
 def located(issue: Issue, location: str) -> Issue:

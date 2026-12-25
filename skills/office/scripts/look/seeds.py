@@ -39,7 +39,7 @@ LOOK_SEEDS = Record("look", "what a file looks like, decided once from its subje
     Field("density", Choice(DENSITIES), "how open a printed document is set", required=True),
 ))
 
-LOOK_INVALID = IssueKind("LOOK_INVALID", ERROR, "the look is not one the skill can read", "write look.json as references/look.md shows, colors as #RRGGBB and the other fields with the words listed")
+LOOK_INVALID = IssueKind("LOOK_INVALID", ERROR, "the look is not one the skill can read", "write the look file as references/look.md shows, colors as #RRGGBB and the other fields with the words listed")
 LOOK_UNREADABLE = IssueKind("LOOK_UNREADABLE", ERROR, "two colors of the look cannot be read against each other", "darken or lighten one of the two until the contrast reaches the ratio the message names")
 LOOK_FAMILY_UNKNOWN = IssueKind("LOOK_FAMILY_UNKNOWN", ERROR, "the look names a font family the skill does not have", "choose a family office guide look lists, or one the person asked for by name")
 LOOK_ISSUE_KINDS = (LOOK_INVALID, LOOK_UNREADABLE, LOOK_FAMILY_UNKNOWN)

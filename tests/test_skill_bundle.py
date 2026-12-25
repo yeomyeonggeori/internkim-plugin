@@ -9,7 +9,7 @@ import sys
 import tempfile
 import unittest
 
-from free_deck_fixture import write_free_deck
+from composed_deck_fixture import COVER, write_deck
 
 from bundle_fixture import bundled_files
 
@@ -79,7 +79,6 @@ class OfficeEntryTest(unittest.TestCase):
         self.assertEqual([verb.name for verb in VERBS if f"office {verb.name}" not in documents and verb.name not in listed], [])
 
 
-DECK_SECTIONS = ["<h1>매출이 6% 늘었습니다</h1><p>이샘플</p>"]
 QUOTE = {
     "form": "kr/quote",
     "title": "견 적 서",
@@ -92,7 +91,7 @@ QUOTE = {
 
 
 def prepare_deck_restore(directory):
-    write_free_deck(directory, DECK_SECTIONS)
+    write_deck(directory, [COVER])
     subprocess.run([sys.executable, str(OFFICE_SCRIPTS_PATH / "office"), "create", "build/deck.html", "."], capture_output=True, check=True, cwd=directory)
     return ["convert", "build/deck.html", "restored.html"]
 

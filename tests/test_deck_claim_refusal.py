@@ -6,17 +6,22 @@ import sys
 import tempfile
 import unittest
 
-from design_gate_slides import CLEAN, CLEAN_STYLE
+from composed_deck_fixture import OFFICE_ENTRY, build_deck, outline_pages, write_deck
 from host_fixture import FakeHost
 from render_fixture import can_render
-from staged_deck_fixture import build_deck, write_staged_deck
 from task_context_fixture import environment_with_context, write_context_at
-
-SCRIPTS_PATH = Path(__file__).resolve().parents[1] / "skills" / "office" / "scripts"
-OFFICE_ENTRY = SCRIPTS_PATH / "office"
 
 INVENTED = "Open the Incheon depot"
 REQUEST = "Make a deck on the third quarter: Q3 revenue 128M against a plan of 140M, regions Seoul 52M, Busan 41M, Daegu 35M; in the fourth quarter we move peak routes to night shifts, review cost per parcel with the board and publish the new route map."
+HOLLOW = "Every team pulled together like never before."
+INVENTED_PLAN = "Hire 40 drivers"
+PLAN_VALUE = "152M"
+PAGES = [
+    {"title": "The third quarter closed at 128M", "lead": "Three regions, one quarter"},
+    {"title": "Revenue stayed under its plan", "lead": HOLLOW, "figures": [{"value": PLAN_VALUE, "label": "planned revenue"}]},
+    {"title": "Seoul led the regions", "table": {"columns": ["Region", "Revenue"], "rows": [["Seoul", "52M"], ["Busan", "41M"], ["Daegu", "35M"]]}},
+    {"title": "What the fourth quarter holds", "points": [{"head": "Peak routes move to night shifts"}, {"head": "The board reviews cost per parcel"}, {"head": INVENTED}]},
+]
 
 
 def judging_invented(body: dict) -> dict:
@@ -38,7 +43,7 @@ class DeckClaimRefusalTest(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
-        self.directory = write_staged_deck(Path(self.temporary.name), CLEAN[0], CLEAN_STYLE)
+        self.directory = write_deck(Path(self.temporary.name), PAGES)
         self.context = write_context_at(self.directory / "task" / "task-context.json", {"today": "2026-10-04", "request": [REQUEST]})
         envelope = build_deck(self.directory, extension="pptx", environment=environment_with_context(self.context))
         self.assertNotEqual(envelope["status"], "error", envelope["summary"])
@@ -51,8 +56,8 @@ class DeckClaimRefusalTest(unittest.TestCase):
     def metadata(self, name: str) -> dict:
         return json.loads((self.directory / "build" / f"{name}.meta.json").read_text(encoding="utf-8"))
 
-    def page(self, number: int) -> str:
-        return (self.directory / "pages" / f"{number:02d}.html").read_text(encoding="utf-8")
+    def heads(self) -> list[str]:
+        return [point["head"] for point in outline_pages(self.directory)[3]["points"]]
 
     def outcome(self, envelope: dict) -> str:
         return envelope["details"]["claimCheck"][0]["outcome"]
@@ -60,7 +65,7 @@ class DeckClaimRefusalTest(unittest.TestCase):
     def test_an_unsupported_list_item_refuses_the_deck_and_leaves_the_page_for_the_model_to_rewrite(self):
         envelope = self.deliver("deck.pptx")
         self.assertEqual(self.outcome(envelope), "refused")
-        self.assertIn(INVENTED, self.page(4))
+        self.assertIn(INVENTED, self.heads())
         metadata = self.metadata("deck.pptx")
         self.assertEqual(metadata["notes"], [])
         self.assertIn("deck.pptx was not delivered", metadata["refusal"])
@@ -75,7 +80,7 @@ class DeckClaimRefusalTest(unittest.TestCase):
         self.deliver("deck.pptx")
         envelope = self.deliver("deck.pptx")
         self.assertEqual(self.outcome(envelope), "blanked")
-        self.assertNotIn(INVENTED, self.page(4))
+        self.assertNotIn(INVENTED, self.heads())
         metadata = self.metadata("deck.pptx")
         self.assertNotIn("refusal", metadata)
         self.assertTrue(any("slide 4" in note for note in metadata["notes"]))
@@ -94,11 +99,6 @@ class DeckClaimRefusalTest(unittest.TestCase):
         envelope = json.loads(completed.stdout)
         self.assertEqual(self.outcome(envelope), "refused")
         self.assertIn(INVENTED, json.loads((carried / "deck.pptx.meta.json").read_text(encoding="utf-8"))["refusal"])
-
-
-HOLLOW = "Every team pulled together like never before."
-INVENTED_PLAN = "Hire 40 drivers"
-CHART_PLAN = "Q4 plan"
 
 
 def judging(flagged: dict[str, str]):
@@ -124,8 +124,7 @@ class DeckWithdrawalRefusalTest(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
-        sections = [CLEAN[0][0], CLEAN[0][1].replace("ahead of Q2 by 16 percent.", f"ahead of Q2 by 16 percent. {HOLLOW}"), *CLEAN[0][2:]]
-        self.directory = write_staged_deck(Path(self.temporary.name), sections, CLEAN_STYLE)
+        self.directory = write_deck(Path(self.temporary.name), PAGES)
         self.context = write_context_at(self.directory / "task" / "task-context.json", {"today": "2026-10-04", "request": [REQUEST]})
         self.build()
 
@@ -141,53 +140,50 @@ class DeckWithdrawalRefusalTest(unittest.TestCase):
     def metadata(self) -> dict:
         return json.loads((self.directory / "build" / "deck.pptx.meta.json").read_text(encoding="utf-8"))
 
-    def page_count(self) -> int:
-        return len(list((self.directory / "pages").glob("*.html")))
+    def titles(self) -> list[str]:
+        return [page["title"] for page in outline_pages(self.directory)]
 
-    def rewrite_the_steps_page(self) -> None:
-        page = self.directory / "pages" / "04.html"
-        page.write_text(page.read_text(encoding="utf-8").replace(INVENTED, INVENTED_PLAN), encoding="utf-8")
+    def rewrite(self, old: str, new: str) -> None:
+        path = self.directory / "outline.json"
+        path.write_text(path.read_text(encoding="utf-8").replace(old, new), encoding="utf-8")
         self.build()
 
     def test_a_statement_the_check_would_take_out_whole_refuses_the_deck(self):
         envelope = self.deliver({HOLLOW: "hollow"})
         self.assertEqual(envelope["details"]["claimCheck"][0]["outcome"], "refused")
-        self.assertIn(HOLLOW, (self.directory / "pages" / "02.html").read_text(encoding="utf-8"))
+        self.assertEqual(outline_pages(self.directory)[1]["lead"], HOLLOW)
         self.assertIn(HOLLOW, self.metadata()["refusal"])
 
     def test_a_later_build_that_would_lose_a_slide_is_refused_again_and_says_which(self):
         self.deliver({INVENTED: "claim"})
-        self.rewrite_the_steps_page()
-        envelope = self.deliver({CHART_PLAN: "claim", INVENTED_PLAN: "claim"})
+        self.rewrite(INVENTED, INVENTED_PLAN)
+        envelope = self.deliver({PLAN_VALUE: "claim", HOLLOW: "claim", INVENTED_PLAN: "claim"})
         self.assertEqual(envelope["details"]["claimCheck"][0]["outcome"], "refused")
-        self.assertEqual(self.page_count(), 4)
+        self.assertEqual(len(self.titles()), 4)
         self.assertIn("would lose that slide", self.metadata()["refusal"])
 
     def test_a_deck_that_keeps_losing_a_slide_is_refused_once_and_then_delivered_with_notes(self):
-        self.assertEqual(self.deliver({CHART_PLAN: "claim"})["details"]["claimCheck"][0]["outcome"], "refused")
-        page = self.directory / "pages" / "03.html"
-        page.write_text(page.read_text(encoding="utf-8").replace("<td>Daegu</td>", "<td>Daegu metro</td>"), encoding="utf-8")
-        self.build()
-        self.assertIn("Daegu metro", (self.directory / "slides.html").read_text(encoding="utf-8"))
-        envelope = self.deliver({CHART_PLAN: "claim"})
+        self.assertEqual(self.deliver({PLAN_VALUE: "claim", HOLLOW: "claim"})["details"]["claimCheck"][0]["outcome"], "refused")
+        self.rewrite("Daegu", "Daegu metro")
+        envelope = self.deliver({PLAN_VALUE: "claim", HOLLOW: "claim"})
         self.assertEqual(envelope["details"]["claimCheck"][0]["outcome"], "blanked")
-        self.assertEqual(self.page_count(), 3)
+        self.assertEqual(self.titles(), [PAGES[0]["title"], PAGES[2]["title"], PAGES[3]["title"]])
         self.assertIn("the file has 3 slides", " ".join(self.metadata()["notes"]))
 
     def test_the_same_build_delivered_again_loses_the_slide_and_the_notes_count_what_remains(self):
         self.deliver({INVENTED: "claim"})
-        self.rewrite_the_steps_page()
-        self.deliver({CHART_PLAN: "claim", INVENTED_PLAN: "claim"})
-        envelope = self.deliver({CHART_PLAN: "claim", INVENTED_PLAN: "claim"})
+        self.rewrite(INVENTED, INVENTED_PLAN)
+        self.deliver({PLAN_VALUE: "claim", HOLLOW: "claim", INVENTED_PLAN: "claim"})
+        envelope = self.deliver({PLAN_VALUE: "claim", HOLLOW: "claim", INVENTED_PLAN: "claim"})
         self.assertEqual(envelope["details"]["claimCheck"][0]["outcome"], "blanked")
-        self.assertEqual(self.page_count(), 3)
+        self.assertEqual(self.titles(), [PAGES[0]["title"], PAGES[2]["title"], PAGES[3]["title"]])
         metadata = self.metadata()
         self.assertEqual(len(metadata["holds"]["slides"]), 3)
         notes = " ".join(metadata["notes"])
         self.assertIn("the file has 3 slides", notes)
-        self.assertIn("slide 3 item", notes)
+        self.assertIn("slide 3 point", notes)
         self.assertNotIn("slide 4", notes)
-        self.assertNotIn("slide 2 chart", notes)
+        self.assertNotIn("slide 2 figure", notes)
 
 
 if __name__ == "__main__":

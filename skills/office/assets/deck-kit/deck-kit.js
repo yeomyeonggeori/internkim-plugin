@@ -4,32 +4,20 @@
   const barBandFill = 0.6;
   const clusterBandFill = 0.72;
   const clusterGapShare = 0.12;
-  const groupedNumberPattern = /^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$/;
-  const twoAxisTypes = new Set(["combo", "scatter"]);
-  const faintAxisTypes = new Set(["line", "area"]);
-  const separateAxisRatio = 4;
   const donutCenterWidthShare = 0.5;
   const smallerUnitShare = 0.75;
   const unitGap = "0.07em";
   const lastDigitTag = "kit-last-digit";
   const textNodeType = 3;
   const belowLabelShare = 0.12;
-  const insideLabelSeries = 3;
+  const leastBar = 0.3;
+  const donutRadius = 80;
+  const donutLength = 2 * Math.PI * donutRadius;
+  const donutGap = 1.5;
   const insideLabelInks = ["var(--on-accent)", "var(--ink)", "var(--paper)"];
   const seriesInks = [2, 3, 4, 5, 6, 7, 8].map((place) => `var(--series-${place})`);
-  const restInk = "var(--accent-soft)";
-  const labelSizes = ["table", "small"];
+  const restInk = "var(--rest)";
   const endLabelGap = 20;
-  const barLabelShare = 1 - barScaleShare;
-  const displayLines = 3;
-  const displayStep = 0.88;
-  const footedTypes = new Set(["content", "data"]);
-  const filledTypes = new Set([...footedTypes, "closing"]);
-  const numberCell = /^[\p{Sc}+\-−±]?\s?(?:\d[\d,.]*\s?[조억만]\s?)*\d[\d,.]*\s?\D{0,8}$/u;
-  const scatterLabelSwitchShare = 70;
-  const edgeTickClasses = { 0: "kit-from-start", 100: "kit-from-end" };
-  const tickIntervals = 4;
-  const roundStepMultiples = [1, 2, 5, 10];
   const logoContrastMinimum = 3;
   function slides() {
     return Array.from(document.querySelectorAll("section"));
@@ -63,38 +51,14 @@
   function percent(value) {
     return `${Math.round(value * 1000) / 1000}%`;
   }
-  function parseList(text) {
-    const separator = /,\s/.test(text || "") ? /,\s+/ : /,/;
-    return (text || "").split(separator).map((value) => value.trim()).filter((value) => value !== "");
-  }
 
-  function parseNumber(text) {
-    const compact = String(text).replace(/\s/g, "").replace("−", "-");
-    return Number(groupedNumberPattern.test(compact) ? compact.replace(/,/g, "") : compact);
-  }
 
-  function chartData(figure) {
-    const labels = parseList(figure.getAttribute("data-labels"));
-    const seriesText = figure.getAttribute("data-series");
-    if (seriesText) {
-      const series = seriesText.split(";").map((part) => part.trim()).filter(Boolean).map((part) => {
-        const separator = part.indexOf(":");
-        return { name: part.slice(0, separator).trim(), values: parseList(part.slice(separator + 1)).map(parseNumber) };
-      });
-      return { labels, series };
-    }
-    return { labels, series: [{ name: figure.getAttribute("data-name") || "", values: parseList(figure.getAttribute("data-values")).map(parseNumber) }] };
-  }
+
 
   function decimalsOf(series) {
     return Math.min(2, Math.max(0, ...series.flatMap((item) => item.values).map((value) => (String(value).split(".")[1] || "").length)));
   }
 
-  function axisOf(type, seriesIndex, seriesCount) {
-    if (type === "combo") return seriesIndex === seriesCount - 1 ? 1 : 0;
-    if (type === "scatter") return seriesIndex;
-    return 0;
-  }
 
   function spacedUnit(unit) {
     const trimmed = unit.trim();
@@ -107,25 +71,16 @@
     return { prefix, unit: spacedUnit(trimmed.slice(prefix.length)) };
   }
 
-  function axisUnits(figure, type) {
-    const text = figure.getAttribute("data-unit") || "";
-    if (!twoAxisTypes.has(type)) return [unitParts(text), unitParts(text)];
-    const units = text.split(",").map(unitParts);
-    return [units[0], units.length > 1 ? units[1] : units[0]];
-  }
 
   function withUnit(text, parts) {
     return parts.prefix + text + parts.unit;
   }
 
-  function seriesFormats(figure, type, series) {
-    const units = axisUnits(figure, type);
-    const axes = series.map((_, index) => axisOf(type, index, series.length));
-    const decimals = [0, 1].map((axis) => decimalsOf(series.filter((_, index) => axes[index] === axis)));
-    return axes.map((axis) => {
-      const formatter = new Intl.NumberFormat(locale(), { maximumFractionDigits: decimals[axis], minimumFractionDigits: decimals[axis] });
-      return { ...units[axis], decimals: decimals[axis], format: (value) => withUnit(formatter.format(value), units[axis]) };
-    });
+  function seriesFormats(plan) {
+    const decimals = decimalsOf(plan.series);
+    const parts = unitParts(plan.unit);
+    const formatter = new Intl.NumberFormat(locale(), { maximumFractionDigits: decimals, minimumFractionDigits: decimals });
+    return plan.series.map(() => ({ ...parts, decimals, format: (value) => withUnit(formatter.format(value), parts) }));
   }
 
   function seriesColors(count, lead = 0) {
@@ -133,13 +88,7 @@
     return [...others.slice(0, lead), "var(--series-1)", ...others.slice(lead)].slice(0, count);
   }
 
-  function leadSeries(figure, series) {
-    return Math.max(0, series.findIndex((item) => item.name && item.name === highlighted(figure)));
-  }
 
-  function chartColors(figure, series) {
-    return seriesColors(series.length, leadSeries(figure, series));
-  }
 
   function legendFor(series, colors) {
     const legend = element("div", "kit-legend");
@@ -199,17 +148,13 @@
     return ranked.length ? ranked[0].ink : insideLabelInks[0];
   }
 
-  function highlighted(figure) {
-    return figure.getAttribute("data-highlight");
+
+  function isMuted(plan, label) {
+    return plan.series.length === 1 && Boolean(plan.highlight) && label !== plan.highlight;
   }
 
-  function isMuted(figure, data, label) {
-    return data.series.length === 1 && Boolean(highlighted(figure)) && label !== highlighted(figure);
-  }
-
-  function barColor(figure, data, seriesIndex, label, colors) {
-    if (isMuted(figure, data, label)) return restInk;
-    return colors[seriesIndex];
+  function barColor(plan, seriesIndex, label, colors) {
+    return isMuted(plan, label) ? restInk : colors[seriesIndex];
   }
 
   function valueLabel(text, className, position, point) {
@@ -223,9 +168,6 @@
     return label;
   }
 
-  function barsPerGroup(seriesCount, stacks) {
-    return stacks ? 1 : seriesCount;
-  }
 
   function bandFill(barCount) {
     return barCount > 1 ? clusterBandFill : barBandFill;
@@ -235,9 +177,6 @@
     return barCount > 1 ? 1 - clusterGapShare : 1;
   }
 
-  function lineStartsAtZero(figure) {
-    return figure.getAttribute("data-zero") === "true";
-  }
 
   function categoryAxis(chart, className) {
     const area = element("div", `kit-plot-area ${className}`.trim());
@@ -252,112 +191,83 @@
     categories.appendChild(categoryLabel);
   }
 
-  function addCategory(categories, label, left) {
-    const categoryLabel = element("span", "kit-category", { left: percent(left) });
-    categoryLabel.textContent = label;
-    categories.appendChild(categoryLabel);
-    return categoryLabel;
-  }
 
-  function columnRange(data, mode, totals) {
-    if (mode === "percent") return scaledRange(0, 100);
-    if (mode === "stacked") return niceRange(totals, true);
-    return niceRange(data.series.flatMap((item) => item.values), true);
-  }
-
-  function renderColumns(figure, data, chart, formats, mode, fixedRange) {
+  function renderColumns(plan, chart, formats, areShares) {
     const { area, categories } = categoryAxis(chart, "");
-    const colors = chartColors(figure, data.series);
-    const stacks = mode === "stacked" || mode === "percent";
-    const totals = data.labels.map((_, category) => data.series.reduce((sum, item) => sum + Math.max(0, item.values[category]), 0));
-    const range = fixedRange || columnRange(data, mode, totals);
+    const colors = seriesColors(plan.series.length);
+    const totals = plan.labels.map((_, category) => plan.series.reduce((sum, item) => sum + item.values[category], 0) || 1);
+    const range = areShares ? scaledRange(0, 100) : niceRange(plan.series.flatMap((item) => item.values), true);
     const top = (value) => (1 - range.share(value)) * 100;
-    const zero = top(0);
-    const slot = 100 / data.labels.length;
-    const bars = barsPerGroup(data.series.length, stacks);
+    const slot = 100 / plan.labels.length;
+    const bars = areShares ? 1 : plan.series.length;
     const group = slot * bandFill(bars);
     const barWidth = group / bars;
-    const drawnShare = barShareOfSlot(bars);
+    const drawnWidth = barWidth * barShareOfSlot(bars);
     const labels = [];
-    data.labels.forEach((label, category) => {
-      const center = slot * category + slot / 2;
-      const left = center - group / 2;
-      if (stacks) {
-        let stackTop = zero;
-        data.series.forEach((item, seriesIndex) => {
-          const value = Math.max(0, item.values[category]);
-          const height = zero - top(mode === "percent" ? (value / (totals[category] || 1)) * 100 : value);
-          stackTop -= height;
-          area.appendChild(element("div", "kit-segment", { left: percent(left), top: percent(stackTop), width: percent(barWidth), height: percent(height), background: colors[seriesIndex] }));
-          if (height >= 7 && seriesIndex < insideLabelSeries) {
-            labels.push(valueLabel(formats[seriesIndex].format(value), "kit-inside", { left: percent(center), top: percent(stackTop + height / 2), color: insideLabelInk(figure, colors[seriesIndex]) }, { series: seriesIndex, index: category }));
-          }
-        });
-        if (mode === "stacked") labels.push(valueLabel(formats[0].format(totals[category]), "", { left: percent(center), top: percent(stackTop) }));
-      } else {
-        data.series.forEach((item, seriesIndex) => {
-          const value = item.values[category];
-          const barLeft = left + seriesIndex * barWidth;
-          const barTop = Math.min(top(value), zero);
-          const height = Math.max(0.3, Math.abs(zero - top(value)));
-          const negative = value < 0 ? " kit-negative" : "";
-          area.appendChild(element("div", `kit-bar${negative}`, { left: percent(barLeft + (barWidth * (1 - drawnShare)) / 2), top: percent(barTop), width: percent(barWidth * drawnShare), height: percent(height), background: barColor(figure, data, seriesIndex, label, colors) }));
-          const muted = isMuted(figure, data, label) ? " kit-muted" : "";
-          labels.push(valueLabel(formats[seriesIndex].format(value), `${value < 0 ? "kit-below" : ""}${muted}`, { left: percent(barLeft + barWidth / 2), top: percent(value < 0 ? barTop + height : barTop) }, { series: seriesIndex, index: category }));
-        });
-      }
+    plan.labels.forEach((label, category) => {
+      const left = slot * category + (slot - group) / 2;
+      let floor = top(0);
+      plan.series.forEach((item, seriesIndex) => {
+        const value = item.values[category];
+        const point = { series: seriesIndex, index: category };
+        if (areShares) {
+          const height = (value / totals[category]) * 100;
+          floor -= height;
+          const segment = element("div", "kit-segment", { left: percent(left), top: percent(floor), width: percent(barWidth), height: percent(height), background: colors[seriesIndex] });
+          const written = valueLabel(formats[seriesIndex].format(value), "kit-inside", { left: percent(left + barWidth / 2), top: percent(floor + height / 2), color: insideLabelInk(chart, colors[seriesIndex]) }, point);
+          written.segment = segment;
+          area.appendChild(segment);
+          labels.push(written);
+          return;
+        }
+        const barLeft = left + seriesIndex * barWidth;
+        const [barTop, height] = [Math.min(top(value), floor), Math.max(leastBar, Math.abs(floor - top(value)))];
+        area.appendChild(element("div", "kit-bar", { left: percent(barLeft + (barWidth - drawnWidth) / 2), top: percent(barTop), width: percent(drawnWidth), height: percent(height), background: barColor(plan, seriesIndex, label, colors) }));
+        labels.push(valueLabel(formats[seriesIndex].format(value), `${value < 0 ? "kit-below" : ""}${isMuted(plan, label) ? " kit-muted" : ""}`, { left: percent(barLeft + barWidth / 2), top: percent(value < 0 ? barTop + height : barTop) }, point));
+      });
       addSlottedCategory(categories, label);
     });
-    area.appendChild(element("div", "kit-baseline", { top: percent(zero) }));
+    area.appendChild(element("div", "kit-baseline", { top: percent(top(0)) }));
     labels.forEach((label) => area.appendChild(label));
-    if (mode !== "percent") chart.primaryRange = range;
-    return { area, xOf: (index) => slot * index + slot / 2, range };
+    return areShares ? null : range;
   }
 
-  function renderBars(figure, data, chart, formats) {
+  function renderBars(plan, chart, formats) {
     const rows = element("div", "kit-bar-rows");
     chart.appendChild(rows);
-    const colors = chartColors(figure, data.series);
-    const range = niceRange(data.series.flatMap((item) => item.values), true);
-    const slot = 100 / data.labels.length;
-    const bars = barsPerGroup(data.series.length, false);
+    const colors = seriesColors(plan.series.length);
+    const range = niceRange(plan.series.flatMap((item) => item.values), true);
+    const slot = 100 / plan.labels.length;
+    const bars = plan.series.length;
     const group = slot * bandFill(bars);
     const barHeight = group / bars;
-    const drawnShare = barShareOfSlot(bars);
+    const drawnHeight = barHeight * barShareOfSlot(bars);
     const position = (value) => range.share(value) * 100 * barScaleShare;
     const zero = position(0);
     const labels = element("div", "kit-bar-labels");
     const area = element("div", "kit-bar-area");
     rows.append(labels, area);
-    data.labels.forEach((label, category) => {
+    plan.labels.forEach((label, category) => {
       const center = slot * category + slot / 2;
       const categoryLabel = element("span", "kit-category kit-row", { top: percent(center) });
       categoryLabel.textContent = label;
       labels.appendChild(categoryLabel);
-      data.series.forEach((item, seriesIndex) => {
+      plan.series.forEach((item, seriesIndex) => {
         const value = item.values[category];
         const barTop = center - group / 2 + seriesIndex * barHeight;
-        const left = Math.min(position(value), zero);
-        const width = Math.max(0.3, Math.abs(position(value) - zero));
-        const negative = value < 0 ? " kit-negative" : "";
-        area.appendChild(element("div", `kit-bar kit-horizontal${negative}`, { left: percent(left), top: percent(barTop + (barHeight * (1 - drawnShare)) / 2), width: percent(width), height: percent(barHeight * drawnShare), background: barColor(figure, data, seriesIndex, label, colors) }));
-        const muted = isMuted(figure, data, label) ? " kit-muted" : "";
-        area.appendChild(valueLabel(formats[seriesIndex].format(value), `${value < 0 ? "kit-start" : "kit-end"}${muted}`, { left: percent(value < 0 ? left : left + width), top: percent(barTop + barHeight / 2) }, { series: seriesIndex, index: category }));
+        const [left, width] = [Math.min(position(value), zero), Math.max(leastBar, Math.abs(position(value) - zero))];
+        area.appendChild(element("div", "kit-bar kit-horizontal", { left: percent(left), top: percent(barTop + (barHeight - drawnHeight) / 2), width: percent(width), height: percent(drawnHeight), background: barColor(plan, seriesIndex, label, colors) }));
+        area.appendChild(valueLabel(formats[seriesIndex].format(value), `${value < 0 ? "kit-start" : "kit-end"}${isMuted(plan, label) ? " kit-muted" : ""}`, { left: percent(value < 0 ? left : left + width), top: percent(barTop + barHeight / 2) }, { series: seriesIndex, index: category }));
       });
     });
     area.appendChild(element("div", "kit-baseline kit-vertical", { left: percent(zero) }));
-    chart.primaryRange = scaledRange(range.minimum, range.minimum + (range.maximum - range.minimum) / barScaleShare);
+    return scaledRange(range.minimum, range.minimum + (range.maximum - range.minimum) / barScaleShare);
   }
 
-  function lineX(count) {
-    return (index) => ((index + 0.5) * 100) / count;
-  }
 
-  function polylineLayer(color, points, filled) {
-    const outline = points.map((point) => point.join(",")).join(" ");
-    const shapes = [svgElement("polyline", { points: outline, fill: "none", stroke: "currentColor", "stroke-width": 5, "stroke-linejoin": "round", "stroke-linecap": "round", "vector-effect": "non-scaling-stroke" })];
-    if (filled) shapes.unshift(svgElement("path", { d: `M${points[0][0]},1000 L${outline.split(" ").join(" L")} L${points[points.length - 1][0]},1000 Z`, fill: "currentColor", "fill-opacity": 0.1 }));
-    return svgLayer(color, "0 0 1000 1000", "none", shapes);
+  function polylineLayer(color, points) {
+    const line = svgElement("polyline", { points: points.map((point) => point.join(",")).join(" "), fill: "none", stroke: "currentColor", "stroke-width": 5, "stroke-linejoin": "round", "stroke-linecap": "round", "vector-effect": "non-scaling-stroke" });
+    return svgLayer(color, "0 0 1000 1000", "none", [line]);
   }
 
   function addDots(area, values, color, position) {
@@ -365,20 +275,6 @@
       const isLast = index === values.length - 1;
       const point = position(index, value);
       area.appendChild(element("i", `kit-dot${isLast ? " kit-last" : ""}`, { left: percent(point.x), top: percent(point.y), "border-color": color, background: isLast ? color : "var(--paper)" }));
-    });
-  }
-
-  function lineLabels(values, seriesIndex, format, position, labelEveryPoint, isBelow, inkOver = () => null) {
-    return values.flatMap((value, index) => {
-      const isLast = index === values.length - 1;
-      if (!labelEveryPoint && !isLast) return [];
-      const point = position(index, value);
-      const below = isBelow(index, value);
-      const slope = isLast ? 0 : Math.sign(values[index + 1] - value);
-      const aside = slope > 0 ? " kit-rising" : slope < 0 ? " kit-falling" : "";
-      const ink = inkOver(index, point.y);
-      const placement = { left: percent(point.x), top: percent(point.y), ...(ink ? { color: ink } : {}) };
-      return [valueLabel(format(value), `${below ? "kit-below" : aside}${isLast || ink ? "" : " kit-muted"}`, placement, { series: seriesIndex, index, position: below ? "b" : "t" })];
     });
   }
 
@@ -390,329 +286,126 @@
     });
   }
 
-  function columnInkOver(figure, columns, columnScale, colors) {
-    const top = (value) => (1 - columnScale.share(value)) * 100;
-    return (index, y) => {
-      const covering = columns.series.findIndex((item) => {
-        const [upper, lower] = [top(Math.max(0, item.values[index])), top(Math.min(0, item.values[index]))];
-        return upper < y && y < lower;
-      });
-      return covering < 0 ? null : insideLabelInk(figure, colors[covering]);
-    };
-  }
-
-  function renderLine(figure, data, chart, formats) {
+  function renderLine(plan, chart, formats) {
     const { area, categories } = categoryAxis(chart, "kit-line-area");
-    const colors = chartColors(figure, data.series);
-    const range = niceRange(data.series.flatMap((item) => item.values), lineStartsAtZero(figure));
-    const xOf = lineX(data.labels.length);
-    const position = (index, value) => ({ x: xOf(index), y: (1 - range.share(value)) * 100 });
-    data.series.forEach((item, seriesIndex) => {
+    const colors = seriesColors(plan.series.length);
+    const range = niceRange(plan.series.flatMap((item) => item.values), false);
+    const position = (index, value) => ({ x: ((index + 0.5) * 100) / plan.labels.length, y: (1 - range.share(value)) * 100 });
+    plan.series.forEach((item, seriesIndex) => {
       const points = item.values.map((value, index) => [position(index, value).x * 10, position(index, value).y * 10]);
-      area.appendChild(polylineLayer(colors[seriesIndex], points, data.series.length === 1));
+      area.appendChild(polylineLayer(colors[seriesIndex], points));
     });
-    data.series.forEach((item, seriesIndex) => addDots(area, item.values, colors[seriesIndex], position));
-    endLabels(data.series, formats, position).forEach((label) => area.appendChild(label));
-    chart.primaryRange = range;
-    data.labels.forEach((label) => addSlottedCategory(categories, label));
+    plan.series.forEach((item, seriesIndex) => addDots(area, item.values, colors[seriesIndex], position));
+    endLabels(plan.series, formats, position).forEach((label) => area.appendChild(label));
+    plan.labels.forEach((label) => addSlottedCategory(categories, label));
     area.appendChild(element("div", "kit-baseline kit-faint", { top: "100%" }));
+    return range;
   }
 
-  function renderArea(figure, data, chart, formats) {
-    const { area, categories } = categoryAxis(chart, "kit-line-area");
-    const colors = chartColors(figure, data.series);
-    const totals = data.labels.map((_, index) => data.series.reduce((sum, item) => sum + Math.max(0, item.values[index]), 0));
-    const range = niceRange(totals, true);
-    const xOf = lineX(data.labels.length);
-    const yOf = (value) => (1 - range.share(value)) * 100;
-    let floor = data.labels.map(() => 0);
-    const labels = [];
-    data.series.forEach((item, seriesIndex) => {
-      const ceiling = floor.map((below, index) => below + Math.max(0, item.values[index]));
-      const upper = ceiling.map((value, index) => `${xOf(index) * 10},${yOf(value) * 10}`);
-      const lower = floor.map((value, index) => `${xOf(index) * 10},${yOf(value) * 10}`).reverse();
-      area.appendChild(svgLayer(colors[seriesIndex], "0 0 1000 1000", "none", [svgElement("path", { d: `M${upper.join(" L")} L${lower.join(" L")} Z`, fill: "currentColor" })]));
-      const last = data.labels.length - 1;
-      const height = yOf(floor[last]) - yOf(ceiling[last]);
-      if (height >= 7 && seriesIndex < insideLabelSeries) {
-        labels.push(valueLabel(formats[seriesIndex].format(item.values[last]), "kit-inside kit-before", { left: percent(xOf(last)), top: percent(yOf(ceiling[last]) + height / 2), color: insideLabelInk(figure, colors[seriesIndex]) }, { series: seriesIndex, index: last }));
-      }
-      floor = ceiling;
-    });
-    labels.forEach((label) => area.appendChild(label));
-    data.labels.forEach((label) => addSlottedCategory(categories, label));
-    area.appendChild(element("div", "kit-baseline kit-faint", { top: "100%" }));
-    chart.primaryRange = range;
+
+
+
+  function leadSlice(plan) {
+    return Math.max(0, plan.labels.indexOf(plan.highlight));
   }
 
-  function largestMagnitude(values) {
-    return Math.max(0, ...values.map(Math.abs));
-  }
-
-  function lineNeedsOwnAxis(columnValues, lineValues, unitsDiffer) {
-    if (unitsDiffer) return true;
-    const columns = largestMagnitude(columnValues);
-    const line = largestMagnitude(lineValues);
-    if (!columns || !line) return false;
-    return Math.max(columns, line) / Math.min(columns, line) > separateAxisRatio;
-  }
-
-  function stepsBeyond(extent, step) {
-    return extent > 0 ? Math.floor(extent / step) + 1 : 0;
-  }
-
-  function zeroAlignedRanges(groups) {
-    const steps = groups.map((values) => roundStep((Math.max(0, ...values) - Math.min(0, ...values)) / tickIntervals || 1));
-    const below = Math.max(...groups.map((values, index) => stepsBeyond(-withRoomBelow(Math.min(0, ...values), Math.max(0, ...values)), steps[index])));
-    const above = Math.max(...groups.map((values, index) => stepsBeyond(Math.max(0, ...values), steps[index]))) || (below ? 0 : 1);
-    return steps.map((step) => ({ ...scaledRange(-below * step, above * step), step }));
-  }
-
-  function comboRanges(columnValues, lineValues, ownAxis) {
-    if (ownAxis) return zeroAlignedRanges([columnValues, lineValues]);
-    const shared = zeroAlignedRanges([[...columnValues, ...lineValues]])[0];
-    return [shared, shared];
-  }
-
-  function addRightTicks(chart, area, range, parts) {
-    chart.classList.add("kit-right-axis");
-    const row = element("div", "kit-axis-row");
-    const rail = element("div", "kit-tick-rail");
-    area.replaceWith(row);
-    row.append(area, rail);
-    axisTicks(range, parts).forEach(({ share, text }) => {
-      const tick = element("span", `kit-tick kit-right ${edgeTickClasses[100 - share] || ""}`.trim(), { top: percent(100 - share) });
-      tick.textContent = text;
-      rail.appendChild(tick);
-    });
-  }
-
-  function renderCombo(figure, data, chart, formats) {
-    const columns = { labels: data.labels, series: data.series.slice(0, -1) };
-    const line = data.series[data.series.length - 1];
-    const lineIndex = data.series.length - 1;
-    const color = chartColors(figure, data.series)[lineIndex];
-    const columnValues = columns.series.flatMap((item) => item.values);
-    const ownAxis = lineNeedsOwnAxis(columnValues, line.values, withUnit("", formats[0]) !== withUnit("", formats[lineIndex]));
-    const [columnScale, lineScale] = comboRanges(columnValues, line.values, ownAxis);
-    const { area, xOf } = renderColumns(figure, columns, chart, formats, "combo", columnScale);
-    const position = (index, value) => ({ x: xOf(index), y: (1 - lineScale.share(value)) * 100 });
-    const points = line.values.map((value, index) => [position(index, value).x * 10, position(index, value).y * 10]);
-    area.appendChild(polylineLayer(color, points, false));
-    addDots(area, line.values, color, position);
-    const inkOver = columnInkOver(figure, columns, columnScale, chartColors(figure, data.series));
-    lineLabels(line.values, lineIndex, formats[lineIndex].format, position, data.labels.length <= 8, (index, value) => value < 0, inkOver).forEach((label) => area.appendChild(label));
-    if (ownAxis) addRightTicks(chart, area, lineScale, formats[lineIndex]);
-    chart.primaryRange = columnScale;
-    chart.secondaryRange = ownAxis ? lineScale : null;
-  }
-
-  function roundStep(span) {
-    const magnitude = 10 ** Math.floor(Math.log10(span));
-    const multiple = roundStepMultiples.find((candidate) => span / magnitude <= candidate);
-    return multiple * magnitude;
-  }
-
-  function tickedRange(values) {
-    const padded = niceRange(values, false);
-    const step = roundStep((padded.maximum - padded.minimum) / tickIntervals);
-    const range = scaledRange(Math.floor(padded.minimum / step) * step, Math.ceil(padded.maximum / step) * step);
-    return { ...range, step };
-  }
-
-  function stepDecimals(step) {
-    return Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
-  }
-
-  function axisTicks(range, parts) {
-    const decimals = stepDecimals(range.step);
-    const formatter = new Intl.NumberFormat(locale(), { maximumFractionDigits: decimals, minimumFractionDigits: decimals });
-    const count = Math.round((range.maximum - range.minimum) / range.step);
-    return Array.from({ length: count + 1 }, (_, index) => {
-      const value = range.minimum + index * range.step;
-      return { share: Math.round(range.share(value) * 1000) / 10, text: withUnit(formatter.format(value), parts) };
-    });
-  }
-
-  function scatterColor(figure, label) {
-    const highlight = highlighted(figure);
-    return !highlight || label === highlight ? "var(--accent)" : restInk;
-  }
-
-  function renderScatter(figure, data, chart, formats) {
-    chart.classList.add("kit-scatter");
-    const [horizontal, vertical] = data.series;
-    const xRange = tickedRange(horizontal.values);
-    const yRange = tickedRange(vertical.values);
-    const verticalTitle = element("span", "kit-axis-title");
-    verticalTitle.textContent = vertical.name;
-    const { area, categories } = categoryAxis(chart, "kit-scatter-area");
-    chart.insertBefore(verticalTitle, area);
-    const horizontalTitle = element("span", "kit-axis-title kit-axis-x");
-    horizontalTitle.textContent = horizontal.name;
-    chart.appendChild(horizontalTitle);
-    axisTicks(yRange, formats[1]).forEach(({ share, text }) => {
-      area.appendChild(element("div", "kit-gridline", { top: percent(100 - share) }));
-      const tick = element("span", `kit-tick ${edgeTickClasses[100 - share] || ""}`.trim(), { top: percent(100 - share) });
-      tick.textContent = text;
-      area.appendChild(tick);
-    });
-    axisTicks(xRange, formats[0]).forEach(({ share, text }) => {
-      area.appendChild(element("div", "kit-gridline kit-vertical", { left: percent(share) }));
-      addCategory(categories, text, share).classList.add(edgeTickClasses[share] || "kit-middle");
-    });
-    const position = (index) => ({ x: xRange.share(horizontal.values[index]) * 100, y: (1 - yRange.share(vertical.values[index])) * 100 });
-    data.labels.forEach((label, index) => {
-      const point = position(index);
-      const color = scatterColor(figure, label);
-      area.appendChild(element("i", "kit-dot kit-last", { left: percent(point.x), top: percent(point.y), "border-color": color, background: color }));
-    });
-    data.labels.forEach((label, index) => {
-      const point = position(index);
-      const onLeft = point.x > scatterLabelSwitchShare;
-      const muted = scatterColor(figure, label) === restInk ? " kit-muted" : "";
-      area.appendChild(valueLabel(label, `${onLeft ? "kit-start" : "kit-end"} kit-point-name${muted}`, { left: percent(point.x), top: percent(point.y) }, { series: 0, index, position: onLeft ? "l" : "r" }));
-    });
-    chart.primaryRange = xRange;
-    chart.secondaryRange = yRange;
-  }
-
-  function donutCenter(figure, data) {
-    const values = data.series[0].values;
-    const total = values.reduce((sum, value) => sum + value, 0);
-    return figure.getAttribute("data-center") || `${Math.round((values[0] / total) * 100)}%`;
-  }
-
-  function donutCenterLabel(figure, data) {
-    return figure.getAttribute("data-center-label") || data.labels[0];
-  }
-
-  function renderDonut(figure, data, chart, formats, isPie) {
-    chart.classList.add("kit-donut");
-    const values = data.series[0].values;
-    const total = values.reduce((sum, value) => sum + value, 0);
-    const colors = seriesColors(values.length);
+  function donutRing(plan, colors) {
+    const { values } = plan.series[0];
     const ring = element("div", "kit-donut-ring");
-    const radius = isPie ? 50 : 80;
-    const strokeWidth = isPie ? 100 : 40;
-    const circumference = 2 * Math.PI * radius;
-    let offset = 0;
+    const total = values.reduce((sum, value) => sum + value, 0);
+    let turned = 0;
     values.forEach((value, index) => {
-      const length = (value / total) * circumference;
-      const gap = values.length > 1 ? 1.5 : 0;
-      const slice = svgElement("circle", { cx: 100, cy: 100, r: radius, fill: "none", stroke: "currentColor", "stroke-width": strokeWidth, "stroke-dasharray": `${Math.max(0, length - gap)} ${circumference}`, "stroke-dashoffset": -offset, transform: "rotate(-90 100 100)" });
+      const length = (value / total) * donutLength;
+      const slice = svgElement("circle", { cx: 100, cy: 100, r: donutRadius, fill: "none", stroke: "currentColor", "stroke-width": 40, "stroke-dasharray": `${Math.max(0, length - donutGap)} ${donutLength}`, "stroke-dashoffset": -turned, transform: "rotate(-90 100 100)" });
       ring.appendChild(svgLayer(colors[index], "0 0 200 200", "xMidYMid meet", [slice]));
-      offset += length;
+      turned += length;
     });
-    const said = donutCenter(figure, data).trim();
-    const isSaidLarge = Array.from(figure.closest("section").querySelectorAll(".figure")).some((large) => large.textContent.trim() === said);
-    if (!isPie && !isSaidLarge) {
-      const center = element("div", "kit-donut-center");
-      const big = element("b");
-      big.textContent = donutCenter(figure, data);
-      const caption = element("span");
-      caption.textContent = donutCenterLabel(figure, data);
-      center.append(big, caption);
-      ring.appendChild(center);
-    }
+    const center = element("div", "kit-donut-center");
+    const [share, name] = [element("b"), element("span")];
+    share.textContent = `${Math.round((values[leadSlice(plan)] / total) * 100)}%`;
+    name.textContent = plan.labels[leadSlice(plan)];
+    center.append(share, name);
+    ring.appendChild(center);
+    return ring;
+  }
+
+  function renderDonut(plan, chart, formats) {
+    const { values } = plan.series[0];
+    const colors = seriesColors(values.length, leadSlice(plan));
+    const total = values.reduce((sum, value) => sum + value, 0);
     const legend = element("div", "kit-donut-legend");
-    const valuesAreShares = withUnit("", formats[0]).trim() === "%";
-    data.labels.forEach((label, index) => {
+    plan.labels.forEach((label, index) => {
       const row = element("div");
-      const name = element("span");
+      const [name, amount] = [element("span"), element("b")];
       name.textContent = label;
-      const amount = element("b");
       amount.textContent = formats[0].format(values[index]);
-      row.append(element("i", "kit-swatch"), name, amount);
-      if (!valuesAreShares) {
+      row.append(element("i", "kit-swatch", { background: colors[index] }), name, amount);
+      if (plan.unit.trim() !== "%") {
         const share = element("span", "kit-share");
         share.textContent = `${Math.round((values[index] / total) * 100)}%`;
         row.appendChild(share);
       }
-      row.firstChild.style.setProperty("background", colors[index]);
       legend.appendChild(row);
     });
-    chart.append(ring, legend);
+    chart.classList.add("kit-donut");
+    chart.append(donutRing(plan, colors), legend);
+    return null;
   }
 
   const chartRenderers = {
-    column: (figure, data, chart, formats) => renderColumns(figure, data, chart, formats, "clustered"),
-    stacked: (figure, data, chart, formats) => renderColumns(figure, data, chart, formats, "stacked"),
-    stacked100: (figure, data, chart, formats) => renderColumns(figure, data, chart, formats, "percent"),
-    bar: (figure, data, chart, formats) => renderBars(figure, data, chart, formats),
-    line: (figure, data, chart, formats) => renderLine(figure, data, chart, formats),
-    area: (figure, data, chart, formats) => renderArea(figure, data, chart, formats),
-    combo: (figure, data, chart, formats) => renderCombo(figure, data, chart, formats),
-    scatter: (figure, data, chart, formats) => renderScatter(figure, data, chart, formats),
-    donut: (figure, data, chart, formats) => renderDonut(figure, data, chart, formats, false),
-    pie: (figure, data, chart, formats) => renderDonut(figure, data, chart, formats, true),
+    column: (plan, chart, formats) => renderColumns(plan, chart, formats, false),
+    stacked100: (plan, chart, formats) => renderColumns(plan, chart, formats, true),
+    bar: renderBars,
+    line: renderLine,
+    donut: renderDonut,
   };
 
-  function legendSeries(type, data) {
-    if (type === "scatter") return [];
-    return data.series.length > 1 ? data.series : [];
-  }
 
   function renderChart(figure) {
-    Array.from(figure.children).filter((child) => child.classList.contains("kit-chart")).forEach((previous) => previous.remove());
     const type = figure.getAttribute("data-chart");
-    const renderer = chartRenderers[type];
-    if (!renderer) return;
-    const data = chartData(figure);
+    const plan = JSON.parse(figure.getAttribute("data-plan"));
     const chart = element("div", `kit-chart kit-chart-${type}`);
     figure.insertBefore(chart, figure.firstChild);
-    const legend = legendSeries(type, data);
-    if (legend.length) chart.appendChild(legendFor(legend, chartColors(figure, legend)));
-    const formats = seriesFormats(figure, type, data.series);
-    renderer(figure, data, chart, formats);
+    if (plan.series.length > 1) chart.appendChild(legendFor(plan.series, seriesColors(plan.series.length)));
+    const formats = seriesFormats(plan);
+    const range = chartRenderers[type](plan, chart, formats);
     chart.setAttribute("data-native-chart", "");
-    chart.nativeChart = nativeChart(figure, type, data, formats, chart);
+    chart.nativeChart = nativeChart(type, plan, formats, range);
   }
 
-  function rangeLimits(range) {
-    if (!range) return null;
-    return range.step ? { minimum: range.minimum, maximum: range.maximum, step: range.step } : { minimum: range.minimum, maximum: range.maximum };
-  }
 
-  function nativeBars(type, data) {
-    const stacks = type === "stacked" || type === "stacked100";
-    return barsPerGroup(type === "combo" ? data.series.length - 1 : data.series.length, stacks);
-  }
 
-  function gapWidth(type, data) {
-    const bars = nativeBars(type, data);
+  function gapWidth(bars) {
     const share = bandFill(bars);
     return Math.round(((1 - share) / share) * (bars / barShareOfSlot(bars)) * 100);
   }
 
-  function barOverlap(type, data) {
-    const drawnShare = barShareOfSlot(nativeBars(type, data));
+  function barOverlap(bars) {
+    const drawnShare = barShareOfSlot(bars);
     return drawnShare < 1 ? -Math.round(((1 - drawnShare) / drawnShare) * 100) : 0;
   }
 
-  function pointColors(figure, type, data) {
-    if (type === "donut" || type === "pie") return [seriesColors(data.labels.length)];
-    if (type === "scatter") return [data.labels.map((label) => scatterColor(figure, label))];
-    const colors = chartColors(figure, data.series);
-    const usesHighlight = type === "column" || type === "bar";
-    return data.series.map((_, seriesIndex) => data.labels.map((label) => (usesHighlight ? barColor(figure, data, seriesIndex, label, colors) : colors[seriesIndex])));
+  function pointColors(type, plan) {
+    if (type === "donut") return [seriesColors(plan.labels.length, leadSlice(plan))];
+    const colors = seriesColors(plan.series.length);
+    const isHighlighted = type === "column" || type === "bar";
+    return plan.series.map((_, seriesIndex) => plan.labels.map((label) => (isHighlighted ? barColor(plan, seriesIndex, label, colors) : colors[seriesIndex])));
   }
 
-  function nativeChart(figure, type, data, formats, chart) {
+  function nativeChart(type, plan, formats, range) {
+    const bars = type === "stacked100" ? 1 : plan.series.length;
     return {
       type,
-      labels: data.labels,
-      series: data.series,
+      labels: plan.labels,
+      series: plan.series,
       units: formats.map((format) => format.unit),
       unitPrefixes: formats.map((format) => format.prefix),
       decimals: formats.map((format) => format.decimals),
-      startsAtZero: type !== "line" || lineStartsAtZero(figure),
-      valueRange: rangeLimits(chart.primaryRange),
-      secondaryRange: rangeLimits(chart.secondaryRange),
-      gapWidth: gapWidth(type, data),
-      overlap: barOverlap(type, data),
-      colors: { series: chartColors(figure, data.series), points: pointColors(figure, type, data), grid: "var(--line)", axis: faintAxisTypes.has(type) ? "var(--faint)" : "var(--ink)", background: "var(--paper)" },
-      text: { category: ".kit-category", legend: ".kit-legend > span, .kit-donut-legend span", share: ".kit-donut-legend b", axisTitle: ".kit-axis-title", tick: ".kit-tick" },
+      valueRange: range && { minimum: range.minimum, maximum: range.maximum },
+      gapWidth: gapWidth(bars),
+      overlap: barOverlap(bars),
+      colors: { series: seriesColors(plan.series.length), points: pointColors(type, plan), axis: type === "line" ? "var(--faint)" : "var(--ink)", background: "var(--paper)" },
+      text: { category: ".kit-category", legend: ".kit-legend > span, .kit-donut-legend span", share: ".kit-donut-legend b" },
     };
   }
   function unsquareRings(rings) {
@@ -762,13 +455,8 @@
     if (layOut) await layOut(slide);
   }
 
-  const headingSelector = "[data-title], h1, h2, h3, h4, .title, .heading, .display, .lead, [data-asks] > li";
+  const headingSelector = "h1, h3";
   const tightGap = 8;
-  const neighbourGap = 24;
-  const groupGap = 20;
-  const figureGap = 40;
-  const widestRowPadding = 40;
-
   function wordBoxes(target) {
     const words = [];
     const range = document.createRange();
@@ -813,7 +501,7 @@
   }
 
   async function balanceHeadings(slide, layOut) {
-    const headings = Array.from(slide.querySelectorAll(headingSelector)).filter((heading) => !heading.closest("aside, table, .kit-foot, .kit-across > * > *:first-child"));
+    const headings = Array.from(slide.querySelectorAll(headingSelector));
     headings.forEach((heading) => heading.style.removeProperty("max-width"));
     if (!headings.length) return;
     if (layOut) await layOut(slide);
@@ -822,331 +510,8 @@
     if (wrapped.length && layOut) await layOut(slide);
   }
 
-  const openingSelector = "h2, h3, h4, .heading, .rule, .label, .kit-step";
-
-  function opensGroup(part) {
-    return part.matches(openingSelector) || Boolean(part.matches("div") && part.firstElementChild?.matches("h2, h3, h4, .heading, .label"));
-  }
-
-  const figureSelector = ".figure, .figure-medium";
-
-  function opensWithFigure(part) {
-    return part.matches(figureSelector) || Boolean(part.matches("div") && part.firstElementChild?.matches(figureSelector));
-  }
-
-  function stackSpace(upper, lower) {
-    if (opensWithFigure(lower)) return upper.matches(".label, h2, h3, h4, .heading") ? "var(--s1)" : "var(--s4)";
-    if (opensGroup(lower)) return "var(--s3)";
-    if (upper.matches("h1, h2, h3, h4, .title, .heading, .label, .figure-medium") || lower.matches("li")) return "var(--s1)";
-    return "var(--s2)";
-  }
-
-  function standsTight(upper, lower) {
-    const [above, below] = [upper.getBoundingClientRect(), lower.getBoundingClientRect()];
-    if (!above.width || !below.width || getComputedStyle(lower).position === "absolute" || getComputedStyle(upper).position === "absolute") return false;
-    return above.left < below.right && below.left < above.right && Math.abs(below.top - above.bottom) <= (opensGroup(lower) && !upper.matches(openingSelector) ? groupGap : tightGap);
-  }
-
-  function releasePlacedParts(slide) {
-    Array.from(slide.children).filter((part) => getComputedStyle(part).position === "absolute").forEach((part) => part.style.setProperty("margin-top", "0"));
-  }
-
-  function lookSpace(slide, name) {
-    const probe = element("i", "", { position: "absolute", "margin-top": `var(--${name})` });
-    slide.appendChild(probe);
-    const space = parseFloat(getComputedStyle(probe).marginTop) || 0;
-    probe.remove();
-    return space;
-  }
-
-  async function openUnderTitle(slide, layOut) {
-    const title = slide.querySelector("[data-title]");
-    const lower = title?.nextElementSibling;
-    if (!lower || !filledTypes.has(slide.getAttribute("data-type"))) return;
-    if (layOut) await layOut(slide);
-    const [above, below] = [title.getBoundingClientRect(), lower.getBoundingClientRect()];
-    const missing = lookSpace(slide, lower.matches("p:not(:has(.figure))") ? "s3" : "s4") - (below.top - above.bottom);
-    if (!above.width || !below.width || missing <= 1) return;
-    lower.style.setProperty("margin-top", `${(parseFloat(getComputedStyle(lower).marginTop) || 0) + missing}px`);
-    if (layOut) await layOut(slide);
-  }
-
-  async function hangClosing(slide, layOut) {
-    const first = slide.querySelector(":scope > [data-title]")?.nextElementSibling;
-    if (!layOut || !first || slide.getAttribute("data-type") !== "closing" || slide.matches(".kit-last-word") || first.matches(".kit-ask-list")) return;
-    await layOut(slide);
-    if (contentReach(slide) > hungReach) return;
-    const drawn = Array.from(slide.querySelectorAll(":scope > :not([data-title], aside, style, .kit-logo) *, :scope > :not([data-title], aside, style, .kit-logo)"));
-    const lowest = Math.max(...drawn.filter(holdsInk).map((part) => part.getBoundingClientRect().bottom + groundPadding(part)));
-    const room = innerBottom(slide) - lowest;
-    if (!(room > 0)) return;
-    first.style.setProperty("margin-top", `${(parseFloat(getComputedStyle(first).marginTop) || 0) + room}px`);
-    first.setAttribute("data-kit-hung", "");
-    await layOut(slide);
-  }
-
-  function firstRowSlack(table) {
-    const cells = Array.from(table.querySelector("tr")?.children || []);
-    const slacks = cells.map((cell) => {
-      const style = getComputedStyle(cell);
-      const texts = wordBoxes(cell);
-      return texts.length ? boxSize(cell).height - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) - linesHeight(cell, texts) : Infinity;
-    });
-    return slacks.length ? Math.min(...slacks) : 0;
-  }
-
-  function linesHeight(cell, words) {
-    return new Set(words.map((word) => Math.round(word.top / tightGap))).size * parseFloat(getComputedStyle(cell).lineHeight);
-  }
-
-  async function fillColumns(slide, layOut) {
-    const cells = Array.from(slide.querySelectorAll("th, td"));
-    if (!cells.length) return;
-    if (layOut) await layOut(slide);
-    const narrow = cells.map((cell) => ({ cell, box: cell.getBoundingClientRect(), next: cell.nextElementSibling?.getBoundingClientRect() })).filter(({ box, next }) => next && next.left - box.right > tightGap);
-    narrow.forEach(({ cell, box, next }) => {
-      cell.style.setProperty("box-sizing", "border-box");
-      cell.style.setProperty("width", `${next.left - box.left}px`);
-    });
-  }
-
-  async function releaseStretchedTables(slide, layOut) {
-    if (layOut) await layOut(slide);
-    const stretched = Array.from(slide.querySelectorAll("table")).filter((table) => {
-      const slack = firstRowSlack(table);
-      return Number.isFinite(slack) && slack > tightGap;
-    });
-    stretched.forEach((table) => {
-      table.style.setProperty("flex", "none");
-      table.style.setProperty("height", "auto");
-    });
-    if (stretched.length && layOut) await layOut(slide);
-  }
-
-  function innerBottom(holder) {
-    const style = getComputedStyle(holder);
-    return holder.getBoundingClientRect().bottom - (parseFloat(style.paddingBottom) || 0) - (parseFloat(style.borderBottomWidth) || 0);
-  }
-
-  function lowestBelow(part) {
-    const bottom = part.getBoundingClientRect().bottom;
-    const below = Array.from(part.parentElement.children).filter((other) => other !== part && !other.matches("aside, style, .kit-foot, .kit-logo") && getComputedStyle(other).position !== "absolute");
-    return Math.max(0, ...below.map((other) => other.getBoundingClientRect()).filter((box) => box.right > box.left && box.top >= bottom - 1).map((box) => box.bottom));
-  }
-
-  function roomBelow(part, slide) {
-    let lowest = part.getBoundingClientRect().bottom;
-    for (let holder = part; holder !== slide; holder = holder.parentElement) lowest = Math.max(lowest, lowestBelow(holder));
-    return innerBottom(slide) - lowest;
-  }
-
-  function sharedRoom(list, lists, slide) {
-    const box = list.getBoundingClientRect();
-    const stacked = lists.map((other) => other.getBoundingClientRect()).filter((other) => other.left < box.right && other.right > box.left);
-    return roomBelow(list, slide) / stacked.length;
-  }
-
-  const verticalPadding = [["padding-top", "paddingTop"], ["padding-bottom", "paddingBottom"]];
-
-  function growPadding(cells, added) {
-    cells.forEach((cell) => verticalPadding.forEach(([name, property]) => cell.style.setProperty(name, `${parseFloat(getComputedStyle(cell)[property]) + added}px`)));
-  }
-
-  function listRows(list) {
-    if (!list.matches("table")) return Array.from(list.children).map((row) => [row]);
-    return Array.from(list.querySelectorAll("tr")).filter((row) => row.querySelector("td")).map((row) => Array.from(row.children));
-  }
-
-  async function spreadRows(slide, layOut) {
-    if (!filledTypes.has(slide.getAttribute("data-type"))) return;
-    const lists = Array.from(slide.querySelectorAll(".rows, .kit-ask-list, table"));
-    if (!lists.length) return;
-    if (layOut) await layOut(slide);
-    const loose = lists.map((list) => ({ rows: listRows(list), room: sharedRoom(list, lists, slide) + listSlack(list) })).filter(({ rows, room }) => rows.length && room > tightGap);
-    loose.forEach(({ rows, room }) => growPadding(rows.flat(), Math.min(widestRowPadding, room / (2 * rows.length))));
-    if (loose.length && layOut) await layOut(slide);
-  }
-
-  function listSlack(list) {
-    return Math.max(0, list.getBoundingClientRect().bottom - Math.max(0, ...Array.from(list.matches("table") ? list.querySelectorAll("tr") : list.children).map((row) => row.getBoundingClientRect().bottom)));
-  }
-
-  const figureWords = "p, .label, .small, small, .heading, h2, h3, h4";
-
-  async function joinFigureWords(slide, layOut) {
-    slide.querySelectorAll("[data-kit-joined]").forEach((words) => {
-      words.style.removeProperty("margin-top");
-      words.removeAttribute("data-kit-joined");
-    });
-    if (layOut) await layOut(slide);
-    const nearest = lookSpace(slide, "s2");
-    const apart = Array.from(slide.querySelectorAll(".figure, .figure-medium")).map((figure) => ({ figure, words: figure.nextElementSibling })).filter(({ words }) => words?.matches(figureWords) && !words.matches(".rule, .hair")).map(({ figure, words }) => ({ words, spare: words.getBoundingClientRect().top - figure.getBoundingClientRect().bottom - nearest - (parseFloat(getComputedStyle(figure).marginBottom) || 0) })).filter(({ spare }) => spare > tightGap);
-    apart.forEach(({ words, spare }) => {
-      words.style.setProperty("margin-top", `${(parseFloat(getComputedStyle(words).marginTop) || 0) - spare}px`);
-      words.setAttribute("data-kit-joined", "");
-    });
-    if (apart.length && layOut) await layOut(slide);
-  }
-
-  async function separateStacks(slide, layOut) {
-    releasePlacedParts(slide);
-    if (layOut) await layOut(slide);
-    const parts = Array.from(slide.querySelectorAll("*")).filter((part) => !part.closest("aside, table, figure, svg, .rows > *, .kit-foot") || part.matches("table, figure"));
-    const tight = parts.filter((part) => part.previousElementSibling && !part.parentElement.closest("p, span, h1, h2, h3, h4, table, figure, svg, .rows") && standsTight(part.previousElementSibling, part));
-    tight.forEach((part) => part.style.setProperty("margin-top", stackSpace(part.previousElementSibling, part)));
-    if (tight.length && layOut) await layOut(slide);
-  }
-
-  const smallerSpaces = { s6: "s5", s5: "s4", s4: "s3", s3: "s2" };
-
-  async function tightenFullPage(slide, layOut) {
-    const names = Object.keys(smallerSpaces);
-    names.forEach((name) => slide.style.removeProperty(`--${name}`));
-    if (layOut) await layOut(slide);
-    if (contentReach(slide) <= 1.01) return;
-    const spaces = Object.fromEntries(names.map((name) => [name, `${lookSpace(slide, smallerSpaces[name])}px`]));
-    names.forEach((name) => slide.style.setProperty(`--${name}`, spaces[name]));
-    if (layOut) await layOut(slide);
-  }
-
-  const groundSelector = ".panel, .tint, .sides > *, div.inverse";
-  const sparseReach = 0.85;
-  const emptyReach = 0.66;
-  const largerCopy = { table: "body", body: "lead", lead: "heading" };
-
-  function holdsInk(part) {
-    return !part.children.length || Array.from(part.childNodes).some((node) => node.nodeType === textNodeType && node.textContent.trim());
-  }
-
-  function groundPadding(part) {
-    const ground = part.closest(groundSelector);
-    return ground && ground !== part ? parseFloat(getComputedStyle(ground).paddingBottom) || 0 : 0;
-  }
-
-  function contentReach(slide) {
-    const frame = slide.getBoundingClientRect();
-    const style = getComputedStyle(slide);
-    const [top, bottom] = [frame.top + parseFloat(style.paddingTop), frame.bottom - parseFloat(style.paddingBottom)];
-    const parts = Array.from(slide.querySelectorAll("*")).filter((part) => !part.closest("aside, style, .kit-foot, .kit-logo"));
-    const lowest = Math.max(top, ...parts.filter((part) => holdsInk(part) || part.matches("figure, svg, .panel, .tint, .inverse, .fill")).filter((part) => !part.matches(".sides > *")).map((part) => part.getBoundingClientRect().bottom));
-    return (lowest - top) / (bottom - top);
-  }
-
-  const largestCopy = { body: "heading", lead: "title" };
-  const hungReach = 0.8;
-  const stepGrowth = 1.7;
-  const looseRowShare = 0.8;
-  const sparseColumn = 0.7;
-  const besidePictureCopy = { body: "lead", lead: "heading" };
-
-  function setCopySizes(slide, larger) {
-    const sizes = Object.entries(larger).map(([name, taken]) => [name, lookSize(slide, taken)]);
-    sizes.forEach(([name, size]) => slide.style.setProperty(`--size-${name}`, `${size}px`));
-  }
-
-  function clearCopySizes(slide) {
-    Object.keys(largerCopy).forEach((name) => slide.style.removeProperty(`--size-${name}`));
-  }
-
-  async function enlargeSparseCopy(slide, layOut) {
-    clearCopySizes(slide);
-    if (!filledTypes.has(slide.getAttribute("data-type"))) return;
-    if (layOut) await layOut(slide);
-    const isLarger = contentReach(slide) <= sparseReach && await tryCopySizes(slide, largerCopy, {}, 1, layOut);
-    if (slide.querySelector(".sides") && contentReach(slide) <= emptyReach) await tryCopySizes(slide, { ...largerCopy, ...largestCopy }, largerCopy, 0.92, layOut);
-    if (!isLarger) await enlargeCopyBesidePicture(slide, layOut);
-    if (!hasLooseTable(slide)) return;
-    const [copy, lines] = [isLarger ? largerCopy : {}, tableLines(slide)];
-    await tryCopySizes(slide, { ...copy, table: "lead" }, copy, 1, layOut, () => tableLines(slide) === lines);
-  }
-
-  const pictureSelector = "[data-drawing], figure[data-chart], img";
-
-  function columnsBesidePicture(picture, slide) {
-    for (let part = picture; part !== slide; part = part.parentElement) {
-      const own = part.getBoundingClientRect();
-      const beside = Array.from(part.parentElement.children).filter((other) => {
-        const box = other.getBoundingClientRect();
-        return other !== part && box.right > box.left && (box.left >= own.right - 1 || box.right <= own.left + 1) && box.top < own.bottom && box.bottom > own.top;
-      });
-      if (beside.length) return beside.filter((column) => column.querySelector("p, li") && !column.querySelector(pictureSelector) && !column.matches(".kit-foot"));
-    }
-    return [];
-  }
-
-  function inkBottom(part) {
-    return Math.max(0, ...[part, ...part.querySelectorAll("*")].filter(holdsInk).map((held) => held.getBoundingClientRect().bottom));
-  }
-
-  async function enlargeCopyBesidePicture(slide, layOut) {
-    if (!layOut) return;
-    const columns = new Set(Array.from(slide.querySelectorAll(pictureSelector)).filter((picture) => !picture.closest("aside, .kit-logo")).flatMap((picture) => columnsBesidePicture(picture, slide)));
-    for (const column of columns) {
-      const top = column.getBoundingClientRect().top;
-      const room = innerBottom(slide) - top;
-      if (inkBottom(column) - top > room * sparseColumn) continue;
-      setCopySizes(column, besidePictureCopy);
-      column.style.setProperty("font-size", "var(--size-body)");
-      column.setAttribute("data-kit-larger", "");
-      await layOut(slide);
-      if (inkBottom(column) - top <= room && contentReach(slide) <= 1.01) continue;
-      clearLargerColumn(column);
-      await layOut(slide);
-    }
-  }
-
-  function clearLargerColumn(column) {
-    clearCopySizes(column);
-    column.style.removeProperty("font-size");
-    column.removeAttribute("data-kit-larger");
-  }
-
-  function hasLooseTable(slide) {
-    const tables = Array.from(slide.querySelectorAll("table"));
-    return tables.length === 1 && tables.every((table) => {
-      const rows = listRows(table);
-      return rows.length && roomBelow(table, slide) + listSlack(table) > rows.reduce((height, [cell]) => height + boxSize(cell).height, 0) * looseRowShare;
-    });
-  }
-
-  function tableLines(slide) {
-    const cells = Array.from(slide.querySelectorAll("td"));
-    return cells.reduce((count, cell) => count + new Set(wordBoxes(cell).map((word) => Math.round(word.top / tightGap))).size, 0);
-  }
-
-  async function tryCopySizes(slide, sizes, before, fullReach, layOut, reads = () => true) {
-    clearCopySizes(slide);
-    setCopySizes(slide, sizes);
-    if (layOut) await layOut(slide);
-    if (contentReach(slide) <= fullReach && reads()) return true;
-    clearCopySizes(slide);
-    setCopySizes(slide, before);
-    if (layOut) await layOut(slide);
-    return false;
-  }
-
-  function roomUnderText(list, slide) {
-    const lowest = Math.max(...Array.from(list.querySelectorAll("*")).filter(holdsInk).map((part) => part.getBoundingClientRect().bottom));
-    return roomBelow(list, slide) + list.getBoundingClientRect().bottom - lowest;
-  }
-
-  async function growSteps(slide, layOut) {
-    const numbers = Array.from(slide.querySelectorAll(".kit-step"));
-    if (!numbers.length || !filledTypes.has(slide.getAttribute("data-type"))) return;
-    if (layOut) await layOut(slide);
-    const room = Math.min(...numbers.map((number) => roomUnderText(number.closest(".steps"), slide)));
-    const size = fontSize(numbers[0]);
-    const grown = Math.floor(Math.min(size * stepGrowth, size + room));
-    if (grown <= size) return;
-    numbers.forEach((number) => {
-      number.style.setProperty("font-size", `${grown}px`);
-      number.setAttribute("data-kit-fitted", "");
-    });
-    if (layOut) await layOut(slide);
-  }
-
-  function lookSize(host, name) {
-    const probe = element("i", "", { "font-size": `var(--size-${name})` });
+  function settingSize(host, name) {
+    const probe = element("i", "", { "font-size": `var(--${name})` });
     host.appendChild(probe);
     const size = fontSize(probe);
     probe.remove();
@@ -1160,24 +525,7 @@
     return rects.length ? Math.max(...rects.map((rect) => rect.right)) - Math.min(...rects.map((rect) => rect.left)) : 0;
   }
 
-  function labelRoom(chart) {
-    const { type, labels, series } = chart.nativeChart;
-    const bars = type === "bar" || type === "column" ? series.length : 1;
-    const area = boxSize(chart.querySelector(".kit-plot-area, .kit-bar-area"));
-    const slots = labels.length * bars;
-    return type === "bar" ? { width: area.width * barLabelShare, height: area.height / slots } : { width: area.width / slots, height: Infinity };
-  }
 
-  function fittingLabelSize(chart, labels) {
-    if (labels.some((label) => label.matches(".kit-inside, .kit-line-end, .kit-line-above"))) return "table";
-    const room = labelRoom(chart);
-    const drawn = fontSize(labels[0]);
-    const widest = Math.max(...labels.map(drawnWidth));
-    return labelSizes.find((name) => {
-      const size = lookSize(chart, name);
-      return (widest * size) / drawn <= room.width * 0.94 && size * 1.3 <= room.height;
-    }) || "small";
-  }
 
   function keepBarLabelsInside(chart) {
     const area = chart.querySelector(".kit-bar-area");
@@ -1215,104 +563,27 @@
     if (layOut) await layOut(slide);
   }
 
-  async function fitDataLabels(slide, layOut) {
-    const charts = Array.from(slide.querySelectorAll("[data-native-chart]")).filter((chart) => chart.querySelector(".kit-data-label:not(.kit-point-name)"));
-    if (!charts.length) return;
-    charts.forEach((chart) => chart.setAttribute("data-label-size", labelSizes[0]));
-    charts.forEach((chart) => chart.querySelector(".kit-bar-area")?.style.removeProperty("margin-right"));
+  async function dropLabelsTallerThanTheirSegment(slide, layOut) {
+    const labels = Array.from(slide.querySelectorAll(".kit-inside")).filter((label) => label.segment);
+    if (!labels.length) return;
     if (layOut) await layOut(slide);
-    charts.forEach((chart) => chart.setAttribute("data-label-size", fittingLabelSize(chart, Array.from(chart.querySelectorAll(".kit-data-label:not(.kit-point-name)")))));
+    labels.filter((label) => boxSize(label.segment).height < boxSize(label).height).forEach((label) => label.remove());
+  }
+
+  async function fitBarLabels(slide, layOut) {
+    const charts = Array.from(slide.querySelectorAll(".kit-chart-bar"));
+    if (!charts.length) return;
+    charts.forEach((chart) => chart.querySelector(".kit-bar-area").style.removeProperty("margin-right"));
     if (layOut) await layOut(slide);
     charts.forEach(keepBarLabelsInside);
     if (layOut) await layOut(slide);
   }
 
-  function roomEnd(slide, figure) {
-    const margin = slide.getBoundingClientRect().right - parseFloat(getComputedStyle(slide).paddingRight);
-    const own = figure.getBoundingClientRect();
-    const beside = Array.from(slide.querySelectorAll("*"))
-      .filter((part) => !part.contains(figure) && !figure.contains(part) && !part.closest("aside, style, .kit-foot"))
-      .map((part) => part.getBoundingClientRect())
-      .filter((box) => box.right > box.left && box.left > own.left + 1 && box.top < own.bottom && box.bottom > own.top);
-    return Math.min(margin, groundEnd(figure), ...beside.map((box) => box.left - figureGap));
-  }
-
-  function groundEnd(part) {
-    const ground = part.closest(groundSelector);
-    return ground ? ground.getBoundingClientRect().right - parseFloat(getComputedStyle(ground).paddingRight) : Infinity;
-  }
-
-  const leastFigureStep = 1.15;
-
-  async function fitFigures(slide, layOut) {
-    const figures = Array.from(slide.querySelectorAll(".figure"));
-    if (!figures.length) return;
-    figures.forEach((figure) => figure.style.removeProperty("font-size"));
-    if (layOut) await layOut(slide);
-    if (!boxSize(slide).width) return;
-    const medium = lookSize(slide, "figure-medium");
-    const fitted = figures.map((figure) => ({ figure, size: fontSize(figure), room: roomEnd(slide, figure) - figure.getBoundingClientRect().left, width: drawnWidth(figure) })).filter(({ room, width }) => width > room + 1);
-    const tooWide = fitted.map(({ figure, size, room, width }) => ({ figure, fitting: Math.floor((size * room) / width) }));
-    tooWide.forEach(({ figure, fitting }) => {
-      if (fitting <= medium * leastFigureStep) return figure.classList.replace("figure", "figure-medium");
-      figure.style.setProperty("font-size", `${fitting}px`);
-      figure.setAttribute("data-kit-fitted", "");
-    });
-    if (tooWide.length && layOut) await layOut(slide);
-  }
-
-  function runsLong(text) {
-    const size = fontSize(text);
-    return boxSize(text).height > size * 1.08 * (displayLines + 0.5) || drawnWidth(text) > boxSize(text).width + 1;
-  }
-
-  async function fitDisplays(slide, layOut) {
-    let long = Array.from(slide.querySelectorAll(".display, [data-title]")).filter((text) => fontSize(text) > lookSize(slide, "title"));
-    long.forEach((text) => text.style.removeProperty("font-size"));
-    if (layOut && long.length) await layOut(slide);
-    for (long = long.filter(runsLong); long.length; long = long.filter(runsLong)) {
-      const smallest = lookSize(slide, "title");
-      long = long.filter((text) => fontSize(text) > smallest);
-      long.forEach((text) => {
-        text.style.setProperty("font-size", `${Math.max(smallest, Math.round(fontSize(text) * displayStep))}px`);
-        text.setAttribute("data-kit-fitted", "");
-      });
-      if (layOut) await layOut(slide);
-      if (!long.length) return;
-    }
-  }
-
-  function alignNumbers() {
-    document.querySelectorAll("section table").forEach((table) => {
-      const rows = Array.from(table.querySelectorAll("tr")).map((row) => Array.from(row.children));
-      const body = rows.filter((cells) => cells.some((cell) => cell.tagName === "TD"));
-      const width = Math.max(0, ...body.map((cells) => cells.length));
-      if (body.some((cells) => cells.length !== width || cells.some((cell) => cell.hasAttribute("colspan") || cell.hasAttribute("rowspan")))) return;
-      for (let column = 1; column < width; column += 1) {
-        const texts = body.map((cells) => cells[column].textContent.trim()).filter(Boolean);
-        if (texts.length && texts.every((text) => numberCell.test(text))) rows.forEach((cells) => cells[column]?.classList.add("number"));
-      }
-    });
-  }
-
-  function drawFeet() {
-    document.querySelectorAll(".kit-foot").forEach((foot) => foot.remove());
-    slides().filter((slide) => footedTypes.has(slide.getAttribute("data-type"))).forEach((slide) => {
-      const foot = element("div", "kit-foot");
-      const title = element("span", "kit-foot-title");
-      title.textContent = document.querySelector("title")?.textContent || "";
-      const number = element("span", "kit-page-number");
-      number.textContent = slide.getAttribute("data-page");
-      foot.append(title, number);
-      slide.appendChild(foot);
-    });
-  }
-
   const clearSpace = 0.06;
   const hungSide = 0.02;
   const commaDepth = "0.12em";
-  const hungFigures = ".figure, .figure-medium, .kit-step";
-  const largeText = `${hungFigures}, [data-title], h1, h2, h3, h4, .display, .title, .heading, [data-asks] > li, .kit-donut-center > b, .kit-data-label`;
+  const hungFigures = ".value, .when";
+  const largeText = `${hungFigures}, h1, h3, .kit-donut-center > b, .kit-data-label`;
 
   function digitSides(host) {
     const { fontFamily, fontWeight } = getComputedStyle(host);
@@ -1389,18 +660,6 @@
       number.textContent = number.textContent.slice(0, -1);
       number.parentNode.insertBefore(lastDigit, number.nextSibling);
     });
-  }
-
-  async function fitTickGutters(slide, layOut) {
-    const charts = Array.from(slide.querySelectorAll(".kit-scatter, .kit-right-axis"));
-    charts.forEach((chart) => chart.style.removeProperty("--tick-gutter"));
-    if (!charts.length) return;
-    if (layOut) await layOut(slide);
-    charts.forEach((chart) => {
-      const widest = Math.max(0, ...Array.from(chart.querySelectorAll(".kit-tick")).map((tick) => boxSize(tick).width));
-      chart.style.setProperty("--tick-gutter", `${Math.ceil(widest)}px`);
-    });
-    if (layOut) await layOut(slide);
   }
 
   function backdropChannels(image) {
@@ -1494,38 +753,18 @@
     }
   }
 
-  const drawingSelector = "svg[data-drawing]";
-  const shapeSelector = "path, line, polyline, polygon, rect, circle, ellipse";
-  const drawnPaints = { accent: "--accent-large", support: "--support", muted: "--faint", tint: "--tint", surface: "--surface", paper: "--paper" };
-  const lineWidths = { accent: 7, muted: 2 };
-  const plainLineWidth = 4;
-
-  function paintName(shape) {
-    return Object.keys(drawnPaints).find((name) => shape.classList.contains(name));
-  }
-
   function hexPaint(host, variable) {
     const channels = resolvedChannels(host, `var(${variable})`) || [0, 0, 0];
     return `#${channels.map((channel) => Math.round(channel).toString(16).padStart(2, "0")).join("")}`;
   }
 
-  function paintShapes(drawing) {
-    const host = drawing.parentElement;
-    drawing.querySelectorAll(shapeSelector).forEach((shape) => {
-      const color = hexPaint(host, drawnPaints[paintName(shape)] || "--ink");
-      const isSolid = shape.classList.contains("solid");
-      shape.removeAttribute("style");
-      const painted = { fill: isSolid ? color : "none", stroke: isSolid ? "none" : color, "stroke-linecap": "round", "stroke-linejoin": "round" };
-      Object.entries(painted).forEach(([name, value]) => shape.setAttribute(name, value));
-    });
-  }
-
   const placeSelector = "figure[data-drawing]";
-  const nodeSizes = ["lead", "body", "table", "small"];
+  const nodeSizes = ["reading", "item-text", "cell", "note"];
   const nodePadding = { across: 24, down: 16 };
   const nodeLineHeight = 1.25;
   const nodeLines = 3;
-  const [narrowestLink, widestNode, tallestNode, tallestRow] = [64, 360, 150, 230];
+  const [narrowestLink, widestNode, tallestNode, tallestRow, shortestLayer] = [64, 360, 150, 230, 110];
+  const mostInARow = 6;
   const [returnDrop, returnStep, arrowLength, linkWidth] = [34, 18, 16, 3];
   const wideCharacter = /[\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
 
@@ -1547,7 +786,7 @@
       const { count, widest } = writtenLines(name, width / size);
       return widest * size <= width && count <= nodeLines && count * nodeLineHeight * size <= height;
     });
-    return nodeSizes.find((name) => fits(lookSize(slide, name))) || nodeSizes.at(-1);
+    return nodeSizes.find((name) => fits(settingSize(slide, name))) || nodeSizes.at(-1);
   }
 
   function linkLayers(names, links) {
@@ -1587,7 +826,7 @@
   function linkPlan(names, links, size) {
     const { rows, routes, returns } = linkRows(names, links);
     const widest = Math.max(...rows.map((slots) => slots.length));
-    const isAcross = size.width / rows.length >= Math.min(200, size.height / widest);
+    const isAcross = size.width / rows.length >= Math.min(200, size.height / widest) || size.height / rows.length < shortestLayer;
     const endsAbove = returns.some(([from]) => rows.at(-1).some((slot) => slot.name === from) && rows.at(-1).at(-1).name !== from);
     const [fullLength, over] = isAcross ? [size.width, size.height] : [size.height, size.width];
     const along = fullLength - (endsAbove ? returnDrop + returnStep * returns.length : 0);
@@ -1601,6 +840,33 @@
     return { isAcross, node, places, routes, returns, lowest: room / 2 + ((widest - 1) / 2) * cell + node.over / 2 };
   }
 
+  function foldedChain(names, links, size) {
+    const { rows, returns } = linkRows(names, links);
+    if (returns.length || rows.length <= mostInARow || rows.some((slots) => slots.length > 1)) return null;
+    const columns = Math.ceil(rows.length / 2);
+    const gap = Math.max(narrowestLink, size.width / (columns * 4));
+    const node = { along: Math.min(widestNode, (size.width - gap * (columns - 1)) / columns), over: Math.min(tallestNode, (size.height - narrowestLink) / 2) };
+    const step = (size.width - node.along) / (columns - 1);
+    const drop = Math.min(node.over + narrowestLink * 1.5, size.height - node.over);
+    const places = new Map(rows.map(([{ name }], index) => {
+      const [row, column] = index < columns ? [0, index] : [1, 2 * columns - 1 - index];
+      return [name, { start: column * step, end: column * step + node.along, over: size.height / 2 + (row - 0.5) * drop, row }];
+    }));
+    return { isAcross: true, node, places, lines: links.map(([from, to]) => chainLine(from, to, places, node)) };
+  }
+
+  function chainLine(from, to, places, node) {
+    const [source, target] = [places.get(from), places.get(to)];
+    const line = { from, to, isDirect: true };
+    if (source.row !== target.row) {
+      const middle = (source.start + source.end) / 2;
+      return { ...line, sides: ["bottom", "top"], points: [[middle, source.over + node.over / 2], [middle, target.over - node.over / 2]] };
+    }
+    return source.row === 0
+      ? { ...line, sides: ["right", "left"], points: [[source.end, source.over], [target.start, target.over]] }
+      : { ...line, sides: ["left", "right"], points: [[source.start, source.over], [target.end, target.over]] };
+  }
+
   function elbow(points) {
     return points.slice(1).reduce((path, [along, over], index) => {
       const [fromAlong, fromOver] = points[index];
@@ -1609,17 +875,18 @@
     }, [points[0]]);
   }
 
-  function linkLines({ node, places, routes, returns, lowest }) {
+  function linkLines({ isAcross, node, places, routes, returns, lowest }) {
+    const sides = isAcross ? ["right", "left"] : ["bottom", "top"];
     const forward = routes.map(({ from, to, passed }) => {
       const [source, target] = [places.get(from), places.get(to)];
       const through = passed.flatMap((slot) => [[places.get(slot).start, places.get(slot).over], [places.get(slot).end, places.get(slot).over]]);
-      return elbow([[source.end, source.over], ...through, [target.start, target.over]]);
+      return { from, to, sides, isDirect: !passed.length, points: elbow([[source.end, source.over], ...through, [target.start, target.over]]) };
     });
     const back = returns.map(([from, to], index) => {
       const [source, target, drop, aside] = [places.get(from), places.get(to), lowest + returnDrop + returnStep * index, (returnDrop + returnStep * index) / 2];
       const leaving = source.isLowest ? [[(source.start + source.end) / 2, source.over + node.over / 2]] : [[source.end, source.over], [source.end + aside, source.over]];
       const reaching = target.isLowest ? [[(target.start + target.end) / 2, target.over + node.over / 2]] : [[target.start - aside, target.over], [target.start, target.over]];
-      return [...leaving, [leaving.at(-1)[0], drop], [reaching[0][0], drop], ...reaching];
+      return { from, to, isDirect: false, points: [...leaving, [leaving.at(-1)[0], drop], [reaching[0][0], drop], ...reaching] };
     });
     return [...forward, ...back];
   }
@@ -1634,15 +901,33 @@
 
   const pointText = (points) => points.map((point) => point.map((value) => Math.round(value * 10) / 10).join(",")).join(" ");
 
-  function lineLayer(figure, size, shapes) {
-    const layer = svgElement("svg", { viewBox: `0 0 ${size.width} ${size.height}`, "data-native-drawing": figure.getAttribute("aria-label") || "drawing" });
-    Object.entries({ position: "absolute", left: "0px", top: "0px", width: `${size.width}px`, height: `${size.height}px` }).forEach(([name, value]) => layer.style.setProperty(name, value));
+  function linkLayer(size, shapes) {
+    const layer = svgElement("svg", { viewBox: `0 0 ${size.width} ${size.height}`, "data-native-connectors": "" });
+    Object.entries({ position: "absolute", left: "0px", top: "0px", width: `${size.width}px`, height: `${size.height}px`, color: "var(--ink)" }).forEach(([name, value]) => layer.style.setProperty(name, value));
     shapes.forEach((shape) => layer.appendChild(shape));
-    figure.appendChild(layer);
+    return layer;
   }
 
-  function lineShape(points, color, width = linkWidth) {
-    return svgElement("polyline", { points: pointText(points), fill: "none", stroke: color, "stroke-width": width, "stroke-linejoin": "round", "stroke-linecap": "round" });
+  function linkShapes(points, color) {
+    const head = arrowHead(points.at(-2), points.at(-1));
+    const shaft = [...points.slice(0, -1), [(head[1][0] + head[2][0]) / 2, (head[1][1] + head[2][1]) / 2]];
+    return [
+      svgElement("polyline", { points: pointText(shaft), fill: "none", stroke: color, "stroke-width": linkWidth, "stroke-linejoin": "round", "stroke-linecap": "round" }),
+      svgElement("polygon", { points: pointText(head), fill: color }),
+    ];
+  }
+
+  function linkConnectors({ from, to, sides, isDirect, points }, origin, nodes) {
+    const places = points.map(([x, y]) => ({ x: origin.x + x, y: origin.y + y }));
+    if (isDirect) {
+      return [{ start: places[0], end: places.at(-1), sides, elbow: places.length > 2, arrow: "end", widthPx: linkWidth, from: nodes.get(from), to: nodes.get(to) }];
+    }
+    return places.slice(1).map((end, index) => ({ start: places[index], end, elbow: false, arrow: index === places.length - 2 ? "end" : "none", widthPx: linkWidth }));
+  }
+
+  function originOn(slide, figure) {
+    const [page, own] = [slide.getBoundingClientRect(), figure.getBoundingClientRect()];
+    return { x: own.left - page.left, y: own.top - page.top };
   }
 
   function placedPart(className, box, text) {
@@ -1654,36 +939,35 @@
   function drawLinks(slide, figure, size) {
     const links = JSON.parse(figure.getAttribute("data-links"));
     const names = Array.from(new Set(links.flat()));
-    const plan = linkPlan(names, links, size);
+    const plan = foldedChain(names, links, size) || linkPlan(names, links, size);
     const turned = ([along, over]) => (plan.isAcross ? [along, over] : [over, along]);
-    const color = hexPaint(figure, "--ink");
-    const shapes = linkLines(plan).map((points) => points.map(turned)).flatMap((points) => {
-      const head = arrowHead(points.at(-2), points.at(-1));
-      const shaft = [...points.slice(0, -1), [(head[1][0] + head[2][0]) / 2, (head[1][1] + head[2][1]) / 2]];
-      return [lineShape(shaft, color), svgElement("polygon", { points: pointText(head), fill: color })];
-    });
-    lineLayer(figure, size, shapes);
+    const lines = (plan.lines || linkLines(plan)).map((line) => ({ ...line, points: line.points.map(turned) }));
+    const layer = linkLayer(size, lines.flatMap(({ points }) => linkShapes(points, hexPaint(figure, "--ink"))));
+    figure.appendChild(layer);
     const [width, height] = turned([plan.node.along, plan.node.over]);
     const textSize = nodeText(slide, names, { width, height });
-    names.forEach((name) => {
+    const nodes = new Map(names.map((name) => {
       const place = plan.places.get(name);
       const [left, top] = turned([place.start, place.over - plan.node.over / 2]);
       const node = placedPart(`kit-node${name === figure.getAttribute("data-accent") ? " fill" : ""}`, { left, top, width, height }, "");
-      const written = element("span", "", { "font-size": `var(--size-${textSize})` });
+      const written = element("span", "", { "font-size": `var(--${textSize})` });
       written.textContent = name;
       node.appendChild(written);
       figure.appendChild(node);
-    });
+      return [name, node];
+    }));
+    const origin = originOn(slide, figure);
+    layer.nativeConnectors = lines.flatMap((line) => linkConnectors(line, origin, nodes));
   }
 
   const markGap = 24;
   const markLevels = [-1, 1, -2, 2];
   const markInset = 16;
 
-  const markSizes = [["heading", "body"], ["lead", "table"], ["body", "small"]];
+  const markSizes = [["item-head", "item-text"], ["reading", "cell"], ["item-text", "note"]];
 
   function placedMarks(figure, size, [labelSize, valueSize]) {
-    const marks = JSON.parse(figure.getAttribute("data-positions")).map(({ label, at, shown }) => ({ label, value: shown, place: parseNumber(at) })).sort((first, second) => first.place - second.place);
+    const marks = JSON.parse(figure.getAttribute("data-positions")).map(({ label, at, shown }) => ({ label, value: shown, place: Number(String(at).replace(/,/g, "").replace("−", "-")) })).sort((first, second) => first.place - second.place);
     const [first, last] = [marks[0].place, marks.at(-1).place];
     const taken = new Map(markLevels.map((level) => [level, -Infinity]));
     return marks.map((mark) => {
@@ -1697,23 +981,26 @@
   }
 
   function largestMarks(slide, figure, size) {
-    const tried = markSizes.map((names) => ({ names, marks: placedMarks(figure, size, names.map((name) => lookSize(slide, name))) }));
+    const tried = markSizes.map((names) => ({ names, marks: placedMarks(figure, size, names.map((name) => settingSize(slide, name))) }));
     return tried.find(({ marks }) => marks.every(({ level }) => level === markLevels[0])) || tried.at(-1);
   }
 
   function drawPositions(slide, figure, size) {
     const accent = figure.getAttribute("data-accent");
     const { names, marks } = largestMarks(slide, figure, size);
-    const [labelHeight, valueHeight] = [lookSize(slide, names[0]) * 1.3, lookSize(slide, names[1]) * 1.45];
+    const [labelHeight, valueHeight] = [settingSize(slide, names[0]) * 1.3, settingSize(slide, names[1]) * 1.45];
     const middle = size.height / 2;
     const reach = (level) => 36 + (Math.abs(level) - 1) * (labelHeight + valueHeight + markGap);
-    const leaders = marks.map(({ x, level }) => lineShape([[x, middle], [x, middle + Math.sign(level) * reach(level)]], hexPaint(figure, "--faint"), 2));
-    const dots = marks.map(({ x, label }) => svgElement("circle", { cx: x, cy: middle, r: label === accent ? 15 : 10, fill: hexPaint(figure, label === accent ? "--accent-large" : "--ink") }));
-    lineLayer(figure, size, [...leaders, lineShape([[markInset, middle], [size.width - markInset, middle]], hexPaint(figure, "--ink"), 4), ...dots]);
+    const leaders = marks.map(({ x, level }) => placedPart("kit-leader", { left: x - 1, top: level < 0 ? middle - reach(level) : middle, width: 2, height: reach(level) }, ""));
+    const dots = marks.map(({ x, label }) => {
+      const radius = label === accent ? 15 : 10;
+      return placedPart(`kit-place${label === accent ? " accented" : ""}`, { left: x - radius, top: middle - radius, width: 2 * radius, height: 2 * radius }, "");
+    });
+    figure.append(...leaders, placedPart("kit-axis", { left: markInset, top: middle - 2, width: size.width - 2 * markInset, height: 4 }, ""), ...dots);
     marks.forEach(({ label, value, left, width, level }) => {
       const top = level < 0 ? middle - reach(level) - labelHeight - valueHeight : middle + reach(level);
       const written = [placedPart(`kit-mark${label === accent ? " accent-text" : ""}`, { left, top, width, height: labelHeight }, label), placedPart("kit-mark kit-mark-value", { left, top: top + labelHeight, width, height: valueHeight }, value)];
-      written.forEach((part, index) => part.style.setProperty("font-size", `var(--size-${names[index]})`));
+      written.forEach((part, index) => part.style.setProperty("font-size", `var(--${names[index]})`));
       figure.append(...written);
     });
   }
@@ -1727,194 +1014,31 @@
     if (layOut) await layOut(slide);
   }
 
-  const asksSelector = "[data-asks]";
-  const askSteps = [1, 0.86, 0.74, 0.64];
-  const askLineHeight = 1.15;
-  const askLines = 2.2;
-
-  async function fitAsks(slide, layOut) {
-    const asks = slide.querySelector(asksSelector);
-    if (!asks) return;
-    slide.style.removeProperty("--size-figure-medium");
-    const [title, medium, display] = ["title", "figure-medium", "display"].map((name) => lookSize(slide, name));
-    const sizes = [...askSteps.map((share) => Math.round(display * share)).filter((size) => size > medium), medium];
-    asks.setAttribute("data-kit-fitted", "");
-    if (asks.children.length > 1) {
-      asks.classList.add("kit-ask-list");
-      slide.style.setProperty("--size-figure-medium", `${lookSize(slide, "heading")}px`);
-      return;
-    }
-    slide.style.setProperty("--size-figure-medium", `${title}px`);
-    for (const size of sizes) {
-      asks.style.setProperty("font-size", `${size}px`);
-      if (layOut) await layOut(slide);
-      if (contentReach(slide) <= 1 && Array.from(asks.children).every((ask) => boxSize(ask).height <= size * askLineHeight * askLines)) return;
-    }
-  }
-
-  const lastWordParts = "p, span, small, strong, address, aside, style, .kit-foot, .kit-logo";
-
-  const growingParts = "img, figure, svg[data-drawing], table";
-
-  function settleLeadIns() {
-    slides().filter((slide) => filledTypes.has(slide.getAttribute("data-type"))).forEach((slide) => {
-      const parts = Array.from(slide.children).filter((part) => !part.matches("aside, style, .kit-foot, .kit-logo"));
-      const first = parts[parts.findIndex((part) => part.matches("[data-title]")) + 1];
-      if (first && !first.matches(growingParts) && !first.querySelector(growingParts) && parts.slice(parts.indexOf(first) + 1).some((part) => part.matches(growingParts) || part.querySelector(growingParts))) first.classList.add("kit-lead-in");
-    });
-  }
-
-  function setLastWord() {
-    slides().filter((slide) => slide.getAttribute("data-type") === "closing" && slide.querySelector(":scope > [data-title]")).forEach((slide) => {
-      const parts = Array.from(slide.querySelectorAll("*")).filter((part) => !part.matches("[data-title], [data-title] *"));
-      if (parts.every((part) => part.matches(lastWordParts))) slide.classList.add("kit-last-word");
-    });
-  }
-
-  function drawDrawings() {
-    document.querySelectorAll(drawingSelector).forEach((drawing) => {
-      drawing.setAttribute("data-native-drawing", drawing.getAttribute("aria-label") || "drawing");
-      paintShapes(drawing);
-    });
-  }
-
-  function drawingFrame(drawing) {
-    const [left, top, width, height] = (drawing.getAttribute("viewBox") || "").split(/[\s,]+/).map(Number);
-    const box = drawing.getBoundingClientRect();
-    const scale = Math.min((box.right - box.left) / width, (box.bottom - box.top) / height);
-    const [marginLeft, marginTop] = [(box.right - box.left - width * scale) / 2, (box.bottom - box.top - height * scale) / 2];
-    return { scale, x: (value) => box.left + marginLeft + (value - left) * scale, y: (value) => box.top + marginTop + (value - top) * scale };
-  }
-
-  function keepProportions(drawing) {
-    const [, , width, height] = (drawing.getAttribute("viewBox") || "").split(/[\s,]+/).map(Number);
-    const { scale } = drawingFrame(drawing);
-    if (!(scale > 0)) return;
-    const kept = { flex: "none", width: `${Math.floor(width * scale)}px`, height: `${Math.floor(height * scale)}px`, "margin-left": "auto", "margin-right": "auto" };
-    Object.entries(kept).forEach(([name, value]) => drawing.style.setProperty(name, value));
-  }
-
-  function weighLines(drawing, scale) {
-    drawing.querySelectorAll(shapeSelector).forEach((shape) => shape.setAttribute("stroke-width", String(Math.round(((lineWidths[paintName(shape)] || plainLineWidth) / scale) * 100) / 100)));
-  }
-
-  const labelShift = { middle: "-50%", end: "-100%" };
-
-  function liftLabel(slide, text, frame) {
-    const origin = slide.getBoundingClientRect();
-    const label = element("span", "kit-drawing-label", {
-      left: `${frame.x(Number(text.getAttribute("x")) || 0) - origin.left}px`,
-      top: `${frame.y(Number(text.getAttribute("y")) || 0) - origin.top}px`,
-      transform: `translate(${labelShift[text.getAttribute("text-anchor")] || "0"}, -80%)`,
-      color: `var(${text.classList.contains("accent") ? "--accent-text" : text.classList.contains("muted") ? "--muted" : text.classList.contains("paper") ? "--paper" : "--ink"})`,
-    });
-    label.textContent = text.textContent.trim();
-    slide.appendChild(label);
-    text.remove();
-  }
-
-  async function settleDrawings(slide, layOut) {
-    const drawings = Array.from(slide.querySelectorAll(drawingSelector));
-    if (!drawings.length || !layOut) return;
-    await layOut(slide);
-    drawings.forEach(keepProportions);
-    await layOut(slide);
-    drawings.map((drawing) => ({ drawing, frame: drawingFrame(drawing) })).filter(({ frame }) => frame.scale > 0).forEach(({ drawing, frame }) => {
-      weighLines(drawing, frame.scale);
-      drawing.querySelectorAll("text").forEach((text) => liftLabel(slide, text, frame));
-    });
-    if (getComputedStyle(slide).position === "static") slide.style.setProperty("position", "relative");
-    await layOut(slide);
-  }
-
-  const headSelector = "h2, h3, h4, .heading, .title, strong, b";
-  const writtenPosition = /^\D{0,5}0?(\d+)\D{0,3}$/;
-  const wideRow = 900;
-
-  function numberSteps() {
-    const opensWithFigure = (step) => Boolean(step.firstElementChild?.matches(".figure, .figure-medium") || step.firstElementChild?.querySelector(".figure, .figure-medium"));
-    const opensWithPosition = (step, index) => Number((step.firstElementChild?.textContent.trim().match(writtenPosition) || [])[1]) === index + 1;
-    const lists = Array.from(document.querySelectorAll("section ol.steps")).map((list) => Array.from(list.children)).filter((steps) => !steps.every(opensWithFigure));
-    lists.filter((steps) => steps.every(opensWithPosition)).flat().forEach((step) => step.firstElementChild.classList.add("kit-step"));
-    lists.forEach((steps) => steps.forEach((step, index) => {
-      if (!step.firstElementChild || step.firstElementChild.matches(".kit-step")) return;
-      const number = element("b", "kit-step", { display: "block" });
-      number.textContent = String(index + 1);
-      step.insertBefore(number, step.firstChild);
-    }));
-  }
-
-  async function setRowsAcross(slide, layOut) {
-    const lists = Array.from(slide.querySelectorAll(".rows")).filter((list) => list.children.length && Array.from(list.children).every((row) => row.children.length > 1 && row.firstElementChild.matches(headSelector)));
-    lists.forEach((list) => list.classList.remove("kit-across"));
+  async function alignMoments(slide, layOut) {
+    const lists = Array.from(slide.querySelectorAll(".step-rows"));
     if (!lists.length) return;
+    lists.forEach((list) => list.style.removeProperty("--when-width"));
     if (layOut) await layOut(slide);
-    const wide = lists.filter((list) => boxSize(list).width >= wideRow);
-    wide.forEach((list) => list.classList.add("kit-across"));
-    if (wide.length && layOut) await layOut(slide);
-  }
-
-  function trimAfterFigures() {
-    document.querySelectorAll("section span.figure, section span.figure-medium").forEach((figure) => {
-      const following = figure.nextSibling;
-      if (following?.nodeType === textNodeType) following.textContent = following.textContent.trimStart();
-    });
-  }
-
-  function keepOwnShape() {
-    document.querySelectorAll(`table, ${asksSelector}`).forEach((part) => part.classList.remove("rows", "steps", "sides"));
-  }
-
-  function prepare() {
-    if (document.body.getAttribute("data-kit-prepared")) return;
-    document.body.setAttribute("data-kit-prepared", "true");
-    keepOwnShape();
-    drawLogos();
-    drawDrawings();
-    numberSteps();
-    setLastWord();
-    settleLeadIns();
-    drawFeet();
-    alignNumbers();
-    trimAfterFigures();
-    document.querySelectorAll("section figure[data-chart]").forEach(renderChart);
-    spaceDigits();
-    separateUnits();
-  }
-
-  function resetFits(slide) {
-    clearCopySizes(slide);
-    slide.querySelectorAll("[data-kit-larger]").forEach(clearLargerColumn);
-    slide.querySelectorAll("[data-kit-hung]").forEach((part) => part.style.removeProperty("margin-top"));
-    slide.querySelectorAll(".kit-step").forEach((number) => number.style.removeProperty("font-size"));
-    Array.from(slide.querySelectorAll(".rows, .kit-ask-list, table")).flatMap(listRows).flat().forEach((cell) => verticalPadding.forEach(([name]) => cell.style.removeProperty(name)));
+    lists.forEach((list) => list.style.setProperty("--when-width", `${Math.ceil(Math.max(...Array.from(list.querySelectorAll(".when")).map(drawnWidth)))}px`));
+    if (layOut) await layOut(slide);
   }
 
   async function render(layOut) {
-    prepare();
+    if (!document.body.getAttribute("data-kit-prepared")) {
+      document.body.setAttribute("data-kit-prepared", "true");
+      drawLogos();
+      document.querySelectorAll("section figure[data-chart]").forEach(renderChart);
+      spaceDigits();
+      separateUnits();
+    }
     for (const slide of slides()) {
-      resetFits(slide);
-      await fitDisplays(slide, layOut);
-      await fitAsks(slide, layOut);
-      await setRowsAcross(slide, layOut);
+      await alignMoments(slide, layOut);
       await balanceHeadings(slide, layOut);
-      await fitFigures(slide, layOut);
-      await joinFigureWords(slide, layOut);
-      await separateStacks(slide, layOut);
-      await openUnderTitle(slide, layOut);
-      await fillColumns(slide, layOut);
-      await releaseStretchedTables(slide, layOut);
-      await tightenFullPage(slide, layOut);
-      await enlargeSparseCopy(slide, layOut);
-      await spreadRows(slide, layOut);
-      await growSteps(slide, layOut);
-      await hangClosing(slide, layOut);
-      await fitDataLabels(slide, layOut);
+      await dropLabelsTallerThanTheirSegment(slide, layOut);
+      await fitBarLabels(slide, layOut);
       await fitLineEnds(slide, layOut);
-      await fitTickGutters(slide, layOut);
       await squareRings(slide, layOut);
       await fitDonutCenters(slide, layOut);
-      await settleDrawings(slide, layOut);
       await settleDiagrams(slide, layOut);
     }
     await placeLogos(layOut);
@@ -1929,7 +1053,7 @@
     window.deckKit.ready = renderWhenFontsLoad();
   }
 
-  window.deckKit = { render, ready: null, chartTypes: Object.keys(chartRenderers) };
+  window.deckKit = { render, ready: null };
   window.renderHook = render;
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", start);

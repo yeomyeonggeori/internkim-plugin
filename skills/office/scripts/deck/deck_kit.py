@@ -13,8 +13,6 @@ KIT_BLOCK_PATTERNS = (
     rf"\s*<style\b(?=[^>]*\b{KIT_MARKER}\b)[^>]*>.*?</style>\s*",
     rf"\s*<script\b(?=[^>]*\b{KIT_MARKER}\b)[^>]*>.*?</script>\s*",
 )
-CHART_RENDERERS_PATTERN = re.compile(r"const chartRenderers = \{(.*?)\n  \};", re.DOTALL)
-CHART_TYPE_PATTERN = re.compile(r"^\s{4}([a-z0-9]+):", re.MULTILINE)
 SLIDE_SIZE_PATTERN = re.compile(r"^section \{[^}]*?\bwidth: (\d+)px[^;]*;\s*height: (\d+)px", re.MULTILINE)
 
 
@@ -45,20 +43,6 @@ def kit_stylesheet() -> str:
 def slide_size() -> tuple[int, int]:
     width, height = SLIDE_SIZE_PATTERN.search(kit_stylesheet()).groups()
     return int(width), int(height)
-
-
-@functools.lru_cache(maxsize=None)
-def kit_script() -> str:
-    return KIT_SCRIPT_PATH.read_text(encoding="utf-8")
-
-
-def kit_number(name: str) -> int:
-    return int(re.search(rf"const {name} = (\d+);", kit_script()).group(1))
-
-
-def chart_types() -> tuple[str, ...]:
-    renderers = CHART_RENDERERS_PATTERN.search(kit_script())
-    return tuple(CHART_TYPE_PATTERN.findall(renderers.group(1))) if renderers else ()
 
 
 def kit_script_element(script: str) -> str:

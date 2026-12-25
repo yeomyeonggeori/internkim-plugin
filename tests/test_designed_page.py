@@ -7,7 +7,7 @@ from pypdf import PdfReader
 
 from png_fixture import read_png, write_png
 from render_fixture import can_render, png_size
-from staged_deck_fixture import run_office
+from composed_deck_fixture import run_office
 
 
 STYLE = """
@@ -80,6 +80,8 @@ class DesignedPageTest(unittest.TestCase):
             "TEXT_COVERED": f'<div style="position: relative"><h1>봄 숲 캠프</h1><div style="position: absolute; inset: 0; background: #22483c"></div></div>{FOOTER}',
             "TEXT_AT_EDGE": f'<h1 style="margin: -48px 0 0 -48px">봄 숲 캠프</h1>{FOOTER}',
             "BROKEN_WORD": f'<p style="width: 60px; word-break: break-all">1,240,000원</p>{FOOTER}',
+            "TEXT_RUNT": f'<p style="width: 62px; font-size: 20px">봄 숲 캠 프</p>{FOOTER}',
+            "ONE_SIDED_ACCENT_BAR": f'<h1>봄 숲 캠프</h1><div style="background: #eef; border-left: 6px solid #0a6; padding: 12px"><p>4월 10일 토요일 오전 10시</p></div>{FOOTER}',
             "LOWER_PART_EMPTY": f"<div>{FILLED}</div>",
             "GLYPH_NOT_COVERED": f"<h1>봄 숲 캠프 \N{EVERGREEN TREE}</h1>{FOOTER}",
             "IMAGE_NOT_FOUND": f'<h1>봄 숲 캠프</h1><img src="missing.png" style="width: 90px; height: 60px">{FOOTER}',

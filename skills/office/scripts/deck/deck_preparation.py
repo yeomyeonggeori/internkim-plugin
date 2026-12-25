@@ -10,10 +10,8 @@ import urllib.request
 from deck.deck_decisions import read_state, write_state
 from deck.deck_kit import KIT_MARKER
 from deck.deck_logo import Logo, cropped_logo_bytes, read_logo
-from deck.deck_look import look_style
 from host import script_host
 from host.task_context import state_directory
-from look.derive import Look
 from schemas.known_values import RuntimeContext, load_runtime_context
 
 
@@ -148,8 +146,8 @@ def attached_image(attachment: dict) -> dict:
     return {"path": str(path), "name": attachment.get("name") or path.name, "source": "attachment", "width": width, "height": height}
 
 
-def kit_additions(preparation: DeckPreparation, look: Look) -> str:
-    return f"<style {KIT_MARKER}>\n{look_style(look)}</style>\n{logo_script(preparation)}"
+def kit_additions(preparation: DeckPreparation, style: str) -> str:
+    return f"<style {KIT_MARKER}>\n{style}</style>\n{logo_script(preparation)}"
 
 
 def logo_script(preparation: DeckPreparation) -> str:

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from functools import cached_property
 
 from core.css_color import relative_luminance
@@ -16,6 +16,10 @@ QUIET = "quiet"
 THEME_COLORS = dict(zip(THEME_SLOTS, ("paper", "ink", "surface", "muted", "accent", "support", "accent-soft", "negative", "support-tint", "line", "accent-text", "muted")))
 
 
+SMALLEST_SLIDE_TEXT = 20
+SETTING_SCALES = {"large": 1.4, "open": 1.2, "roomy": 1.1, "regular": 1.0, "compact": 0.86}
+
+
 @dataclass(frozen=True)
 class SlideSizes:
     display: int
@@ -28,6 +32,17 @@ class SlideSizes:
     table: int = 26
     small: int = 22
     label: int = 20
+
+    def in_setting(self, setting: str) -> SlideSizes:
+        return SlideSizes(**{name: max(SMALLEST_SLIDE_TEXT, even(pixels * SETTING_SCALES[setting])) for name, pixels in asdict(self).items()})
+
+
+def even(pixels: float) -> int:
+    return round(pixels / 2) * 2
+
+
+def spaced(pixels: int, setting: str) -> int:
+    return even(pixels * SETTING_SCALES[setting])
 
 
 @dataclass(frozen=True)

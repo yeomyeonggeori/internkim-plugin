@@ -7,13 +7,12 @@ import re
 from core.office_inputs import read_text_input
 from core.office_result import Issue, OfficeFailure
 from core.text_checks import PLACEHOLDER_LEFT, PLACEHOLDER_PATTERN
-from deck.deck_source import Element, find_all, normalized_text, parse_source, visible_text
-from deck.drawings import drawn_outline, drawn_shapes, labels
-from deck.page_checks import IMAGE_NOT_FOUND, image_problem
+from deck.resource_inlining import resolve_resource_path
 from doc.blocks.pdf import uncovered_characters
 from doc.doc_definitions import GLYPH_NOT_COVERED
-from page.page_definitions import CONTENT_OUTSIDE_PAGES, DRAWING_ORNAMENTAL, NO_PAGE_SECTIONS, RESOURCE_NOT_LOADED
+from page.page_definitions import CONTENT_OUTSIDE_PAGES, DRAWING_ORNAMENTAL, IMAGE_NOT_FOUND, NO_PAGE_SECTIONS, RESOURCE_NOT_LOADED
 from page.sheet import Sheet, page_declarations, sheet_of
+from page.source_tree import Element, find_all, normalized_text, parse_source, visible_text
 from render.renderer import bundled_fonts
 
 
@@ -23,6 +22,7 @@ SKELETON_TAGS = re.compile(r"<!doctype[^>]*>|</?(?:html|head)\b[^>]*>", re.IGNOR
 UNPRINTED_TAGS = {"script", "style", "template", "link", "meta", "title", "base", "noscript"}
 LOADED_BY = {"script": "src", "iframe": "src", "video": "src", "object": "data", "embed": "src", "canvas": "id"}
 LABELS_MINIMUM = 2
+DRAWN_TAGS = {"path", "line", "polyline", "polygon", "rect", "circle", "ellipse"}
 JOINERS_AND_VARIATION_SELECTORS = {0x200D: None, 0xFE0E: None, 0xFE0F: None}
 
 
@@ -96,6 +96,18 @@ def section_issues(section: Element, location: str, directory: Path) -> list[Iss
     return image_issues(section, location, directory) + drawing_issues(section, location) + placeholder_issues(text, location) + glyph_issues(text, location)
 
 
+def drawn_shapes(drawing: Element) -> list[Element]:
+    return [part for part in drawing.descendants() if part.tag in DRAWN_TAGS]
+
+
+def labels(drawing: Element) -> list[Element]:
+    return [text for text in find_all(drawing, "text") if visible_text(text).strip()]
+
+
+def drawn_outline(drawing: Element) -> tuple:
+    return tuple((shape.tag, tuple(sorted((name, value) for name, value in shape.attributes.items() if name != "class"))) for shape in drawn_shapes(drawing))
+
+
 def drawing_issues(section: Element, location: str) -> list[Issue]:
     unnamed = [drawing for drawing in find_all(section, "svg") if len(labels(drawing)) < LABELS_MINIMUM]
     return [DRAWING_ORNAMENTAL.issue(f"{location} holds {len(unnamed)} <svg> that names fewer than {LABELS_MINIMUM} of its parts", location)] if unnamed else []
@@ -107,9 +119,20 @@ def repeated_drawing_issues(source: PageSource) -> list[Issue]:
     return [DRAWING_ORNAMENTAL.issue(f"page {number} repeats a drawing of an earlier place", f"page {number}") for number in dict.fromkeys(repeated)]
 
 
+def image_problem(source: str, directory: Path) -> str:
+    if not source:
+        return "an <img> has no src"
+    if source.startswith("data:"):
+        return ""
+    if source.startswith(("http:", "https:")):
+        return f"{source} is remote and the build does not fetch it"
+    resolved = resolve_resource_path(source, directory)
+    return "" if resolved is not None and resolved.exists() else f"{source} does not exist"
+
+
 def image_issues(section: Element, location: str, directory: Path) -> list[Issue]:
     problems = [image_problem(image.attributes.get("src", "").strip(), directory) for image in find_all(section, "img")]
-    return [IMAGE_NOT_FOUND.issue(f"{location}: {problem}", location, suggestion="save the picture beside the page and name that file in src, or remove the image") for problem in problems if problem]
+    return [IMAGE_NOT_FOUND.issue(f"{location}: {problem}", location) for problem in problems if problem]
 
 
 def placeholder_issues(text: str, location: str) -> list[Issue]:

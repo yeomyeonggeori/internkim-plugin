@@ -9,9 +9,8 @@ import doc_fixture  # noqa: F401
 from core.css_color import contrast_ratio, hex_oklch
 from look import choose
 from look.charts import SERIES_TONES, series_color
-from look.common_looks import common_look_issues
 from look.derive import Look
-from look.palette import filled_palette, inverse_palette, print_palette, screen_palette
+from look.palette import can_fill_a_page, filled_palette, inverse_palette, print_palette, screen_palette
 from look.plain import PLAIN, plain_look
 from look.seeds import contrast_problems, read_seeds, seeds_of
 
@@ -48,6 +47,12 @@ class PaletteTest(unittest.TestCase):
             filled = filled_palette(screen)
             for ink in ("ink", "muted", "accent-text"):
                 self.assertGreaterEqual(contrast_ratio(filled[ink], filled["paper"]), 4.5, (ink, filled))
+
+    def test_an_accent_fills_a_page_only_when_light_text_reads_on_it_or_it_is_bright(self):
+        on_light, on_dark = HARBOR, {**HARBOR, "paper": "#14172B", "ink": "#F1EFE6"}
+        for look, accent, fills in ((on_light, "#0B6E8A", True), (on_light, "#8E2C48", True), (on_dark, "#F28C28", True), (on_dark, "#FFC20E", True), (on_light, "#B7791F", False), (on_light, "#A0785A", False), (on_dark, "#7C8B95", False)):
+            with self.subTest(accent=accent):
+                self.assertEqual(can_fill_a_page(screen_palette(seeds_of({**look, "accent": accent}, "look.json")[0])), fills)
 
     def test_a_dark_look_prints_as_its_paper_color_on_white(self):
         seeds, _ = seeds_of({**HARBOR, "paper": "#14172B", "ink": "#F1EFE6", "accent": "#F2A93B"}, "look.json")
@@ -92,10 +97,10 @@ class PaperTest(unittest.TestCase):
 
 class ChosenLookTest(unittest.TestCase):
     def answer(self, **changes):
-        return {**HARBOR, "subject": ["wet rope", "enamel fish crates", "harbor lamps before dawn"], **changes}
+        return {**HARBOR, "subject": ["wet rope", "enamel fish crates", "harbor lamps before dawn"], choose.ACCENT_SOURCE: "subject", **changes}
 
-    def chosen(self, *answers):
-        with tempfile.TemporaryDirectory() as directory, mock.patch.object(choose.script_host, "generate", side_effect=[{"answer": answer} for answer in answers]):
+    def chosen(self, *answers, brand=""):
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(choose, "brand_color", return_value=brand), mock.patch.object(choose.script_host, "generate", side_effect=[{"answer": answer} for answer in answers]):
             path = Path(directory, "report.docx")
             look = choose.look_for(path, choose.FileSubject("Harbor report", ()))
             return look, choose.look_path_for(path).is_file()
@@ -109,6 +114,10 @@ class ChosenLookTest(unittest.TestCase):
         self.assertEqual(self.chosen(faint, self.answer())[0].source, choose.CHOSEN)
         look, is_kept = self.chosen(faint, faint)
         self.assertEqual((look.source, is_kept), (PLAIN, False))
+
+    def test_a_brand_color_is_the_accent_unless_the_request_names_a_color(self):
+        accents = [self.chosen(self.answer(accentSource=source), brand="0B5FFF")[0].seeds.accent for source in ("subject", "brand", choose.ASKED_FOR)]
+        self.assertEqual(accents, ["0B5FFF", "0B5FFF", HARBOR["accent"].lstrip("#")])
 
     def test_every_family_the_model_may_name_is_one_the_look_accepts(self):
         properties = choose.schema()["properties"]
@@ -130,9 +139,6 @@ class SeedsTest(unittest.TestCase):
         self.assertIn("Comic Sans", self.problems(display="Comic Sans"))
         self.assertIn("contrast", self.problems(contrast="shouting"))
         self.assertIn("paper", self.problems(paper="cream"))
-
-    def test_a_look_every_file_could_have_is_named(self):
-        self.assertEqual([issue.kind.code for issue in common_look_issues(seeds_of(HARBOR | {"paper": "#FFFFFF"}, "look.json")[0], "look.json")], ["LOOK_COMMON"])
 
     def test_a_font_the_person_asked_for_is_known(self):
         self.assertEqual(seeds_of({**HARBOR, "display": "Sample Sans"}, "look.json", ("Sample Sans",))[1], [])

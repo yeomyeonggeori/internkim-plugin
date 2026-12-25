@@ -6,7 +6,6 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-import zipfile
 
 import openpyxl
 from pptx import Presentation
@@ -15,17 +14,18 @@ from pptx.oxml.ns import qn
 
 from png_fixture import read_png, write_png
 from render_fixture import can_render
-from free_deck_fixture import build_pptx, run_office_json, write_free_deck
+from composed_deck_fixture import COVER, build_deck, drawn_layout, run_office, write_deck
 
 
 SCRIPTS_PATH = Path(__file__).resolve().parents[1] / "skills" / "office" / "scripts"
 sys.path.insert(0, str(SCRIPTS_PATH))
 
-from deck.deck_kit import chart_types  # noqa: E402
+from deck.compose.arrangements import chart_kinds  # noqa: E402
+from deck.compose.forms import CHART_LABELS, CHART_SERIES, SHOWS, Chart, Series  # noqa: E402
 from deck.pptx_export.editable import read_text_layers, write_editable_pptx  # noqa: E402
 from deck.pptx_export.theme import deck_theme  # noqa: E402
 from look.plain import plain_look  # noqa: E402
-from deck.pptx_export.charts import NATIVE_CHART_TYPES  # noqa: E402
+from deck.pptx_export.charts import BAR_DIRECTIONS, DONUT, LINE  # noqa: E402
 from powerpoint.preview.chart_look import chart_look, chart_model  # noqa: E402
 from powerpoint.description import chart_details  # noqa: E402
 from powerpoint.model.inheritance import slide_context  # noqa: E402
@@ -39,19 +39,16 @@ TEXT = {"fontFamily": "Paperlogy", "fontWeight": 600, "sizePx": 19, "color": "rg
 STRONG = {"fontFamily": "Paperlogy", "fontWeight": 700, "sizePx": 21, "color": "rgb(12, 26, 48)"}
 EXPECTED_TYPES = {
     "column": XL_CHART_TYPE.COLUMN_CLUSTERED,
-    "stacked": XL_CHART_TYPE.COLUMN_STACKED,
     "stacked100": XL_CHART_TYPE.COLUMN_STACKED_100,
-    "area": XL_CHART_TYPE.AREA_STACKED,
     "bar": XL_CHART_TYPE.BAR_CLUSTERED,
     "line": XL_CHART_TYPE.LINE_MARKERS,
     "donut": XL_CHART_TYPE.DOUGHNUT,
-    "pie": XL_CHART_TYPE.PIE,
 }
 
 
 def chart_layout(kind: str, series: list[dict], **overrides) -> dict:
     labels = ["1분기", "2분기", "3분기"]
-    is_round = kind in ("donut", "pie")
+    is_round = kind == "donut"
     series_colors = [ACCENT, SECOND][: len(series)]
     points = [[ACCENT, SECOND, MUTED]] if is_round else [[color] * len(labels) for color in series_colors]
     layout = {
@@ -80,6 +77,16 @@ def chart_frame(slide):
     return next(shape for shape in slide.shapes if shape.has_chart)
 
 
+def composed_chart_kinds() -> set[str]:
+    return {
+        kind
+        for shows in SHOWS
+        for label_count in range(CHART_LABELS.least, CHART_LABELS.most + 1)
+        for series_count in range(CHART_SERIES.least, CHART_SERIES.most + 1)
+        for kind in chart_kinds(Chart(shows, ("",) * label_count, (Series("", ()),) * series_count))
+    }
+
+
 class NativeChartPackageTest(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -91,13 +98,14 @@ class NativeChartPackageTest(unittest.TestCase):
         written = write_editable_pptx(read_text_layers(self.directory / "review", len(charts)), [""] * len(charts), self.directory / "deck.pptx", deck_theme(plain_look(), "Deck"))
         return written, Presentation(str(self.directory / "deck.pptx"))
 
-    def test_every_kit_chart_type_has_a_native_chart_type(self):
-        self.assertEqual(set(chart_types()), set(NATIVE_CHART_TYPES))
+    def test_every_chart_kind_a_deck_can_compose_has_a_native_chart_type(self):
+        self.assertEqual(composed_chart_kinds(), {*BAR_DIRECTIONS, LINE, DONUT})
+        self.assertEqual(composed_chart_kinds(), set(EXPECTED_TYPES))
 
     def test_each_kit_chart_becomes_a_native_chart_with_its_categories_and_series(self):
         one = [{"name": "", "values": [96, 104.5, 128]}]
         two = [{"name": "프리미엄", "values": [38, 47, 61]}, {"name": "일반", "values": [52, 50, 49]}]
-        charts = [chart_layout(kind, one if kind in ("donut", "pie", "column", "bar") else two) for kind in EXPECTED_TYPES]
+        charts = [chart_layout(kind, one if kind in ("donut", "column", "bar") else two) for kind in EXPECTED_TYPES]
         written, presentation = self.write(charts)
         self.assertEqual(written.chart_count, len(EXPECTED_TYPES))
         for slide, layout in zip(presentation.slides, charts):
@@ -114,7 +122,7 @@ class NativeChartPackageTest(unittest.TestCase):
         self.assertEqual((frame.left, frame.top, frame.width, frame.height), tuple(round(value * emu_per_pixel) for value in (100, 200, 1000, 600)))
 
     def test_the_embedded_workbook_holds_the_same_data(self):
-        _, presentation = self.write([chart_layout("stacked", [{"name": "프리미엄", "values": [38, 47, 61]}, {"name": "일반", "values": [52, 50, 49.5]}])])
+        _, presentation = self.write([chart_layout("stacked100", [{"name": "프리미엄", "values": [38, 47, 61]}, {"name": "일반", "values": [52, 50, 49.5]}])])
         workbook = openpyxl.load_workbook(io.BytesIO(chart_frame(presentation.slides[0]).chart.part.chart_workbook.xlsx_part.blob))
         rows = [list(row) for row in workbook.active.iter_rows(values_only=True)]
         self.assertEqual(rows, [[None, "프리미엄", "일반"], ["1분기", 38, 52], ["2분기", 47, 50], ["3분기", 61, 49.5]])
@@ -153,117 +161,107 @@ class NativeChartPackageTest(unittest.TestCase):
         self.assertNotIn(">96억<", svg)
         self.assertEqual(svg.count("<line"), 1, "the category axis is drawn and the hidden value axis leaves no gridlines")
 
-    def test_a_combo_chart_draws_its_last_series_as_a_line_on_a_second_axis(self):
-        revenue, margin = {"name": "매출", "values": [96, 104, 128]}, {"name": "이익률", "values": [11.2, 12.5, 14.2]}
-        combo = chart_layout("combo", [revenue, margin], units=["억", "%"], decimals=[0, 1], valueRange={"minimum": 0, "maximum": 213}, secondaryRange={"minimum": 0, "maximum": 16, "step": 4})
-        _, presentation = self.write([combo])
-        chart = chart_frame(presentation.slides[0]).chart
-        self.assertEqual([plot.__class__.__name__ for plot in chart.plots], ["BarPlot", "LinePlot"])
-        self.assertEqual([[series.name for series in plot.series] for plot in chart.plots], [["매출"], ["이익률"]])
-        axes = chart._chartSpace.findall(f".//{qn('c:valAx')}")
-        self.assertEqual([axis.find(f"{qn('c:scaling')}/{qn('c:max')}").get("val") for axis in axes], ["213", "16"])
-        self.assertEqual(axes[1].find(qn("c:numFmt")).get("formatCode"), '#,##0"%"', "ticks every whole step need no decimals")
-
-    def test_a_scatter_chart_plots_the_first_series_across_and_names_each_point(self):
-        stores = ["강남점", "판교점", "부산점"]
-        scatter = chart_layout("scatter", [{"name": "매출", "values": [120, 95, 70]}, {"name": "이익률", "values": [14.5, 12.1, 9.8]}], labels=stores, units=["억", "%"], decimals=[0, 1],
-                               valueRange={"minimum": 50, "maximum": 140, "step": 30}, secondaryRange={"minimum": 8, "maximum": 16, "step": 2},
-                               colors={"series": [ACCENT, SECOND], "points": [[ACCENT, MUTED, MUTED]], "grid": "rgb(213, 221, 232)", "axis": "rgb(12, 26, 48)", "background": "rgb(255, 255, 255)"})
-        _, presentation = self.write([scatter])
-        slide = presentation.slides[0]
-        chart = chart_frame(slide).chart
-        self.assertEqual(chart.chart_type, XL_CHART_TYPE.XY_SCATTER)
-        details = chart_details(chart)
-        self.assertEqual((details["series"][0]["x"], details["series"][0]["values"]), ([120.0, 95.0, 70.0], [14.5, 12.1, 9.8]))
-        names = [label.findtext(f".//{qn('a:t')}") for label in chart._chartSpace.iter(qn("c:dLbl"))]
-        self.assertEqual(names, stores)
-        self.assertFalse(chart.has_legend)
-        svg = chart_svg(chart_model(chart, details), 600, 400, chart_look(chart, slide_context(presentation, slide)), "Paperlogy")
-        self.assertTrue(all(f">{store}<" in svg for store in stores))
-        self.assertEqual(svg.count('fill="#C8D2E0"'), 2)
-
     def test_the_chart_fonts_are_embedded(self):
         written, _ = self.write([chart_layout("bar", [{"name": "", "values": [1, 2, 3]}])])
         self.assertEqual(written.embedded_typefaces, ("Paperlogy 6 SemiBold", "Paperlogy 7 Bold"))
 
 
-def figure(kind: str, labels: str, series: str, unit: str, extra: str = "", caption: str = "") -> str:
-    attribute = "data-series" if ";" in series else "data-values"
-    return f'<figure data-chart="{kind}" data-labels="{labels}" {attribute}="{series}" data-unit="{unit}" {extra}><figcaption>{caption}</figcaption></figure>'
+def chart_page(title: str, shows: str, unit: str, labels: list[str], series: list[dict]) -> dict:
+    return {"title": title, "chart": {"shows": shows, "unit": unit, "labels": labels, "series": series, "reading": "모양이 뜻하는 바입니다."}}
 
 
-NEW_CHART_SECTIONS = [
-    "<h2>클라우드 매출이 해마다 커졌습니다</h2>" + figure("area", "2022, 2023, 2024, 2025, 2026", "클라우드: 20, 32, 45, 60, 78; 온프레미스: 60, 58, 55, 50, 44", "억", caption="사업별 매출, 단위 억 원"),
-    "<h2>매출이 큰 매장일수록 이익률도 높습니다</h2>" + figure("scatter", "강남점, 판교점, 부산점, 대구점, 광주점", "매출: 120, 95, 70, 52, 40; 이익률: 14.5, 12.1, 9.8, 8.2, 6.5", "억, %", 'data-highlight="강남점"', "매장별 연 매출과 이익률"),
-    "<h2>프리미엄 비중이 분기마다 늘었습니다</h2>" + figure("stacked100", "1Q, 2Q, 3Q, 4Q", "프리미엄: 38, 45, 52, 58; 일반: 52, 48, 44, 40; 기타: 10, 7, 4, 2", "%", caption="제품군별 매출 비중"),
-]
-
-PROPOSAL_SECTIONS = [
-    "<h2>직원이 가장 많이 쓰는 시간은 재고 확인입니다</h2>" + figure("bar", "재고 확인, 발주 작성, 매출 정산, 직원 일정, 세금 서류", "9.5, 6.2, 4.8, 3.1, 2.4", "시간", caption="주간 업무 시간"),
-    "<h2>도입 매장의 지표가 비교 매장보다 앞섭니다</h2>" + figure("line", "1월, 2월, 3월, 4월", "도입 매장: 80, 86, 93, 101; 비교 매장: 79, 81, 82, 84", "점", caption="월별 지표"),
-    "<h2>도입 의향은 절반을 넘었습니다</h2>" + figure("donut", "있음, 검토 중, 없음", "52, 30, 18", "%", caption="점주 응답"),
-]
+def series(values: list[float], name: str = "") -> dict:
+    return {"name": name, "values": values}
 
 
-class BuiltNativeChartTest(unittest.TestCase):
-    @unittest.skipUnless(can_render(), "needs bun, or node 18 or newer")
-    def test_area_scatter_and_percent_charts_build_clean_into_native_charts(self):
+QUARTERS = ["Q1", "Q2", "Q3"]
+MONTHS = [f"{month}월" for month in range(1, 10)]
+PERCENT_PAGES = (
+    COVER,
+    chart_page("프리미엄 비중이 분기마다 늘었습니다", "share", "%", ["1분기", "2분기", "3분기"], [series([38, 45, 52], "프리미엄"), series([52, 48, 44], "일반"), series([10, 7, 4], "기타")]),
+)
+PROPOSAL_PAGES = (
+    COVER,
+    chart_page("직원이 가장 많이 쓰는 시간은 재고 확인입니다", "ranking", "시간", ["재고 확인", "발주 작성", "매출 정산", "직원 일정", "세금 서류"], [series([9.5, 6.2, 4.8, 3.1, 2.4])]),
+    chart_page("도입 매장의 지표가 비교 매장보다 앞섭니다", "change", "점", MONTHS, [series([80, 86, 93, 101, 102, 104, 107, 109, 112], "도입 매장"), series([79, 81, 82, 84, 85, 85, 86, 87, 88], "비교 매장")]),
+    chart_page("도입 의향은 절반을 넘었습니다", "share", "%", ["있음", "검토 중", "없음"], [series([52, 30, 18])]),
+)
+UNIT_PAGES = (
+    COVER,
+    chart_page("Paying cafes grew every quarter", "change", "cafés", QUARTERS, [series([3100, 3500, 4200])]),
+    chart_page("Churn fell every quarter", "change", "%", QUARTERS, [series([4.1, 3.6, 3.1])]),
+    chart_page("Revenue rose every quarter", "change", "$M", QUARTERS, [series([11.6, 12.9, 14.2])]),
+)
+
+
+def built_deck(directory: Path, pages: tuple[dict, ...]) -> tuple[Path, dict]:
+    deck_path = write_deck(directory, pages)
+    return deck_path, build_deck(deck_path)
+
+
+def read_charts(deck_path: Path, built: dict) -> list[dict]:
+    read = run_office(["read", built["details"]["outputs"]["pptx"]], deck_path)
+    return [shape["chart"] for slide in read["details"]["slides"] for shape in slide["shapes"] if shape["kind"] == "chart"]
+
+
+def label_formats(slide) -> set[str]:
+    return {label.find(qn("c:numFmt")).get("formatCode") for label in chart_frame(slide).chart.plots[0].series[0]._element.iter(qn("c:dLbl"))}
+
+
+@unittest.skipUnless(can_render(), "needs bun, or node 18 or newer")
+class BuiltPercentChartTest(unittest.TestCase):
+    def test_a_percent_chart_builds_clean_into_a_native_chart(self):
         with tempfile.TemporaryDirectory() as directory:
-            deck_path = write_free_deck(Path(directory) / "charts", NEW_CHART_SECTIONS)
-            built = build_pptx(deck_path)
-            pptx_path = Path(built["details"]["outputs"]["pptx"])
-            read = run_office_json(["read", str(pptx_path)], deck_path)
-            checked = run_office_json(["check", str(pptx_path)], deck_path)
+            deck_path, built = built_deck(Path(directory), PERCENT_PAGES)
+            charts = read_charts(deck_path, built)
+            checked = run_office(["check", built["details"]["outputs"]["pptx"]], deck_path)
         self.assertTrue(built["details"]["acceptance"]["acceptable"], built["summary"])
-        charts = [shape["chart"] for slide in read["details"]["slides"] for shape in slide["shapes"] if shape["kind"] == "chart"]
-        self.assertEqual([chart["type"] for chart in charts], ["area_stacked", "xy_scatter", "column_stacked_100"])
-        self.assertEqual(charts[1]["series"][0]["x"], [120.0, 95.0, 70.0, 52.0, 40.0])
+        self.assertEqual([chart["type"] for chart in charts], ["column_stacked_100"])
         self.assertEqual([issue["message"] for issue in checked["issues"]], [])
         self.assertTrue(checked["details"]["seen"])
 
-    @unittest.skipUnless(can_render(), "needs bun, or node 18 or newer")
+
+@unittest.skipUnless(can_render(), "needs bun, or node 18 or newer")
+class BuiltProposalChartTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        with tempfile.TemporaryDirectory() as directory:
+            deck_path, cls.built = built_deck(Path(directory), PROPOSAL_PAGES)
+            cls.charts = read_charts(deck_path, cls.built)
+            cls.checked = run_office(["check", cls.built["details"]["outputs"]["pptx"]], deck_path)
+            cls.layout = drawn_layout(deck_path)
+            layers_path = deck_path / "build" / "review" / "pptx-layers"
+            cls.backgrounds = {number: read_png(layers_path / f"background.{number:03}.png") for number, slide in enumerate(cls.layout["slides"], start=1) if slide.get("charts")}
+            cls.preview = (deck_path / cls.checked["details"]["preview"]).read_text(encoding="utf-8")
+
     def test_a_built_deck_carries_native_charts_read_back_and_previewed(self):
-        with tempfile.TemporaryDirectory() as directory:
-            deck_path = write_free_deck(Path(directory) / "proposal", PROPOSAL_SECTIONS)
-            built = build_pptx(deck_path)
-            pptx_path = Path(built["details"]["outputs"]["pptx"])
-            read = run_office_json(["read", str(pptx_path)], deck_path)
-            checked = run_office_json(["check", str(pptx_path)], deck_path)
-            layout = json.loads((deck_path / "build" / "review" / "pptx-layers" / "layout.json").read_text(encoding="utf-8"))
-            backgrounds = {number: read_png(deck_path / "build" / "review" / "pptx-layers" / f"background.{number:03}.png") for number, slide in enumerate(layout["slides"], start=1) if slide.get("charts")}
-            preview = (deck_path / checked["details"]["preview"]).read_text(encoding="utf-8")
-        self.assertEqual(built["details"]["pptx"]["charts"], 3)
-        charts = [shape["chart"] for slide in read["details"]["slides"] for shape in slide["shapes"] if shape["kind"] == "chart"]
-        self.assertEqual([chart["type"] for chart in charts], ["bar_clustered", "line_markers", "doughnut"])
-        self.assertEqual(charts[0]["categories"], ["재고 확인", "발주 작성", "매출 정산", "직원 일정", "세금 서류"])
-        self.assertEqual(charts[1]["series"][1]["name"], "비교 매장")
-        self.assert_chart_left_the_background(layout, backgrounds)
-        self.assertNotIn("PPTX_NOT_RENDERED", {issue["code"] for issue in checked["issues"]})
-        self.assertIn("svg", preview)
+        self.assertEqual(self.built["details"]["pptx"]["charts"], 3)
+        self.assertEqual([chart["type"] for chart in self.charts], ["bar_clustered", "line_markers", "doughnut"])
+        self.assertEqual(self.charts[0]["categories"], ["재고 확인", "발주 작성", "매출 정산", "직원 일정", "세금 서류"])
+        self.assertEqual(self.charts[1]["series"][1]["name"], "비교 매장")
+        self.assertNotIn("PPTX_NOT_RENDERED", {issue["code"] for issue in self.checked["issues"]})
+        self.assertIn("svg", self.preview)
 
-    @unittest.skipUnless(can_render(), "needs bun, or node 18 or newer")
-    def test_a_word_unit_stands_apart_a_symbol_follows_and_a_currency_symbol_leads(self):
-        sections = [
-            "<h2>Paying cafes grew every quarter</h2>" + figure("column", "Q1, Q2, Q3", "3100, 3500, 4200", "cafés"),
-            "<h2>Churn fell every quarter</h2>" + figure("column", "Q1, Q2, Q3", "4.1, 3.6, 3.1", "%"),
-            "<h2>Revenue rose every quarter</h2>" + figure("bar", "Q1, Q2, Q3", "11.6, 12.9, 14.2", "$M"),
-        ]
-        with tempfile.TemporaryDirectory() as directory:
-            deck_path = write_free_deck(Path(directory) / "units", sections)
-            built = build_pptx(deck_path)
-            presentation = Presentation(built["details"]["outputs"]["pptx"])
-            formats = [{label.find(qn("c:numFmt")).get("formatCode") for label in chart_frame(slide).chart.plots[0].series[0]._element.iter(qn("c:dLbl"))} for slide in presentation.slides]
-        self.assertEqual(formats, [{'#,##0" cafés"'}, {'#,##0.0"%"'}, {'"$"#,##0.0"M"'}])
-
-    def assert_chart_left_the_background(self, layout: dict, backgrounds: dict) -> None:
-        for number, background in backgrounds.items():
-            chart = layout["slides"][number - 1]["charts"][0]
-            box = chart["box"]
-            scale = background["width"] / layout["slides"][number - 1]["width"]
+    def test_the_background_picture_no_longer_draws_the_native_charts(self):
+        self.assertEqual(len(self.backgrounds), 3)
+        for number, background in self.backgrounds.items():
+            slide = self.layout["slides"][number - 1]
+            box = slide["charts"][0]["box"]
+            scale = background["width"] / slide["width"]
             columns = range(round(box["left"] * scale), round(box["right"] * scale), 7)
             rows = range(round(box["top"] * scale), round(box["bottom"] * scale), 7)
             colors = {background["rows"][row][column][:3] for row in rows for column in columns}
             self.assertEqual(len(colors), 1, f"slide {number} still draws its chart in the background")
+
+
+@unittest.skipUnless(can_render(), "needs bun, or node 18 or newer")
+class BuiltChartUnitTest(unittest.TestCase):
+    def test_a_word_unit_stands_apart_a_symbol_follows_and_a_currency_symbol_leads(self):
+        with tempfile.TemporaryDirectory() as directory:
+            _, built = built_deck(Path(directory), UNIT_PAGES)
+            presentation = Presentation(built["details"]["outputs"]["pptx"])
+        formats = [label_formats(slide) for slide in list(presentation.slides)[1:]]
+        self.assertEqual(formats, [{'#,##0" cafés"'}, {'#,##0.0"%"'}, {'"$"#,##0.0"M"'}])
 
 
 if __name__ == "__main__":

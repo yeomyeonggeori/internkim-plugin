@@ -1,0 +1,61 @@
+import unittest
+
+from compose_generated_decks import composed_faults
+from generated_outlines import OutlineWriter
+
+from deck.compose.arrangements import ARRANGEMENTS, arrangements_for  # noqa: E402
+from deck.compose.choice import Candidate, chosen_candidates  # noqa: E402
+from deck.compose.forms import outline_of, page_of  # noqa: E402
+from deck.compose.measure import Box, MeasuredPage  # noqa: E402
+from deck.compose.sections import Setting  # noqa: E402
+
+
+GENERATED_DECKS = (7, 21)
+
+
+def candidate(name: str, place: int, bottom: float = 790, text: str = "") -> Candidate:
+    box = Box("item", 96, 200, 1500, bottom, text, spills=bool(text))
+    return Candidate(Setting(name), place, MeasuredPage((box,)))
+
+
+class ChoiceTest(unittest.TestCase):
+    def test_an_arrangement_returns_only_when_no_other_fits(self):
+        either = [candidate("rows", 0), candidate("columns", 1)]
+        for count in (6, 9, 14):
+            families = [chosen.family for chosen in chosen_candidates([list(either) for _ in range(count)])]
+            self.assertTrue(all(first != second for first, second in zip(families, families[1:])), families)
+        forced = chosen_candidates([[candidate("rows", 0)], list(either), [candidate("rows", 0)]])
+        self.assertEqual([chosen.family for chosen in forced], ["rows", "columns", "rows"])
+
+    def test_a_recurring_arrangement_gives_way_across_the_whole_deck(self):
+        rows, either = [candidate("rows", 0)], [candidate("rows", 0), candidate("columns", 2)]
+        chosen = chosen_candidates([rows, [candidate("chart-over", 0)], rows, [candidate("table-full", 0)], either])
+        self.assertEqual(chosen[-1].family, "columns")
+
+    def test_an_arrangement_that_ends_at_mid_page_gives_way_to_one_that_reaches_the_lower_third(self):
+        chosen, = chosen_candidates([[candidate("columns", 0, bottom=520), candidate("rows", 1, bottom=640)]])
+        self.assertEqual(chosen.family, "rows")
+
+    def test_a_text_wider_than_its_own_column_is_a_fault(self):
+        self.assertTrue(candidate("columns", 0).fits)
+        self.assertFalse(candidate("columns", 0, text="1,240,000원").fits)
+
+    def test_points_of_which_some_have_no_text_never_stand_in_panels(self):
+        points = [{"head": "Bring a coat"}, {"head": "The door", "text": "It opens at nine."}, {"head": "The key", "text": "One person keeps it."}]
+        self.assertEqual(arrangements_for(page_of({"title": "The visit", "points": points}), is_cover=False), ("rows",))
+
+    def test_every_form_names_arrangements_that_exist(self):
+        for seed in range(30):
+            for page in outline_of(OutlineWriter(seed).outline()).pages:
+                self.assertLessEqual(set(arrangements_for(page, is_cover=False)), set(ARRANGEMENTS))
+
+
+class GeneratedDeckTest(unittest.TestCase):
+    def test_a_generated_deck_composes_without_a_collision_or_is_refused(self):
+        for seed in GENERATED_DECKS:
+            with self.subTest(seed):
+                self.assertEqual(composed_faults(seed)[0], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

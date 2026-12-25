@@ -1,11 +1,11 @@
-import { measureComposition, measureDesignRules } from "./design_rules.mjs";
+import { measureDesignRules } from "./design_rules.mjs";
 import { placedCharacters } from "./inline_text.mjs";
 
 const layoutRounding = 1;
 const hidingOpacity = 0.5;
 
 export function measurePageGeometry(pages, thresholds, backdropSamplers = null) {
-  const { overlapRatioMinimum, aspectRatioTolerance, imageUpscaleMaximum, textPreviewLength, backgroundShareOfSlide, textContrastMinimum, largeTextContrastMinimum, faintInkMaximum, largeTextShareOfWidth, largeBoldTextShareOfWidth, slideSize, designRules = [], composition = null } = thresholds;
+  const { overlapRatioMinimum, aspectRatioTolerance, imageUpscaleMaximum, textPreviewLength, backgroundShareOfSlide, textContrastMinimum, largeTextContrastMinimum, faintInkMaximum, largeTextShareOfWidth, largeBoldTextShareOfWidth, designRules = [] } = thresholds;
 
   const isMeasurable = (element) => {
     const style = getComputedStyle(element);
@@ -293,7 +293,6 @@ export function measurePageGeometry(pages, thresholds, backdropSamplers = null) 
     distortedDrawings: distortedDrawings(page),
     coveredText: coveredText(page),
     lowContrastText: lowContrastText(page, backdropSamplers?.[index]),
-    designFindings: measureDesignRules(page, designRules, { describe, isMeasurable, elementsOf, ownTextRects, descendantTextRects, unionRect, slideSize, backgroundShareOfSlide, paintsAbove: paintsAboveOn(page) }),
-    ...(composition ? { composition: measureComposition(page, composition, { describe, elementsOf, descendantTextRects }) } : {}),
+    designFindings: measureDesignRules(page, designRules, { describe, isMeasurable, elementsOf, ownTextRects, descendantTextRects, unionRect, backgroundShareOfSlide, paintsAbove: paintsAboveOn(page) }),
   }));
 }

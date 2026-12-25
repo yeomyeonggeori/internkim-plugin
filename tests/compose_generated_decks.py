@@ -1,0 +1,50 @@
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import replace
+from pathlib import Path
+import sys
+
+from generated_outlines import OutlineWriter
+
+from deck.compose.composer import composed_deck  # noqa: E402
+from deck.compose.outline import checked_outline  # noqa: E402
+
+
+def composed_faults(seed: int) -> tuple[list[str], Counter]:
+    writer = OutlineWriter(seed)
+    outline, refusals = checked_outline(writer.outline(), set(), None)
+    look = writer.look()
+    faults = [f"seed {seed}: {issue.kind.code} {issue.message}" for issue in refusals]
+    deck, issues = composed_deck(outline, look, Path.cwd())
+    if deck is None:
+        refused = {int(issue.location.split()[1]) for issue in issues}
+        faults += [f"seed {seed}: {issue.kind.code} {issue.message}" for issue in issues if issue.kind.code != "PAGE_TOO_FULL"]
+        counted = Counter(outline.pages[number - 1].form or "words" for number in refused)
+        kept = replace(outline, pages=tuple(page for number, page in enumerate(outline.pages, start=1) if number not in refused))
+        deck, issues = composed_deck(kept, look, Path.cwd())
+    else:
+        counted = Counter()
+    faults += [f"seed {seed}: {issue.kind.code} {issue.message}" for issue in issues]
+    if deck is not None:
+        faults += [f"seed {seed}: page {number} is wider than the page" for number, page in enumerate(deck.measured, start=1) if page.right > 1506]
+        faults += [f'seed {seed}: "{box.text}" is {box.size:g} px' for page in deck.measured for box in page.boxes if box.text and box.size < 20]
+    return faults, counted
+
+
+def main() -> int:
+    page_count, pages_in_a_deck = int(sys.argv[1]) if len(sys.argv) > 1 else 300, 9
+    first = int(sys.argv[2]) if len(sys.argv) > 2 else 1000
+    too_full: Counter = Counter()
+    faults: list[str] = []
+    for seed in range(first, first + -(-page_count // pages_in_a_deck)):
+        found, counted = composed_faults(seed)
+        faults += found
+        too_full += counted
+        print("\n".join(found) or f"seed {seed} clean", dict(counted), flush=True)
+    print(f"{len(faults)} faults; too full: {dict(too_full)} of about {page_count} pages")
+    return 1 if faults else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

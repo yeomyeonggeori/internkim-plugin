@@ -291,7 +291,8 @@ export function extractBoxLayout({ exportedShapeAttribute, exportedBeforeShapeAt
 
   const classify = (item, section, origin) => {
     const style = item.style;
-    if (nativeTableAttribute && item.element.closest(`[${nativeTableAttribute}]`)) return { kind: "none" };
+    const isInTable = Boolean(nativeTableAttribute && item.element.closest(`[${nativeTableAttribute}]`));
+    if (isInTable && tableTags.has(item.element.tagName)) return { kind: "none" };
     if (item.pseudo && style.visibility !== "visible") return { kind: "none" };
     const { rect, exact } = rectOf(item);
     if (isInsidePicture(item, section)) return { kind: "picture", rect: inflateByShadow(rect, style.boxShadow) };
@@ -302,7 +303,7 @@ export function extractBoxLayout({ exportedShapeAttribute, exportedBeforeShapeAt
     if (opacity <= 0) return { kind: "none" };
     if (!exact || hasPictureOnlyPaint(style) || isClippedByAncestor(item, rect, section)) return { kind: "picture", rect: inflateByShadow(rect, style.boxShadow) };
     const shapes = boxShapes(item, rect, opacity, origin);
-    return shapes ? { kind: "shape", rect, shapes } : { kind: "picture", rect };
+    return shapes ? { kind: "shape", rect, shapes: shapes.map((shape) => (isInTable ? { ...shape, isInTable } : shape)) } : { kind: "picture", rect };
   };
 
   const overlaps = (first, second) => first.left < second.right && second.left < first.right && first.top < second.bottom && second.top < first.bottom;

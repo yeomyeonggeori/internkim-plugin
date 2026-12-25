@@ -11,7 +11,6 @@ from deck.deck_definitions import FONT_NOT_EMBEDDED, TEXT_KEPT_AS_PICTURE
 from deck.deck_html import EXCLUDED_STYLES, SPEAKER_NOTES_HIDDEN_STYLE, deck_html_text
 from deck.deck_kit import KIT_MARKER, slide_size
 from deck.layout_thresholds import renderer_thresholds
-from deck.outline import Outline
 from deck.pptx_export.theme import DeckTheme, deck_theme
 from deck.pptx_export.editable import EditablePptx, read_text_layers, text_layers_path, write_editable_pptx
 from deck.review.acceptance import judge_build
@@ -19,10 +18,8 @@ from deck.review.deck_review import review_deck
 from deck.review.evidence import clear_stale_render_evidence
 from deck.review.geometry_checks import GEOMETRY_FILE_NAME
 from deck.review.visual_review import write_visual_review
-from deck.slide_structure import extract_notes
 from deck.source_preflight import read_checked_source
 from host import script_host
-from look.derive import Look
 from pdf.drawn_text import text_not_drawn_issues
 from powerpoint.chart_audit import presentation_chart_issues
 from render.renderer import PIXELS_FILE_NAME, RENDER_FAILED, RENDERER_UNAVAILABLE, RenderFailed, RendererUnavailable, RenderRequest, render_html, render_issues
@@ -37,7 +34,6 @@ class ExportRequest:
     deck_name: str
     build_path: pathlib.Path
     formats: set[str]
-    recomposed: tuple[int, ...] = ()
 
     @property
     def source_path(self) -> pathlib.Path:
@@ -62,18 +58,19 @@ def export_deck(request: ExportRequest) -> Result:
     check = check_staged_deck(request.deck)
     if check.result.status == "error":
         return check.result
-    source_text, slide_sources = read_checked_source(request.source_path)
+    source_text, _ = read_checked_source(request.source_path)
     remove_previous_outputs(request)
     html_output_path = request.output_path(".html")
     html_output_path.write_text(deck_html_text(request.source_path, check.look), encoding="utf-8")
-    derived = write_derived_outputs(request, html_output_path, slide_sources, deck_theme(check.look, check.outline.pages[0].title))
+    outline = check.composed.outline
+    derived = write_derived_outputs(request, html_output_path, [page.notes for page in outline.pages], deck_theme(check.look, outline.title))
     issues = list(check.result.issues) + derived.issues
     acceptance = judge_build(request.build_path, source_text, issues, deliverable_path(request), host_reviews_renders())
     return Result(
         summary=f"{acceptance.verdict}. {build_summary(request, derived)}",
         output_path=deliverable_path(request),
         issues=tuple(issues),
-        details=build_details(request, derived) | {"acceptance": acceptance.to_json()} | visual_review_details(request, check.look, check.outline, issues),
+        details=build_details(request, derived) | {"acceptance": acceptance.to_json()} | visual_review_details(request, check.document, issues),
     )
 
 
@@ -81,10 +78,10 @@ def host_reviews_renders() -> bool:
     return script_host.is_present()
 
 
-def visual_review_details(request: ExportRequest, look: Look, outline: Outline, issues: list[Issue]) -> dict[str, str]:
+def visual_review_details(request: ExportRequest, document: dict, issues: list[Issue]) -> dict[str, str]:
     if not host_reviews_renders():
         return {}
-    return {"visualReview": str(write_visual_review(request, look, outline, issues))}
+    return {"visualReview": str(write_visual_review(request, document, issues))}
 
 
 def remove_previous_outputs(request: ExportRequest) -> None:
@@ -100,11 +97,11 @@ def deliverable_path(request: ExportRequest) -> str:
     return str(request.output_path(".html"))
 
 
-def write_derived_outputs(request: ExportRequest, html_output_path: pathlib.Path, slide_sources: list[str], theme: DeckTheme) -> DerivedOutputs:
+def write_derived_outputs(request: ExportRequest, html_output_path: pathlib.Path, notes: list[str], theme: DeckTheme) -> DerivedOutputs:
     issues = render_deck(request, html_output_path) + pdf_drawing_issues(request)
     pptx_details = None
     if "pptx" in request.formats:
-        pptx_details, pptx_issues = write_pptx(request, [extract_notes(slide_source) for slide_source in slide_sources], theme)
+        pptx_details, pptx_issues = write_pptx(request, notes, theme)
         issues.extend(pptx_issues)
     review = review_deck(request.source_path, request.deck_name, request.review_path)
     issues.extend(review.issues)
@@ -169,7 +166,6 @@ def editable_pptx_details(written: EditablePptx, layers_path: pathlib.Path) -> d
         "connectors": written.connector_count,
         "charts": written.chart_count,
         "tables": written.table_count,
-        "drawings": written.drawing_count,
         "boxesKeptAsPicture": written.boxes_kept_as_picture,
         "embeddedFonts": list(written.embedded_typefaces),
         "unembeddedFonts": list(written.unembedded_families),

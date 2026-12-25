@@ -1,0 +1,116 @@
+const nothingShown = "aside, .kit-foot, .kit-logo, style, script";
+const drawnParts = "table, figure, svg";
+const outsideLabel = ".kit-data-label:not(.kit-inside)";
+
+function isMeasurable(element) {
+  const style = getComputedStyle(element);
+  return style.display !== "none" && style.visibility !== "hidden" && !element.closest(nothingShown);
+}
+
+function withinItsLine(rect, lineHeight) {
+  const spare = Math.max(0, (rect.height - lineHeight) / 2);
+  return { left: rect.left, right: rect.right, top: rect.top + spare, bottom: rect.bottom - spare, height: rect.height - 2 * spare };
+}
+
+function lineRects(element) {
+  const range = document.createRange();
+  const lineHeight = parseFloat(getComputedStyle(element).lineHeight) || Infinity;
+  return Array.from(element.childNodes)
+    .filter((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim())
+    .flatMap((node) => {
+      range.selectNodeContents(node);
+      return Array.from(range.getClientRects()).filter((rect) => rect.width > 0 && rect.height > 0).map((rect) => withinItsLine(rect, lineHeight));
+    });
+}
+
+const unbreakableRun = /[^\s\-–—/·,.:()]+/g;
+
+function standsOnTwoLines(rects) {
+  const tops = rects.map((rect) => rect.top);
+  return Math.max(...tops) - Math.min(...tops) > Math.min(...rects.map((rect) => rect.height)) / 2;
+}
+
+function breaksWord(element) {
+  const range = document.createRange();
+  return Array.from(element.childNodes)
+    .filter((node) => node.nodeType === Node.TEXT_NODE)
+    .some((node) => Array.from(node.textContent.matchAll(unbreakableRun)).some((match) => {
+      range.setStart(node, match.index);
+      range.setEnd(node, match.index + match[0].length);
+      return standsOnTwoLines(Array.from(range.getClientRects()));
+    }));
+}
+
+function blockAround(element) {
+  let current = element;
+  while (current.parentElement && getComputedStyle(current).display.startsWith("inline") && !current.closest("svg")) current = current.parentElement;
+  return current;
+}
+
+function union(rects) {
+  const round = (value) => Math.round(value * 10) / 10;
+  return {
+    left: round(Math.min(...rects.map((rect) => rect.left))),
+    top: round(Math.min(...rects.map((rect) => rect.top))),
+    right: round(Math.max(...rects.map((rect) => rect.right))),
+    bottom: round(Math.max(...rects.map((rect) => rect.bottom))),
+  };
+}
+
+function textKind(block) {
+  if (block.hasAttribute("data-title")) return "title";
+  if (block.closest("td, th")) return "cell";
+  return block.matches(outsideLabel) ? "label" : "text";
+}
+
+function textBoxes(elements) {
+  const writers = new Map();
+  elements.forEach((element) => {
+    const rects = lineRects(element);
+    if (!rects.length) return;
+    const block = blockAround(element);
+    writers.set(block, [...(writers.get(block) || []), { element, rects }]);
+  });
+  return Array.from(writers, ([block, written]) => textBox(block, written));
+}
+
+function lineCount(rects) {
+  const ordered = [...rects].sort((first, second) => first.top - second.top);
+  return ordered.filter((rect, place) => place === 0 || standsOnTwoLines([ordered[place - 1], rect])).length;
+}
+
+const holders = ".item, .first, td, th";
+
+function spillsItsHolder(block, rects) {
+  const holder = block.closest(holders);
+  if (!holder) return false;
+  const inner = holder.getBoundingClientRect().right - (parseFloat(getComputedStyle(holder).paddingRight) || 0);
+  return Math.max(...rects.map((rect) => rect.right)) > inner + 2;
+}
+
+function textBox(block, written) {
+  const rects = written.flatMap((one) => one.rects);
+  return {
+    kind: textKind(block),
+    text: block.textContent.replace(/\s+/g, " ").trim(),
+    size: Math.min(...written.map(({ element }) => parseFloat(getComputedStyle(element).fontSize))),
+    lines: lineCount(rects),
+    spills: spillsItsHolder(block, rects),
+    breaksWord: standsOnTwoLines(rects) && written.some(({ element }) => breaksWord(element)),
+    ...union(rects),
+  };
+}
+
+function boxesOf(page, selector, kind) {
+  return Array.from(page.querySelectorAll(selector)).filter(isMeasurable).map((part) => ({ kind, ...union([part.getBoundingClientRect()]) }));
+}
+
+function measuredPage(page) {
+  const elements = Array.from(page.querySelectorAll("*")).filter(isMeasurable);
+  const items = boxesOf(page, ".item, .drawn, .reading", "item");
+  return [...textBoxes(elements), ...boxesOf(page, drawnParts, "drawn"), ...boxesOf(page, ".kit-bar", "mark"), ...boxesOf(page, ".photo", "photo"), ...items].filter((box) => box.right > box.left && box.bottom > box.top);
+}
+
+export function measurePageBoxes(pages) {
+  return pages.map(measuredPage);
+}

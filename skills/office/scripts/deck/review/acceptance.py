@@ -6,7 +6,6 @@ import json
 import pathlib
 
 from deck.deck_definitions import DRAWING_DISTORTED, IMAGE_DISTORTED, SLIDE_BLANK, TEXT_COVERED, TEXT_LOW_CONTRAST
-from core.design_rules import DESIGN_RULE_KINDS
 from core.office_result import Issue
 from core.text_checks import REQUIRED_TEXT_MISSING
 from powerpoint.definitions import CHART_POINT_OUTSIDE_AXIS, CHART_ZERO_MISALIGNED
@@ -25,7 +24,6 @@ OBJECTIVE_DEFECT_CODES = frozenset(
         CHART_POINT_OUTSIDE_AXIS.kind,
         CHART_ZERO_MISALIGNED.kind,
         REQUIRED_TEXT_MISSING,
-        *DESIGN_RULE_KINDS.values(),
     )
 )
 
@@ -49,7 +47,7 @@ class Acceptance:
         listed = "; ".join(f"{issue.kind.code} on {issue.location}" for issue in self.defects)
         if self.fix_round >= FIX_ROUNDS_ALLOWED:
             return f"STOP FIXING: {FIX_ROUNDS_ALLOWED} fix rounds are used; deliver {self.deliverable} and name what remains: {listed}"
-        return f"FIX ROUND {self.fix_round + 1} OF {FIX_ROUNDS_ALLOWED}: fix only these defects in their page files, keeping the copy, facts, palette and composition, then build again: {listed}"
+        return f"FIX ROUND {self.fix_round + 1} OF {FIX_ROUNDS_ALLOWED}: fix only these defects in outline.json, keeping the facts, then build again: {listed}"
 
     def to_json(self) -> dict:
         return {
