@@ -23,7 +23,7 @@ When the person sends a missing value or a correction, change only those fields 
 
 ## Workbooks
 
-A new workbook is a declaration at `~/documents/<title>.workbook.json`, built with `<skill>/scripts/office create ~/documents/<title>.xlsx ~/documents/<title>.workbook.json`. `office guide create xlsx` lists its fields. You never write a formula, a cell reference, a number format or a page setting: the compiler writes them, and puts the views first, then the assumptions, then the source tables.
+A new workbook is a declaration at `~/documents/<title>.workbook.json`, built with `<skill>/scripts/office create ~/documents/<title>.xlsx ~/documents/<title>.workbook.json`. `office guide create xlsx` lists its fields. You never write a formula, a cell reference, a number format, a color or a page setting: the compiler writes them, sets small views two across on one summary page with each chart under its view, and puts the views first, then the assumptions, then the source tables. Leave `sheet` out unless the request names one, and keep units out of titles and names.
 
 Declare each source table's columns with a type, a unit and a role, a dimension such as year, region or product, or a measure that is combined. An attached CSV or TSV is read through `csvPath`, the attachment's path, never typed into rows; `create` refuses typed rows while an attached table is unread. Rows from the request's own text are given exactly as it writes them, with `null` for a value not given, never 0.
 

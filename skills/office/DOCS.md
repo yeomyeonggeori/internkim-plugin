@@ -137,7 +137,7 @@ A new workbook is declared, never hand-written. The model writes `<title>.workbo
       {"name": "Year"}, {"name": "Quarter"}, {"name": "Region"},
       {"name": "Revenue", "type": "amount", "unit": "백만원"}],
     "rows": [[2025, "1분기", "수도권", 820], [2026, "3분기", "호남", null]]}],
-  "views": [{"sheet": "Summary", "title": "By quarter", "rows": ["Quarter"], "columns": "Year",
+  "views": [{"title": "By quarter", "rows": ["Quarter"], "columns": "Year",
              "measure": "Revenue", "totals": true,
              "add": [{"name": "YoY", "expression": "percentChange(Revenue, Year)"}]}],
   "charts": [{"view": "By quarter", "type": "line"}]
@@ -154,13 +154,18 @@ A new workbook is declared, never hand-written. The model writes `<title>.workbo
 - adds a total row and, for members that add up, a total column, and totals no column whose values have unlike units;
 - orders the sheets for a reader, views, then assumptions, then source tables, and opens on the first;
 - orders members that name or count periods in time and other members by size, unless the column says `ordered`;
-- gives each column one number format, with the decimals its values and totals need and at least the currency's own once any value has a fraction (`core/currencies.py`, ISO 4217), and shows a value written in another unit, such as `4%` among dollars, in its own; amounts of one currency in one table share their decimals, and a schedule shows its amounts with the decimals its assumptions carry unless that rounds one by more than 1%;
+- lays the sheets out itself: views of at most six columns, forty rows and 18 cm share one summary sheet, two across with each chart under its view, and a wider or longer one gets a sheet of its own; a view or schedule names a `sheet` only when the request does;
+- says the workbook's title once, on its first sheet, and a unit once per view, in the note line under the title, where the marks are named too; a row in another unit carries its own, and in a money column only the first row and the results carry the symbol;
+- colors and rules every sheet from the file's look (`look/derive.py`) through the theme part and named cell styles (`declared/styles.py`: `Title`, `Heading 2`, `Column Header`, `Row`, `Detail`, `Subtotal`, `Total`, `Input`, `Explanatory Text`, `Key Figure`), so the person restyles the book from Excel's own Colors and Cell Styles menus; rules replace the grid and the header fill, and a tinted cell is one to type in;
+- tells a schedule's details, subtotals and results apart by its formulas and never by its labels (`declared/hierarchy.py`): a row that adds up two or more others is a subtotal, one that nothing but a percentage reads is a result, the last of those the total, and rows added or subtracted together are details;
+- sets what `find` asks for as large figures above the schedule, the value over its period, or for the first period that holds, the period over its value;
+- gives each column one number format, with the decimals its values and totals need and at least the currency's own once any value has a fraction (`core/currencies.py`, ISO 4217), and shows a value written in another unit, such as `4%` among dollars, in its own; a currency's symbol is locked to its locale and a negative takes a true minus; amounts of one currency in one table share their decimals, and a schedule shows its amounts with the decimals its assumptions carry unless that rounds one by more than 1%;
 - colors the cells a view's `marks` name through a live conditional format, and lists them in `details.views`;
 - writes a schedule's rows as one formula per period over the assumptions sheet, where an assumption of type `period` names the month a payment falls in or a change starts and offers the schedule's periods to choose from, across the page up to a year of months and down it beyond that, and names the period `find` asks for, where a row is lowest or highest or a comparison first holds;
-- sets every sheet up for paper: one page wide at 9 points or, failing that, 8, in landscape when that keeps it readable, with header rows repeated and long text wrapped;
+- plans every sheet for paper (`declared/pages.py`): of portrait and landscape, wide and narrow margins, and natural and tightly wrapped headers it takes the plan with the fewest pages that prints at 9 points, then at 8, shrinks a last page that would be nearly empty back into the ones before, widens the columns to the page, and splits a table no page can hold into even parts that repeat its first column;
 - puts one merged group header over a computed column added for several members, with the members as its sub-headers, and wraps a header at its spaces instead of widening the column the views above share;
 - breaks a page before a view or chart that would not fit on the rest of it, so no printed page cuts one;
-- draws charts over the member cells, one series per column member, with missing values as gaps and a sum missing an input drawn as the table shows it, its label marked `*` too; two row dimensions become categories and series, and side-by-side bars too many to read are stacked;
+- draws charts as wide as the view above them, over the member cells, in the look's colors with the leading series in the accent, one series per column member, with values on the bars in place of an axis when one series is short enough to label, with missing values as gaps and a sum missing an input drawn as the table shows it, its label marked `*` too; two row dimensions become categories and series, and side-by-side bars too many to read are stacked;
 - returns `details.blanks` (each `null` input cell, named by its dimensions) and `details.views` (each view as it displays), so the model checks the result without reading the file back.
 
 The model never writes a formula or a cell reference here. Changing a workbook the person already has keeps the `read` then `apply` path in `references/sheet.md`.
