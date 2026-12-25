@@ -157,6 +157,18 @@ class HeaderWidthTest(LayoutFixture):
         self.assertGreaterEqual(sheet.column_dimensions["A"].width, len("Customer relationship management") + 2)
 
 
+class LongNoteTest(LayoutFixture):
+    def test_a_note_takes_the_width_the_page_leaves_before_it_wraps(self):
+        notes = {"One": "The rate the landlord wrote in the signed offer", "Two": "The landlord may raise this once a year, by no more than the published index, and has to say so in writing three months before"}
+        assumptions = [{"name": name, "value": 5, "note": note} for name, note in notes.items()]
+        self.create({"kind": "workbook", "language": "en", "assumptions": assumptions, "schedules": [{"sheet": "Summary", "title": "Plan", "firstPeriod": "2027-01", "periods": 3, "rows": [{"name": "Sum", "formula": "One + Two"}]}]})
+        sheet = load_workbook(Path(self.directory.name) / "book.xlsx")["Assumptions"]
+        self.assertGreater(sheet.column_dimensions["C"].width, len(notes["One"]))
+        self.assertIsNone(sheet.row_dimensions[3].height)
+        self.assertGreater(sheet.row_dimensions[4].height, 30)
+        self.assertEqual(sheet.page_setup.orientation, "portrait")
+
+
 class UnevenLanesTest(LayoutFixture):
     def test_a_view_that_needs_more_than_half_the_page_is_not_squeezed_to_half(self):
         measures = ["Items to order", "Packs needed", "Units to order", "Units on hand"]

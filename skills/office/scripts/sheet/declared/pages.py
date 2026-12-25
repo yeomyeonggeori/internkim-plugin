@@ -11,12 +11,12 @@ from core.page_sizes import DEFAULT_PAPER
 from core.units import MILLIMETRES_PER_INCH, PIXELS_PER_CENTIMETRE, millimetres_to_pixels
 from look.derive import Look
 from sheet.cell_room import MAXIMUM_DIGIT_PIXELS, column_pixels, column_width
-from sheet.column_fit import is_formula, title_width, width_clear_of_the_next
+from sheet.column_fit import is_formula, title_width, unwrapped_widths, width_clear_of_the_next
 from sheet.compile_workbook import Compiler
 from sheet.declared.layout import ViewSheet
 from sheet.declared.placed import Placed
 from sheet.declared.plots import NARROWEST_CHART_CENTIMETRES, PlacedChart
-from sheet.declared.source_tables import HEADER_ROW
+from sheet.declared.source_tables import FIRST_ROW, HEADER_ROW
 from sheet.declared.styles import BODY_POINTS, TITLE
 from sheet.declared.written_sheets import fit_source_rows, fit_view_rows, merge_across
 from sheet.operations.objects import apply_page_setup
@@ -292,10 +292,20 @@ def set_up_table_page(sheet, last_column: int, last_row: int, note_row: int | No
     heights = {row: sheet_row_pixels(sheet, row) for row in range(1, printed_row + 1)}
     width = pixels_across(widths_of(sheet, 1, last_column))
     plan = page_plan(width, [(1, printed_row)], heights, sum(heights[row] for row in range(1, HEADER_ROW + 1)))
+    give_long_text_the_rest(sheet, last_column, last_row, plan.width)
     spread_columns(sheet, last_column, plan.width, [HEADER_ROW])
     fit_source_rows(sheet, last_row)
     set_page(sheet, plan, last_column, printed_row)
     sheet.print_title_rows = f"1:{HEADER_ROW}"
+
+
+def give_long_text_the_rest(sheet, last_column: int, last_row: int, page_pixels: float) -> None:
+    widths = widths_of(sheet, 1, last_column)
+    unwrapped = unwrapped_widths(sheet.iter_rows(min_row=FIRST_ROW, max_row=last_row, max_col=last_column))
+    missing = {column: unwrapped[column] - width for column, width in widths.items() if unwrapped.get(column, 0) > width}
+    rest = max(page_pixels - pixels_across(widths), 0) / MAXIMUM_DIGIT_PIXELS
+    share = min(rest / sum(missing.values()), 1) if missing else 0
+    set_widths(sheet, {column: widths[column] + wanted * share for column, wanted in missing.items()})
 
 
 def break_columns(sheet, plan: PagePlan, last_column: int) -> None:
