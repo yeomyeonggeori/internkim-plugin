@@ -347,7 +347,7 @@ class ReportMergeTest(unittest.TestCase):
             self.assertEqual(result["status"], "ok", result)
             completed = subprocess.run([sys.executable, str(OFFICE_ENTRY), "read", "status.pdf"], capture_output=True, text=True, cwd=directory)
             text = json.loads(completed.stdout)["details"]["pages"][0]["text"]
-            self.assertIn("Period: September 30, 2026\n", text)
+            self.assertIn("Period September 30, 2026\n", text)
 
     def test_a_table_cell_left_null_is_a_blank_and_its_total_stays_blank(self):
         values = {"language": "en", "title": "Status", "sections": [{"heading": "Spend", "blocks": [{"type": "table", "columns": [{"name": "Item", "type": "text"}, {"name": "Cost", "type": "amount", "unit": "USD", "summed": True}], "rows": [["A", 10], ["B", None]]}]}]}
@@ -395,7 +395,7 @@ class ReportMergeTest(unittest.TestCase):
             self.assertEqual(result["status"], "ok", result)
             completed = subprocess.run([sys.executable, str(OFFICE_ENTRY), "read", "memo.docx"], capture_output=True, text=True, cwd=directory)
             text = json.dumps(json.loads(completed.stdout)["details"]["blocks"], ensure_ascii=False)
-        self.assertIn(f"수신: {BLANK}", text)
+        self.assertIn(f'"수신", "{BLANK}"', text)
 
 
 if __name__ == "__main__":

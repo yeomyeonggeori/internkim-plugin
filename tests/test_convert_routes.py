@@ -84,7 +84,7 @@ class DocumentRouteTest(ConversionFixture):
         self.assertIn('src="data:image/png;base64,', page)
         self.assertEqual(convert("보고서.html", "웹.docx", self.directory)["status"], "ok")
         blocks = block_texts(self.directory, "웹.docx")
-        self.assertIn(("heading", "2. 주요 지표"), blocks)
+        self.assertIn(("heading", "2 주요 지표"), blocks)
         self.assertIn(("table", [["구분", "2분기", "3분기"], ["매출", "3,820", "4,230"], ["영업이익", "290", "343"]]), blocks)
         self.assertIn(("listItem", "대형 고객 3곳 다년 계약 전환"), blocks)
         convert("웹.docx", "웹.html", self.directory)
@@ -240,7 +240,7 @@ class PdfRouteTest(unittest.TestCase):
         self.assertEqual(envelope["details"]["route"], "html -> pdf")
         read = run_office(["read", "웹.pdf"], self.directory)
         text = " ".join(page["text"] for page in read["details"]["pages"])
-        for expected in ("2. 주요 지표", "4,230", "대형 고객 3곳 다년 계약 전환"):
+        for expected in ("2 주요 지표", "4,230", "대형 고객 3곳 다년 계약 전환"):
             self.assertIn(expected, text)
         self.assert_pdf("웹.pdf", read["details"]["pageCount"], "42억 3,000만 원")
         self.assertRegex((self.directory / "웹.pdf").read_bytes(), rb"/Subtype\s*/Image")

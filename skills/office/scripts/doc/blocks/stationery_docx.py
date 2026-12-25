@@ -15,9 +15,8 @@ LOGO_HEIGHT_MILLIMETERS = 10
 STAMP_HEIGHT_MILLIMETERS = 14
 LETTERHEAD_RULE_EIGHTHS_OF_A_POINT = "11"
 LETTERHEAD_RULE_SPACE_POINTS = "4"
-LETTERHEAD_SPACE_AFTER_POINTS = 16
+LETTERHEAD_LINE_SPACING = 1.2
 SIGNER_SIZE_POINTS = 12
-SIGNATURE_SPACE_BEFORE_POINTS = {"center": 28, "left": 30}
 PARAGRAPH_ALIGNMENTS = {"center": WD_ALIGN_PARAGRAPH.CENTER, "left": WD_ALIGN_PARAGRAPH.LEFT}
 
 
@@ -31,14 +30,13 @@ def add_letterhead(document: Document, block: LetterheadBlock) -> None:
     for index, (text, size, is_bold, color) in enumerate(company_lines):
         paragraph = company_cell.paragraphs[0] if index == 0 else company_cell.add_paragraph()
         paragraph.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-        paragraph.paragraph_format.space_after = Pt(0)
+        paragraph.paragraph_format.line_spacing = LETTERHEAD_LINE_SPACING
         run = paragraph.add_run(text)
         run.font.size = Pt(size)
         run.bold = is_bold
         if color:
             run.font.color.rgb = RGBColor(*color)
     rule_under(table)
-    document.add_paragraph().paragraph_format.space_after = Pt(LETTERHEAD_SPACE_AFTER_POINTS)
 
 
 def rule_under(table) -> None:
@@ -57,9 +55,6 @@ def add_signature(document: Document, block: SignatureBlock) -> None:
         paragraph = document.add_paragraph()
         paragraph.alignment = alignment
         paragraph.paragraph_format.keep_with_next = index < len(signer.lines) - 1
-        paragraph.paragraph_format.space_after = Pt(0)
-        if index == 0:
-            paragraph.paragraph_format.space_before = Pt(SIGNATURE_SPACE_BEFORE_POINTS[block.alignment])
         if index < len(signer.lines) - 1:
             paragraph.add_run(line)
             continue

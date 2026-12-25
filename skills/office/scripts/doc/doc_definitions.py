@@ -39,9 +39,8 @@ BLOCK = Variant(
         Record("numbered", "a numbered list", (
             Field("items", ListOf(Text(non_empty=True)), "one entry per item"),
         )),
-        Record("table", "a bordered table whose first row is the shaded header", (
+        Record("table", "a table whose first row is the header", (
             Field("rows", TABLE_ROWS, "every row the same width, header row first", required=True),
-            Field("style", Text(), "Word table style name, default Table Grid"),
             Field("columnWidthsInches", ListOf(Number(minimum=0)), "one width per column; without it, or when it does not match the row width, columns are sized by what they hold"),
         )),
         Record("pageBreak", "start a new page", ()),
@@ -50,12 +49,12 @@ BLOCK = Variant(
 
 PAGE = Record("page", "page setup on A4", (
     Field("orientation", Choice(("portrait", "landscape")), "default portrait"),
-    Field("marginInches", Number(minimum=0), "every margin, default 1"),
+    Field("marginInches", Number(minimum=0), "every margin; the look sets its own when left out"),
 ))
 
 DOCUMENT_SPECIFICATION = Record("document", "the JSON spec office create builds a .docx from", (
-    Field("title", Text(), "centered title above the first block"),
-    Field("fontName", Text(non_empty=True), f"font for body and headings, default {DOCUMENT_FONT}"),
+    Field("title", Text(), "the title above the first block"),
+    Field("fontName", Text(non_empty=True), "the one font of the file, only when the person asked for it by name"),
     Field("fontSize", Number(minimum=1), f"body size in points, default {BODY_SIZE_POINTS}"),
     Field("page", PAGE, "page setup"),
     Field("blocks", ListOf(BLOCK, non_empty=True), "the content", required=True),
@@ -64,7 +63,7 @@ DOCUMENT_SPECIFICATION = Record("document", "the JSON spec office create builds 
 DOCUMENT_EMPTY = IssueKind("DOCUMENT_EMPTY", ERROR, "the document has no visible paragraph text", "add the content blocks, then rebuild")
 DOCUMENT_SPARSE = IssueKind("DOCUMENT_SPARSE", WARNING, "the document has fewer than three visible paragraphs", "check that every section of the source made it in")
 BODY_SIZE_UNUSUAL = IssueKind("BODY_SIZE_UNUSUAL", WARNING, "normal text is outside 9-12.5 pt", "set the body size to about 10-11 pt")
-LINE_SPACING_UNUSUAL = IssueKind("LINE_SPACING_UNUSUAL", WARNING, "normal line spacing is outside 1.0-1.25", "set line spacing to about 1.05-1.2")
+LINE_SPACING_UNUSUAL = IssueKind("LINE_SPACING_UNUSUAL", WARNING, "normal line spacing is outside 1.0-1.6", "set line spacing to about 1.15-1.4")
 MARGIN_TOO_NARROW = IssueKind("MARGIN_TOO_NARROW", WARNING, "a section margin is under 0.5 inch", "widen the margin to 0.7-1 inch")
 MARGIN_TOO_WIDE = IssueKind("MARGIN_TOO_WIDE", WARNING, "a section margin is over 1.25 inches", "narrow the margin to 0.7-1 inch")
 NO_STRUCTURED_TABLE = IssueKind("NO_STRUCTURED_TABLE", WARNING, "no table has more than one row", "put structured facts in a real table when the source has them")
@@ -142,7 +141,7 @@ FIELD_KINDS = ("DATE", "TIME", "CREATEDATE", "SAVEDATE", "PAGE", "NUMPAGES", "SE
 NOTE_KIND = Field("kind", Choice(("footnote", "endnote")), "which kind of note", required=True)
 NOTE_ID = Field("note", Number(minimum=1, integer=True), "note id from office read", required=True)
 TO_BLOCK = Field("toBlock", BLOCK_INDEX, "last block of the range, default block")
-MARKDOWN = Field("markdown", Text(non_empty=True), "Markdown: # headings, paragraphs, - or 1. lists, | tables |, > quotes, ![alt](local path) pictures and ```chart blocks", required=True)
+MARKDOWN = Field("markdown", Text(non_empty=True), "Markdown as in the .md the file came from (under a title, ## is Heading 1): headings, paragraphs, - or 1. lists, | tables |, > quotes, ![alt](local path) pictures and ```chart blocks", required=True)
 CHART_SERIES = Record("series", "one data series", (
     Field("name", Text(non_empty=True), "series name shown in the legend", required=True),
     Field("values", ListOf(Number(), non_empty=True), "one plain number per category; the unit goes in the title", required=True),
@@ -184,7 +183,7 @@ OPERATIONS = Variant(
             INSERT_BEFORE,
             INSERT_AT,
             Field("text", Text(), "paragraph text", required=True),
-            Field("style", Text(non_empty=True), "paragraph style name, default Normal"),
+            Field("style", Text(non_empty=True), "paragraph style name, default the document's body style"),
         )),
         Record("insert_heading", "insert a heading", (
             INSERT_AFTER,
@@ -205,7 +204,7 @@ OPERATIONS = Variant(
             INSERT_BEFORE,
             INSERT_AT,
             Field("rows", TABLE_ROWS, "every row the same width, header row first", required=True),
-            Field("style", Text(non_empty=True), "table style name, default Table Grid"),
+            Field("style", Text(non_empty=True), "table style name, default the document's own table look"),
         )),
         Record("insert_page_break", "insert a page break", (INSERT_AFTER, INSERT_BEFORE)),
         Record("delete_block", "delete a block", (TARGET_BLOCK,)),

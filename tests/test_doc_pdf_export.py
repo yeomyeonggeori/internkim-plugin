@@ -50,8 +50,8 @@ class DocumentPdfTest(unittest.TestCase):
         pages = json.loads(completed.stdout)
         self.assertGreater(len(pages), 3)
         for number, lines in enumerate(pages[:-1], start=1):
-            body = lines[:-1] if lines[-1].replace(" ", "") == f"{number}/{len(pages)}" else lines
-            self.assertNotRegex(body[-1], r"^\d+\. 추진 항목 \d+$", f"page {number} ends with a heading")
+            body = [line for line in lines if line.replace(" ", "") != f"{number}/{len(pages)}" and line != "하반기 사업 보고서"]
+            self.assertNotRegex(body[-1], r"^(\d+ ?)?추진 항목 \d+$", f"page {number} ends with a heading")
 
     @unittest.skipUnless(shutil.which("bun"), "bun is not installed")
     def test_a_character_no_font_draws_is_named(self):

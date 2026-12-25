@@ -23,7 +23,6 @@ NODE_MAJOR_VERSION_MINIMUM = 18
 DEFAULT_VIEWPORT = (1600, 900)
 PIXELS_FILE_NAME = "pixels.json"
 CONTACT_SHEETS_FILE_NAME = "contact-sheets.json"
-PAGE_NUMBER_FOOTER = '<div style="display:flex;width:100%;justify-content:center;font-size:8pt;color:#6e7781"><span class="pageNumber"></span>&nbsp;/&nbsp;<span class="totalPages"></span></div>'
 
 RUNTIME_REQUIREMENT = f"bun, or node {NODE_MAJOR_VERSION_MINIMUM} or newer"
 RUNTIME_MISSING = f"neither bun nor node {NODE_MAJOR_VERSION_MINIMUM} or newer is installed"
@@ -94,7 +93,9 @@ class DocumentPdfRequest:
     size: str | dict = "a4"
     landscape: bool = False
     margin: dict = field(default_factory=dict)
-    footer: str | None = PAGE_NUMBER_FOOTER
+    language: str = "ko-KR"
+    header: str | None = None
+    footer: str | None = None
 
 
 @dataclass(frozen=True)
@@ -256,6 +257,8 @@ def document_payload(request: DocumentPdfRequest, scratch: pathlib.Path) -> dict
         "size": request.size,
         "landscape": request.landscape,
         "margin": request.margin,
+        "language": request.language,
+        "header": request.header,
         "footer": request.footer,
         "fontFamilies": list(dict.fromkeys(font.family for font in request.fonts)),
         "fonts": [font_request(font, scratch) for font in request.fonts],

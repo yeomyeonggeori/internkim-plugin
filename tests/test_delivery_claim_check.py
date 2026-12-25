@@ -482,7 +482,7 @@ class DeliveredFileTextTest(unittest.TestCase):
 
         document = Document(self.directory / "memo.docx")
         item = next(paragraph for paragraph in document.paragraphs if "핵심 일정" in paragraph.text)
-        self.assertEqual([(run.text, bool(run.bold)) for run in item.runs], [("핵심 일정:", True), (" 새 사무실로 이전합니다.", False)])
+        self.assertEqual([(run.text, run.style.name == "Strong") for run in item.runs], [("핵심 일정:", True), (" 새 사무실로 이전합니다.", False)])
         self.assertEqual(document.tables[0].cell(1, 1).text, texts[INVENTED])
         self.assertEqual(result["details"]["claimCheck"][0]["outcome"], "rewritten")
 

@@ -7,6 +7,7 @@ from docx.oxml.ns import qn
 from docx.shared import Inches
 
 from charts.kinds import ROUND_CHART_KINDS
+from doc.blocks.word_styles import has_look
 from doc.model.charts import ChartSpecification, add_chart_part, document_charts, drawing_run, next_drawing_id, read_specification, rewrite_chart_part, specification
 from doc.operations.editing import DocxEditing, placement
 from doc.operations.tracking import mark_block_inserted
@@ -44,7 +45,7 @@ def plan_insert_chart(editing: DocxEditing, operation: dict, location: str) -> C
     def change() -> str:
         width = operation.get("widthInches") or text_width_inches(editing)
         height = operation.get("heightInches") or width * DEFAULT_HEIGHT_RATIO
-        relationship_id = add_chart_part(editing.document, spec)
+        relationship_id = add_chart_part(editing.document, spec, has_look(editing.document))
         paragraph = OxmlElement("w:p")
         if operation.get("align"):
             properties = paragraph.get_or_add_pPr()

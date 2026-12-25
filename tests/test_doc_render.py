@@ -117,7 +117,7 @@ class DocumentPreviewTest(unittest.TestCase):
             "from doc.preview.document import DocxModelBuilder\n"
             "from fonts.preview import FontRegistry\n"
             "pages = Paginator(Layout(FontRegistry())).paginate(DocxModelBuilder(Path('보고서.docx')).sections())\n"
-            "print(json.dumps([(sum(item.height for item in page.placed), page.body_bottom - page.body_top) for page in pages]))\n"
+            "print(json.dumps([(sum(item.height for item in page.placed) - page.placed[-1].layout.block.space_after, page.body_bottom - page.body_top) for page in pages]))\n"
         )
         completed = subprocess.run([sys.executable, str(OFFICE_ENTRY), "python", "-c", code], capture_output=True, text=True, cwd=self.directory, check=True)
         for used, available in json.loads(completed.stdout):
@@ -300,7 +300,7 @@ document.save("빠듯한.docx")
 
 STRADDLING_TABLES = """
 from docx import Document
-from doc.model.tables import format_table
+from doc.model.tables import format_plain_table, keep_rows_together
 
 for name, is_kept in (("묶은표.docx", True), ("풀린표.docx", False)):
     document = Document()
@@ -309,7 +309,8 @@ for name, is_kept in (("묶은표.docx", True), ("풀린표.docx", False)):
     table = document.add_table(rows=9, cols=2)
     for number, row in enumerate(table.rows):
         row.cells[0].text, row.cells[1].text = f"지점 {number}" if number else "지점", str(number)
-    format_table(table)
+    format_plain_table(table)
+    keep_rows_together(table)
     if not is_kept:
         for keep in table._tbl.xpath(".//w:keepNext"):
             keep.getparent().remove(keep)
