@@ -15,6 +15,7 @@ from core.text_script import has_hangul
 from sheet.declared.assumptions import Assumptions, compiled_assumptions
 from sheet.declared.calculated_tables import Calculation
 from sheet.declared.declared_names import DeclaredNames
+from sheet.declared.labels import refuse_code_names
 from sheet.declared.layout import Part, ViewSheet, view_sheets
 from sheet.declared.document_page import DocumentPage
 from sheet.declared.documents import Document, declared_document
@@ -52,6 +53,7 @@ class Entry:
 
 class Compiler:
     def __init__(self, declaration: dict):
+        refuse_code_names(declaration)
         self.declaration = declaration
         self.language = declaration.get("language") or ("ko" if has_hangul(json.dumps(declaration, ensure_ascii=False)) else "en")
         tables = [source_table(entry, f"declaration.tables[{index}]", self.language) for index, entry in enumerate(declaration.get("tables") or [])]

@@ -96,6 +96,20 @@ class NameTest(unittest.TestCase):
                 self.assertEqual(computed(formula, *columns, rows=[["흙", 1000, "50%", 200]])[1], [value])
 
 
+    def test_a_name_written_as_code_is_refused_with_the_words_to_write(self):
+        def refusal(*names):
+            columns = [{"name": name} for name in names]
+            with self.assertRaises(OfficeFailure) as raised:
+                compile_declaration({"kind": "workbook", "tables": [table_of(*columns, rows=[["x"] * len(names)])]})
+            return raised.exception.issues[0]
+
+        self.assertEqual(refusal("Site", "work_date").location, "declaration.tables[0].columns[1].name")
+        self.assertIn("'Work date'", refusal("Site", "work_date").suggestion)
+        self.assertIn("'Hourly VAT rate'", refusal("hourlyVATRate", "netPay", "Site").suggestion)
+        for names in (("Site", "YouTube"), ("LS-202", "VAT")):
+            compile_declaration({"kind": "workbook", "tables": [table_of(*({"name": name} for name in names), rows=[["x", "y"]])]})
+
+
 class WrittenFormulaTest(unittest.TestCase):
     def test_what_a_formula_reads_decides_what_is_written(self):
         prices = table_of(ITEM, {"name": "Price", "type": "amount", "unit": "USD"}, rows=[["Pen", 2], ["Ink", 5]], name="Prices")

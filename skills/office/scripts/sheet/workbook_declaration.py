@@ -25,7 +25,7 @@ DECLARED_COLUMN = Record("declared column", "one column of a table", (
 DECLARED_TABLE = Record("declared table", "one row per record as the request or attachment gives it, or one row per thing that is calculated, with a formula column for each step", (
     Field("name", Text(non_empty=True), "its heading and its sheet's name", required=True),
     Field("columns", ListOf(DECLARED_COLUMN, non_empty=True), "the columns, in order", required=True),
-    Field("rows", ListOf(ListOf(CellValue())), "the records the request's text gives, one cell per column without a formula; null for a value the source leaves unknown, 0 for none; a number in another unit than its column's is written with it, such as \"4%\" in a column of dollars"),
+    Field("rows", ListOf(ListOf(CellValue())), "the records the request's text gives, names and codes spelled and capitalized as it spells them, one cell per column without a formula; null for a value the source leaves unknown, 0 for none; a number in another unit than its column's is written with it, such as \"4%\" in a column of dollars"),
     Field("csvPath", Text(non_empty=True), "an attached CSV or TSV, read as it is and never typed out, not even its counts or sums; formula columns stand beside its own, such as TEXT(Sent, \"yyyy-mm\") to group by month"),
 ))
 
