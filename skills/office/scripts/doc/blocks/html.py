@@ -189,7 +189,7 @@ def row_html(row: list[str], tag: str, voice: str, alignments: tuple[str, ...], 
 
 
 def chart_html(chart: Chart, design: Design, above: str = "") -> str:
-    drawn = specification(chart.specification)
+    drawn = specification(chart.specification, design.look.reading_scale)
     width = millimetres_to_pixels(design.page.text_width - design.indent)
     svg = chart_svg(drawn.model(), width, width * CHART_HEIGHT_RATIO, drawn.look_in(design.colors), design.look.seeds.text)
     return f'<figure class="chart"{above}>{svg}</figure>'

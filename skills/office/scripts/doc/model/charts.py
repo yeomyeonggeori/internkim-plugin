@@ -15,7 +15,7 @@ from charts.combo import CHART_NAMESPACE, category_chart_data, combo_axis_ranges
 from charts.kinds import COMBO_CHART_KIND, OFFICE_CHART_KINDS, ROUND_CHART_KINDS, document_kind, drawn_kind, is_stacked_kind, office_chart_type, plot_kind
 from charts.look import DOCUMENT_GAP_WIDTH, ChartLook, document_look
 from charts.svg import ChartModel, ChartSeries
-from doc.model.chart_paint import is_painted, paint_chart
+from doc.model.chart_paint import is_painted, paint_chart, text_scale_of
 from doc.model.theme import theme_colors
 from look.charts import chart_in_look, theme_palette
 
@@ -41,6 +41,7 @@ class ChartSpecification:
     value_axes: tuple[AxisLimits, ...] | None = None
     value_labels: bool | None = None
     reversed_categories: bool | None = None
+    text_scale: float = 1.0
 
     @property
     def shows_values(self) -> bool:
@@ -84,7 +85,7 @@ class ChartSpecification:
         )
 
     def look_in(self, palette: dict[str, str]) -> ChartLook:
-        return chart_in_look(self.look(()), palette, len(self.categories) if self.kind in ROUND_CHART_KINDS else 0)
+        return chart_in_look(self.look(()), palette, len(self.categories) if self.kind in ROUND_CHART_KINDS else 0, self.text_scale)
 
     def look(self, colors: tuple[str, ...]) -> ChartLook:
         look = document_look(colors, len(self.series), self.kind in ROUND_CHART_KINDS, is_stacked_kind(self.kind), self.shows_legend, "value" if self.shows_values else None)
@@ -115,7 +116,7 @@ def series_kind(kind: str, is_line: bool) -> str:
     return drawn_kind(kind)
 
 
-def specification(operation: dict) -> ChartSpecification:
+def specification(operation: dict, text_scale: float = 1.0) -> ChartSpecification:
     return ChartSpecification(
         kind=operation["type"],
         categories=tuple(str(category) for category in operation["categories"]),
@@ -123,6 +124,7 @@ def specification(operation: dict) -> ChartSpecification:
         title=operation.get("title") or "",
         legend=operation.get("legend"),
         secondary_axis=operation.get("secondaryAxis"),
+        text_scale=text_scale,
     )
 
 
@@ -142,7 +144,7 @@ def chart_space(specification: ChartSpecification, palette: dict[str, str] | Non
     if drawn_kind(specification.kind) in BAR_KINDS:
         set_bars(chart, specification)
     if palette is not None:
-        paint_chart(chart, specification.kind, palette)
+        paint_chart(chart, specification.kind, palette, specification.text_scale)
         return root
     for size in root.iter("{http://schemas.openxmlformats.org/drawingml/2006/main}defRPr"):
         size.set("sz", CHART_TEXT_SIZE)
@@ -243,7 +245,7 @@ def read_specification(chart_part) -> ChartSpecification:
     title = "".join(text.text or "" for text in root.iterfind(f".//{{{CHART_NAMESPACE}}}title//{{http://schemas.openxmlformats.org/drawingml/2006/main}}t"))
     legend = root.find(f".//{{{CHART_NAMESPACE}}}legend") is not None
     secondary = len(root.findall(f".//{{{CHART_NAMESPACE}}}valAx")) > 1
-    return ChartSpecification(combined, categories, tuple(series), title, legend, secondary if combined == COMBO_CHART_KIND else None, plotted_axis_limits(root, plot_charts), labels_bar_values(plot_charts), reverses_categories(root))
+    return ChartSpecification(combined, categories, tuple(series), title, legend, secondary if combined == COMBO_CHART_KIND else None, plotted_axis_limits(root, plot_charts), labels_bar_values(plot_charts), reverses_categories(root), text_scale_of(root))
 
 
 def labels_bar_values(plot_charts: list) -> bool:

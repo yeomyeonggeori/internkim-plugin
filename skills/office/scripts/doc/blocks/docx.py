@@ -332,7 +332,7 @@ def picture_width(writer: WordWriter) -> int:
 
 def add_chart(writer: WordWriter, chart: Chart) -> None:
     width = picture_width(writer)
-    relationship_id = add_chart_part(writer.document, specification(chart.specification), writer.has_look)
+    relationship_id = add_chart_part(writer.document, specification(chart.specification, writer.design.look.reading_scale), writer.has_look)
     drawing_id = next_drawing_id(writer.document)
     writer.paragraph("Picture")._p.append(drawing_run(relationship_id, width, int(width * CHART_HEIGHT_RATIO), drawing_id, f"Chart {drawing_id}"))
 
