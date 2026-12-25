@@ -126,7 +126,7 @@ class ObjectTest(OperationFixture):
         self.edit([{"op": "add_table", "range": "A1:D7", "name": "Sales_Table"}])
         sheet = self.workbook()["Sales"]
         table = sheet.tables["Sales_Table"]
-        self.assertEqual((table.ref, table.tableStyleInfo.name, sheet.auto_filter.ref), ("A1:D7", "TableStyleMedium2", None))
+        self.assertEqual((table.ref, table.tableStyleInfo.name, sheet.auto_filter.ref), ("A1:D7", "TableStyleLight1", None))
         self.assertIsNone(sheet["A1"].fill.fill_type)
 
     def test_a_table_needs_distinct_headers(self):

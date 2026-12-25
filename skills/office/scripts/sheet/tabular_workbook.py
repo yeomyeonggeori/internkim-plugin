@@ -27,7 +27,7 @@ def create_workbook(specification):
     for index, sheet_specification in enumerate(specification["sheets"]):
         worksheet = add_sheet(workbook, sheet_specification, f"spec.sheets[{index}]")
         if worksheet.max_row:
-            style_table(worksheet, False)
+            style_table(worksheet)
     return workbook
 
 

@@ -65,10 +65,11 @@ class InsertedCellsTest(WorkbookFixture):
 
 
 def rule_of(cell):
-    return (cell.border.left.style, cell.border.top.style, cell.alignment.vertical, cell.alignment.wrap_text)
+    return (cell.border.left.style, cell.border.top.style, cell.border.bottom.style, cell.fill.fill_type, cell.alignment.wrap_text)
 
 
-DEFAULT_RULE = ("thin", "thin", "top", True)
+DEFAULT_RULE = (None, None, "thin", None, True)
+OWN_HEADER_COLOR = "FF7A1F3D"
 
 
 class DefaultTableStyleTest(WorkbookFixture):
@@ -96,7 +97,7 @@ class DefaultTableStyleTest(WorkbookFixture):
         ])["Sales"]
         for address in ("C1", "C2", "A4", "B4", "C4"):
             self.assertEqual(rule_of(sheet[address]), DEFAULT_RULE, address)
-        self.assertEqual((sheet["C1"].font.b, sheet["C1"].fill.fgColor.rgb), (sheet["A1"].font.b, sheet["A1"].fill.fgColor.rgb))
+        self.assertEqual((sheet["C1"].font.b, sheet["C1"].border.bottom.color.theme), (True, sheet["A1"].border.bottom.color.theme))
         self.assertEqual(sheet["B4"].number_format, "#,##0")
 
     def test_a_block_written_to_a_new_sheet_becomes_a_table(self):
@@ -105,6 +106,16 @@ class DefaultTableStyleTest(WorkbookFixture):
         self.assertEqual({rule_of(cell) for row in sheet.iter_rows() for cell in row}, {DEFAULT_RULE})
         self.assertTrue(sheet["A1"].font.b)
         self.assertFalse(sheet["A2"].font.b)
+
+    def test_a_new_table_takes_the_style_the_workbook_already_has(self):
+        self.apply([{"op": "format_range", "sheet": "Sales", "range": "A1:B1", "fill": OWN_HEADER_COLOR[2:], "fontColor": "FFFFFF"}])
+        sheet = self.apply([{"op": "add_sheet", "name": "Costs"}, {"op": "set_range", "sheet": "Costs", "cell": "A1", "values": [["item", "cost"], ["rent", 300]]}])["Costs"]
+        self.assertEqual([sheet[cell].fill.fgColor.rgb for cell in ("A1", "B1")], [f"00{OWN_HEADER_COLOR[2:]}"] * 2)
+        self.assertIsNone(sheet["A2"].fill.fill_type)
+
+    def test_a_native_table_is_ruled_unless_the_workbook_has_a_table_style(self):
+        sheet = self.apply([{"op": "add_table", "sheet": "Sales", "range": "A1:B3", "style": "TableStyleDark3"}, {"op": "add_table", "sheet": "Calculated", "range": "A1:B3"}])["Calculated"]
+        self.assertEqual([table.tableStyleInfo.name for table in sheet.tables.values()], ["TableStyleDark3"])
 
     def test_cells_far_from_any_table_a_lone_cell_and_styled_cells_are_left_alone(self):
         workbook = self.apply([

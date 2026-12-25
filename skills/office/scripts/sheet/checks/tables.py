@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from itertools import dropwhile, takewhile
+
 from openpyxl.utils.cell import range_boundaries
 
 from core.office_result import Issue
@@ -44,7 +46,7 @@ def summarize_sheet(worksheet) -> dict:
     header_row = header_row_index(worksheet)
     is_table_sheet = worksheet.max_row >= header_row and not holds_only_pivots(worksheet)
     hidden = hidden_columns(worksheet)
-    header_values = filled_span([cell.value for cell in worksheet[header_row] if cell.column not in hidden]) if is_table_sheet else []
+    header_values = filled_span([cell.value for cell in first_block(worksheet, header_row, hidden)]) if is_table_sheet else []
     row_counts = [non_blank_count(cell.value for cell in row) for row in worksheet.iter_rows(min_row=header_row + 1)]
     data_rows = sum(1 for count in row_counts if count > 0)
     is_one_block = not any(count == 0 for count in trimmed(row_counts))
@@ -58,6 +60,13 @@ def summarize_sheet(worksheet) -> dict:
         "isDataTable": is_one_block and non_blank_count(header_values) >= MINIMUM_TABLE_COLUMNS and data_rows >= MINIMUM_DATA_ROWS,
         "blankHeaderCount": sum(1 for value in header_values if value is None or str(value).strip() == ""),
     }
+
+
+def first_block(worksheet, header_row: int, hidden: set[int]) -> list:
+    used = {cell.column for row in worksheet.iter_rows(min_row=header_row) for cell in row if is_filled(cell.value)}
+    shown = [cell for cell in worksheet[header_row] if cell.column not in hidden]
+    from_first = dropwhile(lambda cell: cell.column not in used, shown)
+    return list(takewhile(lambda cell: cell.column in used, from_first))
 
 
 def hidden_columns(worksheet) -> set[int]:

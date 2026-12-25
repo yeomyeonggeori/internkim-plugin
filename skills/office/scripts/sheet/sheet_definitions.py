@@ -281,7 +281,7 @@ OPERATIONS = Variant(
             SHEET_NAME,
             RANGE,
             Field("name", Text(non_empty=True), "table name, letters, digits and underscores, default Table1, Table2 and so on"),
-            Field("style", Text(non_empty=True), "Excel table style, default TableStyleMedium2"),
+            Field("style", Text(non_empty=True), "Excel table style, default the one the workbook's tables use, else TableStyleLight1"),
             Field("bandedRows", Boolean(), "shade every other row, default true"),
         )),
         Record("set_hyperlink", "make a cell a link to a web address, an email, or a place in the workbook", (
