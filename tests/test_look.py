@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 import doc_fixture  # noqa: F401
-from core.css_color import contrast_ratio
+from core.css_color import contrast_ratio, hex_oklch
 from look.derive import Look
 from look.palette import filled_palette, inverse_palette, print_palette, screen_palette
 from look.plain import plain_look
@@ -85,6 +85,14 @@ class SeedsTest(unittest.TestCase):
         self.assertEqual(contrast_problems(plain_look().seeds, "plain"), [])
         self.assertEqual(plain_look("0B5FFF").seeds.accent, "0B5FFF")
         self.assertGreaterEqual(contrast_ratio(plain_look("FFE100").seeds.accent, "FFFFFF"), 3.0)
+
+    def test_the_plain_look_tells_an_input_from_a_result_in_its_own_hue(self):
+        own_hue = hex_oklch(plain_look().seeds.accent)[2]
+        for brand in ("", "C2272D", "0B5FFF", "FFE100", "6B7280"):
+            seeds = plain_look(brand).seeds
+            self.assertLess(abs(hex_oklch(seeds.support)[2] - own_hue), 15, brand)
+            self.assertGreater(hex_oklch(seeds.support)[1], 0.08, brand)
+            self.assertGreater(contrast_ratio(seeds.support, seeds.accent), 1.5, brand)
 
 
 if __name__ == "__main__":
