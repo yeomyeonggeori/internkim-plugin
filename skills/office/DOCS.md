@@ -74,13 +74,15 @@ The catalog forms that still have a Markdown spec read the same binding: `merge`
 
 ### Expressions
 
-One small expression language serves schema `derived` fields and workbook views, parsed in `scripts/schemas/expression.py`:
+One small expression language serves schema `derived` fields, workbook views and schedules, parsed in `scripts/schemas/expression.py`:
 
 | Group | Functions |
 | --- | --- |
-| row | `floor`, `round`, `if`, `money`, `words`, `addDays`, `+ - * /`, parentheses |
+| row | `floor`, `round`, `if`, `min`, `max`, `money`, `words`, `addDays`, `+ - * /`, parentheses |
 | list | `sum`, `count` over a list field such as `items.amount` |
 | view | `change`, `percentChange`, `share` over a dimension |
+| schedule | `previous(row, first value)`, `payment(rate, periods, principal)` |
+| mark | one comparison, `<`, `<=`, `>`, `>=` or `=`, between two expressions |
 
 `money` rounds the way the schema's jurisdiction rounds, and `words` writes the jurisdiction's amount in words. A `null` stays `null` through every function, so a missing price leaves its line, the total and the amount in words blank. A schema must not turn a missing input into a number: the evaluation caught `intl/invoice` computing tax as `if(taxRatePercent, …, 0)`, which printed "Tax 0" on every invoice whose request named no rate. The rate is now a required given field, and an unstated rate leaves tax and total blank.
 
@@ -145,13 +147,18 @@ A new workbook is declared, never hand-written. The model writes `<title>.workbo
 - writes every view cell as a live `SUMIFS` over the source table, keyed by the row's and the column's members, so a cell can only sum the rows of its own coordinate;
 - leaves a cell blank when no source row it covers has a value, so a quarter that was not reported is never 0;
 - writes a sum that misses some of its rows as the sum of the values given, marks it `*` through its number format, and writes a note under the view naming each missing input;
-- writes `percentChange` and `change` only between cells that are complete and cover the same number of source rows, and an arithmetic column such as a variance only between measures that cover the same records, which is what makes the annual-total-under-a-quarter-header formula impossible;
+- writes `percentChange` and `change` only between cells that are complete and cover the same span of periods, and an arithmetic column such as a variance only between measures that cover the same records, which is what makes the annual-total-under-a-quarter-header formula impossible;
 - divides `share` by the view's own total, and marks the share `*` when either side is partial;
-- adds total rows and, for members that add up, a total column;
-- takes number formats from each column's type and unit, and from each computed column's type;
+- adds a total row and, for members that add up, a total column, and totals no column whose values have unlike units;
+- orders the sheets for a reader, views, then assumptions, then source tables, and opens on the first;
+- orders members that name or count periods in time and other members by size, unless the column says `ordered`;
+- gives each column one number format, with the decimals its values and totals need and at least the currency's own once any value has a fraction (`core/currencies.py`, ISO 4217), and shows a value written in another unit, such as `4%` among dollars, in its own;
+- colors the cells a view's `marks` name through a live conditional format, and lists them in `details.views`;
+- writes a schedule's rows as one formula per period over the assumptions sheet, across the page up to a year of months and down it beyond that, and names the lowest or highest period `find` asks for;
+- sets every sheet up for paper: one page wide at 9 points or, failing that, 8, in landscape when that keeps it readable, with header rows repeated and long text wrapped;
 - puts one merged group header over a computed column added for several members, with the members as its sub-headers, and wraps a header at its spaces instead of widening the column the views above share;
-- starts every chart on a page of its own, so no printed page cuts one;
-- draws charts over the member cells, with missing and partial values as gaps, and labels a view with two row dimensions by both members;
+- breaks a page before a view or chart that would not fit on the rest of it, so no printed page cuts one;
+- draws charts over the member cells, one series per column member, with missing and partial values as gaps; two row dimensions become categories and series, and side-by-side bars too many to read are stacked;
 - returns `details.blanks` (each `null` input cell, named by its dimensions) and `details.views` (each view as it displays), so the model checks the result without reading the file back.
 
 The model never writes a formula or a cell reference here. Changing a workbook the person already has keeps the `read` then `apply` path in `references/sheet.md`.
@@ -161,7 +168,7 @@ The model never writes a formula or a cell reference here. Changing a workbook t
 - which schema fits the request, and which output format;
 - every given value, copied from the request or the attachment, or `null`;
 - for a report or letter, the sections, the block kinds and the wording of paragraphs and item text;
-- for a workbook, the tables' columns and roles, the views, the computed columns and the charts;
+- for a workbook, the tables' columns and roles, the views, the computed columns, the assumptions and schedules, the marks and the charts;
 - what the reply says about blanks and what it asks the person.
 
 Deterministic code supplies what the model cannot know (the requester, the date, the company, the number) and what it should not compute by hand (totals, tax, words, formulas, formats).
@@ -278,7 +285,7 @@ Two host defects found here are worth fixing alongside step 2: the palette narro
 
 1. **The host delivers any file the same way.** `file_deliver` once refused a `.docx`, `.xlsx`, `.pptx` or `.pdf` the task wrote without `<file>.source.json`. That made the office skill mandatory inside the runtime, and a model that wrote a file another way could not recover from the refusal. Office is an ordinary skill: its description says when to use it, and a file without a snapshot is delivered without the claim check.
 2. **A letter keeps one free paragraph slot.** A courtesy or human-touch line written by the model is allowed, because occasional warmth is wanted. A separate claim check classifies each model-written unit as source, derived, expression or claim, and blanks only the claims; the schema does not fix courtesy text in the layout.
-3. **The compiler labels unequal coverage.** When a member a view lays out covers fewer members of another dimension than its siblings, a note under the view names it, such as "Unequal coverage: 2026 (3 of 4 Quarter)". That holds for a dimension a change compares across and for one the view sums away, so a year of three quarters is never totaled beside a year of four without the mark.
+3. **Uneven coverage blanks the comparison and is told to the model, never written in the sheet.** A note under the view named every member that covered fewer members of another dimension than its siblings. Records that are transactions rarely cover the same members, so it stood under almost every real view and cast doubt on right figures. What it guarded is a change between a year of two quarters and a year of four: that cell stays blank, and `create` returns `COMPARISON_LEFT_BLANK` naming it. Only a first or last period that covers fewer numbered or named periods than every other counts, so a category without a record in one month is still compared.
 4. **A jurisdiction's default tax stays.** `kr/quote` charges 10% VAT on each row the request does not mark exempt, as Korean quotations do. `intl/invoice` requires a stated rate and leaves tax and total blank without one.
 5. **An attached table is read through `csvPath`.** While the task context lists an attached CSV or TSV, a declaration that types its rows is refused and names `csvPath`.
 6. **The snapshot says what the file holds.** Besides what a remake needs, a workbook's snapshot carries its tables (name, headers, record count), its views as they display and its charts; a merged document's carries its schema and given values; a deck's carries its slides, each with its layout, title, the rest of its text, its tables as rows, its charts' data and its icons, without speaker notes and without the values the claim check blanked. `delivery/delivered_metadata.py` names those fields, and `blanks` as a companion that goes with them and never alone. The skill writes them as `holds` in `<file>.meta.json`, with the notes for the reply, and the host hands them with the delivered file to the check that judges the file against the request, so that check reads recorded facts instead of the file's name and size. A snapshot with none of those fields hands nothing, and the check reads the file's delivery record as it did before: in the office showcase a deck's snapshot held only `{"blanks": []}`, and the check judged each of three correct decks not made (0.19 to 0.30).

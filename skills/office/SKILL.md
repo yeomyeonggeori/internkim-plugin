@@ -20,7 +20,7 @@ One command, `<skill>/scripts/office <verb> <file> [options]`, makes and checks 
 | Other long-form document, as .docx or .pdf | `create <title>.docx <title>.md` | `references/doc.md` |
 | Change an existing .docx, .xlsx, .pptx or .pdf | `read`, then `apply` | the format's reference |
 | Read, look at or take apart an existing PDF | `read`, `render` | `references/pdf.md` |
-| New workbook, from the request or an attached CSV or TSV: data, summaries, comparisons, charts | `create <title>.xlsx <title>.workbook.json` | `references/schemas.md` |
+| New workbook, from the request or an attached CSV or TSV: data, summaries, comparisons, forecasts, charts | `create <title>.xlsx <title>.workbook.json` | `references/schemas.md` |
 | Change a workbook the person already has | `read`, then `apply` | `references/sheet.md` |
 | Deck, presentation, PPTX | `DESIGN.md`, `outline.json` and `pages/NN.html`, each checked, then `create build/<deck>.pptx .` | `references/deck.md` |
 | Fill a user's .docx, .xlsx or .pptx template | `merge` | `references/doc.md` |
