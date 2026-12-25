@@ -18,7 +18,7 @@ class LargeNumberTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         with tempfile.TemporaryDirectory() as directory:
-            deck_path = write_free_deck(Path(directory) / "numbers", [NUMBERS, RING], NUMBER_STYLE)
+            deck_path = write_free_deck(Path(directory) / "numbers", ["<h1>물류 센터 점검</h1>", RING, NUMBERS], NUMBER_STYLE)
             build_pptx(deck_path, "numbers")
             presentation = Presentation(str(deck_path / "build" / "numbers.pptx"))
             cls.paragraphs = [paragraph for slide in presentation.slides for shape in slide.shapes if shape.has_text_frame for paragraph in shape.text_frame.paragraphs]

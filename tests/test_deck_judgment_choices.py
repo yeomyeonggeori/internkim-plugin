@@ -4,7 +4,7 @@ import unittest
 
 
 REVIEW_DEFINITION = json.loads((Path(__file__).resolve().parents[1] / "skills" / "office" / "assets" / "deck-kit" / "visual-review.json").read_text(encoding="utf-8"))
-OBJECTIVE_DEFECTS = {"overlap", "cramped", "wasted_space", "misaligned", "unreadable_chart", "poor_image_or_icon_use"}
+OBJECTIVE_DEFECTS = {"overlap", "cramped", "wasted_space", "misaligned", "unreadable_chart", "poor_image_use"}
 DECK_DEFECTS = ("repetitive_layout",)
 DECK_QUESTION = REVIEW_DEFINITION["deck"]
 
@@ -82,7 +82,7 @@ class JudgmentChoiceTest(unittest.TestCase):
         self.assertIn("Keep the copy, the facts and the arrangement the entry names", instructions)
         self.assertIn("The build refuses a color, a font, a size, a border or a background of your own", instructions)
         self.assertIn("do not redesign a page that is clean", instructions)
-        self.assertIn("add no words, numbers or claims of your own", instructions)
+        self.assertIn("add no words, numbers, shapes or claims of your own", instructions)
 
     def test_the_fixer_recomposes_a_page_the_claim_check_emptied(self):
         self.assertIn("When recompose is true", REVIEW_DEFINITION["fixer"]["instructions"])

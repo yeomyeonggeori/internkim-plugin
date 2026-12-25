@@ -7,7 +7,7 @@ from deck.page_figures import with_figures, without_changed_bindings  # noqa: E4
 
 
 ENTRY = OutlinePage("Results", "data", ("Pilot results",), (), figures=(
-    OutlineFigure("landed", "142", "억 원"),
+    OutlineFigure("landed", "142", "억 원", lead=True),
     OutlineFigure("planning", "10", "minutes", qualifier="under"),
     OutlineFigure("price", "38", "$ per truck"),
     OutlineFigure("quote", "128,600", "pounds"),
@@ -20,7 +20,7 @@ def filled(markup: str) -> str:
 
 
 class PageFigureTest(unittest.TestCase):
-    def test_the_first_figure_standing_alone_leads_and_the_next_ones_follow(self):
+    def test_the_lead_figure_stands_largest_and_the_others_follow(self):
         self.assertEqual(
             filled('<span data-figure="1"></span><span data-figure="2"></span>'),
             '<span class="figure" data-figure="1">142<span class="unit">억 원</span></span>'

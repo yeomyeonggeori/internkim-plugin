@@ -28,7 +28,7 @@ DECK = """<!doctype html>
 <section>
   <h2>자금은 연구개발에 가장 많이 씁니다</h2>
   <figure data-chart="donut" data-labels="연구개발, 영업, 운영" data-values="45, 30, 25" data-unit="%"><figcaption>단위: %</figcaption></figure>
-  <div class="card"><i data-icon="mail"></i><h3>문의</h3><p>ir@example.com</p></div>
+  <div class="card"><h3>문의</h3><p>ir@example.com</p></div>
 </section>
 </body>
 </html>
@@ -36,13 +36,13 @@ DECK = """<!doctype html>
 
 
 class DeckHoldsTest(unittest.TestCase):
-    def test_each_slide_holds_its_title_text_tables_charts_and_icons_in_order(self):
+    def test_each_slide_holds_its_title_text_tables_and_charts_in_order(self):
         self.assertEqual(deck_slides(DECK), [
             {"slide": 1, "title": "견본로보틱스: 창고 로봇을 월 구독으로", "text": ["시리즈 A 투자 제안서"]},
             {"slide": 2, "title": "2026년에 흑자로 전환합니다", "text": ["손실 폭이 줄었습니다."],
              "tables": [[["구분 (백만 원)", "2025", "2026E"], ["영업이익", "-310", "920"]]]},
             {"slide": 3, "title": "자금은 연구개발에 가장 많이 씁니다", "text": ["단위: %", "문의", "ir@example.com"],
-             "charts": [{"type": "donut", "labels": ["연구개발", "영업", "운영"], "values": ["45", "30", "25"], "unit": "%"}], "icons": ["mail"]},
+             "charts": [{"type": "donut", "labels": ["연구개발", "영업", "운영"], "values": ["45", "30", "25"], "unit": "%"}]},
         ])
 
     def test_a_chart_keeps_grouped_numbers_whole(self):

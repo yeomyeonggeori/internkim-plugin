@@ -7,14 +7,14 @@ import unittest
 from unittest import mock
 
 from render_fixture import can_render
-from staged_deck_fixture import OFFICE_ENTRY, PICTURE, look_text, write_staged_deck
+from staged_deck_fixture import OFFICE_ENTRY, look_text, write_staged_deck
 
 from deck.check_deck import DeckRequest, check_page, check_staged_deck  # noqa: E402
 
 
 COVER = "<h1>샘플전자 3분기 매출이 늘었습니다</h1><p>이샘플</p>"
-STATEMENT = f'<h2>배송이 빨라지면 재구매가 늘어납니다</h2>{PICTURE}'
-KPI = f'<h2>매출과 이익이 모두 늘었습니다</h2><div class="panel"><p>매출 128억</p><p>이익률 14%</p></div>{PICTURE}'
+STATEMENT = '<h2>배송이 빨라지면 재구매가 늘어납니다</h2><div class="sides"><div><h3>지금은 사흘</h3><p class="lead">주문한 날부터 받는 날까지 사흘이 걸리고, 기다리다 취소한 주문이 한 달에 120건입니다.</p></div><div class="tint"><h3>바꾸면 하루</h3><p class="lead">권역별 창고에서 바로 내보내면 다음 날 닿고, 취소가 줄어든 만큼 재구매가 남습니다.</p></div></div>'
+KPI = '<h2>매출과 이익이 모두 늘었습니다</h2><ol class="steps"><li><h3>매출 128억</h3><p>수도권이 가장 크게 늘었습니다.</p></li><li><h3>이익률 14%</h3><p>배송비가 줄어든 덕분입니다.</p></li><li><h3>재구매 3할</h3><p>다음 날 받은 고객이 다시 샀습니다.</p></li></ol>'
 CHART = '<h2>매출이 네 분기 연속 늘었습니다</h2><figure style="width: 1200px; height: 600px" data-chart="column" data-labels="1Q, 2Q, 3Q" data-values="96, 104, 128" data-unit="억"></figure>'
 TABLE = '<h2>수도권이 성장을 이끌었습니다</h2><table style="flex: 1"><tr><th>지역</th><th>매출</th></tr><tr><td>수도권</td><td>58억</td></tr><tr><td>영남</td><td>41억</td></tr><tr><td>호서</td><td>18억</td></tr><tr><td>강원</td><td>11억</td></tr></table>'
 CLOSING = "<h2>예산을 승인해 주십시오</h2><ol><li>예산 6억 원</li><li>11월 3일 출시</li></ol>"
@@ -225,23 +225,12 @@ class PageCheckTest(unittest.TestCase):
     @unittest.skipUnless(can_render(), "needs the renderer")
     def test_the_page_check_measures_the_page_alone(self):
         spill = '<section><style>.spill { position: absolute; left: 1200px; top: 400px; width: 700px; } .faint { color: #EEF5F2; }</style><h2 data-title></h2><p class="spill">수도권 매출이 크게 늘었고 영남과 호남 매출도 함께 늘었습니다</p><p class="faint">재구매가 늘어난 고객이 많습니다</p></section>'
-        with mock.patch("deck.page_checks.arrangement_issues", return_value=[]):
+        with mock.patch("deck.page_checks.arrangement_issues", return_value=[]), mock.patch("deck.check_deck.content_issues", return_value=[]):
             result = self.check_page([COVER, STATEMENT], 2, page=spill)
         codes = codes_of(result)
         self.assertIn(("OUT_OF_FRAME", "page 2"), codes)
         self.assertIn(("TEXT_LOW_CONTRAST", "page 2"), codes)
         self.assertEqual(result.status, "error")
-
-    @unittest.skipUnless(can_render(), "needs the renderer")
-    def test_an_icon_in_the_color_of_its_card_is_reported_and_a_visible_or_decorative_one_is_not(self):
-        styles = "<style>.card { background: var(--accent); color: var(--on-accent); padding: 24px; } .clear { color: var(--on-accent); } .decoration { opacity: 0.2; }</style>"
-        card = '<div class="card"><i class="{0}" data-icon="search"></i><p>재구매가 늘어난 고객이 많습니다</p></div>'
-        for shade, is_reported in (("untouched", True), ("clear", False), ("decoration", False)):
-            with self.subTest(shade):
-                page = f"<section>{styles}<h2 data-title></h2>{card.format(shade)}</section>"
-                with mock.patch("deck.page_checks.arrangement_issues", return_value=[]):
-                    result = self.check_page([COVER, STATEMENT], 2, page=page)
-                self.assertEqual(("ICON_LOW_CONTRAST", "page 2") in codes_of(result), is_reported)
 
 
 class DeckCheckCommandTest(unittest.TestCase):

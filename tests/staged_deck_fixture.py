@@ -21,7 +21,6 @@ from deck.deck_source import find_all, parse_source  # noqa: E402
 
 LOOK = {
     "subject": "A parcel depot at dawn: sorting belts, green vests, white route boards",
-    "signature": "The one figure a page is about stands large on its left",
     "paper": "#FFFFFF",
     "ink": "#14213D",
     "accent": "#0E7C66",
@@ -33,8 +32,6 @@ LOOK = {
     "grouping": "tint",
     "density": "regular",
 }
-
-SIGNATURE = '<svg viewBox="0 0 184 88"><path class="solid accent" d="M4 4h136l40 40-40 40H4z"/></svg>'
 
 PAGE_STYLE = """
 section { gap: var(--s3); }
@@ -98,7 +95,7 @@ def page_type(number: int, count: int, markup: str) -> str:
 def outline_page(number: int, count: int, content, photos: list[str]) -> OutlinePage:
     _, markup = section_parts(content)
     visible = plain_text(re.sub(r"<aside\b.*?</aside>|<style\b.*?</style>", "", markup, flags=re.S)) or "the page"
-    return OutlinePage(page_title(markup, number), page_type(number, count, markup), (visible,), tuple(photos), "one part leads and the rest stands beside it", chart_figures(markup), str(number))
+    return OutlinePage(page_title(markup, number), page_type(number, count, markup), (visible,), tuple(photos), "one part leads and the rest stands beside it", chart_figures(markup))
 
 
 def grouped(value: str) -> str:
@@ -129,7 +126,6 @@ def write_staged_deck(directory: Path, sections: list, style: str = "", look: di
     pages_directory = directory / "pages"
     pages_directory.mkdir(parents=True, exist_ok=True)
     (directory / "look.json").write_text(look_text(look), encoding="utf-8")
-    (directory / "signature.svg").write_text(SIGNATURE, encoding="utf-8")
     (directory / "outline.json").write_text(json.dumps(staged_outline(sections, photos).to_json(), ensure_ascii=False, indent=2), encoding="utf-8")
     for number, content in enumerate(sections, start=1):
         (pages_directory / f"{number:02d}.html").write_text(page_markup(content, style), encoding="utf-8")

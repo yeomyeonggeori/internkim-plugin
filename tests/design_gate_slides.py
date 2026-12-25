@@ -12,6 +12,7 @@ SEEDED_STYLE = """
 .strip > i.bar { position: absolute; left: 0; top: 0; width: 8px; height: 100%; background: var(--accent); }
 .column { width: 560px; }
 .middle { text-align: center; }
+.loose-rows > div { display: flex; gap: var(--s4); }
 .wide-line { width: 1460px; text-align: right; }
 .narrow-cell { width: 110px; word-break: break-all; }
 .spill { position: absolute; left: 1200px; top: 400px; width: 700px; margin: 0; }
@@ -44,6 +45,7 @@ SEEDED = {name: content if name in UNFOOTED else footed(content) for name, conte
     "FOOT_NOT_REACHED": f'{HEADING}{BODY}',
     "WIDTH_NOT_REACHED": f'{HEADING}<p class="column">The logistics business closed the quarter above its plan in every region.</p>{PICTURE.replace("width: 100%", "width: 560px")}',
     "CENTRED_TEXT": f'{HEADING}<p class="middle">Every region is above its plan.</p>',
+    "COLUMNS_DRIFT": f'{HEADING}<div class="loose-rows"><div><p>North</p><p>Above plan</p></div><div><p>South and islands</p><p>Above plan</p></div><div><p>West</p><p>On plan</p></div></div>',
     "OUTSIDE_MARGINS": f'{HEADING}<p class="wide-line">The logistics business closed the third quarter above its plan in every region it serves, and by the widest margin in the south.</p>',
     "CARD_NOT_FILLED": f'{HEADING}<div class="tall-number"><p class="big">18%</p></div>',
     "SIZE_OUTSIDE_LOOK": f'{HEADING}<p style="font-size: 27px">The logistics business closed the quarter above its plan in every region.</p>',

@@ -1,3 +1,4 @@
+from dataclasses import replace
 import json
 import os
 from pathlib import Path
@@ -5,16 +6,16 @@ import tempfile
 import unittest
 
 from host_fixture import FakeHost
-from staged_deck_fixture import SIGNATURE, look_text
+from staged_deck_fixture import look_text
 from task_context_fixture import CONTEXT_VARIABLE, write_context_at
 
 from deck.check_deck import check_outline  # noqa: E402
 from deck.draft_claims import outline_claims  # noqa: E402
-from deck.outline import Outline, OutlineFigure, OutlinePage, outline_issues, outline_page, read_outline  # noqa: E402
+from deck.outline import Outline, OutlineDrawing, OutlineFigure, OutlinePage, outline_issues, outline_page, read_outline  # noqa: E402
 
 
 def page(title: str, page_type: str, brief: tuple[str, ...] = ("a fact from the request",), photos: tuple[str, ...] = (), arrangement: str = "one figure leads, its context stands beside it") -> OutlinePage:
-    return OutlinePage(title, page_type, brief, photos, arrangement, mark="" if page_type == "closing" else "1")
+    return OutlinePage(title, page_type, brief, photos, arrangement)
 
 
 def outline(*pages: OutlinePage, core_hook: str = "Margins fell 40% while volume grew") -> Outline:
@@ -37,10 +38,16 @@ class OutlineContentTest(unittest.TestCase):
         issues = outline_issues(outline(page("Cover", "cover"), page("Point", "content", arrangement="")), set(), None)
         self.assertEqual(codes(issues), [("OUTLINE_INCOMPLETE", "outline page 2")])
 
-    def test_the_signature_carries_a_short_mark_on_every_page_but_the_last(self):
-        unmarked, long = (OutlinePage("Point", "content", ("a fact",), (), "steps across", mark=mark) for mark in ("", "Every morning"))
-        self.assertEqual(codes(outline_issues(outline(page("Cover", "cover"), unmarked, page("Close", "closing")), set(), None)), [("OUTLINE_INCOMPLETE", "outline page 2")])
-        self.assertEqual(codes(outline_issues(outline(page("Cover", "cover"), long, page("Close", "closing")), set(), None)), [("OUTLINE_INCOMPLETE", "outline page 2")])
+    def test_a_drawing_says_what_it_shows_and_names_its_parts(self):
+        for drawing, found in ((OutlineDrawing("A seat", ("Backrest", "Knee")), []), (OutlineDrawing("A seat", ("Seat",)), ["OUTLINE_INCOMPLETE"]), (OutlineDrawing("", ("Backrest", "Knee")), ["OUTLINE_INCOMPLETE"])):
+            entry = OutlinePage("Point", "content", ("a fact",), (), "a drawing leads", drawing=drawing)
+            self.assertEqual([code for code, _ in codes(outline_issues(outline(page("Cover", "cover"), entry), set(), None))], found, drawing)
+
+    def test_the_lead_figure_is_the_one_the_title_states(self):
+        first, third = OutlineFigure("Q1", "412", "만 원", lead=True), OutlineFigure("Q3", "531", "만 원")
+        entry = OutlinePage("3분기 매출은 531만 원입니다", "data", ("a fact",), (), "a chart", (first, third))
+        self.assertEqual(codes(outline_issues(outline(page("Cover", "cover"), entry), set(), None)), [("FIGURE_INVALID", "outline page 2")])
+        self.assertIs(OutlinePage(entry.title, "data", entry.brief, (), "a chart", (replace(first, lead=False), third)).lead, third)
 
     def test_placeholder_copy_is_refused(self):
         issues = outline_issues(outline(page("Cover", "cover"), page("Growth", "content", brief=("revenue grew XX% TBD",))), set(), None)
@@ -103,9 +110,9 @@ class AnsweringHost:
 
 
 OUTLINE = {"core_hook": "Delivery got faster and repeat orders rose", "pages": [
-    {"title": "Faster delivery", "type": "cover", "brief": ["Third quarter review"], "photos": [], "arrangement": "one line leads and the rest stands under it", "mark": "3Q"},
-    {"title": "Repeat orders rose", "type": "content", "brief": ["Repeat orders rose 12 percent", "A rival cut prices"], "photos": [], "arrangement": "one line leads and the rest stands under it", "mark": "3Q"},
-    {"title": "Approve the budget", "type": "closing", "brief": ["Budget of 6 million"], "photos": [], "arrangement": "one line leads and the rest stands under it", "mark": "3Q"},
+    {"title": "Faster delivery", "type": "cover", "brief": ["Third quarter review"], "photos": [], "arrangement": "one line leads and the rest stands under it"},
+    {"title": "Repeat orders rose", "type": "content", "brief": ["Repeat orders rose 12 percent", "A rival cut prices"], "photos": [], "arrangement": "one line leads and the rest stands under it"},
+    {"title": "Approve the budget", "type": "closing", "brief": ["Budget of 6 million"], "photos": [], "arrangement": "one line leads and the rest stands under it"},
 ]}
 
 
@@ -115,7 +122,6 @@ class OutlineStageTest(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.directory = Path(self.temporary.name)
         (self.directory / "look.json").write_text(look_text(), encoding="utf-8")
-        (self.directory / "signature.svg").write_text(SIGNATURE, encoding="utf-8")
         (self.directory / "outline.json").write_text(json.dumps(OUTLINE), encoding="utf-8")
         context = write_context_at(self.directory / "task" / "task-context.json", {"today": "2026-10-05", "request": ["Third quarter review: delivery faster, repeat orders up 12 percent"]})
         previous = os.environ.get(CONTEXT_VARIABLE)
