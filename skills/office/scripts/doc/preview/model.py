@@ -28,6 +28,7 @@ class TextItem:
 @dataclass
 class TabItem:
     style: TextStyle
+    margin_alignment: str = ""
 
 
 @dataclass
