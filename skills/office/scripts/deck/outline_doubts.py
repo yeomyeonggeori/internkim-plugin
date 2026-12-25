@@ -16,8 +16,7 @@ from schemas.claims import sentences
 CHART_CONTRADICTED = IssueKind("CHART_CONTRADICTED", ERROR, "a page says of its chart what the chart's own values do not show", "correct the sentence, or the values where they are the ones that are wrong")
 ASKED_FILE = "outline-doubts.json"
 QUESTIONS_PER_CALL = 60
-REFUSED_FROM = 0.5
-ABOUT = "said holds sentences of one presentation. A chart holds the values as they are drawn; a head is the name of a point, and its text is what stands under it."
+ABOUT = "said holds sentences of one presentation. A chart holds the values as they are drawn; a title stands over the page, a head is the name of a point on it, and its text is what stands under the head."
 
 
 @dataclass(frozen=True)
@@ -25,6 +24,7 @@ class Question:
     wording: str
     answers: dict[str, str]
     refused: str
+    refused_from: float
 
 
 AGAINST_ITS_CHART = Question(
@@ -35,14 +35,16 @@ AGAINST_ITS_CHART = Question(
         "contradicts": "the values show otherwise: another direction, another highest or lowest, another order, another size of the change, or another count of rises and falls",
     },
     "contradicts",
+    0.5,
 )
 BEYOND_ITS_HEAD = Question(
-    "Does said.{key}.text tell the reader anything that said.{key}.head does not already say?",
+    "A reader has read said.{key}.title, the title of the page, and said.{key}.head. Does said.{key}.text tell this reader anything new?",
     {
-        "adds": "it adds something: a detail, a number, a time, a place, a condition, a way of doing it, a reason, a comparison or a consequence",
-        "repeats": "it says the head again as a sentence, and a reader who has read the head learns nothing from it",
+        "adds": "it adds something: a detail, a number, a time, a place, a condition, a way of doing it, a reason, a comparison or a consequence that neither the title nor the head holds",
+        "repeats": "it says again as a sentence what the title and the head hold already, and this reader learns nothing from it",
     },
     "repeats",
+    0.85,
 )
 
 
@@ -82,7 +84,7 @@ def refused_issues(doubts: list[Doubt]) -> list[Issue]:
 
 def is_refused(answer: object, question: Question) -> bool:
     probabilities = answer.get("probabilities") if isinstance(answer, dict) else None
-    return float((probabilities or {}).get(question.refused) or 0) >= REFUSED_FROM
+    return float((probabilities or {}).get(question.refused) or 0) >= question.refused_from
 
 
 def page_doubts(page: Page, number: int) -> Iterator[Doubt]:
@@ -103,13 +105,13 @@ def text_doubts(page: Page, number: int) -> Iterator[Doubt]:
     for part in page.body:
         head, advice = head_of(part)
         if part.text:
-            yield Doubt({"head": head, "text": part.text}, BEYOND_ITS_HEAD, refusal(SAID_TWICE, number, page.title, f'says under "{head}" only what that says already: "{part.text}"', advice))
+            yield Doubt({"title": page.title, "head": head, "text": part.text}, BEYOND_ITS_HEAD, refusal(SAID_TWICE, number, page.title, f'says under "{head}" only what that or the title says already: "{part.text}"', advice))
 
 
 def head_of(part: Item | Figure) -> tuple[str, str]:
     if isinstance(part, Figure):
-        return f"{part.value} {part.label}", "write what the request says beyond the number and its label, or leave the text out"
-    return f"{part.when} {part.head}".strip(), "write what the request says beyond the head; where it says nothing, leave out every text of the page, or join the page with another"
+        return f"{part.value} {part.label}", "write what the number stands against or was worked out from, or leave the text out"
+    return f"{part.when} {part.head}".strip(), "write what the request says beyond the title and the head, or what follows from it for this audience; where nothing does, leave out every text of the page, or join the page with another"
 
 
 def drawn_values(chart: Chart) -> str:

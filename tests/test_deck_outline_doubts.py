@@ -37,9 +37,9 @@ class PageDoubtTest(unittest.TestCase):
         self.assertEqual((facts["highest"], facts["lowest"], facts["total"], facts["changeFromOneToTheNext"]["3분기 to 4분기"]), ("4분기", "1분기", 6350, 360))
         self.assertIn("4분기 1980", doubts[-1].issue.message)
 
-    def test_a_text_is_shown_with_its_head_and_a_bare_head_raises_no_doubt(self):
+    def test_a_text_is_shown_with_its_title_and_head_and_a_bare_head_raises_no_doubt(self):
         page = outline_of({"pages": [{"title": "할 일", "steps": [{"when": "3월", "head": "의결"}, {"when": "4월", "head": "이전", "text": "토요일에 옮깁니다."}]}]}).pages[0]
-        self.assertEqual([doubt.shown for doubt in page_doubts(page, 2)], [{"head": "4월 이전", "text": "토요일에 옮깁니다."}])
+        self.assertEqual([doubt.shown for doubt in page_doubts(page, 2)], [{"title": "할 일", "head": "4월 이전", "text": "토요일에 옮깁니다."}])
 
 
 @unittest.skipUnless(can_render(), "the renderer is not available")
