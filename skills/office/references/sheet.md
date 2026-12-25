@@ -22,4 +22,4 @@ A workbook `office create` compiled from a declaration refuses an `apply` that c
 
 ## Workbook quality
 
-In a person's workbook keep formulas, styles, sheet names and macros unless asked otherwise, and keep a visible source total when one is given.
+In a person's workbook keep formulas, styles, sheet names and macros unless asked otherwise, and keep a visible source total when one is given. A table you add takes the look of the workbook's own table, and a chart the color of its header, when you leave colors, fonts and borders out; set them only when the person asks for a look.
