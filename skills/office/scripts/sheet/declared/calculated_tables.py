@@ -40,7 +40,6 @@ class CalculatedTables:
     tables: list[SourceTable]
     read_columns: frozenset[tuple[str, str]]
     singles_behind: dict[tuple[str, str], frozenset[str]]
-    blanks: list[dict]
 
 
 class Calculation:
@@ -50,7 +49,7 @@ class Calculation:
         self.computed = [
             ComputedColumn(table.name, column.name, location, parse_formula(column.formula, location, self.names.every))
             for table in tables for column in table.columns if column.is_computed
-            for location in [f"{table.location}.columns[{table.index(column.name)}].formula"]
+            for location in [f"{table.location_of(column.name)}.formula"]
         ]
 
     @property
@@ -64,10 +63,12 @@ class Calculation:
             self.settle_behaviors()
             self.write_formulas(self.possible_gaps(), tests_zero=lambda column: True)
             self.fill_values(self.evaluated_values())
-            actual = self.actual_gaps()
-            self.write_formulas(actual, tests_zero=lambda column: column.key in actual.open_columns)
             self.mark_partial_values()
-        return CalculatedTables(list(self.tables.values()), frozenset(self.read_columns), self.singles_behind(), self.missed_values())
+        return CalculatedTables(list(self.tables.values()), frozenset(self.read_columns), self.singles_behind())
+
+    def write_placed_formulas(self) -> None:
+        actual = self.actual_gaps()
+        self.write_formulas(actual, tests_zero=lambda column: column.key in actual.open_columns)
 
     def singles_behind(self) -> dict[tuple[str, str], frozenset[str]]:
         behind: dict[tuple[str, str], frozenset[str]] = {}

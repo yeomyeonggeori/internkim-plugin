@@ -19,15 +19,23 @@ NARROWEST_MARGIN_PIXELS = READING_PIXELS / 4
 
 @dataclass(frozen=True)
 class Part:
-    title: str
+    entry: object
     compile: Callable[[Spot], Placed]
     measured: Placed
     charts: tuple[tuple[str, dict], ...]
     rows: int
     sentence_count: int
 
+    @property
+    def title(self) -> str:
+        return self.entry.title
+
     def rows_at(self, spot: Spot) -> int:
         return self.rows - self.measured.spot.rows_above + spot.rows_above
+
+    @property
+    def is_figures(self) -> bool:
+        return not self.measured.has_header
 
     @property
     def is_small(self) -> bool:
@@ -39,29 +47,43 @@ class ViewSheet:
     name: str
     title: str
     parts: list[Part]
-    first_rows: list[int]
     opening: Opening | None = None
     input_cells: list[FittedCell] = field(default_factory=list)
+    note_count: int = 0
     last_column: int = 1
     placed: list[Placed] = field(default_factory=list)
 
+    def __post_init__(self):
+        self.lead = self.parts[0] if self.opening is not None else None
+
     @property
     def spots(self) -> list[Spot]:
-        return [
-            Spot(self.name, row, has_heading=part.title != self.title, sentence_count=part.sentence_count, sentences_apart=FIRST_SENTENCE_ROW if self.opening is not None and index == 0 else None)
-            for index, (part, row) in enumerate(zip(self.parts, self.first_rows))
-        ]
+        spots, row = [], self.opening.first_part_row if self.opening is not None else FIRST_SENTENCE_ROW
+        for part in self.parts:
+            spots.append(Spot(
+                self.name, row, has_heading=part.title != self.title, sentence_count=part.sentence_count,
+                sentences_apart=FIRST_SENTENCE_ROW if part is self.lead else None, has_notes=self.opening is not None and part is self.parts[-1],
+            ))
+            row = self.row_under(part, spots[-1])
+        return spots
 
-    @property
-    def next_row(self) -> int:
-        return self.first_rows[-1] + self.parts[-1].rows_at(self.spots[-1]) + ROWS_BETWEEN_PARTS
+    def row_under(self, part: Part, spot: Spot) -> int:
+        return spot.row + part.rows_at(spot) + ROWS_BETWEEN_PARTS
 
     def has_room_for(self, part: Part) -> bool:
-        return all(other.is_small for other in (*self.parts, part)) and self.next_row + part.rows <= ROWS_ON_A_PAGE
+        next_row = self.row_under(self.parts[-1], self.spots[-1])
+        if part.is_figures:
+            return next_row <= ROWS_ON_A_PAGE
+        return all(other.is_small or other.is_figures for other in (*self.parts, part)) and next_row + part.rows + self.note_count <= ROWS_ON_A_PAGE
 
-    def add(self, part: Part) -> None:
-        self.first_rows.append(self.next_row)
-        self.parts.append(part)
+    @property
+    def longest_view(self) -> Placed | None:
+        *others, last = self.placed
+        return last if last.has_header and not any(placed.has_header for placed in others) else None
+
+    @property
+    def title_count(self) -> int:
+        return self.longest_view.label_count if self.longest_view is not None else 0
 
     @property
     def last_view_column(self) -> int:
@@ -94,13 +116,16 @@ class ViewSheet:
         return READING_PIXELS - sum(map(column_pixels, widths.values()))
 
 
-def view_sheets(parts: list[Part], opening: Opening, taken: set[str], input_cells: list[FittedCell]) -> list[ViewSheet]:
+def view_sheets(parts: list[Part], opening: Opening, taken: set[str], input_cells: list[FittedCell], note_count: int) -> list[ViewSheet]:
     used, sheets = {name.casefold() for name in (*taken, opening.sheet)}, []
     for part in parts:
-        if sheets and sheets[-1].has_room_for(part):
-            sheets[-1].add(part)
-            continue
-        name = free_name(part.title, used) if sheets else opening.sheet
-        used.add(name.casefold())
-        sheets.append(ViewSheet(name, part.title, [part], [FIRST_SENTENCE_ROW]) if sheets else ViewSheet(name, opening.title, [part], [opening.first_part_row], opening, input_cells if opening.has_inputs else []))
+        if not sheets:
+            sheets.append(ViewSheet(opening.sheet, opening.title, [part], opening, input_cells if opening.has_inputs else [], note_count))
+        elif sheets[-1].has_room_for(part):
+            sheets[-1].parts.append(part)
+        elif part.is_figures:
+            sheets[-1].parts.insert(0, part)
+        else:
+            sheets.append(ViewSheet(free_name(part.title, used), part.title, [part]))
+            used.add(sheets[-1].name.casefold())
     return sheets

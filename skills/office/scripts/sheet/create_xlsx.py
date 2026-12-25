@@ -12,12 +12,12 @@ from look.choose import FileSubject, look_details, look_for
 from schemas.known_values import load_runtime_context
 from sheet.operations.operation_set import SHEET_OPERATIONS, SheetEditing, save_editing
 from schemas.blank_paths import blanked, replacement_map, withdrawn_marked
-from sheet.declaration_claims import declaration_claims, without_withdrawn_marks
+from sheet.declaration_claims import declaration_claims, without_withdrawn_lines
 from sheet.workbook_declaration import DECLARATION_REQUIRED
 
 
 def create_declared(arguments, written, declaration_path):
-    declaration = without_withdrawn_marks(blanked(written, arguments.blank, replacement_map(arguments.replace or [])))
+    declaration = without_withdrawn_lines(blanked(written, arguments.blank, replacement_map(arguments.replace or [])))
     from sheet.compile_workbook import compile_declaration
     from sheet.declared.chart_look import leave_charts_untitled
     from sheet.declared.pages import set_up_pages
@@ -49,7 +49,7 @@ def created_summary(output_path: Path, blanks: list[dict]) -> str:
 
 
 def subject_of(declaration: dict, output_path: Path) -> FileSubject:
-    parts = [part for name in ("views", "schedules") for part in declaration.get(name) or []]
+    parts = [part for name in ("documents", "views", "schedules") for part in declaration.get(name) or []]
     return FileSubject(declaration.get("title") or output_path.stem, tuple([part["title"] for part in parts] + [table["name"] for table in declaration.get("tables") or []]))
 
 

@@ -13,6 +13,13 @@ from sheet.declared.vocabulary import PROBLEM
 
 
 TITLE = "Title"
+DOCUMENT_TITLE = "Document Title"
+FACT_NAME = "Fact Name"
+FACT = "Fact"
+LEADING_FACT = "Leading Fact"
+DOCUMENT_HEADER = "Document Header"
+GROUP = "Group"
+GRAND_TOTAL = "Grand Total"
 HEADING = "Heading 2"
 NOTE = "Explanatory Text"
 ANSWER = "Answer"
@@ -29,7 +36,9 @@ BODY_POINTS = 11
 HEADER_POINTS = 9
 NOTE_POINTS = 9.5
 HEADING_POINTS = ANSWER_POINTS = 12.5
+GRAND_TOTAL_POINTS = LEADING_FACT_POINTS = 12.5
 SCREEN_TITLE_SHARE = 0.65
+DOCUMENT_TITLE_SHARE = 0.85
 TINT_STEPS = 20
 PALEST_TINT_STEP = 19
 STRONGEST_TINT_STEP = 16
@@ -78,12 +87,26 @@ def workbook_styles(look: Look) -> list[NamedStyle]:
         named(HEADING, display_text(look, HEADING_POINTS)),
         named(NOTE, text("muted", NOTE_POINTS)),
         named(ANSWER, text("ink", ANSWER_POINTS)),
-        named(HEADER, text("muted", HEADER_POINTS, bold=True), ruled(rule("ink"))),
+        named(HEADER, text("accent-text", HEADER_POINTS, bold=True), ruled(rule("accent", "medium"))),
         named(LINE, text("ink"), lined),
         named(DETAIL, text("muted"), lined),
         named(SUBTOTAL, text("ink", bold=True), lined),
-        named(TOTAL, text("ink", bold=True), ruled(rule("ink", "medium"), rule("ink"))),
+        named(TOTAL, text("ink", bold=True), ruled(rule("accent", "medium"), rule("ink"))),
+        *document_styles(look, lined),
         input_style(look, lined),
+    ]
+
+
+def document_styles(look: Look, lined: Border) -> list[NamedStyle]:
+    band, on_band = filled(painted("accent")), max(("paper", "ink"), key=lambda color: contrast_ratio(look.print[color], look.print["accent"]))
+    return [
+        named(DOCUMENT_TITLE, display_text(look, round(look.print_sizes.title * DOCUMENT_TITLE_SHARE)), ruled(rule("accent", "medium"))),
+        named(FACT_NAME, text("muted", HEADER_POINTS)),
+        named(FACT, text("ink")),
+        named(LEADING_FACT, text("accent-text", LEADING_FACT_POINTS, bold=True)),
+        named(DOCUMENT_HEADER, text(on_band, HEADER_POINTS, bold=True), fill=band),
+        named(GROUP, text("accent-text", bold=True), lined),
+        named(GRAND_TOTAL, text(on_band, GRAND_TOTAL_POINTS, bold=True), fill=band),
     ]
 
 
@@ -126,10 +149,10 @@ def display_text(look: Look, points: float, color: str = "ink") -> Font:
     return Font(name=family, family=stand_in_kind(family), scheme="major", sz=points, bold=True, color=painted(color))
 
 
-def dress(cell, style: str, horizontal: str = "left", number_format: str | None = None, indent: int = 0, wraps: bool = False) -> None:
+def dress(cell, style: str, horizontal: str = "left", number_format: str | None = None, indent: int = 0, wraps: bool = False, vertical: str = "center") -> None:
     shown_as = number_format or cell.number_format
     cell.style = style
-    cell.alignment = Alignment(horizontal=horizontal, vertical="center", indent=indent, wrap_text=wraps)
+    cell.alignment = Alignment(horizontal=horizontal, vertical=vertical, indent=indent, wrap_text=wraps)
     cell.number_format = shown_as
 
 

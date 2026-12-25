@@ -3,12 +3,13 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from schemas.expression import Binary, Negate, Path
+from schemas.expression import Binary, Call, Negate, Path
 from sheet.declared.units import Unit
 
 
 FEWEST_RANKED_LINES = 3
 FEWEST_ADDED_LINES = 2
+ROUNDING_FUNCTIONS = ("round", "floor", "ROUNDUP", "ROUNDDOWN", "CEILING", "FLOOR", "MROUND", "INT")
 
 
 @dataclass(frozen=True)
@@ -42,9 +43,15 @@ def line_levels(expressions: Mapping[str, object], units: Mapping[str, Unit], re
         return dict.fromkeys(expressions, LINE)
     added = {name: lines_added_up(name, expressions, units) for name in expressions}
     sums = {name for name, terms in added.items() if len(terms) >= FEWEST_ADDED_LINES}
-    results = [name for name in expressions if units[name].type != "percent" and read_in[name] and not any(name in read_in[other] for other in expressions if units[other].type != "percent")]
+    results = [name for name in expressions if units[name].type != "percent" and read_in[name] and not is_shared_out(expressions[name]) and not any(name in read_in[other] for other in expressions if units[other].type != "percent")]
     levels = dict.fromkeys(expressions, LINE) | dict.fromkeys(lines_added_together(added, sums.union(results)), DETAIL)
     return levels | dict.fromkeys(sums, SUBTOTAL) | dict.fromkeys(results, RESULT) | dict.fromkeys(results[-1:], TOTAL)
+
+
+def is_shared_out(expression) -> bool:
+    if isinstance(expression, Call) and expression.function in ROUNDING_FUNCTIONS:
+        return is_shared_out(expression.arguments[0])
+    return isinstance(expression, Binary) and expression.operator == "/"
 
 
 def lines_added_together(added: Mapping[str, list[tuple[bool, str]]], sums: set[str]) -> set[str]:

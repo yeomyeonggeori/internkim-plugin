@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
 
@@ -23,7 +23,13 @@ class Assumption:
     value: Decimal | str | int | date | None
     unit: Unit
     note: str | None
+    sheet: str
     row: int
+    letter: str = "B"
+
+    @property
+    def address(self) -> str:
+        return f"{quoted(self.sheet)}!${self.letter}${self.row}"
 
     @property
     def is_period(self) -> bool:
@@ -36,11 +42,12 @@ class Assumption:
         return float(self.value) if self.value % 1 else int(self.value)
 
 
-@dataclass(frozen=True)
+@dataclass
 class Assumptions:
     language: str
     sheet: str
     entries: dict[str, Assumption] = field(default_factory=dict)
+    beside_a_step: set[str] = field(default_factory=set)
 
     @property
     def words(self) -> dict[str, str]:
@@ -56,11 +63,11 @@ class Assumptions:
 
     @property
     def has_notes(self) -> bool:
-        return any(entry.note for entry in self.entries.values())
+        return any(entry.note for entry in self.listed)
 
     @property
     def blanks(self) -> list[dict]:
-        return [{"field": f"{self.sheet}!B{entry.row}", "label": entry.name} for entry in self.entries.values() if entry.value is None]
+        return [{"field": f"{entry.sheet}!{entry.letter}{entry.row}", "label": entry.name} for entry in self.entries.values() if entry.value is None]
 
     def unit(self, name: str) -> Unit:
         return self.entries[name].unit
@@ -69,11 +76,24 @@ class Assumptions:
         return self.entries[name].value
 
     def address(self, name: str) -> str:
-        return f"{quoted(self.sheet)}!$B${self.entries[name].row}"
+        return self.entries[name].address
+
+    @property
+    def listed(self) -> list[Assumption]:
+        return [entry for entry in self.entries.values() if entry.name not in self.beside_a_step]
+
+    def stand_beside_a_step(self, name: str, sheet: str, letter: str, row: int) -> None:
+        self.beside_a_step.add(name)
+        self.entries[name] = replace(self.entries[name], sheet=sheet, letter=letter, row=row)
+
+    def list_from(self, sheet: str, first_row: int) -> None:
+        self.sheet = sheet
+        for row, entry in enumerate(self.listed, start=first_row):
+            self.entries[entry.name] = replace(entry, sheet=sheet, row=row)
 
     @property
     def fitted_cells(self) -> list[FittedCell]:
-        return [cell for entry in self.entries.values() for cell in (FittedCell(entry.row, 1, entry.name, None, None), FittedCell(entry.row, 2, entry.cell_value, None, self.number_format(entry.name)))]
+        return [cell for entry in self.listed for cell in (FittedCell(entry.row, 1, entry.name, None, None), FittedCell(entry.row, 2, entry.cell_value, None, self.number_format(entry.name)))]
 
     def number_format(self, name: str) -> str:
         entry = self.entries[name]
@@ -82,14 +102,14 @@ class Assumptions:
         return labelled_format(entry.unit, given_decimals(entry.unit, [entry.value]) if entry.value is not None else 0, self.language).code
 
 
-def compiled_assumption(entry: dict, row: int, location: str) -> Assumption:
+def compiled_assumption(entry: dict, sheet: str, row: int, location: str) -> Assumption:
     if entry.get("type") == PERIOD:
         label = None if entry.get("value") is None else period_labels(entry["value"], 1, f"{location}.value")[0]
-        return Assumption(entry["name"], label, Unit(PERIOD), entry.get("note"), row)
+        return Assumption(entry["name"], label, Unit(PERIOD), entry.get("note"), sheet, row)
     written = written_number(entry["value"]) if isinstance(entry.get("value"), str) else None
     value, own_unit = written if written is not None else (None if entry.get("value") is None else parse_number(entry["value"], f"{location}.value"), None)
     declared = declared_unit(entry.get("type") or "quantity", entry.get("unit") or "")
-    return Assumption(entry["name"], value, own_unit or declared, entry.get("note"), row)
+    return Assumption(entry["name"], value, own_unit or declared, entry.get("note"), sheet, row)
 
 
 def compiled_assumptions(entries: list[dict], language: str, location: str, sheet: str, first_row: int) -> Assumptions:
@@ -97,5 +117,5 @@ def compiled_assumptions(entries: list[dict], language: str, location: str, shee
     for index, entry in enumerate(entries):
         if entry["name"] in compiled:
             raise invalid(f"{location}[{index}].name: {entry['name']!r} is declared twice", f"{location}[{index}].name", "give each assumption a name of its own")
-        compiled[entry["name"]] = compiled_assumption(entry, first_row + index, f"{location}[{index}]")
+        compiled[entry["name"]] = compiled_assumption(entry, sheet, first_row + index, f"{location}[{index}]")
     return Assumptions(language, sheet, compiled)

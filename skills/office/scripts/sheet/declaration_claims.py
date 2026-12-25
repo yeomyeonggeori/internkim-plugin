@@ -8,11 +8,14 @@ from schemas.typed_values import NUMBER_TYPES
 
 
 MARKED_PARTS = ("views", "schedules")
+SLOT = re.compile(r"\{[^{}]*\}")
 TYPED_LIMIT = re.compile(r"(?<![\w.])\d+(?:\.\d+)?")
 
 
 def declaration_claims(declaration: dict) -> list[dict]:
     claims = list(text_claims("text", declaration.get("title"), "title", ("workbook title",)))
+    for index, document in enumerate(listed(declaration.get("documents"))):
+        claims += document_claims(document, f"documents[{index}]")
     for table_index, table in enumerate(listed(declaration.get("tables"))):
         claims += table_cell_claims(table, f"tables[{table_index}]")
     for index, assumption in enumerate(listed(declaration.get("assumptions"))):
@@ -21,11 +24,25 @@ def declaration_claims(declaration: dict) -> list[dict]:
         for index, part in enumerate(listed(declaration.get(name))):
             for position, mark in enumerate(listed(part.get("marks"))):
                 claims += mark_claims(mark, f"{name}[{index}].marks[{position}].when", str(part.get("title") or ""))
-    for index, note in enumerate(listed(declaration.get("notes"))):
-        claims += text_claims("text", note, f"notes[{index}]", ("note",))
+    claims += note_claims(declaration.get("notes"), "notes")
     for chart_index, chart in enumerate(listed(declaration.get("charts"))):
         claims += text_claims("text", chart.get("title"), f"charts[{chart_index}].title", ("chart title",))
     return claims
+
+
+def document_claims(document: dict, location: str) -> list[dict]:
+    claims = list(text_claims("text", document.get("title"), f"{location}.title", ("document title",)))
+    for index, fact in enumerate(listed(document.get("facts"))):
+        if not SLOT.search(str(fact.get("value"))):
+            claims += text_claims("text", fact.get("value"), f"{location}.facts[{index}].value", (str(fact.get("name") or ""),))
+    claims += table_cell_claims(document.get("items") or {}, f"{location}.items")
+    for index, table in enumerate(listed(document.get("tables"))):
+        claims += table_cell_claims(table, f"{location}.tables[{index}]")
+    return claims + note_claims(document.get("notes"), f"{location}.notes")
+
+
+def note_claims(notes: object, location: str) -> list[dict]:
+    return [claim for index, note in enumerate(listed(notes)) for claim in text_claims("text", note, f"{location}[{index}]", ("note",))]
 
 
 def mark_claims(mark: dict, location: str, title: str) -> list[dict]:
@@ -33,9 +50,16 @@ def mark_claims(mark: dict, location: str, title: str) -> list[dict]:
     return list(text_claims("text", mark.get("when"), location, (title, "mark"))) if any(limits) else []
 
 
-def without_withdrawn_marks(declaration: dict) -> dict:
-    kept = {name: [part | {"marks": [mark for mark in part["marks"] if mark.get("when") is not None]} if part.get("marks") else part for part in listed(declaration.get(name))] for name in MARKED_PARTS if declaration.get(name)}
+def without_withdrawn_lines(declaration: dict) -> dict:
+    kept = with_notes_left(declaration)
+    if declaration.get("documents"):
+        kept["documents"] = [document | with_notes_left(document) for document in listed(declaration["documents"])]
+    kept |= {name: [part | {"marks": [mark for mark in part["marks"] if mark.get("when") is not None]} if part.get("marks") else part for part in listed(declaration.get(name))] for name in MARKED_PARTS if declaration.get(name)}
     return declaration | kept
+
+
+def with_notes_left(part: dict) -> dict:
+    return {"notes": [note for note in listed(part["notes"]) if note is not None]} if part.get("notes") else {}
 
 
 def assumption_claims(assumption: dict, location: str) -> list[dict]:

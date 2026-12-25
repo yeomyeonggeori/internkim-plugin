@@ -224,7 +224,7 @@ class SourceTableTest(LayoutFixture):
 
     def source_sheet(self, rows, view_measure="Units"):
         data = {"name": "Data", "columns": [{"name": "Store"}, {"name": "Units", "type": "quantity"}, {"name": "Pack size (units per pack)", "type": "quantity"}, {"name": "Remark"}], "rows": rows}
-        self.build(declaration(data, [{"title": "By store", "rows": ["Store"], "measures": [view_measure]}]))
+        self.build(declaration(data, [{"title": "By store", "measures": [view_measure]}]))
         return load_workbook(Path(self.directory.name) / "book.xlsx")["Data"]
 
     def inputs(self, sheet):
@@ -243,10 +243,35 @@ class SourceTableTest(LayoutFixture):
 
     def test_a_typed_number_a_formula_reads_is_an_input_and_a_computed_one_never_is(self):
         data = {"name": "Data", "columns": [{"name": "Store"}, {"name": "Units", "type": "quantity"}, {"name": "Price", "type": "amount", "unit": "USD"}, {"name": "Floor area", "type": "quantity"}, {"name": "Sales", "type": "amount", "unit": "USD", "formula": "Units * Price"}], "rows": [["Alpha", 2, 3, 40], ["Beta", 4, 5, 60]]}
-        self.build(declaration(data, [{"title": "By store", "rows": ["Store"], "measures": ["Sales", "Floor area"]}]))
+        self.build(declaration(data, [{"title": "By store", "measures": ["Sales", "Floor area"]}]))
         workbook = load_workbook(Path(self.directory.name) / "book.xlsx")
         self.assertEqual(self.inputs(workbook["Data"]), ["B3", "C3", "B4", "C4"])
-        self.assertIn("on: Data", " ".join(str(cell.value) for row in workbook["By store"].iter_rows() for cell in row))
+        self.assertIn("on: Data", self.text_of(workbook["By store"]))
+
+    def text_of(self, sheet):
+        return " ".join(str(cell.value) for row in sheet.iter_rows() for cell in row)
+
+    def test_a_view_of_every_record_is_the_table_itself_with_its_inputs_tinted(self):
+        data = {"name": "Data", "columns": [{"name": "Store"}, {"name": "Units", "type": "quantity"}, {"name": "Price", "type": "amount", "unit": "USD"}, {"name": "Sales", "formula": "Units * Price"}], "rows": [["Alpha", 2, 3], ["Beta", 4, 5]]}
+        sheet = self.build(declaration(data, [{"title": "By store", "rows": ["Store"], "measures": ["Sales"], "totals": True}]))
+        self.assertEqual([other.title for other in sheet.parent.worksheets], ["By store"])
+        row = next(row for row in range(1, sheet.max_row) if sheet.cell(row, 1).value == "Alpha")
+        self.assertEqual([sheet.cell(row, column).value for column in range(1, 5)], ["Alpha", 2, 3, f"=B{row}*C{row}"])
+        self.assertEqual(self.inputs(sheet), [f"B{row}", f"C{row}", f"B{row + 1}", f"C{row + 1}"])
+        self.assertEqual([sheet.cell(row + 2, column).value for column in (2, 4)], [None, f"=SUM($D${row}:$D${row + 1})"])
+        self.assertIn("Tinted cells are inputs. Change one", self.text_of(sheet))
+
+    def test_single_figures_stand_as_a_short_list_under_the_view_and_are_said_by_name(self):
+        data = {"name": "Data", "columns": [{"name": "Store"}, {"name": "Hours", "type": "quantity", "unit": "hours"}], "rows": [["Alpha", 6], ["Beta", 4]]}
+        week = {"name": "The week", "columns": [{"name": "Hours open", "formula": "sum(Data.Hours)"}, {"name": "Hours short", "formula": "Hours wanted - Hours open"}], "rows": [[]]}
+        view = {"title": "By store", "rows": ["Store"], "measures": ["Hours"], "says": ['The stores opened {Hours open} hours and {if(Hours short > 0, "fell short", "kept up")}.']}
+        sheet = self.build({**declaration(data, [view]), "tables": [data, week], "assumptions": [{"name": "Hours wanted", "value": 12, "unit": "hours"}]})
+        self.assertEqual([other.title for other in sheet.parent.worksheets], ["By store"])
+        rows = [[cell.value for cell in row[:2]] for row in sheet.iter_rows()]
+        first = next(index for index, row in enumerate(rows) if row[0] == "The week")
+        self.assertEqual([row[0] for row in rows[first + 1:first + 3]], ["Hours open", "Hours short"])
+        said = load_workbook(Path(self.directory.name) / "book.xlsx", data_only=True).worksheets[0]["A2"].value
+        self.assertEqual(said, "The stores opened 10 hours and fell short.")
 
     def test_a_long_header_takes_no_more_width_than_its_own_words_need(self):
         sheet = self.source_sheet([["Alpha", 3, 20, "Counted twice by two people on the same afternoon"], ["Beta", 4, 12, "ok"]])

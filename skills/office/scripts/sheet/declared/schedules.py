@@ -15,7 +15,7 @@ from sheet.declared.placed import TOTAL_WORDS, Mark, Placed, Spot, cell_name
 from sheet.declared.plots import Plot, Series
 from sheet.declared.sentences import Figures, SpokenView
 from sheet.declared.source_tables import distinct, invalid, quoted
-from sheet.declared.units import NumberFormat, Unit, computed_decimals, declared_unit, given_decimals, header_with_unit, number_format, projected_amount_format, projected_decimals, shared_unit, unit_label
+from sheet.declared.units import NumberFormat, Unit, caption_unit, computed_decimals, declared_unit, given_decimals, header_with_unit, number_format, projected_amount_format, projected_decimals, shared_unit
 from sheet.declared.view_formulas import SHEET_FUNCTIONS, denominators, excel_text, guarded, result_unit
 from sheet.declared.view_marks import report_mark_of_most
 from sheet.declared.vocabulary import NOTICE, SUMMED
@@ -172,7 +172,7 @@ class ScheduleContext:
         return number_format(unit, computed_decimals(unit, values, 0 if unit.type == "percent" else given))
 
     def placement(self) -> Placed:
-        unit = unit_label(self.shared_unit, self.language) if self.shared_unit else ""
+        unit = caption_unit(self.shared_unit, self.units.items(), self.language)
         header_row = self.spot.header_row(bool(unit))
         across, down = (self.periods, self.names) if self.runs_across else (self.names, self.periods)
         body_rows = [header_row + 1 + index for index in range(len(down))]

@@ -136,7 +136,7 @@ class DeclarationClaimsTest(unittest.TestCase):
         self.assertEqual(shown, ["A-1", "10%", "A-2", "8.25%", "A-3", "7%", "4%"])
 
     def test_an_assumption_and_a_mark_are_claims_and_a_withdrawn_mark_leaves_the_view(self):
-        from sheet.declaration_claims import declaration_claims, without_withdrawn_marks
+        from sheet.declaration_claims import declaration_claims, without_withdrawn_lines
         declaration = {
             "kind": "workbook",
             "assumptions": [{"name": "Growth", "value": "3%", "note": "As agreed in May"}, {"name": "Rent", "value": None}],
@@ -145,7 +145,7 @@ class DeclarationClaimsTest(unittest.TestCase):
         claims = declaration_claims(declaration)
         self.assertEqual([(claim["path"], claim["text"]) for claim in claims], [("assumptions[0].value", "3%"), ("assumptions[0].note", "As agreed in May"), ("views[0].marks[0].when", "Temperature > 8")])
         withdrawn = {**declaration, "views": [{**declaration["views"][0], "marks": [{"when": None}]}]}
-        self.assertEqual(without_withdrawn_marks(withdrawn)["views"][0]["marks"], [])
+        self.assertEqual(without_withdrawn_lines(withdrawn)["views"][0]["marks"], [])
 
     def test_a_zero_for_none_and_a_limit_of_zero_claim_nothing(self):
         from sheet.declaration_claims import declaration_claims

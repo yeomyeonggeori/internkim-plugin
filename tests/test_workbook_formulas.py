@@ -31,7 +31,7 @@ def table_of(*columns, rows, name="Lines"):
 
 def workbook_of(*tables, **parts):
     first = tables[0]
-    return {"kind": "workbook", "language": "en", "tables": list(tables), "views": [{"title": "Shown", "rows": [first["columns"][0]["name"]], "measures": [first["columns"][-1]["name"]]}], **parts}
+    return {"kind": "workbook", "language": "en", "tables": list(tables), "views": [{"title": "Shown", "measures": [first["columns"][-1]["name"]]}], **parts}
 
 
 def compiled_table(declaration, name="Lines"):
@@ -130,6 +130,10 @@ class WrittenFormulaTest(unittest.TestCase):
         self.assertEqual((formulas, values), (["='Shown'!$B$3+B3", "=C3+B4"], [15, 13]))
         self.assertFalse(table.named("Result").adds_up)
 
+    def test_the_row_above_may_be_the_one_of_the_same_member(self):
+        formulas, values, _ = computed("Quantity - previous(Quantity, 0, Item)", ITEM, QUANTITY, rows=[["North meter", 5], ["South meter", 40], ["North meter", 8], ["South meter", 45]])
+        self.assertEqual((formulas[2:], values), (["=B5-B3", "=B6-B4"], [5, 40, 3, 5]))
+
     def test_a_table_with_two_keys_is_read_by_both(self):
         size, material = {"name": "Size"}, {"name": "Material"}
         prices = table_of(size, material, {"name": "Price", "type": "amount", "unit": "USD"}, rows=[["S", "Oak", 4], ["S", "Ash", 3], ["L", "Oak", 9]], name="Prices")
@@ -189,7 +193,7 @@ class MissingValueTest(unittest.TestCase):
     def test_a_sum_over_a_missing_value_is_marked_wherever_it_is_read(self):
         lines = table_of(ITEM, PRICE, {"name": "Cost", "formula": "Unit price * 2"}, rows=[["Pen", 2], ["Pen", None], ["Ink", 5]])
         products = table_of(ITEM, {"name": "Total", "formula": "sum(Lines.Cost)"}, {"name": "With margin", "formula": "Total * 2"}, rows=[["Pen"], ["Ink"]], name="Products")
-        compiler = compile_declaration(workbook_of(products, lines))
+        compiler = compile_declaration(workbook_of(products, lines, views=[{"title": "Shown", "rows": ["Item"], "measures": ["With margin"]}]))
         self.assertEqual(compiler.tables[0].partial, {(0, "Total"), (0, "With margin")})
         shown = compiler.views[0]
         self.assertEqual({shown.cells[(row, 1)] for row, _ in shown.partial}, {"Pen"})

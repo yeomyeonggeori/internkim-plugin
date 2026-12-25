@@ -85,9 +85,9 @@ class ReadingOrderTest(CompiledOnce):
     declaration = SCHOOL
 
     def test_a_reader_lands_on_the_views_then_finds_inputs_then_source_data(self):
-        self.assertEqual(self.workbook.sheetnames, ["Spend by category and month", "Orders", "Budget"])
+        self.assertEqual(self.workbook.sheetnames, ["Spend by category and month", "Orders"])
         self.assertEqual(self.workbook.active.title, "Spend by category and month")
-        self.assertEqual([sheet.cell(1, 1).value for sheet in self.workbook.worksheets], ["School supplies", "Orders", "Budget"])
+        self.assertEqual([sheet.cell(1, 1).value for sheet in self.workbook.worksheets], ["School supplies", "Orders"])
 
     def test_a_few_inputs_stand_above_the_figures_they_move(self):
         summary = self.workbook["Spend by category and month"]
@@ -112,7 +112,6 @@ class ReadingOrderTest(CompiledOnce):
         first = self.row_of(summary, "Glue")
         self.assertEqual({orders.cell(row, 3).number_format for row in range(3, 3 + len(ORDERS))}, {'#,##0.00;"−"#,##0.00'})
         self.assertEqual([{summary.cell(row, column).number_format for column in range(2, 6)} for row in range(first, first + 4)], [{'[$$-409]#,##0.00;"−"[$$-409]#,##0.00'}, {'#,##0.00;"−"#,##0.00'}, {'#,##0.00;"−"#,##0.00'}, {'[$$-409]#,##0.00;"−"[$$-409]#,##0.00'}])
-        self.assertEqual({self.workbook["Budget"].cell(3, column).number_format for column in (2, 3)}, {'#,##0.00;"−"#,##0.00'})
 
     def test_a_cross_tab_is_charted_with_one_series_per_member(self):
         self.assertEqual(len(self.workbook["Spend by category and month"]._charts[0].series), 3)
@@ -132,7 +131,7 @@ class ReadingOrderTest(CompiledOnce):
 
     def test_every_sheet_prints_one_page_wide_with_its_header_repeated_and_its_text_wrapped(self):
         self.assertEqual({(sheet.sheet_properties.pageSetUpPr.fitToPage, sheet.page_setup.fitToWidth) for sheet in self.workbook.worksheets}, {(True, 1)})
-        self.assertEqual({self.workbook[name].print_title_rows for name in ("Orders", "Budget")}, {"$1:$2"})
+        self.assertEqual(self.workbook["Orders"].print_title_rows, "$1:$2")
         self.assertTrue(self.workbook["Orders"]["D5"].alignment.wrap_text)
         self.assertGreater(self.workbook["Orders"].row_dimensions[5].height, 30)
 
@@ -232,11 +231,11 @@ class PeriodInputTest(CompiledOnce):
 
     def test_the_period_is_an_input_the_formulas_read_and_offers_the_periods_of_the_schedule(self):
         plan, inputs = self.workbook["Year plan"], self.workbook["Inputs"]
-        self.assertEqual(plan["C6"].value, "=IF(C$3='Inputs'!$B$9,'Inputs'!$B$8,0)")
-        self.assertEqual(plan["C5"].value, "='Inputs'!$B$5+IF(ISNUMBER(MATCH('Inputs'!$B$7,$B$3:C$3,0)),'Inputs'!$B$6,0)")
+        self.assertEqual(plan["C5"].value, "=IF(C$2='Inputs'!$B$9,'Inputs'!$B$8,0)")
+        self.assertEqual(plan["C4"].value, "='Inputs'!$B$5+IF(ISNUMBER(MATCH('Inputs'!$B$7,$B$2:C$2,0)),'Inputs'!$B$6,0)")
         self.assertEqual((inputs["B9"].value, inputs["B9"].number_format), ("2027-02", "@"))
         offered = {str(choice.sqref): choice.formula1 for choice in inputs.data_validations.dataValidation}
-        self.assertEqual(offered, {"B7": "='Year plan'!$B$3:$E$3", "B9": "='Year plan'!$B$3:$E$3"})
+        self.assertEqual(offered, {"B7": "='Year plan'!$B$2:$E$2", "B9": "='Year plan'!$B$2:$E$2"})
 
     def test_moving_the_period_moves_the_amount(self):
         edited = load_workbook(self.directory / "book.xlsx")
@@ -246,8 +245,8 @@ class PeriodInputTest(CompiledOnce):
         result = run_office(["apply", "moved.xlsx", "note.json"], self.directory)
         self.assertNotEqual(result["status"], "error", result)
         moved = load_workbook(Path(self.directory, "moved.xlsx"), data_only=True)["Year plan"]
-        self.assertEqual([moved.cell(6, column).value for column in range(2, 6)], [0, 0, 0, 900])
-        self.assertEqual([moved.cell(5, column).value for column in range(2, 6)], [400, 550, 550, 550])
+        self.assertEqual([moved.cell(5, column).value for column in range(2, 6)], [0, 0, 0, 900])
+        self.assertEqual([moved.cell(4, column).value for column in range(2, 6)], [400, 550, 550, 550])
 
     def test_a_period_the_schedule_does_not_have_and_a_period_used_as_an_amount_are_refused(self):
         def refused(assumption, formula):
@@ -325,10 +324,11 @@ class SourceCellTest(CompiledOnce):
     }
 
     def test_a_value_keeps_the_format_of_its_own_unit_and_unlike_units_are_never_totalled(self):
-        self.assertEqual(self.shown("Inputs at a glance")["rows"], [["Input", "Value"], ["Price", "$49.00"], ["Fee", "4%"], ["Rent", "$3,200.50"]])
+        self.assertEqual(self.shown("Inputs at a glance")["rows"], [["Input", "Code", "Value"], ["Price", "007", "$49.00"], ["Fee", "008", "4%"], ["Rent", "009", "$3,200.50"]])
 
     def test_a_code_keeps_its_leading_zeros(self):
-        self.assertEqual([self.values["Inputs"].cell(row, 1).value for row in (3, 4, 5)], ["007", "008", "009"])
+        self.assertEqual(self.workbook.sheetnames, ["Inputs at a glance"])
+        self.assertEqual([self.values["Inputs at a glance"].cell(row, 2).value for row in (3, 4, 5)], ["007", "008", "009"])
 
 
 class RuleTest(unittest.TestCase):

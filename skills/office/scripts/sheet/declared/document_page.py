@@ -1,0 +1,386 @@
+from __future__ import annotations
+
+from collections.abc import Iterator
+from dataclasses import dataclass, replace
+from functools import cached_property
+from itertools import groupby
+
+from openpyxl.utils import get_column_letter
+
+from core.number_format import displayed
+from schemas.expression import referenced_paths
+from sheet.cell_room import MAXIMUM_DIGIT_PIXELS, column_pixels
+from sheet.column_fit import INDENT_WIDTH, LINE_POINTS, HeaderFit, drawn_line_count, padding, text_characters
+from sheet.declared import styles
+from sheet.declared.assumptions import Assumptions
+from sheet.declared.declared_names import DeclaredNames
+from sheet.declared.documents import Document
+from sheet.declared.page_plan import SURE_FIT, PagePlan, PageShape, page_plan
+from sheet.declared.placed import ROWS_BETWEEN_PARTS, marked_partial
+from sheet.declared.places import FiguresPlace, GroupedPlace, ListPlace
+from sheet.declared.sentences import SLOT, SentenceReader
+from sheet.declared.source_tables import Column, SourceTable, invalid, plain_number, typed_label
+from sheet.declared.spans import spans_fitting, widths_filling
+from sheet.declared.units import DAY_FORMAT, NOTHING_DUE, NumberFormat, labelled_format, written_number
+from sheet.declared.view_formulas import SUBTOTAL_CODES
+
+
+NUMBER_WORDS = {"ko": "번호", "en": "No."}
+SUBTOTAL_WORDS = {"ko": "{group} 소계", "en": "{group} subtotal"}
+FEWEST_NUMBERED_LINES = 10
+NUMBER_COLUMN_CHARACTERS = 6
+FACTS_ACROSS, FACTS_ACROSS_A_NARROW_TABLE, NARROW_TABLE_COLUMNS = 3, 2, 5
+BOLD_SHARE = 1.18
+SPACE_AROUND_NUMBERS = 3
+ROW_HEIGHTS = {styles.DOCUMENT_TITLE: 40, styles.FACT_NAME: 15, styles.FACT: 27, styles.LEADING_FACT: 27, styles.DOCUMENT_HEADER: 24, styles.HEADER: 22, styles.GRAND_TOTAL: 28}
+FONTS = {styles.DOCUMENT_HEADER: (styles.HEADER_POINTS, True), styles.HEADER: (styles.HEADER_POINTS, True), styles.LEADING_FACT: (styles.LEADING_FACT_POINTS, True), styles.NOTE: (styles.NOTE_POINTS, False)}
+VERTICAL = {styles.FACT_NAME: "bottom", styles.FACT: "top", styles.LEADING_FACT: "top"}
+SPACE_POINTS = 10
+NOTHING_IN_WORDS = f'"{NOTHING_DUE}"'
+FIRST_FACT_ROW = 3
+PORTRAIT, LANDSCAPE = PageShape("portrait", 15), PageShape("landscape", 15)
+MOST_COLUMNS_UPRIGHT = 9
+PIXELS_PER_POINT = 96 / 72
+
+
+@dataclass(frozen=True)
+class Block:
+    row: int
+    first: int
+    last: int
+    content: object
+    style: str
+    horizontal: str = "left"
+    number_format: str | None = None
+    shown: str = ""
+    wraps: bool = False
+    indent: int = 0
+
+    @property
+    def vertical(self) -> str:
+        return VERTICAL.get(self.style, "center")
+
+    def height(self, widths: list[float]) -> float:
+        points, is_bold = FONTS.get(self.style, (styles.BODY_POINTS, False))
+        room = sum(map(column_pixels, widths[self.first - 1:self.last])) - self.indent * INDENT_WIDTH * MAXIMUM_DIGIT_PIXELS
+        lines = drawn_line_count(styles.text("ink", points, is_bold), self.shown, room) if self.wraps else 1
+        return ROW_HEIGHTS.get(self.style, styles.ROW_POINTS) + LINE_POINTS * points / styles.BODY_POINTS * (lines - 1)
+
+
+@dataclass(frozen=True)
+class Fact:
+    name: str
+    content: object
+    shown: str
+    number_format: str | None
+    is_computed: bool
+
+
+def typed_figure(value: object) -> int | float | None:
+    if isinstance(value, str):
+        written = written_number(value)
+        return plain_number(written[0]) if written is not None else None
+    return value if isinstance(value, (int, float)) else None
+
+
+class DocumentPage:
+    def __init__(self, document: Document, sheet: str, names: DeclaredNames, inputs: dict[str, set[str]], language: str, scale: float):
+        self.document = document
+        self.sheet = sheet
+        self.names = names
+        self.assumptions: Assumptions = names.assumptions
+        self.inputs = inputs
+        self.language = language
+        self.items = document.items
+        self.columns = [column for column in self.items.columns if column.name != self.items.heading_column]
+        leads_with_text = not self.columns[0].holds_numbers and self.columns[0].type != "date"
+        self.first_item_column = 1 + int(leads_with_text and len(self.items.rows) >= FEWEST_NUMBERED_LINES)
+        self.shape = PORTRAIT if len(self.natural_widths) <= MOST_COLUMNS_UPRIGHT else LANDSCAPE
+        self.width_pixels = self.shape.content[0] * SURE_FIT / scale
+        self.height_pixels = self.shape.content[1] * SURE_FIT / scale
+        self.widths = widths_filling(self.natural_widths, self.stretching, self.width_pixels / MAXIMUM_DIGIT_PIXELS)
+        self.last_column = len(self.widths)
+        self.lay_out()
+
+    @property
+    def facts(self) -> list[Fact]:
+        return [self.fact(entry, f"{self.document.location}.facts[{index}]") for index, entry in enumerate(self.document.entry.get("facts") or [])]
+
+    @property
+    def is_numbered(self) -> bool:
+        return self.first_item_column > 1
+
+    @property
+    def stretching(self) -> list[bool]:
+        return [*([False] if self.is_numbered else []), *(not column.holds_numbers and column.type != "date" for column in self.columns)]
+
+    @cached_property
+    def natural_widths(self) -> list[float]:
+        return [*([NUMBER_COLUMN_CHARACTERS] if self.is_numbered else []), *(self.natural_width(column) for column in self.columns)]
+
+    def natural_width(self, column: Column) -> float:
+        header = HeaderFit(styles.HEADER_POINTS / styles.BODY_POINTS, is_tight=True).width(self.items.header(column))
+        shown = [text_characters(self.shown_cell(self.items, position, column)) for position in range(len(self.items.rows))]
+        if column.name == self.amount_column.name:
+            shown += [text_characters(self.shown_total(step)) * BOLD_SHARE * styles.GRAND_TOTAL_POINTS / styles.BODY_POINTS for step in self.steps]
+        return max([header, *shown]) + padding(0) + (0 if column.type == "text" else SPACE_AROUND_NUMBERS)
+
+    @property
+    def steps(self) -> list[Column]:
+        return self.document.totals.columns if self.document.totals else []
+
+    @cached_property
+    def amount_column(self) -> Column:
+        numbers = {f"{self.items.name}.{column.name}": column for column in self.columns if column.holds_numbers}
+        added_up = [numbers[name] for step in self.steps for name in referenced_paths(step.expression) if name in numbers]
+        return next(iter([*added_up, *reversed(numbers.values())]), self.columns[-1])
+
+    def index_of(self, column: Column) -> int:
+        return self.first_item_column + self.columns.index(column)
+
+    @property
+    def amount_index(self) -> int:
+        return self.index_of(self.amount_column)
+
+    @cached_property
+    def rates(self) -> dict[str, str]:
+        rates: dict[str, str] = {}
+        for step in self.steps:
+            percents = [name for name in dict.fromkeys(referenced_paths(step.expression)) if name in self.assumptions.entries and self.assumptions.unit(name).type == "percent"]
+            if len(percents) == 1 and percents[0] not in rates.values() and self.amount_index > 2:
+                rates[step.name] = percents[0]
+        return rates
+
+    def lay_out(self) -> None:
+        self.header_row = self.facts_end + 1
+        self.heading_rows, self.line_rows, self.subtotal_rows, row = {}, {}, {}, self.header_row
+        for member, positions in self.groups:
+            if member is not None:
+                row += 1
+                self.heading_rows[member] = row
+            for position in positions:
+                row += 1
+                self.line_rows[position] = row
+            if member is not None and len(positions) > 1 and self.subtotalled:
+                row += 1
+                self.subtotal_rows[member] = row
+        self.step_rows = {step.name: row + 1 + offset for offset, step in enumerate(self.steps, start=1)}
+        row = max([row, *self.step_rows.values()])
+        self.table_rows = {}
+        for table in self.document.tables:
+            self.table_rows[table.name] = row + 1 + ROWS_BETWEEN_PARTS
+            row = self.table_rows[table.name] + 1 + len(table.rows)
+        self.note_rows = [row + 1 + ROWS_BETWEEN_PARTS + index for index in range(len(self.notes))]
+        self.last_row = max([row, *self.note_rows])
+
+    @cached_property
+    def groups(self) -> list[tuple[object, list[int]]]:
+        if self.items.heading_column is None:
+            return [(None, list(range(len(self.items.rows))))]
+        index = self.items.index(self.items.heading_column)
+        return [(member, list(positions)) for member, positions in groupby(range(len(self.items.rows)), key=lambda position: self.items.rows[position][index])]
+
+    @cached_property
+    def subtotalled(self) -> list[Column]:
+        return [column for column in self.columns if column.holds_numbers and column.adds_up and (column.type == "amount" or column.unit.name)]
+
+    @property
+    def notes(self) -> list[str]:
+        return self.document.entry.get("notes") or []
+
+    @cached_property
+    def fact_spans(self) -> list[tuple[int, int]]:
+        facts = self.facts
+        across = min(len(facts), FACTS_ACROSS if len(self.widths) > NARROW_TABLE_COLUMNS else FACTS_ACROSS_A_NARROW_TABLE, len(self.widths))
+        needed = [max(max(text_characters(fact.name), text_characters(fact.shown)) for fact in facts[column::across]) + padding(0) for column in range(across)]
+        return spans_fitting(needed, self.widths)
+
+    @property
+    def facts_end(self) -> int:
+        count = len(self.document.entry.get("facts") or [])
+        if not count:
+            return FIRST_FACT_ROW - 1
+        lines = -(-count // len(self.fact_spans))
+        return FIRST_FACT_ROW + 2 * lines
+
+    def table_spans(self, table: SourceTable) -> list[tuple[int, int]]:
+        needed = [max([text_characters(table.header(column)), *(text_characters(self.shown_cell(table, position, column)) for position in range(len(table.rows)))]) + padding(0) for column in table.columns]
+        return [(first + 1, last + 1) for first, last in spans_fitting(needed, self.widths)]
+
+    def settle_places(self) -> None:
+        letters = {column.name: get_column_letter(self.index_of(column)) for column in self.columns}
+        if self.items.heading_column is None:
+            self.items.place = ListPlace(self.sheet, letters, self.header_row + 1)
+        else:
+            headings = tuple(self.heading_rows.get(member, self.line_rows[position]) for member, positions in self.groups for position in positions)
+            self.items.place = GroupedPlace(self.sheet, letters, tuple(self.line_rows[position] for position in range(len(self.items.rows))), headings)
+        if self.document.totals:
+            self.document.totals.place = FiguresPlace(self.sheet, get_column_letter(self.amount_index), self.step_rows)
+        for table in self.document.tables:
+            table.place = ListPlace(self.sheet, {column.name: get_column_letter(first) for column, (first, _) in zip(table.columns, self.table_spans(table))}, self.table_rows[table.name] + 2)
+        for step, name in self.rates.items():
+            self.assumptions.stand_beside_a_step(name, self.sheet, get_column_letter(self.amount_index - 1), self.step_rows[step])
+
+    def fact(self, entry: dict, location: str) -> Fact:
+        value = entry.get("value")
+        value = typed_label(value.strip()) if isinstance(value, str) and value.strip() else value
+        self.refuse_typed_total(value, entry, location)
+        if not isinstance(value, str):
+            is_day = hasattr(value, "isoformat")
+            return Fact(entry["name"], value, "" if value is None else displayed(value, DAY_FORMAT.code if is_day else "General").text, DAY_FORMAT.code if is_day else None, False)
+        reader = SentenceReader(self.names, self.language, location, document=self.document.title)
+        only_slot = SLOT.fullmatch(value)
+        if only_slot and (operand := reader.figure(only_slot.group(1))).number_format is not None:
+            number_format = operand.number_format.code
+            return Fact(entry["name"], f"={operand.text}", "" if operand.value is None else displayed(float(operand.value), number_format).text, number_format, True)
+        if SLOT.search(value):
+            sentence = reader.sentence(value)
+            return Fact(entry["name"], sentence.formula, sentence.shown, None, True)
+        return Fact(entry["name"], value, value, None, False)
+
+    def refuse_typed_total(self, value: object, entry: dict, location: str) -> None:
+        typed = typed_figure(value)
+        same = next((step.name for step, figure in zip(self.steps, self.document.totals.rows[0]) if figure == typed), None) if typed and self.steps else None
+        if same is not None:
+            raise invalid(f"{location}: {entry['value']!r} types the figure {same!r}, where it goes stale when a line changes", location, f"write it as {{{same}}}")
+
+    def number_format(self, table: SourceTable, position: int, column: Column) -> NumberFormat:
+        shown_as = table.cell_format(position, column)
+        shown_as = replace(shown_as if table.has_mixed_units(column) else shown_as.bare, nothing=NOTHING_IN_WORDS)
+        return marked_partial(shown_as) if (position, column.name) in table.partial else shown_as
+
+    def total_format(self, step: Column) -> NumberFormat:
+        totals = self.document.totals
+        decimals = max(totals.decimals(step, step.unit), self.items.decimals(self.amount_column, step.unit) if self.amount_column.unit == step.unit else 0)
+        if step is self.steps[-1]:
+            return labelled_format(step.unit, decimals, self.language)
+        return replace(labelled_format(step.unit, decimals, self.language).bare, suffix="" if step.unit == self.amount_column.unit else labelled_format(step.unit, decimals, self.language).suffix, nothing=NOTHING_IN_WORDS)
+
+    def shown_cell(self, table: SourceTable, position: int, column: Column) -> str:
+        value = table.rows[position][table.index(column.name)]
+        if value is None:
+            return ""
+        return displayed(value, self.number_format(table, position, column).code if column.holds_numbers else DAY_FORMAT.code if hasattr(value, "isoformat") else "General").text
+
+    def shown_total(self, step: Column) -> str:
+        value = self.document.totals.rows[0][self.document.totals.index(step.name)]
+        return "" if value is None else displayed(value, self.total_format(step).code).text if step.holds_numbers else str(value)
+
+    def blocks(self) -> list[Block]:
+        return [self.title_block(), *self.fact_blocks(), *self.header_blocks(), *self.line_blocks(), *self.group_blocks(), *self.total_blocks(), *self.further_blocks(), *self.note_blocks()]
+
+    def title_block(self) -> Block:
+        return Block(1, 1, self.last_column, self.document.title, styles.DOCUMENT_TITLE, shown=self.document.title)
+
+    def fact_blocks(self) -> Iterator[Block]:
+        for index, fact in enumerate(self.facts):
+            line, column = divmod(index, len(self.fact_spans))
+            first, last = self.fact_spans[column]
+            style = styles.INPUT if fact.content is None else styles.LEADING_FACT if fact.is_computed else styles.FACT
+            yield Block(FIRST_FACT_ROW + 2 * line, first + 1, last + 1, fact.name, styles.FACT_NAME, shown=fact.name)
+            yield Block(FIRST_FACT_ROW + 2 * line + 1, first + 1, last + 1, fact.content, style, number_format=fact.number_format, shown=fact.shown, wraps=True)
+
+    def header_blocks(self) -> Iterator[Block]:
+        if self.is_numbered:
+            yield Block(self.header_row, 1, 1, NUMBER_WORDS[self.language], styles.DOCUMENT_HEADER, "center")
+        for column in self.columns:
+            yield self.head_block(self.header_row, self.index_of(column), self.index_of(column), self.items, column, styles.DOCUMENT_HEADER)
+
+    def head_block(self, row: int, first: int, last: int, table: SourceTable, column: Column, style: str) -> Block:
+        return Block(row, first, last, table.header(column), style, "right" if column.holds_numbers else "left", shown=table.header(column), wraps=True, indent=self.indent_of(table, column))
+
+    def indent_of(self, table: SourceTable, column: Column) -> int:
+        shown = self.columns if table is self.items else table.columns
+        index = shown.index(column)
+        return int(not column.holds_numbers and index > 0 and shown[index - 1].holds_numbers)
+
+    def line_blocks(self) -> Iterator[Block]:
+        for number, (position, row) in enumerate(sorted(self.line_rows.items(), key=lambda entry: entry[1]), start=1):
+            if self.is_numbered:
+                yield Block(row, 1, 1, number, styles.DETAIL, "center")
+            for column in self.columns:
+                yield self.cell_block(self.items, position, column, row, self.index_of(column), self.index_of(column))
+
+    def cell_block(self, table: SourceTable, position: int, column: Column, row: int, first: int, last: int) -> Block:
+        content, shown = table.content(position, column), self.shown_cell(table, position, column)
+        if not column.holds_numbers:
+            number_format = DAY_FORMAT.code if column.type == "date" or hasattr(content, "isoformat") else None
+            return Block(row, first, last, content, styles.LINE, number_format=number_format, shown=shown, wraps=True, indent=self.indent_of(table, column))
+        is_input = not column.is_computed and (column.name in self.inputs.get(table.name, ()) or content is None)
+        return Block(row, first, last, content, styles.INPUT if is_input else styles.LINE, "right", self.number_format(table, position, column).code, shown)
+
+    def group_blocks(self) -> Iterator[Block]:
+        for member, positions in self.groups:
+            if member is None:
+                continue
+            yield Block(self.heading_rows[member], 1, self.last_column, member, styles.GROUP, shown=str(member))
+            if member in self.subtotal_rows:
+                yield from self.subtotal_blocks(member, positions)
+
+    def subtotal_blocks(self, member: object, positions: list[int]) -> Iterator[Block]:
+        row, first_number = self.subtotal_rows[member], min(self.index_of(column) for column in self.subtotalled)
+        label = SUBTOTAL_WORDS[self.language].format(group=member)
+        if first_number > 1:
+            yield Block(row, 1, first_number - 1, label, styles.DETAIL, "right", shown=label)
+        for index in range(first_number, self.last_column + 1):
+            column = self.columns[index - self.first_item_column]
+            if column not in self.subtotalled:
+                yield Block(row, index, index, None, styles.LINE)
+                continue
+            letter = get_column_letter(index)
+            added = f"=SUBTOTAL({SUBTOTAL_CODES['SUM']},{letter}{self.line_rows[positions[0]]}:{letter}{self.line_rows[positions[-1]]})"
+            yield Block(row, index, index, added, styles.SUBTOTAL, "right", replace(self.items.format(column, column.unit, self.items.decimals(column, column.unit)).bare, nothing=NOTHING_IN_WORDS).code)
+
+    def total_blocks(self) -> Iterator[Block]:
+        for step in self.steps:
+            row, is_last = self.step_rows[step.name], step is self.steps[-1]
+            style = styles.GRAND_TOTAL if is_last else styles.LINE
+            rate = self.rates.get(step.name)
+            label_end = self.amount_index - 1 - int(rate is not None)
+            if label_end:
+                yield Block(row, 1, label_end, step.name, style, "right", shown=step.name)
+            if rate is not None:
+                shown = displayed(self.assumptions.entries[rate].cell_value, self.assumptions.number_format(rate)).text if self.assumptions.value(rate) is not None else ""
+                yield Block(row, self.amount_index - 1, self.amount_index - 1, self.assumptions.entries[rate].cell_value, styles.INPUT, "right", self.assumptions.number_format(rate), shown)
+            yield Block(row, self.amount_index, self.amount_index, self.document.totals.content(0, step), style, "right", self.total_format(step).code if step.holds_numbers else None, self.shown_total(step))
+            yield from (Block(row, column, column, None, style) for column in range(self.amount_index + 1, self.last_column + 1))
+
+    def further_blocks(self) -> Iterator[Block]:
+        for table in self.document.tables:
+            row, spans = self.table_rows[table.name], self.table_spans(table)
+            yield Block(row, 1, self.last_column, table.name, styles.HEADING, shown=table.name)
+            for column, (first, last) in zip(table.columns, spans):
+                yield self.head_block(row + 1, first, last, table, column, styles.HEADER)
+                yield from (self.cell_block(table, position, column, row + 2 + position, first, last) for position in range(len(table.rows)))
+
+    def note_blocks(self) -> Iterator[Block]:
+        return (Block(row, 1, self.last_column, note, styles.NOTE, shown=note, wraps=True) for row, note in zip(self.note_rows, self.notes))
+
+    @property
+    def blanks(self) -> list[dict]:
+        return [{"field": f"{self.sheet}!{get_column_letter(block.first)}{block.row}", "label": fact.name} for block, fact in zip(self.fact_values, self.facts) if fact.content is None]
+
+    @property
+    def fact_values(self) -> list[Block]:
+        return [block for block in self.fact_blocks() if block.style != styles.FACT_NAME]
+
+    @property
+    def fits_one_page(self) -> bool:
+        return sum(self.heights().values()) * PIXELS_PER_POINT <= self.height_pixels
+
+    @property
+    def plan(self) -> PagePlan:
+        heights = {row: points * PIXELS_PER_POINT for row, points in self.heights().items()}
+        return page_plan(sum(map(column_pixels, self.widths)), self.unbroken_rows, heights, heights[self.header_row], (self.shape,))
+
+    @property
+    def unbroken_rows(self) -> list[tuple[int, int]]:
+        last_of_groups = [self.subtotal_rows.get(member, self.line_rows[positions[-1]]) for member, positions in self.groups if positions]
+        ends = [*last_of_groups, *list(self.step_rows.values())[-1:], *(row + 1 + len(table.rows) for row, table in zip(self.table_rows.values(), self.document.tables)), *self.note_rows[-1:]]
+        return [(first + 1, last) for first, last in zip([0, *ends], ends)]
+
+    def heights(self) -> dict[int, float]:
+        heights = dict.fromkeys(range(1, self.last_row + 1), SPACE_POINTS)
+        for row, blocks in groupby(sorted(self.blocks(), key=lambda block: block.row), key=lambda block: block.row):
+            heights[row] = max(block.height(self.widths) for block in blocks)
+        return heights

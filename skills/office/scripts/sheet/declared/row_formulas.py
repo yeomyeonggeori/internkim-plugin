@@ -82,7 +82,7 @@ class RowWriter:
             return f"INDEX({other.range(column.name)},MATCH({self.table.cell(keys[0], self.position)},{other.range(keys[0])},0))"
         if column.type not in NUMBER_TYPES:
             raise invalid(f"{self.location}: {other.name} is read by {len(keys)} columns, which finds a number and never the text {column.name!r}", self.location)
-        return combined_text(other.range(column.name), self.criteria(other, keys), SUMMED)
+        return combined_text(other, column, self.criteria(other, keys), SUMMED)
 
     def criteria(self, other: SourceTable, keys: tuple[str, ...]) -> list[tuple[str, str]]:
         row = self.table.rows[self.position]
@@ -100,18 +100,24 @@ class RowWriter:
         return f"{stored_function_name(call.function)}({','.join(arguments)})"
 
     def previous(self, call: Call) -> str:
-        earlier, first_value = call.arguments
-        if not isinstance(earlier, Path) or self.table.named(earlier.name) is None:
-            raise invalid(f"{self.location}: previous() takes a column of {self.table.name} and the value before the first row, such as previous(Balance, Opening balance)", self.location)
-        if self.position:
-            return self.table.cell(earlier.name, self.position - 1)
+        earlier, first_value, *same = call.arguments
+        if not all(isinstance(part, Path) and self.table.named(part.name) for part in (earlier, *same)):
+            raise invalid(f"{self.location}: previous() takes a column of {self.table.name} and the value before the first row, such as previous(Balance, Opening balance), and for rows of several members the column that names them", self.location)
+        position = self.earlier_position(call)
+        if position is not None:
+            return self.table.cell(earlier.name, position)
         return f"({self.written(first_value)})" if isinstance(first_value, Binary) else self.written(first_value)
+
+    def earlier_position(self, call: Call) -> int | None:
+        same = tuple(part.name for part in call.arguments[2:])
+        alike = self.table.rows_by(same)[self.table.members_at(self.position, same)] if same else range(len(self.table.rows))
+        return max((position for position in alike if position < self.position), default=None)
 
     def aggregate(self, call: Call) -> str:
         other, column = self.aggregated_column(call)
         if other.name == self.table.name:
-            return combined_text(other.range(column.name), [], AGGREGATES[call.function])
-        return combined_text(other.range(column.name), self.criteria(other, matching_keys(other, self.table, self.location)), AGGREGATES[call.function])
+            return combined_text(other, column, [], AGGREGATES[call.function])
+        return combined_text(other, column, self.criteria(other, matching_keys(other, self.table, self.location)), AGGREGATES[call.function])
 
     def aggregated_column(self, call: Call) -> tuple[SourceTable, Column]:
         if not isinstance(call.arguments[0], Path) or self.is_single(call.arguments[0].name):
@@ -123,9 +129,9 @@ class RowWriter:
             return self.needs_of_name(expression.name)
         if isinstance(expression, Call) and expression.function in AGGREGATES and len(expression.arguments) == 1:
             return self.needs_of_aggregate(expression)
-        if isinstance(expression, Call) and expression.function == "previous" and self.position:
+        if isinstance(expression, Call) and expression.function == "previous" and self.earlier_position(expression) is not None:
             earlier = expression.arguments[0].name
-            return ([self.table.cell(earlier, self.position - 1)] if (self.table.name, earlier) in self.gaps.open_columns else []), []
+            return ([self.table.cell(earlier, self.earlier_position(expression))] if (self.table.name, earlier) in self.gaps.open_columns else []), []
         parts = parts_of(expression)
         found = [self.needs(part) for part in (parts[1:] if isinstance(expression, Call) and expression.function == "previous" else parts)]
         return [cell for cells, _ in found for cell in cells], [condition for _, conditions in found for condition in conditions]

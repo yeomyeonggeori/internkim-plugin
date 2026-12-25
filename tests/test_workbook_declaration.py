@@ -49,7 +49,7 @@ class DeclaredWorkbookFixture(unittest.TestCase):
         return run_office(arguments, self.directory.name)["details"]["range"]["values"]
 
     def table_rows(self):
-        return self.values()[2:]
+        return self.values()[1:]
 
     def drawn_labels(self):
         chart = run_office(["read", "book.xlsx"], self.directory.name)["details"]["sheets"][0]["charts"][0]
@@ -131,7 +131,7 @@ class MeasureArithmeticTest(DeclaredWorkbookFixture):
 
     def test_the_result_lists_each_blank_input_cell(self):
         result = self.create(BUDGET)
-        self.assertEqual(result["details"]["blanks"], [{"field": "Data!C4", "label": "Travel Actual"}])
+        self.assertEqual(result["details"]["blanks"], [{"field": "Budget vs actual!C4", "label": "Travel Actual"}])
 
     def test_the_result_shows_each_view_as_it_displays(self):
         result = self.create(sales_declaration([BY_QUARTER]))
@@ -144,15 +144,22 @@ class MeasureArithmeticTest(DeclaredWorkbookFixture):
 class NumberFormatTest(DeclaredWorkbookFixture):
     def test_formats_follow_each_column_unit_and_each_computed_type(self):
         self.create(BUDGET)
-        formats = self.formats("B4:E7")
-        self.assertEqual([formats[cell] for cell in ("B4", "B5", "B7")], ['[$$-409]#,##0;"−"[$$-409]#,##0', '#,##0;"−"#,##0', '[$$-409]#,##0;"−"[$$-409]#,##0'])
-        self.assertEqual(formats["E4"], '0.0%;"−"0.0%')
+        formats = self.formats("B3:E6")
+        self.assertEqual([formats[cell] for cell in ("B3", "B4", "B6")], ['[$$-409]#,##0;"−"[$$-409]#,##0', '#,##0;"−"#,##0', '[$$-409]#,##0;"−"[$$-409]#,##0'])
+        self.assertEqual(formats["E3"], '0.0%;"−"0.0%')
 
     def test_a_unit_is_said_once_and_a_measure_in_another_names_its_own(self):
         units = {"kind": "workbook", "tables": [{"name": "Data", "columns": [{"name": "Item"}, {"name": "Weight", "type": "quantity", "unit": "kg"}, {"name": "Revenue", "type": "amount", "unit": "USD"}], "rows": [["A", 1, 10]]}],
                  "views": [{"title": "By item", "rows": ["Item"], "measures": ["Weight", "Revenue"]}]}
         self.create(units)
-        self.assertEqual(self.values()[1:3], [["Unit: USD", None, None], ["Item", "Weight (kg)", "Revenue"]])
+        self.assertEqual(self.values()[1], ["Item", "Weight (kg)", "Revenue"])
+        units["tables"][0]["columns"][2]["unit"] = "KRW"
+        self.create(units)
+        self.assertEqual(self.values()[1:3], [["Unit: KRW", None, None], ["Item", "Weight (kg)", "Revenue"]])
+        units["views"][0]["measures"] = ["Revenue"]
+        units["tables"][0]["columns"][2]["name"] = units["views"][0]["measures"][0] = "Revenue (KRW)"
+        self.create(units)
+        self.assertEqual(self.values()[1], ["Item", "Weight (kg)", "Revenue (KRW)"])
 
     def test_a_numeric_dimension_is_written_as_it_is(self):
         typed_year = {**SALES_TABLE, "columns": [{"name": "Year", "type": "quantity", "role": "dimension"}, *SALES_TABLE["columns"][1:]]}
@@ -285,12 +292,12 @@ class AttachedTableTest(DeclaredWorkbookFixture):
     def test_an_attached_csv_read_through_csv_path_compiles(self):
         result = self.create_with_attachment({"name": "Data", "columns": BUDGET_COLUMNS, "csvPath": "attachments/budget.csv"})
         self.assertEqual(result["status"], "ok", result)
-        self.assertEqual(result["details"]["blanks"], [{"field": "Data!D4", "label": "Travel actual"}])
+        self.assertEqual(result["details"]["blanks"], [{"field": "By category!D4", "label": "Travel actual"}])
 
     def test_an_attached_tsv_is_read_with_tabs(self):
         result = self.create_with_attachment({"name": "Data", "columns": BUDGET_COLUMNS, "csvPath": "attachments/budget.tsv"}, "budget.tsv", BUDGET_CSV.replace(",", "\t"))
         self.assertEqual(result["status"], "ok", result)
-        self.assertEqual(self.values("Data")[2], ["Cloud", "2026-07", 100, 120])
+        self.assertEqual(self.values("By category")[2][:4], ["Cloud", "2026-07", 100, 120])
 
 
 class DeclarationOnlyTest(DeclaredWorkbookFixture):
@@ -316,9 +323,8 @@ class CompiledCellsTest(DeclaredWorkbookFixture):
         self.create(BUDGET)
         source = json.loads(Path(self.directory.name, "book.xlsx.source.json").read_text(encoding="utf-8"))
         self.assertEqual(source["declaration"], str(Path(self.directory.name, "book.workbook.json").resolve()))
-        self.assertIn({"sheet": "Data", "range": "A1:E5"}, source["compiled"])
-        self.assertIn({"sheet": "Budget vs actual", "range": "A2:E10"}, source["compiled"])
-        self.assertEqual(source["blanks"], [{"field": "Data!C4", "label": "Travel Actual"}])
+        self.assertIn({"sheet": "Budget vs actual", "range": "A2:E9"}, source["compiled"])
+        self.assertEqual(source["blanks"], [{"field": "Budget vs actual!C4", "label": "Travel Actual"}])
 
     def test_create_records_what_the_workbook_holds_beside_it(self):
         self.create(sales_declaration([BY_QUARTER], [{"view": "By quarter", "type": "line", "title": "Revenue trend"}]))
@@ -351,13 +357,13 @@ class CompiledCellsTest(DeclaredWorkbookFixture):
 
     def test_apply_refuses_to_fill_a_declared_blank_input(self):
         self.create(BUDGET)
-        result = self.apply([{"op": "set_cell", "sheet": "Data", "cell": "C4", "value": "집계 전"}])
+        result = self.apply([{"op": "set_cell", "sheet": "Budget vs actual", "cell": "C4", "value": "집계 전"}])
         self.assertEqual(result["issues"][0]["code"], "COMPILED_CELLS")
-        self.assertIn("Data!C4", result["issues"][0]["message"])
+        self.assertIn("Budget vs actual!C4", result["issues"][0]["message"])
 
     def test_apply_refuses_to_shift_compiled_rows(self):
         self.create(BUDGET)
-        result = self.apply([{"op": "insert_rows", "sheet": "Data", "at": 2, "count": 1}])
+        result = self.apply([{"op": "insert_rows", "sheet": "Budget vs actual", "at": 2, "count": 1}])
         self.assertEqual(result["issues"][0]["code"], "COMPILED_CELLS")
 
     def test_apply_refuses_to_rename_a_compiled_sheet(self):

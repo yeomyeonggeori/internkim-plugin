@@ -1,0 +1,104 @@
+{
+ "kind": "workbook",
+ "title": "Flat 3B, twelve-month cash flow",
+ "language": "en",
+ "assumptions": [
+  {
+   "name": "Monthly rent",
+   "value": 1250,
+   "type": "amount",
+   "unit": "GBP"
+  },
+  {
+   "name": "Vacant months",
+   "value": 1,
+   "type": "quantity",
+   "unit": "months",
+   "note": "between tenancies, from the start month below"
+  },
+  {
+   "name": "Vacancy starts",
+   "value": "2027-09",
+   "type": "period"
+  },
+  {
+   "name": "Mortgage payment",
+   "value": 640,
+   "type": "amount",
+   "unit": "GBP"
+  },
+  {
+   "name": "Letting agent fee",
+   "value": "9%",
+   "type": "percent"
+  },
+  {
+   "name": "Repairs allowance",
+   "value": 75,
+   "type": "amount",
+   "unit": "GBP"
+  },
+  {
+   "name": "Opening cash",
+   "value": 900,
+   "type": "amount",
+   "unit": "GBP"
+  }
+ ],
+ "schedules": [
+  {
+   "title": "Flat 3B, twelve-month cash flow",
+   "firstPeriod": "2027-04",
+   "periods": 12,
+   "rows": [
+    {
+     "name": "Rent received",
+     "formula": "Monthly rent - in(Vacancy starts, Monthly rent * Vacant months)",
+     "total": true
+    },
+    {
+     "name": "Agent fee",
+     "formula": "Rent received * Letting agent fee",
+     "total": true
+    },
+    {
+     "name": "Mortgage",
+     "formula": "Mortgage payment",
+     "total": true
+    },
+    {
+     "name": "Repairs",
+     "formula": "Repairs allowance",
+     "total": true
+    },
+    {
+     "name": "Net cash",
+     "formula": "Rent received - Agent fee - Mortgage - Repairs",
+     "total": true
+    },
+    {
+     "name": "Closing cash",
+     "formula": "previous(Closing cash, Opening cash) + Net cash"
+    }
+   ],
+   "marks": [
+    {
+     "when": "Closing cash < 0",
+     "means": "problem"
+    }
+   ],
+   "says": [
+    "Over the year the flat nets {total(Net cash)}; cash is lowest in {whereLowest(Closing cash)}, at {lowest(Closing cash)}."
+   ]
+  }
+ ],
+ "charts": [
+  {
+   "view": "Flat 3B, twelve-month cash flow",
+   "type": "line",
+   "series": [
+    "Closing cash"
+   ]
+  }
+ ]
+}

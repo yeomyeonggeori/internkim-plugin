@@ -1,0 +1,102 @@
+{
+ "kind": "workbook",
+ "title": "Saturday tip pool",
+ "language": "en",
+ "assumptions": [
+  {
+   "name": "Tip pool",
+   "value": 612,
+   "type": "amount",
+   "unit": "USD",
+   "note": "card and cash tips, Saturday service"
+  },
+  {
+   "name": "Kitchen share",
+   "value": "30%",
+   "type": "percent"
+  }
+ ],
+ "tables": [
+  {
+   "name": "Shifts",
+   "columns": [
+    {
+     "name": "Staff"
+    },
+    {
+     "name": "Station"
+    },
+    {
+     "name": "Hours",
+     "type": "quantity",
+     "unit": "hours"
+    },
+    {
+     "name": "Station pool",
+     "formula": "if(Station = \"Kitchen\", Tip pool * Kitchen share, Tip pool * (1 - Kitchen share))",
+     "type": "amount",
+     "unit": "USD"
+    },
+    {
+     "name": "Share of station hours",
+     "formula": "Hours / SUMIFS(Hours, Station, Station)",
+     "type": "percent"
+    },
+    {
+     "name": "Tips",
+     "formula": "Station pool * Share of station hours"
+    }
+   ],
+   "rows": [
+    [
+     "Noor Sample",
+     "Floor",
+     7.5
+    ],
+    [
+     "Oli Example",
+     "Floor",
+     6
+    ],
+    [
+     "Pat Placeholder",
+     "Floor",
+     5
+    ],
+    [
+     "Quin Demo",
+     "Kitchen",
+     8
+    ],
+    [
+     "Rio Specimen",
+     "Kitchen",
+     8
+    ],
+    [
+     "Sam Model",
+     "Kitchen",
+     4.5
+    ]
+   ]
+  }
+ ],
+ "views": [
+  {
+   "title": "Saturday tip pool",
+   "rows": [
+    "Staff"
+   ],
+   "measures": [
+    "Station",
+    "Hours",
+    "Share of station hours",
+    "Tips"
+   ],
+   "totals": true,
+   "says": [
+    "The {Tip pool} pool pays {highest(Tips)} at most ({whereHighest(Tips)}) and {lowest(Tips)} at least ({whereLowest(Tips)})."
+   ]
+  }
+ ]
+}

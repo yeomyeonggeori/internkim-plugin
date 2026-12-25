@@ -1,20 +1,21 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 import re
 
 from core.currencies import CURRENCY_SYMBOLS, WRITTEN_CURRENCIES
 from core.number_format import displayed
-from schemas.expression import Binary, Call, Path, Scope, evaluate, referenced_paths
+from schemas.expression import Binary, Call, Path, Scope, Text, evaluate, referenced_paths
+from sheet.declared.column_behavior import nodes_in
 from sheet.declared.declared_names import DeclaredNames
 from sheet.declared.formula_language import SENTENCE_FUNCTIONS, SheetParser
 from sheet.declared.measures import Measure
 from sheet.declared.row_formulas import AGGREGATES, rewritten
 from sheet.declared.source_tables import Column, SourceTable, exact_number, invalid
 from sheet.declared.units import WON_SUFFIX, NumberFormat, Unit, computed_decimals, given_decimals, labelled_format
-from sheet.declared.view_formulas import combined_text, excel_text, given_criterion, result_unit
+from sheet.declared.view_formulas import combined_text, excel_text, result_unit
 from sheet.workbook_declaration import MOST_SENTENCES
 
 
@@ -80,13 +81,15 @@ class SentenceReader:
     language: str
     location: str
     view: SpokenView | None = None
+    document: str | None = None
     operands: dict[str, Operand] = field(default_factory=dict)
 
     def sentence(self, template: str) -> Sentence:
         pieces, shown = [], ""
-        for index, piece in enumerate(SLOT.split(template)):
+        texts = SLOT.split(template)
+        for index, piece in enumerate(texts):
             if index % 2:
-                said = self.slot(piece)
+                said = self.slot(piece, texts[index + 1])
                 pieces.append(said.text)
                 shown += said.value
             elif piece:
@@ -95,15 +98,26 @@ class SentenceReader:
                 shown += piece
         return Sentence("=" + "&".join(pieces), shown)
 
-    def slot(self, text: str) -> Operand:
+    def slot(self, text: str, followed_by: str) -> Operand:
+        figure = self.figure(text)
+        unit_word = figure.number_format.suffix.strip('" ') if figure.number_format is not None else ""
+        if unit_word and followed_by.lstrip().startswith(unit_word):
+            figure = replace(figure, number_format=replace(figure.number_format, suffix=""))
+        return self.written_out(figure)
+
+    def figure(self, text: str) -> Operand:
         expression = SheetParser(text, self.location, (*self.names.every, *(self.view.figures if self.view else ())), SENTENCE_FUNCTIONS).parse()
         read = rewritten(expression, self.operand_path)
         if isinstance(read, Path):
-            return self.written_out(self.operands[read.name])
+            return self.operands[read.name]
         value = evaluate(read, Scope(value_of=lambda name: self.operands[name].value))
         unit = result_unit(read, lambda name: self.operands[name].unit) or Unit("quantity")
+        written = excel_text(read, lambda call: None, lambda name: self.operands[name].text)
+        if not unit.is_number:
+            self.refuse_figures_among(read)
+            return Operand(written, NOT_KNOWN if value is None else value, None, None)
         number_format = labelled_format(unit, computed_decimals(unit, [value] if value is not None else []), self.language)
-        return self.written_out(Operand(excel_text(read, lambda call: None, lambda name: self.operands[name].text), value, unit, number_format))
+        return Operand(written, value, unit, number_format)
 
     def written_out(self, operand: Operand) -> Operand:
         if operand.number_format is None:
@@ -131,15 +145,18 @@ class SentenceReader:
         reader = VIEW_READERS.get(part.function)
         if reader is None:
             return None
-        if self.view is None:
-            raise invalid(f"{self.location}: {part.function}() reads a view, and there is none here; name a total step or an assumption, or write sum(Table.Column)", self.location)
+        if self.view is None or not self.view.labels and part.function in LABEL_READERS:
+            raise invalid(f"{self.location}: {part.function}() reads the rows of a view, and there are none here; write the figure's name by itself, or sum(Table.Column)", self.location)
         return reader(self, part)
 
     def single(self, name: str) -> Operand:
-        if self.view is not None and name in self.view.figures:
+        if self.view is not None and self.view.labels and name in self.view.figures:
             raise invalid(f"{self.location}: {name} is a row or column of figures; say which one with {', '.join(function for function in VIEW_READERS if function not in ('count', 'which'))}", self.location, f"write {{total({name})}} or {{highest({name})}}")
         if name in self.names.of_other_tables and len(self.names.of_other_tables[name][0].rows) == 1:
             return self.single_row(*self.names.of_other_tables[name])
+        figure = None if self.names.is_single(name) else self.names.single_figure(name, self.document, self.location)
+        if figure is not None:
+            return self.single_row(*figure)
         if not self.names.is_single(name):
             raise invalid(f"{self.location}: {name!r} is no figure of this view", self.location, f"name one of {', '.join(self.view.figures) if self.view else 'the total steps'}, an assumption, or sum(Table.Column)")
         value, unit = self.names.value(name), self.names.unit(name)
@@ -157,7 +174,7 @@ class SentenceReader:
         table, column = self.names.of_other_tables[call.arguments[0].name]
         measure = Measure(table, column, self.names.assumptions, AGGREGATES[call.function])
         value = measure.value({})
-        return Operand(combined_text(measure.range, [], measure.combine, given_criterion(column)), value, measure.unit, labelled_format(measure.unit, measure.decimals(measure.unit, [value] if value is not None else []), self.language))
+        return Operand(combined_text(table, column, [], measure.combine), value, measure.unit, labelled_format(measure.unit, measure.decimals(measure.unit, [value] if value is not None else []), self.language))
 
     def figures(self, call: Call) -> Figures:
         name = call.arguments[0].name if isinstance(call.arguments[0], Path) else None
@@ -248,6 +265,11 @@ class SentenceReader:
 
         return [index for index in range(len(self.view.label_texts)) if evaluate(comparison, Scope(value_of=value_at(index)))]
 
+    def refuse_figures_among(self, expression) -> None:
+        for part in nodes_in(expression):
+            if isinstance(part, Text):
+                self.refuse_typed_figures(part.value)
+
     def refuse_typed_figures(self, text: str) -> None:
         for match in TYPED_NUMBER.finditer(text):
             value = Decimal(match.group().replace(",", ""))
@@ -266,6 +288,7 @@ class SentenceReader:
         return next(iter([*singles, *listed]), None)
 
 
+LABEL_READERS = ("whereLowest", "whereHighest", "whereFirst", "count", "which")
 VIEW_READERS = {
     "total": SentenceReader.total, "lowest": SentenceReader.lowest, "highest": SentenceReader.highest, "last": SentenceReader.last,
     "whereLowest": SentenceReader.where_lowest, "whereHighest": SentenceReader.where_highest, "whereFirst": SentenceReader.where_first,

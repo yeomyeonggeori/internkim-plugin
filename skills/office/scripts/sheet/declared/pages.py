@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
 from math import ceil
 
 from openpyxl.styles import Alignment
@@ -8,33 +7,28 @@ from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.pagebreak import Break
 
 from core.page_sizes import DEFAULT_PAPER
-from core.units import MILLIMETRES_PER_INCH, PIXELS_PER_CENTIMETRE, millimetres_to_pixels
+from core.units import PIXELS_PER_CENTIMETRE
 from look.derive import Look
 from sheet.cell_room import MAXIMUM_DIGIT_PIXELS, column_pixels, column_width
 from sheet.column_fit import is_formula, title_width, unwrapped_widths, width_clear_of_the_next
 from sheet.compile_workbook import Compiler
 from sheet.declared.layout import ViewSheet
+from sheet.declared.page_plan import SURE_FIT, WIDEST_SHEET, ColumnPages, PagePlan, column_pages, page_plan
 from sheet.declared.placed import Placed
 from sheet.declared.plots import NARROWEST_CHART_CENTIMETRES, PlacedChart
-from sheet.declared.source_tables import FIRST_ROW, HEADER_ROW
-from sheet.declared.styles import BODY_POINTS, TITLE
+from sheet.declared.places import FIRST_ROW, HEADER_ROW
+from sheet.declared.styles import TITLE
 from sheet.declared.written_sheets import fit_source_rows, fit_view_rows, merge_across
 from sheet.operations.objects import apply_page_setup
 from sheet.preview.pages import sheet_row_pixels
-from sheet.sheet_definitions import READABLE_PRINT_POINTS
 
 
-COMFORTABLE_PRINT_POINTS = 9
-READABLE_SCALE = READABLE_PRINT_POINTS / BODY_POINTS
-COMFORTABLE_SCALE = COMFORTABLE_PRINT_POINTS / BODY_POINTS
-SCALE_STEP = 0.01
-SURE_FIT = 0.985
-BARELY_USED = 1 / 3
 ROOMY_COLUMN_CENTIMETRES = 4.5
 NARROWEST_TABLE_CENTIMETRES = 11
 WIDEST_TITLE_CENTIMETRES = 17
 TITLE_LINE_SHARE = 1.35
 PAGE_COUNT_RANKS = 4
+KEY_COLUMNS = 1
 MOST_ROWS_WITHOUT_FREEZING = 28
 MOST_COLUMNS_WITHOUT_FREEZING = 12
 LOWEST_FROZEN_ROW = 6
@@ -45,98 +39,6 @@ FOOTER_POINTS = 8
 LONGEST_FOOTER_TITLE = 160
 PAGE_NUMBERS = "&P / &N"
 SHEET_NAME = "&A"
-
-
-@dataclass(frozen=True)
-class PageShape:
-    orientation: str
-    side_millimetres: float
-    top_millimetres: float = 15
-    bottom_millimetres: float = 17
-    footer_millimetres: float = 8
-
-    @property
-    def margins(self) -> dict[str, float]:
-        millimetres = {"left": self.side_millimetres, "right": self.side_millimetres, "top": self.top_millimetres, "bottom": self.bottom_millimetres, "header": self.footer_millimetres, "footer": self.footer_millimetres}
-        return {side: length / MILLIMETRES_PER_INCH for side, length in millimetres.items()}
-
-    @property
-    def content(self) -> tuple[float, float]:
-        short, long = DEFAULT_PAPER.millimetres
-        width, height = (long, short) if self.orientation == "landscape" else (short, long)
-        return millimetres_to_pixels(width - 2 * self.side_millimetres), millimetres_to_pixels(height - self.top_millimetres - self.bottom_millimetres)
-
-
-@dataclass(frozen=True)
-class Pages:
-    starts: tuple[int, ...]
-    count: int
-    last_fill: float
-
-
-@dataclass(frozen=True)
-class PagePlan:
-    shape: PageShape
-    scale: float
-    pages: Pages
-    pages_wide: int
-
-    @property
-    def is_scaled(self) -> bool:
-        return bool(self.pages.starts) or self.pages_wide > 1
-
-    @property
-    def percent(self) -> int:
-        return int(self.scale * 100)
-
-    @property
-    def width(self) -> float:
-        across = self.shape.content[0] * self.pages_wide
-        return across * SURE_FIT * 100 / self.percent if self.is_scaled else across / self.scale
-
-    @property
-    def rank(self) -> tuple:
-        return self.pages_wide, self.pages.count > 1, self.scale < COMFORTABLE_SCALE, self.pages.count, self.shape.side_millimetres < SHAPES[0].side_millimetres, -round(self.scale, 2), self.shape.content[0]
-
-
-SHAPES = tuple(PageShape(orientation, side) for side in (15, 7) for orientation in ("portrait", "landscape"))
-WIDEST_SHEET = max(shape.content[0] for shape in SHAPES) / (READABLE_SCALE + SCALE_STEP)
-
-
-def paginated(blocks: list[tuple[int, int]], heights: dict[int, float], capacity: float, repeated: float) -> Pages:
-    starts, count, used, previous_end = [], 1, 0.0, blocks[0][0] - 1
-    for first, last in blocks:
-        gap, height = (sum(heights[row] for row in range(*span)) for span in ((previous_end + 1, first), (first, last + 1)))
-        previous_end = last
-        if used and used + gap + height > capacity:
-            starts.append(first)
-            count, used, gap = count + 1, 0.0, 0.0
-        used += gap + height
-        while used > capacity:
-            count, used = count + 1, used - capacity + repeated
-    return Pages(tuple(starts), count, used / capacity)
-
-
-def page_plan(width: float, blocks: list[tuple[int, int]], heights: dict[int, float], repeated: float = 0.0) -> PagePlan:
-    pages_wide = ceil(width / WIDEST_SHEET)
-    plans = [plan for shape in SHAPES if (plan := shaped_plan(shape, width, pages_wide, blocks, heights, repeated)) is not None]
-    return min(plans, key=lambda plan: plan.rank)
-
-
-def shaped_plan(shape: PageShape, width: float, pages_wide: int, blocks: list[tuple[int, int]], heights: dict[int, float], repeated: float) -> PagePlan | None:
-    content_width, content_height = shape.content
-    widest = min(1.0, content_width * pages_wide * SURE_FIT / width)
-    if widest < READABLE_SCALE:
-        return None
-
-    def at(scale: float) -> PagePlan:
-        return PagePlan(shape, scale, paginated(blocks, heights, content_height * SURE_FIT / scale, repeated), pages_wide)
-
-    natural = at(widest)
-    if natural.pages.count == 1 or natural.pages.count > 2 and natural.pages.last_fill > BARELY_USED:
-        return natural
-    smaller = (at(widest - step * SCALE_STEP) for step in range(1, int((widest - READABLE_SCALE) / SCALE_STEP) + 1))
-    return next((plan for plan in smaller if plan.pages.count < natural.pages.count), natural)
 
 
 def set_widths(sheet, widths: dict[int, float]) -> None:
@@ -162,12 +64,13 @@ def fit_view_pages(sheet, view_sheet: ViewSheet, charts: list[PlacedChart]) -> N
     is_natural = natural.rank[:PAGE_COUNT_RANKS] <= tight.rank[:PAGE_COUNT_RANKS]
     plan = fitted_plan(sheet, view_sheet, charts, is_tight=False) if is_natural else tight
     if not view_sheet.has_margin_column:
-        spread_columns(sheet, view_sheet.last_column, plan.width, [placed.header_row for placed in view_sheet.placed], narrowest_pixels(sheet, view_sheet, charts))
+        columns = columns_on_pages(sheet, view_sheet.last_column, view_sheet.title_count)
+        spread_columns(sheet, view_sheet.last_column, columns.sheet_width(plan), [placed.header_row for placed in view_sheet.placed if placed.has_header], narrowest_pixels(sheet, view_sheet, charts))
     fit_view_rows(sheet, view_sheet)
     wrap_long_title(sheet, view_sheet.last_column)
-    set_page(sheet, plan, view_sheet.last_column, last_printed_row(view_sheet, charts))
-    if len(view_sheet.placed) == 1:
-        repeat_header(sheet, view_sheet.placed[0], plan)
+    set_page(sheet, plan, view_sheet.last_column, last_printed_row(view_sheet, charts), columns_on_pages(sheet, view_sheet.last_column, view_sheet.title_count))
+    if view_sheet.longest_view is not None:
+        repeat_header(sheet, view_sheet.longest_view, plan)
 
 
 def repeat_header(sheet, placed: Placed, plan: PagePlan) -> None:
@@ -190,11 +93,16 @@ def last_printed_row(view_sheet: ViewSheet, charts: list[PlacedChart]) -> int:
 def fitted_plan(sheet, view_sheet: ViewSheet, charts: list[PlacedChart], is_tight: bool) -> PagePlan:
     set_widths(sheet, view_sheet.widths(is_tight))
     fit_view_rows(sheet, view_sheet)
-    views, last_row = view_sheet.placed, last_printed_row(view_sheet, charts)
+    longest, last_row = view_sheet.longest_view, last_printed_row(view_sheet, charts)
     heights = {row: sheet_row_pixels(sheet, row) for row in range(1, last_row + 1)}
-    repeated = sum(heights[row] for row in range(first_header_row(views[0]), views[0].header_row + 1)) if len(views) == 1 else 0.0
-    width = max(pixels_across(widths_of(sheet, 1, view_sheet.last_column)), narrowest_pixels(sheet, view_sheet, charts))
-    return page_plan(width, view_blocks(views, charts), heights, repeated)
+    repeated = sum(heights[row] for row in range(first_header_row(longest), longest.header_row + 1)) if longest is not None else 0.0
+    columns = columns_on_pages(sheet, view_sheet.last_column, view_sheet.title_count)
+    width = max(columns.width, narrowest_pixels(sheet, view_sheet, charts))
+    return page_plan(width, view_blocks(view_sheet.placed, charts), heights, repeated, pages_wide=columns.count)
+
+
+def columns_on_pages(sheet, last_column: int, title_count: int) -> ColumnPages:
+    return column_pages([column_pixels(width) for width in widths_of(sheet, 1, last_column).values()], title_count)
 
 
 def spread_columns(sheet, last_column: int, page_pixels: float, header_rows: list[int], narrowest: float = 0.0) -> None:
@@ -241,14 +149,15 @@ def view_blocks(views: list[Placed], charts: list[PlacedChart]) -> list[tuple[in
     return [(1, first[1]), *rest]
 
 
-def set_page(sheet, plan: PagePlan, last_column: int, last_row: int) -> None:
+def set_page(sheet, plan: PagePlan, last_column: int, last_row: int, columns: ColumnPages | None = None) -> None:
     apply_page_setup(sheet, {"paperSize": DEFAULT_PAPER.name, "orientation": plan.shape.orientation, "printArea": f"A1:{get_column_letter(last_column)}{last_row}"})
     for side, inches in plan.shape.margins.items():
         setattr(sheet.page_margins, side, inches)
-    if plan.pages_wide > 1:
-        break_columns(sheet, plan, last_column)
+    if columns is not None and columns.count > 1:
+        break_columns(sheet, columns)
     if plan.is_scaled:
-        apply_page_setup(sheet, {"scale": plan.percent})
+        widest = plan.shape.content[0] * SURE_FIT / columns.width if columns is not None else plan.scale
+        apply_page_setup(sheet, {"scale": min(plan.percent, int(widest * 100))})
         for row in plan.pages.starts:
             sheet.row_breaks.append(Break(id=row - 1))
         return
@@ -256,7 +165,7 @@ def set_page(sheet, plan: PagePlan, last_column: int, last_row: int) -> None:
 
 
 def set_up_pages(workbook, compiler: Compiler, look: Look) -> None:
-    for table in compiler.tables:
+    for table in compiler.listed_tables:
         sheet = workbook[table.sheet]
         narrow_text_columns(sheet, [index for index, column in enumerate(table.columns, start=1) if column.role == "dimension"], len(table.columns), table.last_row)
         set_up_table_page(sheet, len(table.columns), table.last_row, table.last_printed_row)
@@ -270,12 +179,12 @@ def set_up_pages(workbook, compiler: Compiler, look: Look) -> None:
 
 def set_up_table_page(sheet, last_column: int, last_row: int, printed_row: int) -> None:
     heights = {row: sheet_row_pixels(sheet, row) for row in range(1, printed_row + 1)}
-    width = pixels_across(widths_of(sheet, 1, last_column))
-    plan = page_plan(width, [(1, printed_row)], heights, sum(heights[row] for row in range(1, HEADER_ROW + 1)))
-    give_long_text_the_rest(sheet, last_column, last_row, plan.width)
-    spread_columns(sheet, last_column, plan.width, [HEADER_ROW])
+    columns = columns_on_pages(sheet, last_column, KEY_COLUMNS)
+    plan = page_plan(columns.width, [(1, printed_row)], heights, sum(heights[row] for row in range(1, HEADER_ROW + 1)), pages_wide=columns.count)
+    give_long_text_the_rest(sheet, last_column, last_row, columns.sheet_width(plan))
+    spread_columns(sheet, last_column, columns.sheet_width(plan), [HEADER_ROW])
     fit_source_rows(sheet, last_row)
-    set_page(sheet, plan, last_column, printed_row)
+    set_page(sheet, plan, last_column, printed_row, columns_on_pages(sheet, last_column, KEY_COLUMNS))
     sheet.print_title_rows = f"1:{HEADER_ROW}"
 
 
@@ -288,14 +197,11 @@ def give_long_text_the_rest(sheet, last_column: int, last_row: int, page_pixels:
     set_widths(sheet, {column: widths[column] + wanted * share for column, wanted in missing.items()})
 
 
-def break_columns(sheet, plan: PagePlan, last_column: int) -> None:
-    sheet.print_title_cols = "A:A"
-    share, covered, breaks = pixels_across(widths_of(sheet, 1, last_column)) / plan.pages_wide, 0.0, 1
-    for column, width in widths_of(sheet, 1, last_column).items():
-        if covered + column_pixels(width) > share * breaks and breaks < plan.pages_wide:
-            sheet.col_breaks.append(Break(id=column - 1))
-            breaks += 1
-        covered += column_pixels(width)
+def break_columns(sheet, columns: ColumnPages) -> None:
+    if columns.title_count:
+        sheet.print_title_cols = f"A:{get_column_letter(columns.title_count)}"
+    for start in columns.starts:
+        sheet.col_breaks.append(Break(id=start - 1))
 
 
 def narrow_text_columns(sheet, text_columns: list[int], last_column: int, last_row: int) -> None:

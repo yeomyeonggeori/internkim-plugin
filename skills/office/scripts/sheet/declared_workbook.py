@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import re
-
 from openpyxl import Workbook, load_workbook
 from openpyxl.utils import get_column_letter
 
@@ -14,8 +12,10 @@ from sheet.declared.chart_blocks import COLUMNS_BEFORE_BLOCKS, block_width, labe
 from sheet.declared.chart_look import dress_chart
 from sheet.declared.pages import fit_view_pages
 from sheet.declared.placed import Placed
-from sheet.declared.source_tables import FIRST_ROW, Column, SourceTable
+from sheet.declared.places import FIRST_ROW
+from sheet.declared.source_tables import Column, SourceTable
 from sheet.declared.styles import mark_colors, title_family, workbook_styles
+from sheet.declared.written_documents import shown_document, write_document
 from sheet.declared.written_sheets import write_assumptions, write_source_table, write_view_sheet
 
 
@@ -27,12 +27,14 @@ LEFT_OUT_ROWS = "…"
 
 def declared_workbook(compiler: Compiler, look: Look) -> tuple[Workbook, list[dict]]:
     workbook = styled_workbook(compiler.declaration.get("title"), look)
+    for page in compiler.pages:
+        write_document(workbook, page, compiler.legend_beside(page))
     for view_sheet in compiler.sheets:
         sheet = write_view_sheet(workbook, view_sheet, compiler)
         fit_view_pages(sheet, view_sheet, [chart for chart in compiler.charts if chart.sheet == view_sheet.name])
     operations = chart_operations(workbook, compiler) + mark_operations(compiler, look)
     write_assumptions(workbook, compiler)
-    for table in compiler.tables:
+    for table in compiler.listed_tables:
         write_source_table(workbook, table, compiler)
     open_on_first_sheet(workbook)
     return workbook, operations
@@ -56,10 +58,11 @@ def open_on_first_sheet(workbook: Workbook) -> None:
 
 
 def compiled_ranges(compiler: Compiler) -> list[dict]:
-    ranges = [{"sheet": table.sheet, "range": f"A1:{get_column_letter(len(table.columns))}{table.last_row}"} for table in compiler.tables]
-    if compiler.assumptions.entries:
-        ranges.append({"sheet": compiler.assumptions.sheet, "range": f"A1:{'C' if compiler.assumptions.has_notes else 'B'}{max(entry.row for entry in compiler.assumptions.entries.values())}"})
-    ranges += [{"sheet": sheet.name, "range": f"A1:A{sheet.first_rows[0]}"} for sheet in compiler.sheets]
+    ranges = [{"sheet": table.sheet, "range": f"A1:{get_column_letter(len(table.columns))}{table.last_row}"} for table in compiler.listed_tables]
+    ranges += [{"sheet": page.sheet, "range": f"A1:{get_column_letter(page.last_column)}{page.last_row}"} for page in compiler.pages]
+    if compiler.assumptions.listed:
+        ranges.append({"sheet": compiler.assumptions.sheet, "range": f"A1:{'C' if compiler.assumptions.has_notes else 'B'}{max(entry.row for entry in compiler.assumptions.listed)}"})
+    ranges += [{"sheet": sheet.name, "range": f"A1:A{sheet.spots[0].row}"} for sheet in compiler.sheets]
     ranges += [{"sheet": placed.sheet, "range": f"{get_column_letter(placed.first_column)}{placed.first_row}:{get_column_letter(placed.last_column)}{placed.last_row}"} for placed in compiler.views]
     return ranges + [{"sheet": sheet, "range": block} for sheet, block in compiler.chart_blocks]
 
@@ -94,9 +97,9 @@ def finish_charts(workbook: Workbook, compiler: Compiler) -> None:
 def shown_contents(path: str, compiler: Compiler) -> dict[str, list[dict]]:
     workbook = load_workbook(path, data_only=True)
     contents = {
-        "tables": [shown_table(workbook[table.sheet], table) for table in compiler.tables],
+        "tables": [shown_table(workbook[table.sheet], table) for table in compiler.listed_tables],
         "assumptions": shown_assumptions(workbook, compiler),
-        "views": [shown_view(workbook[placed.sheet], placed) for placed in compiler.views],
+        "views": [*(shown_document(workbook[page.sheet], page) for page in compiler.pages), *(shown_view(workbook[placed.sheet], placed) for placed in compiler.views)],
     }
     return {name: shown for name, shown in contents.items() if shown or name != "assumptions"}
 
@@ -117,14 +120,9 @@ def shown_table(sheet, table: SourceTable) -> dict:
 def shown_assumptions(workbook: Workbook, compiler: Compiler) -> list[dict]:
     assumptions = compiler.assumptions
     return [{
-        "name": entry.name, "value": shown_cell(workbook[assumptions.sheet].cell(entry.row, 2)),
-        "changesWhenEdited": [placed.title for placed in compiler.views if any(reads(placed, address) for address in compiler.addresses_behind(entry.name))],
+        "name": entry.name, "value": shown_cell(workbook[entry.sheet][f"{entry.letter}{entry.row}"]),
+        "changesWhenEdited": compiler.titles_reading(entry.name),
     } for entry in assumptions.entries.values()]
-
-
-def reads(placed: Placed, address: str) -> bool:
-    reference = re.compile(re.escape(address) + r"(?!\d)")
-    return any(isinstance(content, str) and content.startswith("=") and reference.search(content) for content in placed.cells.values())
 
 
 def shown_view(sheet, placed: Placed) -> dict:
@@ -132,8 +130,8 @@ def shown_view(sheet, placed: Placed) -> dict:
         cell = sheet.cell(*place)
         return displayed(cell.value, placed.formats[place].code if place in placed.formats else cell.number_format).text
 
-    columns = sorted({column for row, column in placed.cells if row == placed.header_row})
-    rows = [*([placed.group_row] if placed.group_row else []), placed.header_row, *placed.rows_with_total]
+    rows = [*([placed.group_row] if placed.group_row else []), *([placed.header_row] if placed.has_header else []), *placed.rows_with_total]
+    columns = sorted({column for row, column in placed.cells if row in rows})
     view = {"title": placed.title, "sheet": placed.sheet, **({"unit": placed.unit} if placed.unit else {}), "rows": shortened_rows([[shown((row, column)) for column in columns] for row in rows])}
     if placed.note_rows:
         view["notes"] = [placed.cells[(row, placed.first_column)] for row in placed.note_rows]

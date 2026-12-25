@@ -1,0 +1,114 @@
+import copy
+from pathlib import Path
+
+from openpyxl import load_workbook
+
+from doc_fixture import run_office
+from sheet.declaration_claims import declaration_claims
+from test_workbook_reading import CompiledOnce
+
+
+ITEMS = {
+    "name": "Works",
+    "columns": [{"name": "Trade"}, {"name": "Work"}, {"name": "Unit"}, {"name": "Quantity", "type": "quantity"}, {"name": "Unit price", "type": "amount", "unit": "EUR"}, {"name": "Amount", "formula": "Quantity * Unit price"}],
+    "rows": [["Roof", "Slates replaced", "each", 40, 6.5], ["Gutters", "Cast iron gutter", "m", 12, 48], ["Roof", "Lead flashing", "m", 9, 85]],
+}
+QUOTE = {
+    "kind": "workbook", "language": "en",
+    "assumptions": [{"name": "Overheads rate", "value": "8%", "type": "percent"}, {"name": "VAT rate", "value": "20%", "type": "percent"}, {"name": "Deposit rate", "value": "25%", "type": "percent"}],
+    "documents": [{
+        "title": "Roof repair quotation", "groupBy": "Trade", "items": ITEMS, "notes": ["Scaffolding is hired by the client."],
+        "facts": [{"name": "Prepared for", "value": "Alex Sample"}, {"name": "Date", "value": "2027-05-04"}, {"name": "Site contact", "value": None}, {"name": "Total including VAT", "value": "{Grand total}"}],
+        "totals": [
+            {"name": "Works total", "formula": "sum(Works.Amount)"}, {"name": "Overheads", "formula": "Works total * Overheads rate"},
+            {"name": "VAT", "formula": "(Works total + Overheads) * VAT rate"}, {"name": "Grand total", "formula": "Works total + Overheads + VAT"},
+        ],
+        "tables": [{"name": "Payments", "columns": [{"name": "Due"}, {"name": "Amount due", "type": "amount", "unit": "EUR", "formula": "Grand total * Deposit rate"}], "rows": [["On signing"]]}],
+    }],
+}
+WORKS_TOTAL = 40 * 6.5 + 12 * 48 + 9 * 85
+GRAND_TOTAL = WORKS_TOTAL * 1.08 * 1.2
+
+
+class DocumentTest(CompiledOnce):
+    declaration = QUOTE
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.sheet = cls.workbook["Roof repair quotation"]
+        cls.shown_values = cls.values["Roof repair quotation"]
+
+    def row(self, text):
+        return next(cell.row for row in self.sheet.iter_rows() for cell in row if cell.value == text)
+
+    def cells(self, row):
+        return [cell for cell in self.sheet[row] if cell.value is not None]
+
+    def refusal(self, **changed):
+        declaration = copy.deepcopy(QUOTE)
+        declaration["documents"][0] |= changed
+        return self.create(declaration, "refused")["issues"][0]["message"]
+
+    def test_the_document_opens_the_workbook_and_its_items_stand_only_there(self):
+        self.assertEqual(self.workbook.sheetnames, ["Roof repair quotation", "Inputs"])
+        self.assertEqual(self.result["details"].get("tables"), None)
+        shown = self.shown("Roof repair quotation")
+        self.assertEqual(shown["facts"], [["Prepared for", "Alex Sample"], ["Date", "2027-05-04"], ["Site contact", ""], ["Total including VAT", "€2,074.90"]])
+        self.assertEqual(shown["totals"][-1], ["Grand total", "€2,074.90"])
+        self.assertEqual(shown["tables"], [{"title": "Payments", "rows": [["Due", "Amount due"], ["On signing", "518.72"]]}])
+
+    def test_the_rows_of_a_group_stand_together_under_its_name_with_a_subtotal_for_several(self):
+        order = [self.row(text) for text in ("Roof", "Slates replaced", "Lead flashing", "Roof subtotal", "Gutters", "Cast iron gutter", "Works total")]
+        self.assertEqual(order, sorted(order))
+        self.assertNotIn("Gutters subtotal", [cell.value for row in self.sheet.iter_rows() for cell in row])
+        subtotal = self.cells(self.row("Roof subtotal"))[-1]
+        self.assertEqual(self.shown_values[subtotal.coordinate].value, 40 * 6.5 + 9 * 85)
+
+    def test_the_grand_total_counts_no_subtotal(self):
+        amounts = [self.shown_values[self.cells(self.row(name))[-1].coordinate].value for name in ("Works total", "Grand total")]
+        self.assertAlmostEqual(amounts[0], WORKS_TOTAL)
+        self.assertAlmostEqual(amounts[1], GRAND_TOTAL)
+
+    def test_a_rate_is_an_input_beside_the_step_it_makes_and_nowhere_else(self):
+        label, rate, amount = self.cells(self.row("Overheads"))
+        self.assertEqual((rate.value, rate.style, rate.column), (0.08, "Input", amount.column - 1))
+        self.assertIn(rate.coordinate, amount.value.replace("$", ""))
+        self.assertEqual([row[0].value for row in self.workbook["Inputs"].iter_rows(min_row=3)], ["Deposit rate"])
+
+    def test_the_page_is_filled_and_every_row_reaches_its_edge(self):
+        self.assertEqual((self.sheet.page_setup.orientation, self.sheet.page_setup.fitToWidth, self.sheet.page_setup.fitToHeight), ("portrait", 1, 1))
+        rendered = run_office(["render", "book.xlsx", "--sheet", "Roof repair quotation"], self.directory)
+        self.assertEqual([page["sheet"] for page in rendered["details"]["pageContents"]], ["Roof repair quotation"])
+        widths = [self.sheet.column_dimensions[letter].width for letter in "ABCDE"]
+        self.assertGreater(sum(widths), 85)
+        self.assertEqual(widths[0], max(widths))
+
+    def test_what_the_request_leaves_out_is_a_blank_input(self):
+        blank = next(blank for blank in self.result["details"]["blanks"] if blank["label"] == "Site contact")
+        self.assertEqual(self.sheet[blank["field"].split("!")[1]].style, "Input")
+
+    def test_a_total_typed_into_the_head_is_refused_with_the_name_to_write(self):
+        self.assertIn("types the figure 'Works total'", self.refusal(facts=[{"name": "Works", "value": "1,601"}]))
+
+    def test_what_a_document_says_is_checked_against_the_request(self):
+        claims = {claim["text"] for claim in declaration_claims(QUOTE)}
+        self.assertLessEqual({"Roof repair quotation", "Alex Sample", "2027-05-04", "Scaffolding is hired by the client.", "Slates replaced", "On signing"}, claims)
+        self.assertNotIn("{Grand total}", claims)
+
+    def test_many_items_are_numbered_and_run_over_pages_under_their_heads(self):
+        declaration = copy.deepcopy(QUOTE)
+        document = declaration["documents"][0]
+        del document["groupBy"]
+        document["items"]["columns"] = document["items"]["columns"][1:]
+        document["items"]["rows"] = [[f"Repair {number}", "each", 1, number] for number in range(1, 71)]
+        self.assertEqual(self.create(declaration, "long")["status"], "ok")
+        sheet = load_workbook(Path(self.directory, "long.xlsx")).worksheets[0]
+        header = next(row for row in range(1, 20) if sheet.cell(row, 2).value == "Work")
+        self.assertEqual(sheet.print_title_rows, f"${header}:${header}")
+        self.assertEqual([sheet.cell(header + 70, column).value for column in (1, 2)], [70, "Repair 70"])
+
+
+if __name__ == "__main__":
+    import unittest
+    unittest.main()

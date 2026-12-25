@@ -14,19 +14,19 @@ UNIT_DESCRIPTION = "amount: a currency code such as USD, or the unit the source 
 
 DECLARED_COLUMN = Record("declared column", "one column of a table", (
     Field("name", Text(non_empty=True), "the header, in the reader's words; formulas use it as it is", required=True),
-    Field("type", Choice(COLUMN_TYPES), "default text; a percent is written as 4% or 0.04; a formula's type is worked out, and stated only to correct it, such as quantity for stock divided by daily sales"),
-    Field("formula", Text(non_empty=True), "what every row of the column computes, such as Quantity * Unit price; rows hold no cell for it; see Formulas"),
-    Field("role", Choice(("dimension", "measure")), "dimension: what rows are grouped by; measure: a number a view combines. Default: amount, quantity and percent are measures, the rest dimensions"),
+    Field("type", Choice(COLUMN_TYPES), "default text; a percent is written as 4% or 0.04; a formula's type is worked out: state it only to correct it"),
+    Field("formula", Text(non_empty=True), "what every row computes, such as Quantity * Unit price; rows hold no cell for it; see Formulas"),
+    Field("role", Choice(("dimension", "measure")), "dimension: what rows are grouped by; measure: what a view combines. Default: numbers are measures, the rest dimensions"),
     Field("unit", Text(), UNIT_DESCRIPTION),
-    Field("combine", Choice(COMBINATIONS), "measure: how records combine in a view, default sum; average for a reading or a score, count to count records; a computed ratio is worked out again from the combined figures"),
-    Field("ordered", Boolean(), "dimension: keep the order of the rows, for stages or sizes; without it periods go in time order and other members largest first"),
+    Field("combine", Choice(COMBINATIONS), "how a view combines records, default sum; average for a reading or a score, count to count records; a computed ratio is worked out again from the combined figures"),
+    Field("ordered", Boolean(), "keep the order of the rows, for stages or sizes; otherwise periods run in time order and members largest first"),
 ))
 
 DECLARED_TABLE = Record("declared table", "one row per record as the request or attachment gives it, or one row per thing that is calculated, with a formula column for each step", (
-    Field("name", Text(non_empty=True), "the sheet's name", required=True),
+    Field("name", Text(non_empty=True), "its heading and its sheet's name", required=True),
     Field("columns", ListOf(DECLARED_COLUMN, non_empty=True), "the columns, in order", required=True),
     Field("rows", ListOf(ListOf(CellValue())), "the records the request's text gives, one cell per column without a formula; null for a value the source leaves unknown, 0 for none; a number in another unit than its column's is written with it, such as \"4%\" in a column of dollars"),
-    Field("csvPath", Text(non_empty=True), "the path of an attached CSV or TSV, read as it is instead of rows; an attached table is never typed out"),
+    Field("csvPath", Text(non_empty=True), "an attached CSV or TSV, read as it is and never typed out, not even its counts or sums; formula columns stand beside its own, such as TEXT(Sent, \"yyyy-mm\") to group by month"),
 ))
 
 VIEW_COLUMN = Record("added column", "a column computed from the view's own cells", (
@@ -41,17 +41,39 @@ DECLARED_MARK = Record("declared mark", "a comparison whose cells are colored, n
 MARKS_FIELD = Field("marks", ListOf(DECLARED_MARK), "the limits, budgets and targets to watch")
 
 SENTENCE = Text(non_empty=True, maximum_length=LONGEST_SENTENCE)
-DECLARED_VIEW = Record("declared view", "a summary written as live formulas over a table", (
-    Field("title", Text(non_empty=True), "the title above it, without the unit; also its sheet's name", required=True),
+DECLARED_VIEW = Record("declared view", "a summary written as live formulas over a table; one whose rows name every record is the table itself, inputs and all, and needs no second one", (
+    Field("title", Text(non_empty=True), "the title above it, without the unit", required=True),
     Field("table", Text(non_empty=True), "the table's name, default the first that has the view's columns"),
-    Field("rows", ListOf(Text(non_empty=True), non_empty=True), "the dimension down the side: for X by Y put X here and Y in columns. A second name splits each member further, such as city within country. Without rows the measures go down the side, as the steps of a calculation"),
+    Field("rows", ListOf(Text(non_empty=True), non_empty=True), "the dimension down the side: for X by Y put X here and Y in columns; a second name splits each member further, such as city within country. Without rows the measures go down the side, as the steps of a calculation"),
     Field("columns", Text(non_empty=True), "the dimension across the top, one column per member"),
     Field("measure", Text(non_empty=True), "with rows and columns: the measure in each cell"),
     Field("measures", ListOf(Text(non_empty=True)), "the columns shown, typed or computed, in the order the request names them; a text column may stand among them when each row has one value of it"),
     Field("totals", Boolean(), "a total row, and with columns that add up a total column"),
     Field("add", ListOf(VIEW_COLUMN), "columns that compare the view's members"),
     MARKS_FIELD,
-    Field("says", ListOf(SENTENCE), "one to three sentences that answer the request, above the view; see Sentences"),
+    Field("says", ListOf(SENTENCE), "one to three sentences above the view, the answer first; see Sentences"),
+))
+
+DOCUMENT_FACT = Record("fact", "one line of a document's head", (
+    Field("name", Text(non_empty=True), "the label, such as Bill to or Valid until", required=True),
+    Field("value", CellValue(), "text, a date or a number; a computed figure in braces, such as {Amount due}; null when the request does not give it"),
+))
+
+TOTAL_STEP = Record("total step", "one line under the items; the last is the grand total", (
+    Field("name", Text(non_empty=True), "the label, which later steps, tables and facts use", required=True),
+    Field("formula", Text(non_empty=True), "such as sum(Charges.Amount), then Subtotal * VAT rate; an assumption that is a rate is shown beside its step", required=True),
+    Field("type", Choice(COLUMN_TYPES), "as a column's"),
+    Field("unit", Text(), "as a column's"),
+))
+
+DECLARED_DOCUMENT = Record("document", "a sheet a person sends or prints, such as a quotation, invoice, order, settlement or claim: head, items, totals and notes on one page", (
+    Field("title", Text(non_empty=True), "the document's title", required=True),
+    Field("facts", ListOf(DOCUMENT_FACT), "the head: who, to whom, when, where, terms"),
+    Field("items", DECLARED_TABLE, "the lines, a table like any other; it stands only here", required=True),
+    Field("groupBy", Text(non_empty=True), "a text column of items whose values head the groups, each with its subtotal"),
+    Field("totals", ListOf(TOTAL_STEP), "the steps from the items to the grand total"),
+    Field("tables", ListOf(DECLARED_TABLE), "tables under the totals, such as a payment plan"),
+    Field("notes", ListOf(Text(non_empty=True)), "terms and remarks the request gives"),
 ))
 
 DECLARED_ASSUMPTION = Record("declared assumption", "one input a person may change; formulas read it by name", (
@@ -86,16 +108,17 @@ DECLARED_CHART = Record("declared chart", "a chart under its view; a view with c
     Field("series", ListOf(Text(non_empty=True)), "only these measures, column members or schedule rows; needed when they are in different units"),
 ))
 
-WORKBOOK_DECLARATION = Record("workbook declaration", "the first view or schedule opens the workbook and answers the request; the other views, the inputs and the tables follow", (
+WORKBOOK_DECLARATION = Record("workbook declaration", "the document, or else the first view or schedule, opens the workbook and answers the request; the rest follows", (
     Field("kind", Choice(("workbook",)), "workbook", required=True),
     Field("title", Text(), "the workbook's title, at the top of its first sheet"),
     Field("language", Choice(("ko", "en")), "the language of the words the compiler writes, such as Total"),
-    Field("tables", ListOf(DECLARED_TABLE), "the records, and the lists other tables look values up in; a workbook that is only a schedule has none"),
+    Field("documents", ListOf(DECLARED_DOCUMENT), "a sheet to send or print; it opens the workbook"),
+    Field("tables", ListOf(DECLARED_TABLE), "the records, and the lists other tables look values up in"),
     Field("assumptions", ListOf(DECLARED_ASSUMPTION), "single values a person may change: a rate, a price, a target"),
-    Field("views", ListOf(DECLARED_VIEW), "the summaries; the first holds the columns the request asks for"),
+    Field("views", ListOf(DECLARED_VIEW), "the summaries; the first holds the columns the request asks for; a document needs none"),
     Field("schedules", ListOf(DECLARED_SCHEDULE), "the forecasts, models and repayment plans"),
     Field("charts", ListOf(DECLARED_CHART), "the charts"),
-    Field("notes", ListOf(Text(non_empty=True)), "sentences of explanation the request gives, under the first view"),
+    Field("notes", ListOf(Text(non_empty=True)), "what the request says a reader must know, such as a condition; never how the workbook works, which it says itself"),
 ))
 
 
@@ -104,8 +127,8 @@ def formula_lines() -> list[str]:
         "  names are the labels themselves, spaces included: a column of the same row, or an assumption",
         "  Table.Column: the value from the row of another table that this row's column of the same name matches, such as Hours * Crew.Hourly rate; IFERROR(Rises.Rise, 0) gives 0 where no row matches",
         "  sum, count, average, min, max of Table.Column: over the rows of that table that match this row, such as sum(Lines.Cost) in a table of products; of this table's own column: over all its rows",
-        "  a table of one row holds single figures, such as a break-even: its formulas add up whole other tables, and any formula reads it as Table.Column",
-        "  + - * / & ( ), 4%, \"text\"; if(a > b, x, y) with > >= < <= = <>; round(x, digits), floor(x), min, max; previous(column, first value) for the row above",
+        "  a table of one row holds single figures, such as a break-even: its formulas add up whole other tables, other formulas and sentences use its columns by name, and it stands as a short list under the first view",
+        "  + - * / & ( ), 4%, \"text\"; if(a > b, x, y) with > >= < <= = <>; round(x, digits), floor(x), min, max; previous(column, first value) for the row above, previous(Reading, First reading, Meter) for the row above of the same meter",
         "  any Excel function, such as ROUNDUP(Hours / 8, 0), LOOKUP(Sales, Tiers.From, Tiers.Rate) for a banded rate, SUMIFS(Hours, Station, Station) with whole columns where Excel takes a range and this row's value as the criterion, or TODAY() - Due",
         "  never a cell address, a sheet name or a range",
     ]
@@ -113,10 +136,11 @@ def formula_lines() -> list[str]:
 
 def sentence_lines() -> list[str]:
     return [
+        "  the first sentence is the answer itself: the total, price, name or month asked for, with its figure; how many rows pass or fail comes after it",
         "  every figure stands in braces and is computed; a typed figure is refused, and a sentence without one belongs in notes",
         "  {Target margin}: an assumption; {total(Fare)}, {lowest(Margin)}, {highest(Margin)}, {last(Closing cash)}: a figure the view shows; {whereLowest(Margin)}, {whereHighest(Margin)}: the row or period it stands in",
         "  {count(Margin rate < Target margin)} of {count()} and {which(Margin rate < Target margin)}: how many rows meet a comparison, and their names; {whereFirst(Closing cash < 0)}: the first that does; {sum(Table.Column)}: a whole column",
-        "  a sentence reads right whatever its figures become",
+        "  a verdict is computed too: the batch {if(Yield >= Target yield, \"meets\", \"misses\")} its target; a sentence reads right whatever its figures become",
     ]
 
 

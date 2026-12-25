@@ -11,6 +11,7 @@ from core.units import PIXELS_PER_CENTIMETRE
 from sheet.cell_room import column_pixels
 from sheet.column_fit import FittedCell, HeaderFit, fitted_widths
 from sheet.declared.hierarchy import LINE, TOTAL, LineLevel
+from sheet.declared.places import Place
 from sheet.declared.plots import Point
 from sheet.declared.styles import BODY_POINTS, HEADER_POINTS
 from sheet.declared.units import NumberFormat, Unit
@@ -36,6 +37,7 @@ class Spot:
     sentences_apart: int | None = None
     sentence_count: int = 0
     rows_for_charts: int = 0
+    has_notes: bool = False
 
     @property
     def first_sentence_row(self) -> int:
@@ -84,6 +86,8 @@ class Placed:
     marks: list = field(default_factory=list)
     groups: list = field(default_factory=list)
     has_even_columns: bool = False
+    has_header: bool = True
+    table_place: Place | None = None
     sentences: list = field(default_factory=list)
     row_levels: dict[int, LineLevel] = field(default_factory=dict)
     column_levels: dict[int, LineLevel] = field(default_factory=dict)
@@ -91,6 +95,7 @@ class Placed:
     period_choices: dict = field(default_factory=dict)
     text_columns: set[int] = field(default_factory=set)
     text_cells: set[tuple[int, int]] = field(default_factory=set)
+    input_cells: set[tuple[int, int]] = field(default_factory=set)
     added_columns: dict[str, int] = field(default_factory=dict)
     units: dict[int, Unit] = field(default_factory=dict)
     language: str = "en"
@@ -133,7 +138,7 @@ class Placed:
 
     @property
     def spanning_rows(self) -> set[int]:
-        return {row for row in range(self.spot.row, self.header_row)} | set(self.note_rows)
+        return {*range(self.spot.row, self.header_row + int(not self.has_header)), *self.note_rows}
 
     @property
     def label_columns(self) -> range:
@@ -178,7 +183,9 @@ class Placed:
         return self.row_levels.get(row) or self.column_levels.get(column) or LINE
 
     def repeats_label(self, row: int, column: int) -> bool:
-        return self.label_count > 1 and column < self.label_columns[-1] and row > self.body_rows[0] and row in self.body_rows and self.cells[(row, column)] == self.cells[(row - 1, column)]
+        if self.label_count < 2 or column == self.label_columns[-1] or row not in self.body_rows[1:]:
+            return False
+        return all(self.cells[(row, label)] == self.cells[(row - 1, label)] for label in range(self.first_column, column + 1))
 
     @cached_property
     def rows_with_symbols(self) -> set[int]:

@@ -14,6 +14,7 @@ from sheet.workbook.cell_values import DISPLAYED_NUMBER, MAXIMUM_SIGNIFICANT_DIG
 
 MAXIMUM_DECIMALS = 6
 COMPUTED_DECIMALS = 1
+MOST_EXACT_DECIMALS = 2
 UNNOTICED_ROUNDING = Decimal("0.01")
 NOTHING_DUE = "–"
 WON = "KRW"
@@ -122,9 +123,14 @@ def given_decimals(unit: Unit, values: list[Decimal]) -> int:
 def computed_decimals(unit: Unit, values: list[Decimal], given: int = 0) -> int:
     if unit.type == "percent":
         return max(COMPUTED_DECIMALS, given)
-    smallest = minor_unit_digits(unit.currency) if unit.currency else COMPUTED_DECIMALS
+    smallest = minor_unit_digits(unit.currency) if unit.currency else exact_decimals(values)
     is_whole = all(round(value, smallest) == round(value) for value in values)
     return given if is_whole else max(given, smallest)
+
+
+def exact_decimals(values: list[Decimal]) -> int:
+    digits = max(map(fraction_digits, values), default=0)
+    return digits if digits <= MOST_EXACT_DECIMALS else COMPUTED_DECIMALS
 
 
 def projected_decimals(unit: Unit, values: list[Decimal], given: int) -> int:
@@ -160,6 +166,12 @@ def unit_label(unit: Unit, language: str) -> str:
 def shared_unit(units: Iterable[Unit]) -> Unit | None:
     named = Counter(unit for unit in units if unit.name and unit.type != "percent")
     return max(named, key=lambda unit: (named[unit], unit.type == "amount"), default=None)
+
+
+def caption_unit(unit: Unit | None, units: Iterable[tuple[str, Unit]], language: str) -> str:
+    if unit is None or unit.currency in CURRENCY_SYMBOLS or all(names_unit(name, unit_label(unit, language)) for name, other in units if other == unit):
+        return ""
+    return unit_label(unit, language)
 
 
 def names_unit(name: str, label: str) -> bool:

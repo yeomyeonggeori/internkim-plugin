@@ -23,7 +23,9 @@ When the person sends a missing value or a correction, change only those fields 
 
 ## Workbooks
 
-A new workbook is a declaration at `~/documents/<title>.workbook.json`, built with `<skill>/scripts/office create ~/documents/<title>.xlsx ~/documents/<title>.workbook.json`. `office guide create xlsx` lists its fields. You never write a cell reference, a number format, a color or a page setting: the compiler writes them. The first view or schedule opens the workbook, under its title, its sentences and up to six inputs; small views stand under it, a wide or long one takes its own sheet, and the tables follow. Labels are for the reader: words with spaces, no code names, no units.
+A new workbook is a declaration at `~/documents/<title>.workbook.json`, built with `<skill>/scripts/office create ~/documents/<title>.xlsx ~/documents/<title>.workbook.json`. `office guide create xlsx` lists its fields. You never write a cell reference, a number format, a color or a page setting: the compiler writes them. The document, or else the first view or schedule, opens the workbook, under its title, its sentences and up to six inputs; small views stand under it, a wide or long one takes its own sheet, and the tables follow. Labels are for the reader: words with spaces, no code names, no units.
+
+A quotation, invoice, order, settlement or claim, anything a person sends or prints as a sheet, is a `documents` entry and needs no view: who, when, where and terms are `facts`, never notes; the lines are `items`; the steps from them to the grand total are `totals`; a payment plan is one of its `tables`.
 
 The first view holds the columns the request asks for, and its `says` answers the request in one to three sentences whose figures are formulas: `{count(Margin rate < Target margin)} of {count()} boats are under the target: {which(Margin rate < Target margin)}.`
 

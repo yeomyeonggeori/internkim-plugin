@@ -28,7 +28,7 @@ One command, `<skill>/scripts/office <verb> <file> [options]`, makes and checks 
 | Another format of a file | `convert` | `office guide convert` |
 | Verify before attaching | `check`, `render` | the format's reference |
 
-A document the catalog has belongs to `merge <jurisdiction>/<form>` whatever format or wording the request uses: its letterhead, approval boxes, seal, and fixed clauses live there, and `create` is only for documents the catalog lacks. Work no verb covers, such as merging PDFs, goes in a task-local Python file run with `<skill>/scripts/office python <script.py> [arguments]`. That script never writes a new document, form, or workbook: those come only from `merge` or `create` in the table above, which compute every total, formula, and format from the values you give.
+A document the catalog has belongs to `merge <jurisdiction>/<form>` whatever wording the request uses, unless it asks for a spreadsheet: its letterhead, approval boxes, seal, and fixed clauses live there, and `create` is only for documents the catalog lacks. Work no verb covers, such as merging PDFs, goes in a task-local Python file run with `<skill>/scripts/office python <script.py> [arguments]`. That script never writes a new document, form, or workbook: those come only from `merge` or `create` in the table above, which compute every total, formula, and format from the values you give.
 
 ## Rules for every format
 

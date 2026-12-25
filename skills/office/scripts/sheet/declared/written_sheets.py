@@ -5,13 +5,14 @@ from openpyxl.styles import Alignment
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 
-from sheet.cell_room import column_width
-from sheet.column_fit import HeaderFit, fit_columns, fit_row_height, fit_table_rows, title_width, wrapped_lines
+from sheet.cell_room import column_pixels, column_width
+from sheet.column_fit import LINE_POINTS, HeaderFit, drawn_line_count, fit_columns, fit_row_height, fit_table_rows, title_width
 from sheet.declared.hierarchy import DETAIL, LINE, RESULT, SUBTOTAL, TOTAL
 from sheet.declared.layout import ViewSheet
 from sheet.declared.opening import legend
 from sheet.declared.placed import Placed, marked_partial
-from sheet.declared.source_tables import FIRST_ROW, HEADER_ROW, SourceTable, quoted
+from sheet.declared.places import FIRST_ROW, HEADER_ROW
+from sheet.declared.source_tables import SourceTable, quoted
 from sheet.declared import styles
 from sheet.declared.styles import dress
 from sheet.declared.units import DAY_FORMAT
@@ -19,9 +20,10 @@ from sheet.declared.units import DAY_FORMAT
 
 TITLE_ROW_POINTS = 34
 TABLE_ROW_POINTS = 17
+HEADER_GAP_POINTS = 3
+NOTE_GAP_POINTS = 5
 SENTENCE_LINE_POINTS = 18
 SENTENCE_GAP_POINTS = 4
-SENTENCE_PADDING = 2
 OPEN_CELL_NOTES = {
     "ko": "색이 든 칸은 입력값이고, 비어 있는 칸은 아직 값이 없습니다. 채우면 이 칸을 읽는 계산이 따라 바뀝니다.",
     "en": "Tinted cells are inputs, and an empty one has no value yet. Fill it in, and the figures that read it follow.",
@@ -53,10 +55,8 @@ def write_source_table(workbook: Workbook, table: SourceTable, compiler) -> None
     for index, column in enumerate(table.columns, start=1):
         indent = int(index > 1 and not column.holds_numbers and table.columns[index - 2].holds_numbers)
         dress(sheet.cell(HEADER_ROW, index, table.header(column)), styles.HEADER, "right" if column.holds_numbers else "left", indent=indent, wraps=True)
-        for position, row in enumerate(table.rows):
+        for position in range(len(table.rows)):
             write_source_cell(sheet.cell(FIRST_ROW + position, index, within_sheet(table.content(position, column), sheet.title)), table, position, column, indent, is_input=column.name in inputs or (position, column.name) in open_cells)
-            if row[index - 1] is None and not column.is_computed and (position, column.name) not in table.left_empty:
-                compiler.blanks.append({"field": f"{table.sheet}!{get_column_letter(index)}{FIRST_ROW + position}", "label": f"{table.record_label(row)} {column.name}"})
     sheet.freeze_panes = f"A{FIRST_ROW}"
     sheet.auto_filter.ref = f"A{HEADER_ROW}:{get_column_letter(len(table.columns))}{table.last_row}"
     fit_table_columns(sheet, table.computed_values)
@@ -98,7 +98,7 @@ def write_assumptions(workbook: Workbook, compiler) -> None:
 
 def write_inputs(sheet, compiler) -> None:
     assumptions = compiler.assumptions
-    for entry in assumptions.entries.values():
+    for entry in assumptions.listed:
         dress(sheet.cell(entry.row, 1, entry.name), styles.LINE, wraps=True)
         dress(sheet.cell(entry.row, 2, entry.cell_value), styles.INPUT, "right", assumptions.number_format(entry.name))
         if assumptions.has_notes:
@@ -125,7 +125,7 @@ def write_view_sheet(workbook: Workbook, view_sheet: ViewSheet, compiler):
 
 def write_inputs_above(sheet, view_sheet: ViewSheet, compiler) -> None:
     write_inputs(sheet, compiler)
-    for entry in compiler.assumptions.entries.values():
+    for entry in compiler.assumptions.listed:
         for column in range(3, view_sheet.last_column + 1):
             dress(sheet.cell(entry.row, column), styles.DETAIL, indent=1, wraps=True)
         merge_across(sheet, entry.row, 3, view_sheet.last_column)
@@ -141,7 +141,8 @@ def write_view(sheet, placed: Placed, last_column: int) -> None:
     if placed.unit:
         dress(sheet.cell(placed.spot.caption_row, placed.first_column), styles.NOTE)
     write_sentences(sheet, placed, last_column)
-    dress_headers(sheet, placed)
+    if placed.has_header:
+        dress_headers(sheet, placed)
     for row in placed.rows_with_total:
         for column in range(placed.first_column, placed.last_column + 1):
             dress_line_cell(sheet.cell(row, column), placed)
@@ -152,7 +153,7 @@ def write_view(sheet, placed: Placed, last_column: int) -> None:
 
 def write_sentences(sheet, placed: Placed, last_column: int) -> None:
     for row, sentence in enumerate(placed.sentences, start=placed.spot.first_sentence_row):
-        dress(sheet.cell(row, placed.first_column, within_sheet(sentence.formula, sheet.title)), styles.ANSWER, wraps=True)
+        dress(sheet.cell(row, placed.first_column, within_sheet(sentence.formula, sheet.title)), styles.ANSWER, wraps=True, vertical="top")
         merge_across(sheet, row, placed.first_column, last_column)
 
 
@@ -172,7 +173,9 @@ def dress_headers(sheet, placed: Placed) -> None:
 
 def dress_line_cell(cell, placed: Placed) -> None:
     level = placed.level_at(cell.row, cell.column)
-    if cell.column in placed.label_columns:
+    if (cell.row, cell.column) in placed.input_cells:
+        dress(cell, styles.INPUT, "right", placed.display_format(cell.row, cell.column))
+    elif cell.column in placed.label_columns:
         dress(cell, styles.DETAIL if placed.repeats_label(cell.row, cell.column) else STYLE_OF_LEVEL[level], indent=level.indent, wraps=isinstance(cell.value, str))
     elif cell.column in placed.text_columns:
         dress(cell, STYLE_OF_LEVEL[level], number_format=placed.display_format(cell.row, cell.column), indent=placed.text_indent(cell.column))
@@ -190,14 +193,18 @@ def fit_view_rows(sheet, view_sheet: ViewSheet) -> None:
         sheet.row_dimensions[row].height = None
         fit_row_height(sheet, sheet[row], spans.get(row, {}))
     for placed in view_sheet.placed:
-        seat_header(sheet, placed.header_row)
+        if placed.has_header:
+            seat_header(sheet, placed.header_row)
         fit_sentence_rows(sheet, placed, view_sheet.last_column)
 
 
 def fit_sentence_rows(sheet, placed: Placed, last_column: int) -> None:
-    across = sum(column_width(sheet, column) for column in range(placed.first_column, last_column + 1)) * styles.BODY_POINTS / styles.ANSWER_POINTS
+    across = sum(column_pixels(column_width(sheet, column)) for column in range(placed.first_column, last_column + 1))
     for row, sentence in enumerate(placed.sentences, start=placed.spot.first_sentence_row):
-        sheet.row_dimensions[row].height = SENTENCE_LINE_POINTS * len(wrapped_lines(sentence.shown, across - SENTENCE_PADDING)) + SENTENCE_GAP_POINTS
+        sheet.row_dimensions[row].height = SENTENCE_LINE_POINTS * drawn_line_count(sheet.cell(row, placed.first_column).font, sentence.shown, across) + SENTENCE_GAP_POINTS
+    for row in placed.note_rows:
+        lines = drawn_line_count(sheet.cell(row, placed.first_column).font, str(placed.cells[(row, placed.first_column)]), across)
+        sheet.row_dimensions[row].height = None if lines == 1 else LINE_POINTS * lines + NOTE_GAP_POINTS
 
 
 def fit_source_rows(sheet, last_row: int) -> None:
@@ -208,7 +215,8 @@ def fit_source_rows(sheet, last_row: int) -> None:
 
 
 def seat_header(sheet, row: int) -> None:
-    vertical = "center" if sheet.row_dimensions[row].height is None else "bottom"
-    for cell in sheet[row]:
-        if cell.style == styles.HEADER:
-            cell.alignment = Alignment(horizontal=cell.alignment.horizontal, vertical=vertical, indent=cell.alignment.indent, wrap_text=True)
+    headers = [cell for cell in sheet[row] if cell.style == styles.HEADER]
+    lines = max((drawn_line_count(cell.font, str(cell.value or ""), column_pixels(column_width(sheet, cell.column))) for cell in headers), default=1)
+    sheet.row_dimensions[row].height = None if lines == 1 else LINE_POINTS * lines + HEADER_GAP_POINTS
+    for cell in headers:
+        cell.alignment = Alignment(horizontal=cell.alignment.horizontal, vertical="center" if lines == 1 else "bottom", indent=cell.alignment.indent, wrap_text=True)

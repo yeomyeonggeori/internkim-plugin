@@ -10,13 +10,14 @@ from openpyxl.utils import get_column_letter
 from core.number_format import displayed
 from core.office_theme import THEME_SLOTS
 from sheet.cell_room import needed_width
+from sheet.declared import styles
 from sheet.operations.formatting import changed_alignment
 
 
 INK = Color(theme=THEME_SLOTS.index("dk1"))
 MUTED = Color(theme=THEME_SLOTS.index("dk1"), tint=0.35)
 HAIRLINE = Color(theme=THEME_SLOTS.index("lt1"), tint=-0.15)
-STYLES_ABOVE_A_TABLE = frozenset({"Title", "Explanatory Text", *(f"Heading {level}" for level in range(1, 5))})
+STYLES_ABOVE_A_TABLE = frozenset({styles.TITLE, styles.NOTE, styles.ANSWER, styles.DOCUMENT_TITLE, styles.FACT_NAME, styles.FACT, styles.LEADING_FACT, *(f"Heading {level}" for level in range(1, 5))})
 MINIMUM_TABLE_ROWS = 2
 MINIMUM_TABLE_COLUMNS = 2
 MINIMUM_DATA_ROWS = 10

@@ -18,6 +18,8 @@ DATE_FUNCTIONS = frozenset(("DATE", "TODAY", "NOW", "EDATE", "EOMONTH", "WORKDAY
 TEXT_FUNCTIONS = frozenset(("CONCAT", "CONCATENATE", "TEXTJOIN", "TEXT", "LEFT", "RIGHT", "MID", "TRIM", "UPPER", "LOWER", "PROPER", "SUBSTITUTE", "REPLACE", "REPT", "CHAR"))
 CRITERIA_OPERATORS = ("=", "<", ">")
 ANY_VALUE, ANY_NUMBER, ANY_TEXT = '"<>"', '"<9E+99"', '"?*"'
+# ECMA-376 Part 1, 18.17.7.316 SUBTOTAL: these codes leave out cells that hold a SUBTOTAL of their own
+SUBTOTAL_CODES = {"AVERAGE": 1, "COUNT": 2, "COUNTA": 3, "MAX": 4, "MIN": 5, "SUM": 9}
 CRITERIA_WILDCARDS = str.maketrans({"~": "~~", "*": "~*", "?": "~?"})
 SHEET_FUNCTIONS = {"floor": "ROUNDDOWN({0},0)", "round": "ROUND({0},{1})", "if": "IF({0},{1},{2})", "min": "MIN({all})", "max": "MAX({all})", "payment": "-PMT({all})"}
 
@@ -38,26 +40,36 @@ def criteria_text(criteria: list[tuple[str, str]]) -> str:
 
 
 def records_count(table: SourceTable, criteria: list) -> str:
-    return f"COUNTIFS({criteria_text(criteria)})" if criteria else f"ROWS({table.range(table.columns[0].name)})"
+    if criteria:
+        return f"COUNTIFS({criteria_text(criteria)})"
+    return str(len(table.rows)) if table.place.has_subtotals else f"ROWS({table.range(table.columns[0].name)})"
 
 
-def values_count(measure_range: str, criteria: list, given: str = ANY_VALUE) -> str:
-    if any(measure_range == range_text for range_text, _ in criteria):
+def values_count(table: SourceTable, column: Column, criteria: list) -> str:
+    measured, given = table.range(column.name), given_criterion(column)
+    if any(measured == range_text for range_text, _ in criteria):
         return f"COUNTIFS({criteria_text(criteria)})"
     if criteria:
-        return f"COUNTIFS({measure_range},{given},{criteria_text(criteria)})"
-    return {ANY_VALUE: f"COUNTA({measure_range})", ANY_NUMBER: f"COUNT({measure_range})"}.get(given, f"COUNTIF({measure_range},{given})")
+        return f"COUNTIFS({measured},{given},{criteria_text(criteria)})"
+    if given == ANY_TEXT:
+        return f"COUNTIF({measured},{given})"
+    return whole_column_text(table, column, "COUNT" if given == ANY_NUMBER else "COUNTA")
 
 
-def combined_formula(measure_range: str, criteria: list, combine: str, given: str = ANY_VALUE) -> str:
-    return f'=IF({values_count(measure_range, criteria, given)}=0,"",{combined_text(measure_range, criteria, combine, given)})'
+def combined_formula(table: SourceTable, column: Column, criteria: list, combine: str) -> str:
+    return f'=IF({values_count(table, column, criteria)}=0,"",{combined_text(table, column, criteria, combine)})'
 
 
-def combined_text(measure_range: str, criteria: list, combine: str, given: str = ANY_VALUE) -> str:
+def combined_text(table: SourceTable, column: Column, criteria: list, combine: str) -> str:
     if combine == COUNTED:
-        return values_count(measure_range, criteria, given)
+        return values_count(table, column, criteria)
     whole, conditional = COMBINED_BY[combine]
-    return f"{conditional}({measure_range},{criteria_text(criteria)})" if criteria else f"{whole}({measure_range})"
+    return f"{conditional}({table.range(column.name)},{criteria_text(criteria)})" if criteria else whole_column_text(table, column, whole)
+
+
+def whole_column_text(table: SourceTable, column: Column, function: str) -> str:
+    measured = table.range(column.name)
+    return f"SUBTOTAL({SUBTOTAL_CODES[function]},{measured})" if table.place.has_subtotals else f"{function}({measured})"
 
 
 def given_criterion(column: Column) -> str:
@@ -67,7 +79,7 @@ def given_criterion(column: Column) -> str:
 
 
 def is_complete(table: SourceTable, column: Column, criteria: list) -> str:
-    return f"{values_count(table.range(column.name), criteria, given_criterion(column))}={records_count(table, criteria)}"
+    return f"{values_count(table, column, criteria)}={records_count(table, criteria)}"
 
 
 def change_formula(function: str, current: str, previous: str, conditions: list[str]) -> str:

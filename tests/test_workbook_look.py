@@ -10,7 +10,7 @@ from render_fixture import can_render
 from core.css_color import contrast_ratio, hex_oklch
 from look.derive import Look
 from look.seeds import seeds_of
-from sheet.declared.pages import SHAPES, page_plan
+from sheet.declared.page_plan import SHAPES, page_plan
 from sheet.declared.styles import mark_colors, workbook_styles
 from sheet.preview.colors import css_color
 from test_workbook_declaration import DeclaredWorkbookFixture
@@ -119,18 +119,23 @@ class WorkbookLookTest(DeclaredWorkbookFixture):
         self.assertLess(sheet._charts[0].anchor.to.row + 1, header_row)
         self.assertEqual(sheet.print_title_rows, f"${header_row}:${header_row}")
 
+    @unittest.skipUnless(can_render(), "needs bun, or node 18 or newer")
     def test_a_table_too_wide_for_any_page_splits_into_even_parts_that_repeat_its_first_column(self):
         columns = [{"name": "Site"}, *({"name": f"Reading {letter}", "type": "quantity"} for letter in "ABCDEFGHIJKLMNOPQRSTUVWX")]
         table = {"name": "Readings", "columns": columns, "rows": [["North", *range(1000, 1024)]]}
         view = {"title": "By site", "rows": ["Site"], "measures": [column["name"] for column in columns[1:]]}
-        _, workbook = self.build({"kind": "workbook", "language": "en", "tables": [table], "views": [view]})
-        for sheet in workbook.worksheets:
-            with self.subTest(sheet=sheet.title):
+        for views in ([view], []):
+            with self.subTest(views=len(views)):
+                _, workbook = self.build({"kind": "workbook", "language": "en", "tables": [table], "views": views})
+                sheet, = workbook.worksheets
                 breaks = [entry.id for entry in sheet.col_breaks.brk]
                 self.assertEqual(len(breaks), 1)
                 self.assertLess(abs(breaks[0] - len(columns) / 2), 2)
                 self.assertEqual(sheet.print_title_cols, "$A:$A")
                 self.assertGreaterEqual(sheet.page_setup.scale, 60)
+                rendered = run_office(["render", "book.xlsx"], self.directory.name)
+                self.assertEqual([page.get("repeatedColumns") for page in rendered["details"]["pageContents"]], [None, "A:A"])
+                self.assertEqual(rendered["issues"], [])
 
 
 class PagePlanTest(unittest.TestCase):

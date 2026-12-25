@@ -13,7 +13,7 @@ from sheet.formulas.functions import EXCEL_FUNCTIONS
 ANY_ARGUMENTS = (1, ANY_COUNT)
 SHEET_ARGUMENT_COUNTS = {
     "sum": (1, 1), "count": (1, 1), "average": (1, 1), "min": ANY_ARGUMENTS, "max": ANY_ARGUMENTS,
-    "round": (1, 2), "floor": (1, 1), "if": (3, 3), "previous": (2, 2),
+    "round": (1, 2), "floor": (1, 1), "if": (3, 3), "previous": (2, 3),
 }
 COLUMN_FUNCTIONS = SHEET_ARGUMENT_COUNTS
 SENTENCE_FUNCTIONS = {name: count for name, count in SHEET_ARGUMENT_COUNTS.items() if name != "previous"} | dict.fromkeys(("total", "lowest", "highest", "last", "whereLowest", "whereHighest", "whereFirst", "which"), (1, 1)) | {"count": (0, 1)}

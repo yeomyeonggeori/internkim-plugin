@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-from collections.abc import Iterable
 from dataclasses import dataclass
 
 from core.excel_limits import fitting_sheet_name
-from sheet.declared.source_tables import FIRST_ROW
+from sheet.declared.places import FIRST_ROW
 
 
 MOST_INPUTS_ON_THE_FIRST_SHEET = 6
@@ -45,13 +44,13 @@ class Opening:
         return FIRST_SENTENCE_ROW + self.sentence_count + int(self.sentence_count > 0)
 
 
-def opening_of(declaration: dict, language: str, taken: Iterable[str]) -> Opening:
-    first = next(iter([*(declaration.get("views") or []), *(declaration.get("schedules") or [])]), None)
-    input_count = len(declaration.get("assumptions") or [])
-    if first is None:
-        return Opening("", declaration.get("title") or next(iter(taken)), 0, input_count, has_inputs=False)
-    sheet = free_name(first["title"], {name.casefold() for name in taken})
-    return Opening(sheet, declaration.get("title") or first["title"], len(first.get("says") or []), input_count, 0 < input_count <= MOST_INPUTS_ON_THE_FIRST_SHEET)
+def opening_of(entries: list, title: str | None, input_count: int, follows_a_document: bool, taken: set[str]) -> Opening:
+    if not entries:
+        return Opening("", title or "", 0, input_count, has_inputs=False)
+    first = entries[0]
+    has_inputs = not follows_a_document and 0 < input_count <= MOST_INPUTS_ON_THE_FIRST_SHEET
+    heading = first.title if follows_a_document else title or first.title
+    return Opening(free_name(first.title, taken), heading, len(first.declared.get("says") or []), input_count, has_inputs)
 
 
 def inputs_place(opening: Opening, language: str) -> tuple[str, int]:

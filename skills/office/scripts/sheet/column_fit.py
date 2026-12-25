@@ -24,6 +24,7 @@ TWO_LINE_HEADER_WIDTH = 18
 MOST_HEADER_LINES = 3
 WIDEST_FONT_SHARE = 1.15
 SPACE_BETWEEN_HEADERS = 10
+WIDEST_STAND_IN_SHARE = 1.08
 
 
 Measure = Callable[[str], float]
@@ -81,6 +82,11 @@ def width_clear_of_the_next(cell, width: float) -> float:
     if needed <= room:
         return width
     return width_clear_of_the_next(cell, ceil(needed + 2 * CELL_PADDING_PIXELS + 1) / MAXIMUM_DIGIT_PIXELS)
+
+
+def drawn_line_count(font, text: str, pixels: float) -> int:
+    request = font_request(font)
+    return len(wrapped_lines(text, pixels - 2 * CELL_PADDING_PIXELS, lambda part: drawn_pixels(request, part) * WIDEST_STAND_IN_SHARE))
 
 
 def is_formula(value: object) -> bool:

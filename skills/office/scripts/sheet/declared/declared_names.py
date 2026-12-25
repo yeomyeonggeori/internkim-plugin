@@ -18,6 +18,21 @@ class DeclaredNames:
         return {f"{table.name}.{column.name}": (table, column) for table in self.tables for column in table.columns}
 
     @cached_property
+    def single_figures(self) -> dict[str, list[tuple[SourceTable, Column]]]:
+        found: dict[str, list[tuple[SourceTable, Column]]] = {}
+        for table in self.tables:
+            for column in table.columns if table.holds_single_figures else ():
+                found.setdefault(column.name, []).append((table, column))
+        return found
+
+    def single_figure(self, name: str, document: str | None, location: str) -> tuple[SourceTable, Column] | None:
+        candidates = self.single_figures.get(name, [])
+        beside = [found for found in candidates if found[0].document == document] or candidates
+        if len(beside) > 1:
+            raise invalid(f"{location}: {name!r} stands in {' and in '.join(table.name for table, _ in beside)}", location, f"write {beside[0][0].name}.{name}")
+        return beside[0] if beside else None
+
+    @cached_property
     def every(self) -> tuple[str, ...]:
         return (*self.assumptions.entries, *(column.name for table in self.tables for column in table.columns), *self.of_other_tables)
 
@@ -44,6 +59,9 @@ class DeclaredNames:
             return table, table.named(name)
         if name in self.of_other_tables:
             return self.of_other_tables[name]
+        single = self.single_figure(name, table.document, location)
+        if single is not None:
+            return single
         owners = [f"{other.name}.{name}" for other in self.tables if other.named(name)]
         raise invalid(f"{location}: {name!r} is a column of another table; write {' or '.join(owners)}", location)
 

@@ -10,10 +10,11 @@ from sheet.declared.comparisons import CHANGE_FUNCTIONS, SHARE_FUNCTION, add_com
 from sheet.declared.hierarchy import LINE, TOTAL, LineLevel, line_levels
 from sheet.declared.measures import Attribute, Measure
 from sheet.declared.member_order import in_reading_order, is_sequence, is_year
+from sheet.declared.places import Place
 from sheet.declared.placed import TOTAL_WORDS, Placed, Spot, cell_name, marked_partial, shortened_list
 from sheet.declared.sentences import Figures, SpokenView
 from sheet.declared.source_tables import Column, SourceTable, distinct, invalid
-from sheet.declared.units import DAY_FORMAT, NumberFormat, Unit, shared_unit, unit_label
+from sheet.declared.units import DAY_FORMAT, NumberFormat, Unit, caption_unit, shared_unit
 from sheet.declared.view_formulas import combined_formula, combined_text, criterion, excel_text, given_criterion
 from sheet.declared.view_marks import marks_of
 from sheet.declared.view_plots import plot_of
@@ -56,8 +57,10 @@ class ViewContext:
         self.entry = entry
         self.location = location
         self.table: SourceTable = compiler.table_for(entry, location)
+        self.inputs = compiler.input_columns(self.table)
+        self.computed_from = compiler.computed_from
         self.rows = [self.dimension(name, f"{location}.rows") for name in entry.get("rows") or []]
-        self.across = self.dimension(entry["columns"], f"{location}.columns") if entry.get("columns") else None if self.rows else self.table.columns[0]
+        self.across = self.dimension(entry["columns"], f"{location}.columns") if entry.get("columns") else None if self.rows else self.dimension_across()
         self.comparisons = [parse_expression(added["expression"], f"{location}.add[{index}].expression", self.column_names) for index, added in enumerate(entry.get("add") or [])]
         self.measures = self.declared_measures()
         self.members_across = self.ordered_members(self.across, self.source_order) if self.across else []
@@ -77,6 +80,14 @@ class ViewContext:
     @property
     def column_names(self) -> tuple[str, ...]:
         return tuple(column.name for column in self.table.columns)
+
+    def dimension_across(self) -> Column | None:
+        if self.table.holds_single_figures:
+            return None
+        found = next(iter(self.table.dimensions), None)
+        if found is None:
+            raise invalid(f"{self.location}: {self.table.name} has no column that names its rows, so nothing can stand across the top", f"{self.location}.columns")
+        return found
 
     def dimension(self, name: str, location: str) -> Column:
         column = self.table.named(name)
@@ -143,11 +154,12 @@ class ViewContext:
 
     def placement(self, has_group_row: bool) -> Placed:
         shares = {expression.arguments[1].name for expression in self.comparisons if isinstance(expression, Call) and expression.function == SHARE_FUNCTION and isinstance(expression.arguments[1], Path)}
-        unit = unit_label(self.shared_unit, self.language) if self.shared_unit else ""
-        header_row = self.spot.header_row(bool(unit)) + int(has_group_row)
+        unit = caption_unit(self.shared_unit, [(measure.name, measure.unit) for measure in self.measures], self.language)
+        has_header = not self.is_stepped or self.across is not None
+        header_row = self.spot.header_row(bool(unit)) + int(has_group_row) - int(not has_header)
         body_count = len(self.measures) if self.is_stepped else len(self.combinations)
         body_rows = [header_row + 1 + index for index in range(body_count)]
-        base_columns = self.members_across if self.across is not None else self.measures
+        base_columns = self.members_across if self.across is not None else self.measures if has_header else [self.table.name]
         across_name = self.across.name if self.across is not None else None
         needs_total_row = not self.is_stepped and (self.has_totals or any(share != across_name for share in shares))
         total_row = body_rows[-1] + 1 if needs_total_row and body_rows else None
@@ -158,6 +170,7 @@ class ViewContext:
             total_column=self.spot.column + label_count + len(base_columns) if self.across is not None and (self.has_total_column or across_name in shares) else None,
             group_row=header_row - 1 if has_group_row else None,
             has_even_columns=self.across is not None,
+            has_header=has_header,
             language=self.language,
             row_levels=self.step_levels(body_rows) if self.is_stepped else dict.fromkeys(body_rows, LINE) | ({total_row: TOTAL} if total_row else {}),
         )
@@ -244,7 +257,7 @@ class ViewContext:
         cell = self.shown[place]
         if cell.measure.ratio is not None:
             return f'=IFERROR({self.ratio_text(cell, cell.measure, place)},"")'
-        parts = cell.measure.range, cell.criteria, cell.measure.combine, given_criterion(cell.measure.column)
+        parts = cell.measure.table, cell.measure.column, cell.criteria, cell.measure.combine
         return combined_formula(*parts) if has_empty_cells else f"={combined_text(*parts)}"
 
     def ratio_text(self, cell: Shown, measure: Measure, place: tuple[int, int]) -> str:
@@ -258,7 +271,7 @@ class ViewContext:
                 return cell_name(*self.place_of(name, place))
             if parts[name].ratio is not None:
                 return f"({self.ratio_text(cell, parts[name], place)})"
-            return combined_text(parts[name].range, distinct([*cell.criteria, *given_criteria]), parts[name].combine, given_criterion(parts[name].column))
+            return combined_text(parts[name].table, parts[name].column, distinct([*cell.criteria, *given_criteria]), parts[name].combine)
 
         return excel_text(measure.ratio, lambda call: None, cell_of)
 
@@ -299,7 +312,11 @@ class ViewContext:
             members = [self.total_word(), *(members if cell.members else [])]
         return " ".join([*([cell.measure.name] if self.is_stepped else []), *members])
 
+    def table_place(self) -> Place | None:
+        return None
+
     def finish(self) -> None:
+        self.placed.table_place = self.table_place()
         self.placed.marks = marks_of(self)
         if self.placed.partial:
             row = self.placed.last_row + 1
@@ -340,4 +357,4 @@ class ViewContext:
             return cell_name(*place), self.placed.values[place]
         if measure is None or not measure.has_a_total or measure.ratio is not None or self.is_crossed:
             return None
-        return combined_text(measure.range, [], measure.combine, given_criterion(measure.column)), measure.value({})
+        return combined_text(measure.table, measure.column, [], measure.combine), measure.value({})

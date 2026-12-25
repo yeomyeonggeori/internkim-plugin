@@ -1,0 +1,148 @@
+{
+ "kind": "workbook",
+ "title": "Rowing club cash book, spring term",
+ "language": "en",
+ "assumptions": [
+  {
+   "name": "Opening balance",
+   "value": 1840.5,
+   "type": "amount",
+   "unit": "EUR",
+   "note": "bank statement of 1 March"
+  }
+ ],
+ "tables": [
+  {
+   "name": "Cash book",
+   "columns": [
+    {
+     "name": "Date",
+     "type": "date"
+    },
+    {
+     "name": "Entry"
+    },
+    {
+     "name": "Category"
+    },
+    {
+     "name": "Paid in",
+     "type": "amount",
+     "unit": "EUR"
+    },
+    {
+     "name": "Paid out",
+     "type": "amount",
+     "unit": "EUR"
+    },
+    {
+     "name": "Balance",
+     "formula": "previous(Balance, Opening balance) + Paid in - Paid out"
+    }
+   ],
+   "rows": [
+    [
+     "2027-03-02",
+     "Spring subscriptions, 14 members",
+     "Subscriptions",
+     1260,
+     0
+    ],
+    [
+     "2027-03-05",
+     "Boathouse rent, March",
+     "Rent",
+     0,
+     650
+    ],
+    [
+     "2027-03-09",
+     "Oar repair",
+     "Equipment",
+     0,
+     184.2
+    ],
+    [
+     "2027-03-14",
+     "Regatta entry fees",
+     "Racing",
+     0,
+     320
+    ],
+    [
+     "2027-03-20",
+     "Cake stall",
+     "Fundraising",
+     212.4,
+     0
+    ],
+    [
+     "2027-04-02",
+     "Boathouse rent, April",
+     "Rent",
+     0,
+     650
+    ],
+    [
+     "2027-04-07",
+     "Late subscriptions, 3 members",
+     "Subscriptions",
+     270,
+     0
+    ],
+    [
+     "2027-04-11",
+     "Coaching launch fuel",
+     "Equipment",
+     0,
+     96.8
+    ],
+    [
+     "2027-04-18",
+     "New cox box",
+     "Equipment",
+     0,
+     415
+    ],
+    [
+     "2027-04-25",
+     "Sponsored row",
+     "Fundraising",
+     880,
+     0
+    ],
+    [
+     "2027-05-03",
+     "Boathouse rent, May",
+     "Rent",
+     0,
+     650
+    ],
+    [
+     "2027-05-09",
+     "Regatta entry fees",
+     "Racing",
+     0,
+     410
+    ]
+   ]
+  }
+ ],
+ "views": [
+  {
+   "title": "Rowing club cash book, spring term",
+   "rows": [
+    "Category"
+   ],
+   "measures": [
+    "Paid in",
+    "Paid out"
+   ],
+   "totals": true,
+   "says": [
+    "The term took in {total(Paid in)} and paid out {total(Paid out)}; the lowest balance was {min(Cash book.Balance)}.",
+    "{whereHighest(Paid out)} was the largest cost, {highest(Paid out)}."
+   ]
+  }
+ ]
+}
