@@ -449,6 +449,7 @@ CONTENT_DROPPED = IssueKind("CONTENT_DROPPED", WARNING, "--allow-loss saved the 
 VALUE_STORED_AS_TEXT = IssueKind("VALUE_STORED_AS_TEXT", WARNING, "a cell holds text that reads as a number, a date or a formula missing its =, so sums, sorting, filters and charts treat it as words", "apply the operations in fix: they write the typed value or formula and keep how it looked", suggestion_applies_fix=True)
 CHART_REFERENCE_BROKEN = IssueKind("CHART_REFERENCE_BROKEN", ERROR, "a chart series reads a sheet the workbook does not have, a range with no values, or values that hold no number, so the chart draws nothing for it", "read the sheet and point the chart at its data with edit_chart and range")
 CHART_COLUMN_LEFT_OUT = IssueKind("CHART_COLUMN_LEFT_OUT", WARNING, "a column of a chart's range, other than its first, holds no number, so the chart leaves it out instead of drawing an empty series", "apply the operations in fix: numbers stored as text are converted and the chart rebuilt, and a text column is left out of the range; or leave it as it is", suggestion_applies_fix=True)
+COMPARISON_LEFT_BLANK = IssueKind("COMPARISON_LEFT_BLANK", WARNING, "a declared change compares two members whose records cover different spans, such as a year of two quarters with a year of four, so its cell stays blank", "nothing in the workbook is wrong; say in the reply that the two are not comparable, or compare members that cover the same span")
 PIVOT_VALUES_EMPTY = IssueKind("PIVOT_VALUES_EMPTY", ERROR, "a pivot table's value cells are all empty, which is what summing a column of numbers stored as text gives", "convert the source column to numbers with the operations in its VALUE_STORED_AS_TEXT fix, delete the pivot's sheet with delete_sheet, and add the pivot again")
 READABLE_PRINT_POINTS = 8
 PRINT_LAYOUT_FIX = "apply the operations in fix: they move a chart that sits beside the data under it, then fit the columns onto the fewest pages wide, in landscape when that keeps fewer, at which body text prints at a readable size"
@@ -501,7 +502,7 @@ GUIDE_SECTIONS = (("xlsx", "How the commands treat a workbook", behavior_lines),
 WRITE_ISSUE_KINDS = (FORMULA_SYNTAX, UNKNOWN_FUNCTION, MISSING_SHEET_REFERENCE, CIRCULAR_REFERENCE, FORMULA_NOT_EVALUATED, CHART_COLUMN_LEFT_OUT)
 EDIT_ISSUE_KINDS = (CONTENT_WOULD_BE_LOST, CONTENT_DROPPED)
 GUIDE_ISSUES = (
-    ("create", "xlsx", (DECLARATION_REQUIRED, DECLARATION_INVALID) + WRITE_ISSUE_KINDS),
+    ("create", "xlsx", (DECLARATION_REQUIRED, DECLARATION_INVALID, COMPARISON_LEFT_BLANK) + WRITE_ISSUE_KINDS),
     ("create", "csv", WRITE_ISSUE_KINDS + PRINT_LAYOUT_ISSUE_KINDS),
     ("apply", "xlsx", (COMPILED_CELLS,) + WRITE_ISSUE_KINDS + EDIT_ISSUE_KINDS + OPERATION_ISSUE_KINDS),
     ("check", "xlsx", CHECK_ISSUE_KINDS + TABLE_CHECK_ISSUE_KINDS + TEXT_CHECK_ISSUE_KINDS),

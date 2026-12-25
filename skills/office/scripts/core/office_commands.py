@@ -170,7 +170,7 @@ ROUTES = (
     Route("create", "slides", "deck.build_deck", "a deck: checked first, then drawn, with a verdict and review images", ("--slide-count", "--blank", "--replace") + TEXT_FLAGS, (".pdf", ".pptx", ".html")),
     Route("create", "page", "page.create_page", "a printed page you design in HTML and its own CSS, each <section> in <body> one page: checked as it is drawn, with an image of each", TEXT_FLAGS, (".pdf",)),
     Route("create", "docx", "doc.create_docx", "exact page setup, styles and blocks", outputs=(".docx",), label="JSON spec"),
-    Route("create", "xlsx", "sheet.create_xlsx", "a new workbook compiled from its declaration: typed source tables, views and charts; formulas, formats and chart ranges are written for you", ("--blank", "--replace"), (".xlsx",), label="workbook declaration"),
+    Route("create", "xlsx", "sheet.create_xlsx", "a new workbook compiled from its declaration: typed source tables, views, forecasts and charts; formulas, formats, chart ranges and page setup are written for you", ("--blank", "--replace"), (".xlsx",), label="workbook declaration"),
     Route("create", "pdf", "pdf.create_pdf", "sections and tables placed on the page", outputs=(".pdf",), label="JSON spec"),
     Route("create", "csv", "convert.import_table", "the table printed with typed cells under its header; a new .xlsx is refused, because a workbook is compiled from a declaration whose table reads the file through csvPath", outputs=(".xlsx", ".pdf")),
     Route("read", "docx", "doc.read_docx", "blocks, headers, footers, comments, charts and tracked changes by index", ("--start", "--limit", "--revisions", "--styles")),

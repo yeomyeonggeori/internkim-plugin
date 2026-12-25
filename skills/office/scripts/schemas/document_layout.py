@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+from core.currencies import CURRENCY_SYMBOLS
 from core.office_result import INVALID_VALUE, OfficeFailure
 from doc.blocks.stationery import LetterheadBlock, SignatureBlock
 from paperwork.jurisdictions import JURISDICTIONS, DEFAULT_JURISDICTION
@@ -153,7 +154,7 @@ class MarkdownDocument:
         value_type = column.get("type", "text")
         if value_type in MEASURED_TYPES:
             return f"{grouped(parse_number(value, location), decimals)}{'%' if value_type == 'percent' else ''}"
-        unit = "" if value_type == "amount" and column.get("unit", "").upper() not in ("USD", "EUR", "GBP", "JPY") else column.get("unit", "")
+        unit = "" if value_type == "amount" and column.get("unit", "").upper() not in CURRENCY_SYMBOLS else column.get("unit", "")
         return format_value(value_type, value, unit, self.language, location).replace("|", "/")
 
     def total_cell(self, index: int, column: dict, rows: list, location: str, decimals: int) -> str:

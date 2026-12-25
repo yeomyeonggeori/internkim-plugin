@@ -38,7 +38,7 @@ class DelimitedRouteTest(ConversionFixture):
                 (self.directory / "book.workbook.json").write_text(json.dumps(declaration, ensure_ascii=False), encoding="utf-8")
                 self.assertEqual(run_office(["create", "유니코드.xlsx", "book.workbook.json"], self.directory)["status"], "ok")
                 values = run_office(["read", "유니코드.xlsx"], self.directory)["details"]["range"]["values"]
-                self.assertEqual(values, [["지역", "실적"], ["서울", 6200]])
+                self.assertEqual(values, [["Data", None], ["지역", "실적"], ["서울", 6200]])
 
 
 class BinaryWorkbookTest(ConversionFixture):

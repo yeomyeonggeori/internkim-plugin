@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
+import operator
 import re
 from typing import Callable
 
@@ -10,11 +11,26 @@ from core.office_result import INVALID_VALUE, OfficeFailure
 
 
 IDENTIFIER = r"[^\W\d]\w*"
-TOKEN = re.compile(rf"\s*(?:(?P<number>\d+(?:\.\d+)?)|(?P<quoted>`[^`]+`)|(?P<name>{IDENTIFIER}(?:\.{IDENTIFIER})*)|(?P<symbol>[-+*/(),]))")
-ROW_FUNCTIONS = ("floor", "round", "if", "words", "money", "addDays")
+TOKEN = re.compile(rf"\s*(?:(?P<number>\d+(?:\.\d+)?%?)|(?P<quoted>`[^`]+`)|(?P<name>{IDENTIFIER}(?:\.{IDENTIFIER})*)|(?P<symbol><=|>=|[-+*/(),<>=]))")
+COMPARISONS = {
+    ">": operator.gt,
+    ">=": operator.ge,
+    "<": operator.lt,
+    "<=": operator.le,
+    "=": operator.eq,
+}
+ROW_FUNCTIONS = ("floor", "round", "if", "min", "max", "words", "money", "addDays")
 LIST_FUNCTIONS = ("sum", "count")
 VIEW_FUNCTIONS = ("change", "percentChange", "share")
-FUNCTIONS = ROW_FUNCTIONS + LIST_FUNCTIONS + VIEW_FUNCTIONS
+SCHEDULE_FUNCTIONS = ("previous", "payment")
+FUNCTIONS = ROW_FUNCTIONS + LIST_FUNCTIONS + VIEW_FUNCTIONS + SCHEDULE_FUNCTIONS
+ANY_COUNT = 99
+ARGUMENT_COUNTS = {
+    "if": (3, 3), "min": (2, ANY_COUNT), "max": (2, ANY_COUNT), "round": (1, 2), "addDays": (2, 2),
+    **dict.fromkeys(VIEW_FUNCTIONS, (2, 2)), "previous": (1, 2), "payment": (3, 3),
+}
+ONE_ARGUMENT = (1, 1)
+NUMBER_TEXT = re.compile(r"[\d.,%\s]+")
 ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
@@ -55,9 +71,24 @@ class Negate:
     operand: object
 
 
-def tokens(text: str, location: str) -> list[tuple[str, str]]:
+def known_name_at(text: str, position: int, names: list[str]) -> str | None:
+    return next((name for name in names if text.startswith(name, position) and not runs_on(text, position + len(name))), None)
+
+
+def runs_on(text: str, end: int) -> bool:
+    return text[end - 1:end].isalnum() and (text[end:end + 1].isalnum() or text[end:end + 1] == "_") or text[end:].lstrip().startswith("(")
+
+
+def tokens(text: str, location: str, names: tuple[str, ...] = ()) -> list[tuple[str, str]]:
+    longest_first = sorted((name for name in names if not NUMBER_TEXT.fullmatch(name)), key=len, reverse=True)
     found, position = [], 0
     while position < len(text.rstrip()):
+        start = position + len(text[position:]) - len(text[position:].lstrip())
+        known_name = known_name_at(text, start, longest_first)
+        if known_name is not None:
+            found.append(("name", known_name))
+            position = start + len(known_name)
+            continue
         match = TOKEN.match(text, position)
         if match is None:
             raise OfficeFailure(INVALID_VALUE.issue(f"{location}: cannot read {text[position:]!r} in {text!r}", location))
@@ -69,10 +100,10 @@ def tokens(text: str, location: str) -> list[tuple[str, str]]:
 
 
 class Parser:
-    def __init__(self, text: str, location: str):
+    def __init__(self, text: str, location: str, names: tuple[str, ...] = ()):
         self.text = text
         self.location = location
-        self.tokens = tokens(text, location)
+        self.tokens = tokens(text, location, names)
         self.position = 0
 
     def fail(self, message: str):
@@ -88,10 +119,17 @@ class Parser:
         self.position += 1
         return token
 
-    def parse(self):
-        expression = self.sum()
+    def parse(self, reads_condition: bool = False):
+        expression = self.condition() if reads_condition else self.sum()
         if self.peek() is not None:
             self.fail(f"unexpected {self.peek()[1]!r}")
+        return expression
+
+    def condition(self):
+        expression = self.sum()
+        if self.peek() and self.peek()[1] in COMPARISONS:
+            comparison = self.take()[1]
+            return Binary(comparison, expression, self.sum())
         return expression
 
     def sum(self):
@@ -117,7 +155,7 @@ class Parser:
             self.take(")")
             return expression
         if token[0] == "number":
-            return Number(Decimal(token[1]))
+            return Number(Decimal(token[1][:-1]) / 100 if token[1].endswith("%") else Decimal(token[1]))
         if token[0] != "name":
             self.fail(f"unexpected {token[1]!r}")
         if self.peek() and self.peek()[1] == "(":
@@ -128,16 +166,27 @@ class Parser:
         if function not in FUNCTIONS:
             self.fail(f"{function!r} is not one of {', '.join(FUNCTIONS)}")
         self.take("(")
-        arguments = [self.sum()]
+        arguments = [self.condition() if function == "if" else self.sum()]
         while self.peek() and self.peek()[1] == ",":
             self.take(",")
             arguments.append(self.sum())
         self.take(")")
+        fewest, most = ARGUMENT_COUNTS.get(function, ONE_ARGUMENT)
+        if not fewest <= len(arguments) <= most:
+            self.fail(f"{function} takes {fewest if fewest == most else f'{fewest} or more' if most == ANY_COUNT else f'{fewest} or {most}'} arguments, not {len(arguments)}")
         return Call(function, tuple(arguments))
 
 
-def parse_expression(text: str, location: str):
-    return Parser(text, location).parse()
+def parse_expression(text: str, location: str, names: tuple[str, ...] = ()):
+    return Parser(text, location, names).parse()
+
+
+def parse_comparison(text: str, location: str, names: tuple[str, ...] = ()) -> Binary:
+    parser = Parser(text, location, names)
+    comparison = parser.parse(reads_condition=True)
+    if not isinstance(comparison, Binary) or comparison.operator not in COMPARISONS:
+        parser.fail(f"expected one of {' '.join(COMPARISONS)}")
+    return comparison
 
 
 def referenced_paths(expression) -> list[str]:
@@ -152,12 +201,17 @@ def referenced_paths(expression) -> list[str]:
     return []
 
 
+def no_list(name: str) -> None:
+    return None
+
+
 @dataclass(frozen=True)
 class Scope:
     value_of: Callable[[str], object]
-    list_of: Callable[[str], list | None]
-    rounded: Callable[[Decimal], Decimal]
-    words: Callable[[Decimal], str]
+    list_of: Callable[[str], list | None] = no_list
+    rounded: Callable[[Decimal], Decimal] = Decimal
+    words: Callable[[Decimal], str] = str
+    previous_of: Callable[[str], object] | None = None
 
 
 def evaluate(expression, scope: Scope):
@@ -183,16 +237,26 @@ def as_number_or_value(value: object):
     return value
 
 
-def arithmetic(operator: str, left, right):
+def arithmetic(symbol: str, left, right):
     if left is None or right is None:
         return None
-    if operator == "+":
+    if symbol in COMPARISONS:
+        return COMPARISONS[symbol](left, right)
+    if symbol == "+":
         return left + right
-    if operator == "-":
+    if symbol == "-":
         return left - right
-    if operator == "*":
+    if symbol == "*":
         return left * right
     return None if right == 0 else left / right
+
+
+def level_payment(rate: Decimal, periods: Decimal, principal: Decimal) -> Decimal | None:
+    if periods == 0:
+        return None
+    if rate == 0:
+        return principal / periods
+    return principal * rate / (1 - (1 + rate) ** -periods)
 
 
 def call(expression: Call, scope: Scope):
@@ -208,6 +272,13 @@ def call(expression: Call, scope: Scope):
     if function == "if":
         condition = evaluate(arguments[0], scope)
         return evaluate(arguments[1] if condition else arguments[2], scope)
+    if function == "previous":
+        return previous_value(arguments, scope)
+    if function in ("min", "max", "payment"):
+        numbers = [evaluate(argument, scope) for argument in arguments]
+        if any(number is None for number in numbers):
+            return None
+        return level_payment(*numbers) if function == "payment" else min(numbers) if function == "min" else max(numbers)
     value = evaluate(arguments[0], scope)
     if value is None:
         return None
@@ -224,3 +295,9 @@ def call(expression: Call, scope: Scope):
         days = evaluate(arguments[1], scope)
         return None if days is None else value + timedelta(days=int(days))
     raise OfficeFailure(INVALID_VALUE.issue(f"{function}() belongs in a workbook view, where it compares cells", function))
+
+
+def previous_value(arguments: tuple, scope: Scope):
+    if scope.previous_of is not None:
+        return as_number_or_value(scope.previous_of(arguments[0].name))
+    return evaluate(arguments[1], scope) if len(arguments) > 1 else None

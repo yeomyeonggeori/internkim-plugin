@@ -115,7 +115,7 @@ class MeasureArithmeticTest(DeclaredWorkbookFixture):
 
     def test_the_result_lists_each_blank_input_cell(self):
         result = self.create(BUDGET)
-        self.assertEqual(result["details"]["blanks"], [{"field": "Data!C3", "label": "Travel Actual"}])
+        self.assertEqual(result["details"]["blanks"], [{"field": "Data!C4", "label": "Travel Actual"}])
 
     def test_the_result_shows_each_view_as_it_displays(self):
         result = self.create(sales_declaration([BY_QUARTER]))
@@ -143,16 +143,15 @@ class NumberFormatTest(DeclaredWorkbookFixture):
     def test_a_numeric_dimension_is_written_as_it_is(self):
         typed_year = {**SALES_TABLE, "columns": [{"name": "Year", "type": "quantity", "role": "dimension"}, *SALES_TABLE["columns"][1:]]}
         self.create({"kind": "workbook", "language": "en", "tables": [typed_year], "views": [BY_QUARTER]})
-        details = run_office(["read", "book.xlsx", "--sheet", "Data", "--range", "A2:D2", "--formats"], self.directory.name)["details"]
+        details = run_office(["read", "book.xlsx", "--sheet", "Data", "--range", "A3:D3", "--formats"], self.directory.name)["details"]
         formats = {cell["cell"]: cell.get("numberFormat") for cell in details["range"]["cells"]}
-        self.assertIn(formats.get("A2"), (None, "General"))
-        self.assertEqual(formats["D2"], '"$"#,##0')
+        self.assertIn(formats.get("A3"), (None, "General"))
+        self.assertEqual(formats["D3"], '"$"#,##0')
 
 class ChartTest(DeclaredWorkbookFixture):
     def test_a_chart_draws_missing_values_as_gaps(self):
-        result = self.create(sales_declaration([BY_QUARTER], [{"view": "By quarter", "type": "line", "title": "Revenue"}]))
-        self.assertEqual(result["status"], "ok", result)
-        sheet = run_office(["read", "book.xlsx"], self.directory.name)["details"]["sheets"][1]
+        self.create(sales_declaration([BY_QUARTER], [{"view": "By quarter", "type": "line", "title": "Revenue"}]))
+        sheet = run_office(["read", "book.xlsx"], self.directory.name)["details"]["sheets"][0]
         self.assertEqual(len(sheet["charts"]), 1)
         series_cells = sheet["charts"][0]["data"][2].split("!")[1].replace("$", "")
         values = self.values(cell_range=series_cells)
@@ -160,7 +159,7 @@ class ChartTest(DeclaredWorkbookFixture):
 
     def test_a_partial_sum_is_left_out_of_its_chart(self):
         self.create(sales_declaration([BY_QUARTER], [{"view": "By quarter", "type": "line"}]))
-        sheet = run_office(["read", "book.xlsx"], self.directory.name)["details"]["sheets"][1]
+        sheet = run_office(["read", "book.xlsx"], self.directory.name)["details"]["sheets"][0]
         series_cells = sheet["charts"][0]["data"][2].split("!")[1].replace("$", "")
         self.assertEqual(self.values(cell_range=series_cells)[1][0], "#N/A")
 
@@ -168,7 +167,7 @@ class ChartTest(DeclaredWorkbookFixture):
         by_year_quarter = {"sheet": "Summary", "title": "By year and quarter", "rows": ["Year", "Quarter"], "columns": "Region", "measure": "Revenue"}
         result = self.create(sales_declaration([by_year_quarter], [{"view": "By year and quarter", "type": "line"}]))
         self.assertEqual(result["status"], "ok", result)
-        sheet = run_office(["read", "book.xlsx"], self.directory.name)["details"]["sheets"][1]
+        sheet = run_office(["read", "book.xlsx"], self.directory.name)["details"]["sheets"][0]
         category_cells = sheet["charts"][0]["data"][1].split("!")[1].replace("$", "")
         labels = [row[0] for row in self.values(cell_range=category_cells)]
         self.assertEqual(labels[:2], ["2025 Q1", "2025 Q2"])
@@ -185,7 +184,7 @@ class PartialPropagationTest(DeclaredWorkbookFixture):
     def test_a_chart_point_summing_a_missing_input_is_left_out(self):
         by_period = {"sheet": "Summary", "title": "By period", "rows": ["Year", "Quarter"], "measures": ["Revenue"]}
         self.create(sales_declaration([by_period], [{"view": "By period", "type": "line"}]))
-        sheet = run_office(["read", "book.xlsx"], self.directory.name)["details"]["sheets"][1]
+        sheet = run_office(["read", "book.xlsx"], self.directory.name)["details"]["sheets"][0]
         series_cells = sheet["charts"][0]["data"][0].split("!")[1].replace("$", "")
         self.assertEqual([row[0] for row in self.values(cell_range=series_cells)][-1], "#N/A")
 
@@ -214,35 +213,32 @@ class DeclarationErrorTest(DeclaredWorkbookFixture):
         self.assertIn("Year, Quarter, Region, Revenue", result["issues"][0]["message"])
 
 
-class CoverageNoteTest(DeclaredWorkbookFixture):
-    def test_a_member_covering_fewer_periods_than_its_siblings_is_named_under_the_view(self):
-        result = self.create(sales_declaration([BY_QUARTER]))
-        notes = result["details"]["views"][0]["notes"]
-        self.assertEqual(notes[-1], "Unequal coverage: 2026 (2 of 4 Quarter)")
-        self.assertIn("Unequal coverage: 2026 (2 of 4 Quarter)", [row[0] for row in self.values()])
+class UnevenComparisonTest(DeclaredWorkbookFixture):
+    BY_YEAR = {"sheet": "Summary", "title": "By year", "rows": ["Year"], "measures": ["Revenue"]}
+    GROWTH = {"name": "Growth", "expression": "percentChange(Revenue, Year)"}
 
-    def test_the_note_is_written_in_the_declaration_language(self):
-        result = self.create({**sales_declaration([BY_QUARTER]), "language": "ko"})
-        self.assertEqual(result["details"]["views"][0]["notes"][-1], "범위가 다릅니다: 2026 (Quarter 4개 중 2개)")
+    def assert_nothing_about_coverage_is_written(self, result):
+        self.assertEqual([note for view in result["details"]["views"] for note in view.get("notes", []) if not note.startswith("*")], [])
 
-    def test_a_change_down_the_rows_names_the_member_it_cannot_compare(self):
-        by_year = {"sheet": "Summary", "title": "By year", "rows": ["Year"], "measures": ["Revenue"], "add": [{"name": "Growth", "expression": "percentChange(Revenue, Year)"}]}
-        result = self.create(sales_declaration([by_year]))
-        self.assertIn("2026 (2 of 4 Quarter)", result["details"]["views"][0]["notes"][-1])
+    def test_a_change_between_unevenly_covered_periods_is_blank_and_reported_outside_the_sheet(self):
+        for view, member in ((BY_QUARTER, "Total 2026"), ({**self.BY_YEAR, "add": [self.GROWTH]}, "2026")):
+            with self.subTest(view=view["title"]):
+                result = self.create(sales_declaration([view]))
+                self.assertEqual([issue["code"] for issue in result["issues"]], ["COMPARISON_LEFT_BLANK"])
+                self.assertIn(f"blank for {member}", result["issues"][0]["message"])
+                self.assert_nothing_about_coverage_is_written(result)
 
-    def test_members_laid_side_by_side_over_a_summed_away_dimension_are_labelled(self):
-        by_year = {"sheet": "Summary", "title": "By year", "rows": ["Year"], "columns": "Region", "measure": "Revenue", "totals": True}
-        result = self.create(sales_declaration([by_year]))
-        self.assertIn("2026 (2 of 4 Quarter)", result["details"]["views"][0]["notes"][-1])
+    def test_figures_shown_without_a_comparison_raise_nothing(self):
+        result = self.create(sales_declaration([{**self.BY_YEAR, "columns": "Region", "measure": "Revenue", "totals": True}]))
+        self.assertEqual(result["issues"], [])
+        self.assert_nothing_about_coverage_is_written(result)
 
-    def test_a_view_that_shows_every_period_needs_no_coverage_note(self):
-        by_period = {"sheet": "Summary", "title": "By period", "rows": ["Year", "Quarter"], "columns": "Region", "measure": "Revenue"}
-        result = self.create(sales_declaration([by_period]))
-        self.assertTrue(all("coverage" not in note for note in result["details"]["views"][0].get("notes", [])), result["details"]["views"][0])
-
-    def test_a_view_whose_members_cover_the_same_records_has_no_coverage_note(self):
-        result = self.create(BUDGET)
-        self.assertTrue(all("coverage" not in note for note in result["details"]["views"][0].get("notes", [])))
+    def test_transactions_of_uneven_number_are_still_compared(self):
+        orders = {"name": "Orders", "columns": [{"name": "Month"}, {"name": "Customer"}, {"name": "Amount", "type": "amount", "unit": "USD"}], "rows": [["2026-01", "A", 10], ["2026-02", "B", 20], ["2026-02", "C", 10], ["2026-02", "A", 5]]}
+        by_month = {"sheet": "Summary", "title": "By month", "rows": ["Month"], "measures": ["Amount"], "add": [{"name": "Change", "expression": "percentChange(Amount, Month)"}]}
+        result = self.create({"kind": "workbook", "language": "en", "tables": [orders], "views": [by_month]})
+        self.assertEqual(result["issues"], [])
+        self.assertEqual(result["details"]["views"][0]["rows"][2], ["2026-02", "$35", "250.0%"])
 
 
 BUDGET_CSV = "category,month,budget,actual\nCloud,2026-07,100,120\nTravel,2026-07,50,\n"
@@ -272,12 +268,12 @@ class AttachedTableTest(DeclaredWorkbookFixture):
     def test_an_attached_csv_read_through_csv_path_compiles(self):
         result = self.create_with_attachment({"name": "Data", "columns": BUDGET_COLUMNS, "csvPath": "attachments/budget.csv"})
         self.assertEqual(result["status"], "ok", result)
-        self.assertEqual(result["details"]["blanks"], [{"field": "Data!D3", "label": "Travel 2026-07 actual"}])
+        self.assertEqual(result["details"]["blanks"], [{"field": "Data!D4", "label": "Travel 2026-07 actual"}])
 
     def test_an_attached_tsv_is_read_with_tabs(self):
         result = self.create_with_attachment({"name": "Data", "columns": BUDGET_COLUMNS, "csvPath": "attachments/budget.tsv"}, "budget.tsv", BUDGET_CSV.replace(",", "\t"))
         self.assertEqual(result["status"], "ok", result)
-        self.assertEqual(self.values("Data")[1], ["Cloud", "2026-07", 100, 120])
+        self.assertEqual(self.values("Data")[2], ["Cloud", "2026-07", 100, 120])
 
 
 class DeclarationOnlyTest(DeclaredWorkbookFixture):
@@ -303,9 +299,9 @@ class CompiledCellsTest(DeclaredWorkbookFixture):
         self.create(BUDGET)
         source = json.loads(Path(self.directory.name, "book.xlsx.source.json").read_text(encoding="utf-8"))
         self.assertEqual(source["declaration"], str(Path(self.directory.name, "book.workbook.json").resolve()))
-        self.assertIn({"sheet": "Data", "range": "A1:C4"}, source["compiled"])
+        self.assertIn({"sheet": "Data", "range": "A1:C5"}, source["compiled"])
         self.assertIn({"sheet": "Summary", "range": "A1:E7"}, source["compiled"])
-        self.assertEqual(source["blanks"], [{"field": "Data!C3", "label": "Travel Actual"}])
+        self.assertEqual(source["blanks"], [{"field": "Data!C4", "label": "Travel Actual"}])
 
     def test_create_records_what_the_workbook_holds_beside_it(self):
         self.create(sales_declaration([BY_QUARTER], [{"view": "By quarter", "type": "line", "title": "Revenue trend"}]))
@@ -336,9 +332,9 @@ class CompiledCellsTest(DeclaredWorkbookFixture):
 
     def test_apply_refuses_to_fill_a_declared_blank_input(self):
         self.create(BUDGET)
-        result = self.apply([{"op": "set_cell", "sheet": "Data", "cell": "C3", "value": "집계 전"}])
+        result = self.apply([{"op": "set_cell", "sheet": "Data", "cell": "C4", "value": "집계 전"}])
         self.assertEqual(result["issues"][0]["code"], "COMPILED_CELLS")
-        self.assertIn("Data!C3", result["issues"][0]["message"])
+        self.assertIn("Data!C4", result["issues"][0]["message"])
 
     def test_apply_refuses_to_shift_compiled_rows(self):
         self.create(BUDGET)
