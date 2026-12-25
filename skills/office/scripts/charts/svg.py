@@ -92,14 +92,14 @@ class Scale:
 
 def chart_svg(model: ChartModel, width: float, height: float, look: ChartLook, font_family: str) -> str:
     look = look.typeset(font_family)
-    title_space = look.title.size * TITLE_LINE_SHARE if model.title else 0
+    title_space = look.title.size * TITLE_LINE_SHARE + (EDGE if look.title_is_leading else 0) if model.title else 0
     area = Plot(EDGE, EDGE + title_space, width - 2 * EDGE, height - 2 * EDGE - title_space)
     entries = legend_entries(model, look)
     plot, legend = split_legend(area, look.legend_position if entries else None, entries, look.text)
     plot, axis_titles = titled_plot(model, plot, look.text)
-    parts = [frame_svg(width, height, look.frame), title_svg(model.title, width, look.title), axis_titles, body_svg(model, plot, look)]
+    parts = [frame_svg(width, height, look.frame), title_svg(model.title, width, look), axis_titles, body_svg(model, plot, look)]
     if legend is not None:
-        parts.append(legend_svg(entries, legend, look.legend_position, look.text))
+        parts.append(legend_svg(entries, legend, look.legend_position, look.text, look.legend_is_leading))
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width:.1f}" height="{height:.1f}" viewBox="0 0 {width:.1f} {height:.1f}">'
         f'{"".join(parts)}</svg>'
@@ -146,8 +146,9 @@ def frame_svg(width: float, height: float, color: str | None) -> str:
     return f'<rect x="0.5" y="0.5" width="{width - 1:.1f}" height="{height - 1:.1f}" fill="#FFFFFF" stroke="{color}"/>'
 
 
-def title_svg(title: str, width: float, look: TextLook) -> str:
-    return text_svg(width / 2, EDGE + look.size * TITLE_LINE_SHARE / 2, title, look) if title else ""
+def title_svg(title: str, width: float, look: ChartLook) -> str:
+    middle = EDGE + look.title.size * TITLE_LINE_SHARE / 2
+    return text_svg(0, middle, title, look.title, "start") if look.title_is_leading else text_svg(width / 2, middle, title, look.title)
 
 
 def text_svg(x: float, y: float, text: str, look: TextLook, anchor: str = "middle") -> str:
@@ -185,14 +186,14 @@ def entry_width(name: str, look: TextLook) -> float:
     return look.size * SWATCH_SHARE + LABEL_GAP + text_width(name, look) + look.size
 
 
-def legend_svg(entries: list[tuple[str, str]], area: Plot, position: str, look: TextLook) -> str:
+def legend_svg(entries: list[tuple[str, str]], area: Plot, position: str, look: TextLook, is_leading: bool = False) -> str:
     swatch = look.size * SWATCH_SHARE
     if position == "r":
         step = look.size * 2
         places = [(area.left + EDGE, area.top + area.height / 2 + (index - (len(entries) - 1) / 2) * step) for index in range(len(entries))]
     else:
         widths = [entry_width(name, look) for name, _ in entries]
-        x = max(area.left, area.left + (area.width - sum(widths)) / 2)
+        x = 0 if is_leading else max(area.left, area.left + (area.width - sum(widths)) / 2)
         places = []
         for entry_size in widths:
             places.append((x, area.top + area.height / 2))

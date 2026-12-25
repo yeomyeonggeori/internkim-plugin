@@ -74,7 +74,9 @@ class ChartLook:
     labels: tuple[LabelLook | None, ...] = ()
     text: TextLook = TextLook()
     title: TextLook = TextLook(size=DEFAULT_TITLE_SIZE, bold=True)
+    title_is_leading: bool = False
     legend_position: str | None = "b"
+    legend_is_leading: bool = False
     value_axis_shown: bool = True
     secondary_axis_shown: bool = True
     gridlines: str | None = GRID_COLOR

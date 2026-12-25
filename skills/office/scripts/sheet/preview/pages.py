@@ -38,6 +38,7 @@ BORDER_STYLES = {
 }
 HORIZONTAL = {"left": "flex-start", "center": "center", "right": "flex-end", "centerContinuous": "center", "justify": "flex-start", "fill": "flex-start", "distributed": "center"}
 VERTICAL = {"top": "flex-start", "center": "center", "bottom": "flex-end", "justify": "flex-start", "distributed": "center"}
+HEADER_SIDES = ("left", "center", "right")
 HEADER_CODES = (("&P", "{page}"), ("&N", "{pages}"), ("&A", "{sheet}"), ("&F", "{file}"), ("&D", "{date}"), ("&T", ""), ("&B", ""), ("&I", ""), ("&U", ""), ("&&", "&"))
 HEADER_FORMATTING = re.compile(r'&K[0-9A-Fa-f]{6}|&"[^"]*"|&\d+|&[SXYEOHG]')
 
@@ -170,11 +171,12 @@ class SheetPreviewer:
     def header_footer_html(self, worksheet, geometry: PageGeometry, substitutions: dict) -> list[str]:
         parts = []
         for block, top in ((worksheet.oddHeader, geometry.header_distance), (worksheet.oddFooter, geometry.height - geometry.footer_distance - 16)):
-            pieces = [(getattr(block, side).text if getattr(block, side) is not None else None, alignment) for side, alignment in (("left", "left"), ("center", "center"), ("right", "right"))]
-            for text, alignment in pieces:
-                if text:
-                    content = escaped(header_text(text).format(**substitutions))
-                    parts.append(positioned(geometry.margin_left, top, geometry.content_width, content, {"text-align": alignment, "font-size": "12px", "font-family": css_font_family(DEFAULT_FONT.name, OFFICE_KOREAN_FAMILY), "white-space": "pre"}))
+            for side in HEADER_SIDES:
+                part = getattr(block, side)
+                if part is not None and part.text:
+                    content = escaped(header_text(part.text).format(**substitutions))
+                    font = {"font-size": pixels(points_to_pixels(part.size)) if part.size else "12px", "font-family": css_font_family(DEFAULT_FONT.name, OFFICE_KOREAN_FAMILY), "color": f"#{part.color.lower()}" if part.color else None}
+                    parts.append(positioned(geometry.margin_left, top, geometry.content_width, content, {"text-align": side, "white-space": "pre", **font}))
         return parts
 
     def grid_html(self, frame: SheetFrame, columns: list[int], rows: list[int], scale: float) -> str:
@@ -263,10 +265,9 @@ class SheetPreviewer:
         gridlines = bool(frame.worksheet.print_options.gridLines)
         for side, border in sides.items():
             value = border_value(border, self.palette)
-            if value is None and side in ("left", "top"):
-                neighbor = neighbor_border(worksheet, row, column, side)
-                if neighbor is not None:
-                    continue
+            neighbor = neighbor_border(worksheet, row, column, side) if side in ("left", "top") else None
+            if neighbor is not None and (value is None or border_value(neighbor, self.palette) == value):
+                continue
             if value is None and gridlines and side in ("right", "bottom"):
                 value = GRIDLINE
             if value is not None:
@@ -285,7 +286,7 @@ class SheetPreviewer:
         for chart in getattr(frame.worksheet, "_charts", []):
             box = drawing_box(chart.anchor, frame, columns, body_rows, scale)
             if box is not None:
-                html.append(chart_html(chart, box, self.values, self.palette, self.preview))
+                html.append(chart_html(chart, box, self.values, self.palette, self.preview, scale))
                 self.page_drawings.append({"chart": chart_title(chart) or None, "type": chart_kind(chart), "shown": "whole" if is_whole(box, page_width, body_height) else "part, cut at the page edge"})
         for image in getattr(frame.worksheet, "_images", []):
             box = drawing_box(image.anchor, frame, columns, body_rows, scale, image)
