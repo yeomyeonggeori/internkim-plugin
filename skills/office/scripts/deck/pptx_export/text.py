@@ -5,7 +5,8 @@ import html
 
 from core.css_color import Color, parse_css_color
 from fonts.pptx_embedding import RunFont, run_font
-from deck.pptx_export.package import PRESENTATION_HEIGHT_EMU, PRESENTATION_WIDTH_EMU
+from deck.pptx_export.canvas import PRESENTATION_HEIGHT_EMU, PRESENTATION_WIDTH_EMU
+from deck.pptx_export.layouts import COVER_TITLE, FOOTER, SLIDE_NUMBER, SLIDE_NUMBER_FIELD, TITLE, placeholder_tag
 from core.text_script import is_east_asian
 from core.units import EMU_PER_POINT
 from core.xml_text import text_content
@@ -13,6 +14,8 @@ from core.xml_text import text_content
 
 LINE_WIDTH_SLACK_RATIO = 0.01
 AUTOSPACE_GAP_EM = 0.25
+PLACEHOLDERS = {"cover": COVER_TITLE, "title": TITLE, "footer": FOOTER, "slideNumber": SLIDE_NUMBER}
+TEXT_BOX = "Text"
 LANGUAGE_TAGS = {"ko": "ko-KR", "en": "en-US", "ja": "ja-JP", "zh": "zh-CN"}
 BASELINE_SHIFTS = {"super": "30000", "sub": "-25000"}
 KERNING_FROM_ONE_POINT = "100"
@@ -68,12 +71,19 @@ def text_box_xml(shape_id: int, block: dict, context: TextContext) -> str:
     )
     paragraphs = "".join(paragraph_xml(paragraph, block, context) for paragraph in block["paragraphs"])
     return (
-        f'<p:sp><p:nvSpPr><p:cNvPr id="{shape_id}" name="Editable Overlay"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>'
+        f"<p:sp>{non_visual_xml(shape_id, block.get('role', ''))}"
         f'<p:spPr><a:xfrm><a:off x="{scale.x(frame.left)}" y="{scale.y(frame.top)}"/>'
         f'<a:ext cx="{scale.x(frame.right - frame.left)}" cy="{scale.y(frame.bottom - frame.top)}"/></a:xfrm>'
         '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></p:spPr>'
         f"<p:txBody>{body_properties}<a:lstStyle/>{paragraphs}</p:txBody></p:sp>"
     )
+
+
+def non_visual_xml(shape_id: int, role: str) -> str:
+    placeholder = PLACEHOLDERS.get(role)
+    if placeholder is None:
+        return f'<p:nvSpPr><p:cNvPr id="{shape_id}" name="{TEXT_BOX} {shape_id}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>'
+    return f'<p:nvSpPr><p:cNvPr id="{shape_id}" name="{placeholder.name} {shape_id}"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr>{placeholder_tag(placeholder)}</p:nvPr></p:nvSpPr>'
 
 
 def placed_frame(block: dict, scale: SlideScale) -> tuple[Rectangle, Rectangle]:
@@ -127,7 +137,8 @@ def script_transitions(text: str) -> int:
 
 def paragraph_xml(paragraph: dict, block: dict, context: TextContext) -> str:
     text_runs = [run for run in paragraph["runs"] if not run.get("isBreak")]
-    runs = "".join(line_break_xml(paragraph["runs"], index, context) if run.get("isBreak") else run_xml(run, context) for index, run in enumerate(paragraph["runs"]))
+    text_run = slide_number_xml if block.get("role") == "slideNumber" else run_xml
+    runs = "".join(line_break_xml(paragraph["runs"], index, context) if run.get("isBreak") else text_run(run, context) for index, run in enumerate(paragraph["runs"]))
     end_properties = run_properties_xml(text_runs[-1], context, "a:endParaRPr", with_link=False) if text_runs else ""
     return f"<a:p>{paragraph_properties_xml(paragraph, block, context)}{runs}{end_properties}</a:p>"
 
@@ -161,6 +172,10 @@ def start_attribute(start_at: int) -> str:
 
 def run_xml(run: dict, context: TextContext) -> str:
     return f"<a:r>{run_properties_xml(run, context, 'a:rPr', with_link=True)}<a:t>{text_content(run['text'])}</a:t></a:r>"
+
+
+def slide_number_xml(run: dict, context: TextContext) -> str:
+    return f"{SLIDE_NUMBER_FIELD}{run_properties_xml(run, context, 'a:rPr', with_link=False)}<a:t>{text_content(run['text'])}</a:t></a:fld>"
 
 
 def line_break_xml(runs: list[dict], index: int, context: TextContext) -> str:

@@ -3,7 +3,7 @@ from __future__ import annotations
 import io
 import zipfile
 
-from deck.pptx_export.package import xml_document
+from deck.pptx_export.canvas import xml_document
 from core.xml_text import text_content
 from core.excel_limits import DEFAULT_SHEET_NAME, column_letter
 

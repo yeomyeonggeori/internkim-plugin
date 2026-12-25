@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections import Counter
 from dataclasses import dataclass
 import html
 import json
@@ -12,8 +11,11 @@ from deck.pptx_export.drawing_fonts import slide_with_drawable_runs
 from deck.pptx_export.tables import cell_blocks, table_count, table_frames_xml
 from fonts.pptx_embedding import run_font
 from deck.pptx_export.notes import noted_slide_numbers, notes_relationship_xml, write_notes_parts
-from deck.pptx_export.package import PRESENTATION_HEIGHT_EMU, PRESENTATION_WIDTH_EMU, DeckFonts, default_theme_fonts, slide_document, write_pptx_static_files, xml_document
+from deck.pptx_export.canvas import PRESENTATION_HEIGHT_EMU, PRESENTATION_WIDTH_EMU, xml_document
+from deck.pptx_export.layouts import COVER_LAYOUT, PAGE_LAYOUT
+from deck.pptx_export.package import slide_document, write_pptx_static_files
 from deck.pptx_export.shapes import connectors_xml as slide_connectors_xml, shape_xml
+from deck.pptx_export.theme import DeckTheme
 from deck.pptx_export.text import SlideScale, TextContext, language_tag, text_box_xml
 from fonts.truetype import TrueTypeFace
 
@@ -26,6 +28,7 @@ SVG_BLIP_EXTENSION_URI = "{96DAC541-7B7A-43D3-8B79-37D633B846F1}"
 SVG_BLIP_NAMESPACE = "http://schemas.microsoft.com/office/drawing/2016/SVG/main"
 FIRST_LINK_RELATIONSHIP_NUMBER = 4
 FIRST_SHAPE_ID = 3
+TITLE_ROLES = ("cover", "title")
 
 
 @dataclass(frozen=True)
@@ -67,18 +70,17 @@ def read_text_layers(review_path: pathlib.Path, slide_count: int) -> TextLayers 
     return TextLayers(layout.get("language", ""), slides, background_paths, layers_path)
 
 
-def write_editable_pptx(layers: TextLayers, notes: list[str], pptx_path: pathlib.Path) -> EditablePptx:
+def write_editable_pptx(layers: TextLayers, notes: list[str], pptx_path: pathlib.Path, theme: DeckTheme) -> EditablePptx:
     runs = [run for slide in layers.slides for run in text_runs_of(slide)]
     styled_text = runs + chart_text_styles(layers.slides)
     faces = used_faces(styled_text)
-    deck_fonts = DeckFonts(theme_fonts=theme_typefaces(runs), embedded_faces=tuple(faces))
     context_language = language_tag(layers.language)
     with zipfile.ZipFile(pptx_path, "w", zipfile.ZIP_DEFLATED) as archive:
-        write_pptx_static_files(archive, len(layers.slides), noted_slide_numbers(notes), deck_fonts, chart_count(layers.slides), icon_count(layers.slides) > 0)
-        write_notes_parts(archive, notes)
+        write_pptx_static_files(archive, len(layers.slides), noted_slide_numbers(notes), theme, tuple(faces), chart_count(layers.slides), icon_count(layers.slides) > 0)
+        write_notes_parts(archive, notes, theme)
         first_chart_number = 1
         for number, (slide, background_path) in enumerate(zip(layers.slides, layers.background_paths), start=1):
-            first_chart_number += write_slide(archive, number, slide, background_path, context_language, bool(notes[number - 1]), first_chart_number, layers.directory)
+            first_chart_number += write_slide(archive, number, slide, background_path, context_language, bool(notes[number - 1]), first_chart_number, layers.directory, theme)
     return EditablePptx(
         text_box_count=sum(len(free_blocks(slide)) for slide in layers.slides),
         shape_count=sum(len(slide["shapes"]) for slide in layers.slides),
@@ -93,7 +95,7 @@ def write_editable_pptx(layers: TextLayers, notes: list[str], pptx_path: pathlib
     )
 
 
-def write_slide(archive: zipfile.ZipFile, number: int, slide: dict, background_path: pathlib.Path, language: str, has_notes: bool, first_chart_number: int, layers_directory: pathlib.Path) -> int:
+def write_slide(archive: zipfile.ZipFile, number: int, slide: dict, background_path: pathlib.Path, language: str, has_notes: bool, first_chart_number: int, layers_directory: pathlib.Path, theme: DeckTheme) -> int:
     links = slide_link_ids(slide)
     scale = SlideScale(slide["width"], slide["height"])
     context = TextContext(scale, language, links)
@@ -109,13 +111,15 @@ def write_slide(archive: zipfile.ZipFile, number: int, slide: dict, background_p
     icons = slide_icon_parts(slide.get("icons", []), number, FIRST_LINK_RELATIONSHIP_NUMBER + len(links) + len(charts))
     boxes = "".join(shape_xml(shape_id, shape, scale) for shape_id, shape in enumerate(shapes, start=FIRST_SHAPE_ID))
     boxes += slide_connectors_xml(connectors, shapes, FIRST_SHAPE_ID, scale)
-    text_boxes = "".join(text_box_xml(shape_id, block, context) for shape_id, block in enumerate(blocks, start=first_text_box_id))
+    text_boxes = "".join(theme.referenced(text_box_xml(shape_id, block, context), block.get("role") in TITLE_ROLES) for shape_id, block in enumerate(blocks, start=first_text_box_id))
     table_frames = table_frames_xml(tables, cell_blocks(slide["blocks"]), first_table_id, context)
-    archive.write(background_path, f"ppt/media/background{number}.png")
+    ground = flat_color(background_path)
+    if ground is None:
+        archive.write(background_path, f"ppt/media/background{number}.png")
     pictures = icon_pictures_xml(icons, first_chart_id + len(charts), scale)
-    archive.writestr(f"ppt/slides/slide{number}.xml", slide_document(background_picture_xml() + boxes + text_boxes + table_frames + chart_frames_xml(charts, first_chart_id, context) + pictures))
-    archive.writestr(f"ppt/slides/_rels/slide{number}.xml.rels", slide_relationships_xml(number, has_notes, links, charts, icons))
-    write_chart_parts(archive, charts, context)
+    archive.writestr(f"ppt/slides/slide{number}.xml", theme.referenced(slide_document(("" if ground else background_picture_xml()) + boxes + text_boxes + table_frames + chart_frames_xml(charts, first_chart_id, context) + pictures, background_xml(ground))))
+    archive.writestr(f"ppt/slides/_rels/slide{number}.xml.rels", slide_relationships_xml(number, slide_layout(blocks), has_notes, ground is None, links, charts, icons))
+    write_chart_parts(archive, charts, context, theme)
     write_icon_media(archive, icons, layers_directory)
     return len(charts)
 
@@ -182,6 +186,22 @@ def free_blocks(slide: dict) -> list[dict]:
     return [block for block in slide["blocks"] if not block.get("cell")]
 
 
+def flat_color(background_path: pathlib.Path) -> str | None:
+    from PIL import Image
+
+    with Image.open(background_path) as image:
+        channels = image.convert("RGB").getextrema()
+    return "".join(f"{lowest:02X}" for lowest, _ in channels) if all(lowest == highest for lowest, highest in channels) else None
+
+
+def background_xml(ground: str | None) -> str:
+    return f'<p:bg><p:bgPr><a:solidFill><a:srgbClr val="{ground}"></a:srgbClr></a:solidFill><a:effectLst/></p:bgPr></p:bg>' if ground else ""
+
+
+def slide_layout(blocks: list[dict]) -> int:
+    return COVER_LAYOUT if any(block.get("role") == "cover" for block in blocks) else PAGE_LAYOUT
+
+
 def background_picture_xml() -> str:
     return (
         '<p:pic><p:nvPicPr><p:cNvPr id="2" name="Hybrid Background"/><p:cNvPicPr><a:picLocks noGrp="1" noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>'
@@ -196,7 +216,8 @@ def slide_link_ids(slide: dict) -> dict[str, str]:
     return {href: f"rId{number}" for number, href in enumerate(hrefs, start=FIRST_LINK_RELATIONSHIP_NUMBER)}
 
 
-def slide_relationships_xml(number: int, has_notes: bool, links: dict[str, str], charts: list[ChartPart], icons: list[IconPart]) -> str:
+def slide_relationships_xml(number: int, layout: int, has_notes: bool, has_picture: bool, links: dict[str, str], charts: list[ChartPart], icons: list[IconPart]) -> str:
+    picture_relationship = f'<Relationship Id="rId2" Type="{IMAGE_RELATIONSHIP_TYPE}" Target="../media/background{number}.png"/>' if has_picture else ""
     notes_relationship = notes_relationship_xml(number, "rId3") if has_notes else ""
     link_relationships = "".join(
         f'<Relationship Id="{relationship_id}" Type="{HYPERLINK_RELATIONSHIP_TYPE}" Target="{html.escape(href)}" TargetMode="External"/>'
@@ -204,9 +225,8 @@ def slide_relationships_xml(number: int, has_notes: bool, links: dict[str, str],
     )
     return xml_document(
         '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>'
-        f'<Relationship Id="rId2" Type="{IMAGE_RELATIONSHIP_TYPE}" Target="../media/background{number}.png"/>'
-        f"{notes_relationship}{link_relationships}{chart_relationships_xml(charts)}{icon_relationships_xml(icons)}</Relationships>"
+        f'<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout{layout}.xml"/>'
+        f"{picture_relationship}{notes_relationship}{link_relationships}{chart_relationships_xml(charts)}{icon_relationships_xml(icons)}</Relationships>"
     )
 
 
@@ -226,10 +246,3 @@ def used_faces(runs: list[dict]) -> list[TrueTypeFace]:
 def unembedded_families(runs: list[dict]) -> tuple[str, ...]:
     return tuple(sorted({run["fontFamily"] for run in runs if run_font(run["fontFamily"], run["fontWeight"]).embedded_face is None}))
 
-
-def theme_typefaces(runs: list[dict]) -> tuple[str, str]:
-    character_counts = Counter()
-    for run in runs:
-        font = run_font(run["fontFamily"], run["fontWeight"])
-        character_counts[(font.latin, font.east_asian)] += len(run["text"])
-    return character_counts.most_common(1)[0][0] if character_counts else default_theme_fonts()

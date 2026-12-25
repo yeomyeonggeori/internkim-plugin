@@ -1,0 +1,53 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from functools import cached_property
+import html
+import re
+
+from core.office_theme import THEME_SLOTS
+from fonts.pptx_embedding import RunFont, run_font
+from fonts.registry import REGULAR_WEIGHT
+from look.derive import TITLE_WEIGHT, Look, SlideSizes
+
+
+SCHEME_NAMES = {"lt1": "bg1", "dk1": "tx1", "lt2": "bg2", "dk2": "tx2"}
+REFERENCE_ORDER = ("lt1", "dk1", *(slot for slot in THEME_SLOTS if slot not in ("lt1", "dk1")))
+LITERAL_COLOR = re.compile(r'<a:srgbClr val="([0-9A-F]{6})">(.*?)</a:srgbClr>')
+LITERAL_FACES = re.compile(r'<a:latin typeface="([^"]*)"/><a:ea typeface="([^"]*)"/><a:cs typeface="[^"]*"/>')
+MAJOR, MINOR = "mj", "mn"
+
+
+@dataclass(frozen=True)
+class DeckTheme:
+    title: str
+    colors: dict[str, str]
+    major: RunFont
+    minor: RunFont
+    sizes: SlideSizes
+
+    @cached_property
+    def scheme_names(self) -> dict[str, str]:
+        named: dict[str, str] = {}
+        for slot in REFERENCE_ORDER:
+            named.setdefault(self.colors[slot], SCHEME_NAMES.get(slot, slot))
+        return named
+
+    def referenced(self, xml: str, is_title: bool = False) -> str:
+        xml = LITERAL_COLOR.sub(self.color_reference, xml)
+        fonts = ((MAJOR, self.major), (MINOR, self.minor)) if is_title else ((MINOR, self.minor), (MAJOR, self.major))
+        return LITERAL_FACES.sub(lambda match: face_reference(match, fonts), xml)
+
+    def color_reference(self, match: re.Match) -> str:
+        name = self.scheme_names.get(match.group(1))
+        return f'<a:schemeClr val="{name}">{match.group(2)}</a:schemeClr>' if name else match.group(0)
+
+
+def face_reference(match: re.Match, fonts: tuple[tuple[str, RunFont], ...]) -> str:
+    written = (html.unescape(match.group(1)), html.unescape(match.group(2)))
+    role = next((role for role, font in fonts if written == (font.latin, font.east_asian)), None)
+    return f'<a:latin typeface="+{role}-lt"/><a:ea typeface="+{role}-ea"/><a:cs typeface="+{role}-cs"/>' if role else match.group(0)
+
+
+def deck_theme(look: Look, title: str) -> DeckTheme:
+    return DeckTheme(title, look.theme_colors(look.screen), run_font(look.seeds.display, TITLE_WEIGHT), run_font(look.seeds.text, REGULAR_WEIGHT), look.slide_sizes)
