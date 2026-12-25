@@ -11,6 +11,7 @@ from sheet.formulas.names import name_issues, names_already_broken
 from sheet.formulas.references import COLUMN_AXIS, ROW_AXIS, Shift
 from core.office_operations import Change, OperationSet
 from core.office_result import OfficeFailure
+from sheet.hand_sheets import hand_made_sheets, refuse_own_look
 from sheet.operations.charts import plan_add_chart, plan_delete_chart, plan_edit_chart
 from sheet.checks.number_display import computed_values
 from sheet.operations.edited_cells import EditedCells, sheets_before
@@ -48,6 +49,11 @@ class SheetEditing:
     widened: dict[str, dict[str, int]] = field(default_factory=dict)
     before: dict = field(default_factory=dict)
     headers: list[HeaderOverFormulas] = field(default_factory=list)
+    compiled_sheets: frozenset[str] = frozenset()
+
+    @property
+    def hand_made(self) -> list:
+        return hand_made_sheets(self.workbook, self.compiled_sheets, frozenset(sheet.title for sheet in self.before)) if self.compiled_sheets else []
 
 
 def load_editing(path: str, allows_loss: bool = False) -> SheetEditing:
@@ -155,6 +161,13 @@ def plan_written_rows(editing: SheetEditing, worksheet, first_cell: tuple[int, i
     return change
 
 
+def plan_dressed_range(editing: SheetEditing, operation: dict, location: str) -> Change:
+    worksheet = sheet_of(editing.workbook, operation, location)
+    if worksheet in editing.hand_made:
+        refuse_own_look(worksheet, operation, location)
+    return plan_format_range(editing.workbook, operation, location)
+
+
 def plan_set_column_width(workbook, operation: dict, location: str) -> Change:
     worksheet = sheet_of(workbook, operation, location)
     index = column_index(operation["column"], f"{location}.column")
@@ -238,7 +251,7 @@ SHEET_OPERATIONS = OperationSet(OPERATIONS, {
     "set_cell": plan_set_cell,
     "set_range": plan_set_range,
     "append_rows": plan_append_rows,
-    "format_range": on_workbook(plan_format_range),
+    "format_range": plan_dressed_range,
     "set_column_width": on_workbook(plan_set_column_width),
     "freeze_panes": on_workbook(plan_freeze_panes),
     "set_auto_filter": on_workbook(plan_set_auto_filter),

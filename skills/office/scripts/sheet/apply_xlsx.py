@@ -8,6 +8,7 @@ from core.office_arguments import route_arguments
 from core.office_operations import Review, run_apply
 from core.office_result import Result, run_command
 from sheet.compiled_cells import compiled_cells_beside
+from sheet.hand_sheets import dress_sheet
 from sheet.operations.operation_set import SHEET_OPERATIONS, SheetEditing, load_editing, save_editing
 
 
@@ -23,10 +24,14 @@ def compiled_cells_review(path: str, editing: SheetEditing) -> Callable[[SheetEd
     if compiled is None:
         return None
     before = compiled.values(editing.workbook)
+    editing.compiled_sheets = compiled.sheets
 
     def review(edited: SheetEditing) -> Review:
         compiled.require_unchanged(before, edited.workbook)
-        return Review()
+        added = edited.hand_made
+        for sheet in added:
+            dress_sheet(sheet, model=next(other for other in edited.workbook.worksheets if other.title in compiled.sheets))
+        return Review(details={"handMade": [sheet.title for sheet in added]} if added else {})
 
     return review
 

@@ -5,6 +5,8 @@ import sys
 import tempfile
 import unittest
 
+from openpyxl import load_workbook
+
 from doc_fixture import OFFICE_ENTRY, RUNTIME_CONTEXT_FILE, run_office, write_json
 from host_fixture import FakeHost
 from task_context_fixture import environment_with_context, write_context_at
@@ -381,6 +383,39 @@ class CompiledCellsTest(DeclaredWorkbookFixture):
         ])
         self.assertNotEqual(result["status"], "error", result)
         self.assertTrue(Path(self.directory.name, "book.xlsx.source.json").is_file())
+
+    CHECKS = [["Checks against the bank"], [], ["Week", "Paid in", "Charges", "Net"], [1, 1200, 35.5, "=B4-C4"], [2, 980, 12, "=B5-C5"], ["Total", "=SUM(B4:B5)", "=SUM(C4:C5)", "=SUM(D4:D5)"], [], ["The bank posts card payments two days after the sale."]]
+
+    def styles_of(self, sheet):
+        return {cell.coordinate: cell.style for row in load_workbook(Path(self.directory.name, "book.xlsx"))[sheet].iter_rows() for cell in row if cell.value is not None}
+
+    def test_a_sheet_added_by_hand_takes_the_look_of_the_workbook(self):
+        self.create(BUDGET)
+        result = self.apply([{"op": "add_sheet", "name": "Checks"}, {"op": "set_range", "sheet": "Checks", "cell": "A1", "values": self.CHECKS}])
+        self.assertEqual((result["status"], result["details"]["handMade"]), ("ok", ["Checks"]))
+        dressed = self.styles_of("Checks")
+        self.assertEqual({dressed[cell] for cell in ("A3", "B3", "D3")}, {"Column Header"})
+        self.assertEqual([dressed[cell] for cell in ("A1", "B4", "D4", "D6", "A8")], ["Title", "Input", "Row", "Total", "Explanatory Text"])
+        self.assertEqual(self.apply([{"op": "set_cell", "sheet": "Checks", "cell": "A10", "value": "Checked by hand."}])["details"]["handMade"], ["Checks"])
+        self.assertEqual(self.styles_of("Checks")["A10"], "Explanatory Text")
+
+    def test_an_added_sheet_refuses_a_look_of_its_own_and_takes_a_named_style(self):
+        self.create(BUDGET)
+        added = [{"op": "add_sheet", "name": "Checks"}, {"op": "set_range", "sheet": "Checks", "cell": "A1", "values": self.CHECKS}]
+        painted = self.apply([*added, {"op": "format_range", "sheet": "Checks", "range": "A3:D3", "fill": "1F3864"}])
+        self.assertEqual([(issue["code"], issue["location"]) for issue in painted["issues"]], [("LOOK_FIXED", "ops[2].fill")])
+        self.assertEqual(self.apply([*added, {"op": "format_range", "sheet": "Checks", "range": "A5:D5", "style": "subtotal"}])["status"], "ok")
+        self.assertEqual(self.styles_of("Checks")["D5"], "Subtotal")
+
+    def test_a_sheet_a_person_added_keeps_their_look(self):
+        self.create(BUDGET)
+        path = Path(self.directory.name, "book.xlsx")
+        workbook = load_workbook(path)
+        workbook.create_sheet("Mine")["A1"] = "Mine"
+        workbook.save(path)
+        result = self.apply([{"op": "set_cell", "sheet": "Mine", "cell": "A2", "value": 3}, {"op": "format_range", "sheet": "Mine", "range": "A1", "fill": "1F3864"}])
+        self.assertNotIn("handMade", result["details"])
+        self.assertEqual(self.styles_of("Mine")["A1"], "Normal")
 
 
 if __name__ == "__main__":

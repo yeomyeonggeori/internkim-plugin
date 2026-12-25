@@ -9,6 +9,7 @@ from fonts.registry import OFFICE_KOREAN_FAMILY
 from render.office_preview import PREVIEW_ISSUE_KINDS
 from core.office_operations import OPERATION_ISSUE_KINDS
 from core.template_merge import MERGE_VALUES, PACKAGE_MERGE_ISSUE_KINDS
+from sheet.declared import styles
 from sheet.workbook_declaration import COMPILED_CELLS, WORKBOOK_DECLARATION, formula_lines, sentence_lines
 from core.office_result import ERROR, INVALID_VALUE, WARNING, WRONG_TYPE, Issue, IssueKind
 from core.excel_limits import CHART_TITLE_LIMIT, HEADER_FOOTER_LIMIT, MAXIMUM_SHEET_NAME_LENGTH
@@ -112,6 +113,7 @@ PIVOT_TOP = Record("top items", "a top or bottom filter on a row or column heade
     Field("bottom", Boolean(), "keep the smallest totals instead, default false"),
 ))
 
+CELL_STYLES = {"heading": styles.HEADING, "header": styles.HEADER, "row": styles.LINE, "subtotal": styles.SUBTOTAL, "total": styles.TOTAL, "note": styles.NOTE, "input": styles.INPUT}
 OPERATIONS = Variant(
     "operation",
     "one edit of office apply; operations run in order and each sees the workbook the ones before it left, and the batch applies whole or not at all unless --mode says otherwise",
@@ -138,6 +140,7 @@ OPERATIONS = Variant(
             SHEET_NAME,
             RANGE,
             Field("numberFormat", Text(non_empty=True), "Excel number format such as #,##0 or 0.0%"),
+            Field("style", Choice(tuple(CELL_STYLES)), "what the cells are, in a workbook office create compiled; the look follows"),
             Field("bold", Boolean(), "bold text on or off"),
             Field("italic", Boolean(), "italic text on or off"),
             Field("underline", Boolean(), "single underline on or off"),
@@ -433,22 +436,23 @@ OPERATIONS = Variant(
 )
 OPERATION_BATCH = ListOf(OPERATIONS, non_empty=True)
 
-FORMULA_NOT_EVALUATED = IssueKind("FORMULA_NOT_EVALUATED", WARNING, "a formula could not be computed here, so the file holds no value for it until Excel recalculates", "read the cells the formula uses; the formula itself was kept as written")
-CIRCULAR_REFERENCE = IssueKind("CIRCULAR_REFERENCE", ERROR, "a formula reads its own cell, directly or through other formulas, so Excel warns on open and shows 0; office apply writes nothing when its own cells make one", "point the formula at the cells beside it, such as =SUM(A2:A9) in A10")
+FORMULA_NOT_EVALUATED = IssueKind("FORMULA_NOT_EVALUATED", WARNING, "a formula could not be computed here, so the file holds no value for it until Excel recalculates", "read the cells it uses; the formula was kept as written")
+CIRCULAR_REFERENCE = IssueKind("CIRCULAR_REFERENCE", ERROR, "a formula reads its own cell, directly or through others, so Excel warns and shows 0; office apply refuses to write one", "point the formula at the cells beside it, such as =SUM(A2:A9) in A10")
 FORMULA_SYNTAX = IssueKind("FORMULA_SYNTAX", ERROR, "a formula does not parse: a ( or { left open, a ) that closes nothing, an operator with nothing on one side, or an unclosed quote, so nothing was written", "fix the formula where the message says, or keep it as literal text with \"type\": \"text\"")
 HEADER_NOT_FROZEN = IssueKind("HEADER_NOT_FROZEN", WARNING, "a data table, a sheet with at least two header cells and at least 10 rows under them, has a header row that is not frozen", "freeze the pane under the header row")
 AUTO_FILTER_MISSING = IssueKind("AUTO_FILTER_MISSING", WARNING, "a data table, a sheet with at least two header cells and at least 10 rows under them, has no auto filter", "add a filter over the header and data rows")
 BLANK_HEADER_CELLS = IssueKind("BLANK_HEADER_CELLS", WARNING, "header cells are blank", "name every column")
 STALE_CACHED_VALUE = IssueKind("STALE_CACHED_VALUE", WARNING, "a formula stores no value or one that differs from what it computes, so a viewer that does not recalculate shows a blank or the wrong number", "apply recalculate")
 FORMULA_ERROR = IssueKind("FORMULA_ERROR", ERROR, "a formula computes #DIV/0!, #REF!, #NAME?, #VALUE! or #N/A", "fix the formula's references or the cells it reads, with set_cell")
-MISSING_SHEET_REFERENCE = IssueKind("MISSING_SHEET_REFERENCE", ERROR, "a formula reads a sheet the workbook does not have; office apply writes nothing when its own formulas do", "add the sheet first, or point the formula at an existing one")
-UNKNOWN_FUNCTION = IssueKind("UNKNOWN_FUNCTION", ERROR, "a formula calls a function Excel does not have, so it shows #NAME?; office apply writes nothing when its own formulas do", "write the Excel function the message names, such as SUM for SUMM")
+MISSING_SHEET_REFERENCE = IssueKind("MISSING_SHEET_REFERENCE", ERROR, "a formula reads a sheet the workbook does not have; office apply refuses to write one", "add the sheet first, or point the formula at an existing one")
+UNKNOWN_FUNCTION = IssueKind("UNKNOWN_FUNCTION", ERROR, "a formula calls a function Excel does not have, so it shows #NAME?; office apply refuses to write one", "write the Excel function the message names, such as SUM for SUMM")
 BROKEN_DEFINED_NAME = IssueKind("BROKEN_DEFINED_NAME", ERROR, "a defined name points at #REF! or a sheet the workbook does not have", "read the workbook's defined names and recreate the reference")
 CONTENT_WOULD_BE_LOST = IssueKind("CONTENT_WOULD_BE_LOST", ERROR, "the workbook holds content the editor cannot carry through a save, such as form controls, embedded objects or an unknown extension, so nothing was written", "pass --allow-loss to save without it, or leave this workbook to Excel")
 CONTENT_DROPPED = IssueKind("CONTENT_DROPPED", WARNING, "--allow-loss saved the workbook without content the editor cannot carry", "tell the user what was dropped")
 VALUE_STORED_AS_TEXT = IssueKind("VALUE_STORED_AS_TEXT", WARNING, "a cell holds text that reads as a number, a date or a formula missing its =, so sums, sorting, filters and charts treat it as words", "apply the operations in fix: they write the typed value or formula and keep how it looked", suggestion_applies_fix=True)
 CHART_REFERENCE_BROKEN = IssueKind("CHART_REFERENCE_BROKEN", ERROR, "a chart series reads a sheet the workbook does not have, a range with no values, or values that hold no number, so the chart draws nothing for it", "read the sheet and point the chart at its data with edit_chart and range")
-CHART_COLUMN_LEFT_OUT = IssueKind("CHART_COLUMN_LEFT_OUT", WARNING, "a column of a chart's range, other than its first, holds no number, so the chart leaves it out instead of drawing an empty series", "apply the operations in fix: numbers stored as text are converted and the chart rebuilt, and a text column is left out of the range; or leave it as it is", suggestion_applies_fix=True)
+CHART_COLUMN_LEFT_OUT = IssueKind("CHART_COLUMN_LEFT_OUT", WARNING, "a column of a chart's range, other than its first, holds no number, so the chart leaves it out", "apply the operations in fix: numbers stored as text are converted and the chart rebuilt, and a text column is left out of the range; or leave it as it is", suggestion_applies_fix=True)
+LOOK_FIXED = IssueKind("LOOK_FIXED", ERROR, "a font, color or border on a sheet added to a compiled workbook", "leave it out, or name a style")
 COMPARISON_LEFT_BLANK = IssueKind("COMPARISON_LEFT_BLANK", WARNING, "a declared change compares members whose records cover different spans, such as two quarters with four, so its cell stays blank", "say in the reply that the two are not comparable, or compare members that cover the same span")
 MARK_HOLDS_FOR_MOST = IssueKind("MARK_HOLDS_FOR_MOST", WARNING, "a mark colors more than three quarters of the cells it watches", "turn the comparison round when it colors the good cells, leave the mark out, or keep it when most really are over the limit")
 PIVOT_VALUES_EMPTY = IssueKind("PIVOT_VALUES_EMPTY", ERROR, "a pivot table's value cells are all empty, which is what summing a column of numbers stored as text gives", "convert the source column to numbers with the operations in its VALUE_STORED_AS_TEXT fix, delete the pivot's sheet with delete_sheet, and add the pivot again")
@@ -509,7 +513,7 @@ EDIT_ISSUE_KINDS = (CONTENT_WOULD_BE_LOST, CONTENT_DROPPED)
 GUIDE_ISSUES = (
     ("create", "xlsx", (COMPARISON_LEFT_BLANK, MARK_HOLDS_FOR_MOST)),
     ("create", "csv", WRITE_ISSUE_KINDS + PRINT_LAYOUT_ISSUE_KINDS),
-    ("apply", "xlsx", (COMPILED_CELLS,) + WRITE_ISSUE_KINDS + EDIT_ISSUE_KINDS + OPERATION_ISSUE_KINDS),
+    ("apply", "xlsx", (COMPILED_CELLS, LOOK_FIXED) + WRITE_ISSUE_KINDS + EDIT_ISSUE_KINDS + OPERATION_ISSUE_KINDS),
     ("check", "xlsx", CHECK_ISSUE_KINDS + TABLE_CHECK_ISSUE_KINDS + TEXT_CHECK_ISSUE_KINDS),
     ("render", "xlsx", PREVIEW_ISSUE_KINDS + PRINT_LAYOUT_ISSUE_KINDS),
     ("merge", "xlsx", PACKAGE_MERGE_ISSUE_KINDS + WRITE_ISSUE_KINDS),
