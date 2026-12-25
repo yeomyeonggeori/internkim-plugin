@@ -272,10 +272,9 @@ def label_flags_xml(show_value: bool, show_percent: bool) -> str:
 
 
 def label_body_xml(format_code: str, style: dict, position: str, show_percent: bool, context: TextContext) -> str:
-    position_xml = f'<c:dLblPos val="{position}"/>' if position else ""
     return (
         f'<c:numFmt formatCode="{attribute(format_code)}" sourceLinked="0"/><c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>'
-        f"{text_properties_xml(style, context)}{position_xml}{label_flags_xml(not show_percent, show_percent)}"
+        f"{text_properties_xml(style, context)}{position_xml(position)}{label_flags_xml(not show_percent, show_percent)}"
     )
 
 
@@ -291,7 +290,11 @@ def point_labels_xml(layout: dict, index: int, kind: str, context: TextContext) 
         f'<c:dLbl><c:idx val="{label["point"]}"/>{label_body_xml(number_format(layout, index), label["text"], label_position(kind, label), False, context)}</c:dLbl>'
         for label in labels
     )
-    return f"<c:dLbls>{shown}{label_flags_xml(False, False)}</c:dLbls>"
+    return f"<c:dLbls>{shown}{position_xml(label_position(kind, labels[0]))}{label_flags_xml(False, False)}</c:dLbls>"
+
+
+def position_xml(position: str) -> str:
+    return f'<c:dLblPos val="{position}"/>' if position else ""
 
 
 def named_point_labels_xml(layout: dict, context: TextContext) -> str:
