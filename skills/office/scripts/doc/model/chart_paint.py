@@ -9,7 +9,7 @@ from pptx.util import Pt
 
 from charts.combo import CHART_NAMESPACE
 from charts.kinds import ROUND_CHART_KINDS
-from look.charts import CHART_TEXT_POINTS, CHART_TITLE_POINTS, GRIDLINE_NAME, TEXT_NAME, TITLE_NAME, name_on, series_name
+from look.charts import CHART_TEXT_POINTS, CHART_TITLE_POINTS, GRIDLINE_NAME, TEXT_NAME, TITLE_NAME, SeriesTone, name_on_series, series_tone
 from look.derive import THEME_COLORS
 
 
@@ -49,10 +49,10 @@ def paint_chart(chart: Chart, kind: str, palette: dict[str, str]) -> None:
 def paint_slice_labels(series, palette: dict[str, str]) -> None:
     labels = series.data_labels
     labels.show_percentage, labels.show_value = True, False
-    paint_text(labels.font, CHART_TEXT_POINTS, name_on(palette, series_name(0)), is_bold=True)
+    paint_text(labels.font, CHART_TEXT_POINTS, name_on_series(palette, 0), is_bold=True)
     for point in range(len(series.values)):
         label = series.points[point].data_label
-        paint_text(label.font, CHART_TEXT_POINTS, name_on(palette, series_name(point)), is_bold=True)
+        paint_text(label.font, CHART_TEXT_POINTS, name_on_series(palette, point), is_bold=True)
         for flag, shown in (("showVal", "0"), ("showPercent", "1")):
             label._dLbl.find(f"{{{CHART_NAMESPACE}}}{flag}").set("val", shown)
 
@@ -76,32 +76,33 @@ def paint_title(chart: Chart) -> None:
 def paint_series(series, index: int, kind: str) -> None:
     if kind in ROUND_CHART_KINDS:
         for point in range(len(series.values)):
-            paint_fill(series.points[point].format.fill, series_name(point))
+            paint_fill(series.points[point].format.fill, series_tone(point))
         return
-    color = series_name(index)
+    tone = series_tone(index)
     if not hasattr(series, "smooth"):
-        paint_fill(series.format.fill, color)
+        paint_fill(series.format.fill, tone)
         return
     series.smooth = False
-    paint_line(series.format.line, color, LINE_POINTS)
-    paint_fill(series.marker.format.fill, color)
-    paint_line(series.marker.format.line, color, HAIRLINE_POINTS)
+    paint_line(series.format.line, tone, LINE_POINTS)
+    paint_fill(series.marker.format.fill, tone)
+    paint_line(series.marker.format.line, tone, HAIRLINE_POINTS)
 
 
 def paint_axes(chart: Chart) -> None:
     category, value = chart.category_axis, chart.value_axis
-    paint_line(category.format.line, TITLE_NAME, HAIRLINE_POINTS)
+    paint_line(category.format.line, SeriesTone(TITLE_NAME), HAIRLINE_POINTS)
     category.major_tick_mark = value.major_tick_mark = XL_TICK_MARK.NONE
     value.format.line.fill.background()
     if value.has_major_gridlines:
-        paint_line(value.major_gridlines.format.line, GRIDLINE_NAME, HAIRLINE_POINTS)
+        paint_line(value.major_gridlines.format.line, SeriesTone(GRIDLINE_NAME), HAIRLINE_POINTS)
 
 
-def paint_fill(fill: FillFormat, color: str) -> None:
+def paint_fill(fill: FillFormat, tone: SeriesTone) -> None:
     fill.solid()
-    fill.fore_color.theme_color = NAMED_THEME_COLORS[color]
+    fill.fore_color.theme_color = NAMED_THEME_COLORS[tone.name]
+    fill.fore_color.brightness = tone.tint
 
 
-def paint_line(line, color: str, points: float) -> None:
+def paint_line(line, tone: SeriesTone, points: float) -> None:
     line.width = Pt(points)
-    paint_fill(line.fill, color)
+    paint_fill(line.fill, tone)

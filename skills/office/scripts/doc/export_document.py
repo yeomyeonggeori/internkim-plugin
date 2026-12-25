@@ -14,11 +14,12 @@ from doc.blocks.html_page import html_page
 from doc.blocks.latex_math import math_issues
 from doc.blocks.markdown import parse_markdown
 from doc.blocks.pdf import render_document_pdf
-from doc.document_look import LookChoice, document_design, look_details
+from doc.document_look import LookChoice, document_design
 from fonts.docx_embedding import save_document
 from core.office_arguments import route_arguments
 from core.office_inputs import read_text_input
 from core.office_result import Issue, Result, run_command
+from look.choose import look_details
 
 
 def main() -> Result:
@@ -40,7 +41,7 @@ def export_document(blocks: list, output_path: Path, source_directory: Path, cho
     design = document_design(blocks, output_path, choice, page)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     issues = write_document(blocks, output_path, source_directory, design, choice.font_path)
-    return issues, look_details(design.look, output_path, choice)
+    return issues, {"look": look_details(design.look, output_path, choice.path)}
 
 
 def write_document(blocks: list, output_path: Path, source_directory: Path, design: Design, font_path: Path | None = None) -> list[Issue]:

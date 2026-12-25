@@ -15,7 +15,7 @@ from doc.model.text import visible_text
 from look.choose import FileSubject, look_for, look_path_for, written_look
 from look.derive import Look
 from look.facts import brand_color
-from look.plain import PLAIN, plain_look
+from look.plain import plain_look
 
 
 @dataclass(frozen=True)
@@ -76,8 +76,3 @@ def subject_of(blocks: list, output_path: Path) -> FileSubject:
 
 def in_family(look: Look, family: str) -> Look:
     return Look(replace(look.seeds, display=family, text=family, figures=family), look.source)
-
-
-def look_details(look: Look, output_path: Path, choice: LookChoice = LookChoice()) -> dict:
-    path = choice.path or look_path_for(output_path)
-    return {"look": {"source": look.source} | ({} if look.source == PLAIN else {"path": str(path)})}

@@ -5,8 +5,8 @@ from decimal import Decimal
 from math import ceil
 
 from core.units import MILLIMETRES_PER_INCH, POINTS_PER_INCH
+from look.charts import SERIES_TONES
 from sheet.declared.source_tables import invalid
-from sheet.declared.chart_look import SERIES_COLORS
 from sheet.declared.styles import ROW_POINTS
 from sheet.declared.units import NumberFormat, Unit
 from sheet.declared.vocabulary import PARTIAL_MARK
@@ -14,7 +14,7 @@ from sheet.operations.charts import DEFAULT_HEIGHT
 
 
 BAR_KINDS = ("column", "stacked", "bar")
-MOST_SERIES = len(SERIES_COLORS)
+MOST_SERIES = len(SERIES_TONES)
 MOST_BARS_SIDE_BY_SIDE = 40
 BAR_CENTIMETRES = 0.5
 BAR_CHART_FRAME_CENTIMETRES = 3

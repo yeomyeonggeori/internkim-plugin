@@ -6,6 +6,7 @@ import unittest
 
 import doc_fixture  # noqa: F401
 from core.css_color import contrast_ratio, hex_oklch
+from look.charts import SERIES_TONES, series_color
 from look.derive import Look
 from look.palette import filled_palette, inverse_palette, print_palette, screen_palette
 from look.plain import plain_look
@@ -55,6 +56,14 @@ class PaletteTest(unittest.TestCase):
         look = Look(seeds_of(HARBOR, "look.json")[0])
         theme = look.theme_colors(look.print)
         self.assertEqual((theme["lt1"], theme["dk1"], theme["accent1"], theme["accent2"]), ("FFFFFF", "152230", "0B6E8A", "C77B1E"))
+
+
+class SeriesColorsTest(unittest.TestCase):
+    def test_every_series_of_a_chart_shows_on_paper_in_a_color_of_its_own(self):
+        for look in (plain_look(), plain_look("0B5FFF"), Look(seeds_of(HARBOR, "look.json")[0])):
+            colors = [series_color(look.print, index) for index in range(len(SERIES_TONES))]
+            self.assertEqual(len(set(colors)), len(SERIES_TONES), colors)
+            self.assertGreater(min(contrast_ratio(color, look.print["paper"]) for color in colors), 1.5, colors)
 
 
 class SeedsTest(unittest.TestCase):

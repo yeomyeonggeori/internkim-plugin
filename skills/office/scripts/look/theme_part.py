@@ -3,6 +3,7 @@ from __future__ import annotations
 import html
 
 from core.office_theme import THEME_SLOTS
+from fonts.registry import OFFICE_FAMILY, OFFICE_KOREAN_FAMILY
 from look.derive import THEME_COLORS, Look
 
 
@@ -39,5 +40,7 @@ def theme_xml(look: Look, palette: dict[str, str], major: str, minor: str) -> by
 
 
 def typefaces(name: str) -> str:
+    if name == OFFICE_FAMILY:
+        return f'<a:latin typeface="{OFFICE_FAMILY}"/><a:ea typeface=""/><a:cs typeface=""/><a:font script="Hang" typeface="{OFFICE_KOREAN_FAMILY}"/>'
     typeface = html.escape(name, quote=True)
     return f'<a:latin typeface="{typeface}"/><a:ea typeface="{typeface}"/><a:cs typeface="{typeface}"/>'

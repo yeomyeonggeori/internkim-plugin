@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
-
 from lxml import etree
 from openpyxl.chart.label import DataLabelList
 from openpyxl.chart.layout import Layout, ManualLayout
@@ -14,7 +12,9 @@ from openpyxl.drawing.text import CharacterProperties, Font, Paragraph, Paragrap
 
 from charts.kinds import ROUND_CHART_KINDS, plot_kind
 from core.units import EMU_PER_POINT
-from sheet.declared.styles import HEADER_POINTS, HEADING_POINTS, SLOT_OF
+from look.charts import series_tone
+from look.theme_part import slot_of
+from sheet.declared.styles import HEADER_POINTS, HEADING_POINTS
 from sheet.workbook.theme_colors import DRAWN_SLOTS
 
 
@@ -34,27 +34,15 @@ WIDEST_GAP = 500
 SHARE_FORMAT = "0.0%"
 
 
-@dataclass(frozen=True)
-class SeriesColor:
-    name: str
-    kept: int = WHOLE
-    lightened: int = 0
-
-    @property
-    def choice(self) -> ColorChoice:
-        slot = SLOT_OF[self.name]
-        shade = {"lumMod": self.kept, "lumOff": self.lightened or None} if self.kept < WHOLE else {}
-        return ColorChoice(schemeClr=SchemeColor(val=DRAWN_SLOTS.get(slot, slot), **shade))
+def drawn(name: str, tint: float = 0.0) -> ColorChoice:
+    slot = slot_of(name)
+    shade = {"lumMod": round(WHOLE * (1 - abs(tint))), "lumOff": round(WHOLE * tint) if tint > 0 else None} if tint else {}
+    return ColorChoice(schemeClr=SchemeColor(val=DRAWN_SLOTS.get(slot, slot), **shade))
 
 
-SERIES_COLORS = (
-    SeriesColor("accent"), SeriesColor("support"), SeriesColor("accent-soft"), SeriesColor("ink"),
-    SeriesColor("accent", 60000), SeriesColor("support", 60000, 40000), SeriesColor("muted"), SeriesColor("support", 50000),
-)
-
-
-def drawn(name: str) -> ColorChoice:
-    return SeriesColor(name).choice
+def drawn_series(index: int) -> ColorChoice:
+    tone = series_tone(index)
+    return drawn(tone.name, tone.tint)
 
 
 def line(color: ColorChoice, points: float) -> LineProperties:
@@ -154,7 +142,7 @@ def dress_axes(plot, shows_values: bool) -> None:
 
 
 def dress_series(kind: str, series, index: int, point_count: int) -> None:
-    color = SERIES_COLORS[index % len(SERIES_COLORS)].choice
+    color = drawn_series(index)
     if kind in ROUND_CHART_KINDS:
         series.dPt = [slice_of(point) for point in range(point_count)]
     elif kind == "line":
@@ -166,7 +154,7 @@ def dress_series(kind: str, series, index: int, point_count: int) -> None:
 
 
 def slice_of(index: int) -> DataPoint:
-    return DataPoint(idx=index, spPr=GraphicalProperties(solidFill=SERIES_COLORS[index % len(SERIES_COLORS)].choice, ln=line(drawn("paper"), RULE_POINTS)))
+    return DataPoint(idx=index, spPr=GraphicalProperties(solidFill=drawn_series(index), ln=line(drawn("paper"), RULE_POINTS)))
 
 
 def leave_charts_untitled(package) -> None:

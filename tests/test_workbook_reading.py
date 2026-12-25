@@ -9,6 +9,7 @@ from openpyxl import load_workbook
 
 from doc_fixture import run_office, write_json
 from render_fixture import can_render
+from core.css_color import tinted
 from core.number_format import displayed
 from look.plain import plain_look
 from schemas.expression import parse_expression
@@ -19,7 +20,6 @@ from sheet.declared.source_tables import source_table
 from sheet.declared.styles import ground_tint
 from sheet.declared.units import Unit, given_decimals, number_format, projected_amount_format, projected_decimals, written_number
 from sheet.declared.view_formulas import excel_text
-from sheet.preview.colors import tinted
 
 
 ORDERS = [

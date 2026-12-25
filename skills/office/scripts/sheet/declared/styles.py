@@ -2,13 +2,14 @@ from __future__ import annotations
 
 from openpyxl.styles import Alignment, Border, Color, Font, NamedStyle, PatternFill, Side
 
-from core.css_color import contrast_ratio, hex_oklch
+from core.css_color import contrast_ratio, hex_oklch, tinted
 from core.office_theme import THEME_SLOTS
-from look.derive import THEME_COLORS, Look
+from fonts.preview import DEFAULT_FAMILY
+from fonts.registry import OFFICE_FAMILY, SERIF_BODY, shipped_family
+from look.derive import Look
 from look.palette import FILLED_CONTRAST, READING_CONTRAST
-from sheet.declared.theme import OFFICE_FAMILY, SWISS, stand_in_kind, title_family
+from look.theme_part import slot_of
 from sheet.declared.vocabulary import PROBLEM
-from sheet.preview.colors import tinted
 
 
 TITLE = "Title"
@@ -38,7 +39,8 @@ STRONGEST_TINT_STEP = 16
 NEUTRAL_TINT = 0.4
 WARNING_HUE_DEGREES = 25
 DULLEST_WARNING_CHROMA = 0.08
-SLOT_OF = {name: slot for slot, name in reversed(THEME_COLORS.items())}
+# ECMA-376 Part 1, 18.8.18 family: how an application picks a stand-in for a font the computer does not have
+ROMAN, SWISS = 1, 2
 
 
 class BuiltinStyle(NamedStyle):
@@ -49,7 +51,7 @@ class BuiltinStyle(NamedStyle):
 
 
 def painted(name: str, tint: float = 0.0) -> Color:
-    return Color(theme=THEME_SLOTS.index(SLOT_OF[name]), tint=tint)
+    return Color(theme=THEME_SLOTS.index(slot_of(name)), tint=tint)
 
 
 def rule(name: str, weight: str = "thin") -> Side:
@@ -100,6 +102,15 @@ def text(color: str, points: float = BODY_POINTS, bold: bool = False, tint: floa
     return Font(name=OFFICE_FAMILY, family=SWISS, scheme="minor", sz=points, bold=bold, color=painted(color, tint))
 
 
+def title_family(look: Look) -> str:
+    return look.seeds.display if look.seeds.display != DEFAULT_FAMILY else OFFICE_FAMILY
+
+
+def stand_in_kind(family_name: str) -> int:
+    family = shipped_family(family_name)
+    return ROMAN if family is not None and family.role == SERIF_BODY else SWISS
+
+
 def display_text(look: Look, points: float, color: str = "ink") -> Font:
     family = title_family(look)
     return Font(name=family, family=stand_in_kind(family), scheme="major", sz=points, bold=True, color=painted(color))
@@ -139,4 +150,4 @@ def mark_colors(look: Look, means: str) -> dict[str, object]:
     text_color = "negative" if means == PROBLEM else highlight_color(look)
     fill_color = {"negative": "negative", "accent-text": "accent", "ink": "line"}[text_color]
     tint = NEUTRAL_TINT if fill_color == "line" else ground_tint(look.print[text_color], look.print[fill_color])
-    return {"fontColor": SLOT_OF[text_color], "fill": f"{SLOT_OF[fill_color]} +{tint:.0%}", "bold": True}
+    return {"fontColor": slot_of(text_color), "fill": f"{slot_of(fill_color)} +{tint:.0%}", "bold": True}

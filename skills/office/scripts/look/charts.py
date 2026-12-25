@@ -1,14 +1,23 @@
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 from charts.look import ChartLook, LabelLook, TextLook
-from core.css_color import contrast_ratio
+from core.css_color import contrast_ratio, tinted
 from core.units import points_to_pixels
 from look.derive import THEME_COLORS
 
 
-SERIES_NAMES = ("accent", "support", "accent-soft", "ink", "muted", "support-tint")
+@dataclass(frozen=True)
+class SeriesTone:
+    name: str
+    tint: float = 0.0
+
+
+SERIES_TONES = (
+    SeriesTone("accent"), SeriesTone("support"), SeriesTone("accent-soft"), SeriesTone("ink"),
+    SeriesTone("accent", -0.4), SeriesTone("support", 0.4), SeriesTone("muted"), SeriesTone("support", -0.5),
+)
 TEXT_NAME, TITLE_NAME, GRIDLINE_NAME = "muted", "ink", "line"
 CHART_TEXT_POINTS = 8
 CHART_TITLE_POINTS = 10.5
@@ -16,7 +25,7 @@ CHART_HEIGHT_RATIO = 0.42
 
 
 def chart_in_look(chart: ChartLook, palette: dict[str, str], slice_count: int = 0) -> ChartLook:
-    colors = tuple(css_color(palette, name) for name in SERIES_NAMES)
+    colors = tuple(f"#{series_color(palette, index).lower()}" for index in range(len(SERIES_TONES)))
     return replace(
         chart,
         series_colors=colors,
@@ -37,15 +46,20 @@ def labels_in_look(labels: LabelLook, palette: dict[str, str], series: int, slic
 
     if not labels.default.is_inside:
         return LabelLook(label_on(TITLE_NAME))
-    return LabelLook(label_on(name_on(palette, series_name(series))), {index: label_on(name_on(palette, series_name(index))) for index in range(slice_count)})
+    return LabelLook(label_on(name_on_series(palette, series)), {index: label_on(name_on_series(palette, index)) for index in range(slice_count)})
 
 
-def series_name(index: int) -> str:
-    return SERIES_NAMES[index % len(SERIES_NAMES)]
+def series_tone(index: int) -> SeriesTone:
+    return SERIES_TONES[index % len(SERIES_TONES)]
 
 
-def name_on(palette: dict[str, str], fill: str) -> str:
-    return max(("paper", "ink"), key=lambda name: contrast_ratio(palette[name], palette[fill]))
+def series_color(palette: dict[str, str], index: int) -> str:
+    tone = series_tone(index)
+    return tinted(palette[tone.name], tone.tint)
+
+
+def name_on_series(palette: dict[str, str], index: int) -> str:
+    return max(("paper", "ink"), key=lambda name: contrast_ratio(palette[name], series_color(palette, index)))
 
 
 def css_color(palette: dict[str, str], name: str) -> str:

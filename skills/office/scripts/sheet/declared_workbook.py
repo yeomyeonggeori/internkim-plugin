@@ -6,15 +6,16 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.utils import get_column_letter
 
 from core.number_format import displayed
+from fonts.registry import OFFICE_FAMILY
 from look.derive import Look
+from look.theme_part import theme_xml
 from sheet.compile_workbook import Compiler
 from sheet.declared.chart_blocks import COLUMNS_BEFORE_BLOCKS, block_width, label_format, under_its_columns, written_chart
 from sheet.declared.chart_look import dress_chart
 from sheet.declared.pages import fit_view_pages
 from sheet.declared.placed import Placed
 from sheet.declared.source_tables import FIRST_ROW, Column, SourceTable
-from sheet.declared.styles import mark_colors, workbook_styles
-from sheet.declared.theme import theme_part
+from sheet.declared.styles import mark_colors, title_family, workbook_styles
 from sheet.declared.written_sheets import write_assumptions, write_source_table, write_view_sheet
 
 
@@ -41,7 +42,7 @@ def declared_workbook(compiler: Compiler, look: Look) -> tuple[Workbook, list[di
 def styled_workbook(title: str | None, look: Look) -> Workbook:
     workbook = Workbook()
     workbook.remove(workbook.active)
-    workbook.loaded_theme = theme_part(look)
+    workbook.loaded_theme = theme_xml(look, look.print, title_family(look), OFFICE_FAMILY)
     for style in workbook_styles(look):
         workbook.add_named_style(style)
     if title:
