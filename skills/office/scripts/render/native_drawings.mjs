@@ -40,7 +40,7 @@ async function writeDrawing(renderer, directory, host, origin, fileStem) {
   const color = hexColor(getComputedStyle(host).color);
   await fs.writeFile(path.join(directory, `${fileStem}.svg`), sizedMarkup(svg, color, width, height));
   await fs.writeFile(path.join(directory, `${fileStem}.png`), await pngOf(renderer, svg, color, width, height));
-  svg.remove();
+  svg.replaceChildren();
   return {
     name: host.getAttribute(nativeDrawingAttribute),
     box: { left: round(rect.left - origin.left), top: round(rect.top - origin.top), right: round(rect.right - origin.left), bottom: round(rect.bottom - origin.top) },
