@@ -3,7 +3,7 @@ from __future__ import annotations
 from core.office_result import ERROR, IssueKind
 from core.office_schema import Boolean, CellValue, Choice, Field, ListOf, Number, Record, Text
 from schemas.typed_values import NUMBER_TYPES
-from sheet.declared.vocabulary import CHART_OPERATIONS, COMBINATIONS, EXTREMES, PERIOD
+from sheet.declared.vocabulary import CHART_OPERATIONS, COMBINATIONS, EXTREMES, FIRST, PERIOD
 
 
 COLUMN_TYPES = ("text", "date", *NUMBER_TYPES)
@@ -64,9 +64,10 @@ SCHEDULE_LINE = Record("schedule row", "one line item, the same formula in every
     Field("total", Boolean(), "add the row up over the periods, for flows such as revenue, not balances"),
 ))
 
-SCHEDULE_FINDING = Record("schedule finding", "a line that names the period where a row is lowest or highest", (
-    Field("row", Text(non_empty=True), "the row's name", required=True),
-    Field("find", Choice(tuple(EXTREMES)), "lowest or highest", required=True),
+SCHEDULE_FINDING = Record("schedule finding", "a line that names one period: where a row is lowest or highest, or the first where a comparison holds", (
+    Field("find", Choice((*EXTREMES, FIRST)), "lowest or highest with row, first with when", required=True),
+    Field("row", Text(non_empty=True), "lowest, highest: the row's name"),
+    Field("when", Text(non_empty=True), "first: a comparison that starts with a row, such as Closing cash < 0 for when money runs out or Cumulative profit > 0 for when it pays back"),
 ))
 
 DECLARED_SCHEDULE = Record("declared schedule", "a forecast, model or repayment plan: line items over periods, computed from the assumptions; a long one runs down the sheet", (
@@ -75,7 +76,7 @@ DECLARED_SCHEDULE = Record("declared schedule", "a forecast, model or repayment 
     Field("firstPeriod", CellValue(), "the first period's label, counted on from there: \"2026-01\", \"2026 Q1\", 2026 or \"Month 1\"", required=True),
     Field("periods", Number(minimum=1, maximum=MOST_PERIODS, integer=True), "how many periods", required=True),
     Field("rows", ListOf(SCHEDULE_LINE, non_empty=True), "the line items, in reading order", required=True),
-    Field("find", ListOf(SCHEDULE_FINDING), "the lowest or highest period of a row, written above the schedule"),
+    Field("find", ListOf(SCHEDULE_FINDING), "the periods the request asks about, written above the schedule"),
     MARKS_FIELD,
 ))
 

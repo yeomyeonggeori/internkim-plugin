@@ -14,6 +14,7 @@ COMBINATIONS = (*COMBINED_BY, COUNTED)
 PARTIAL_MARK = "*"
 PERIOD = "period"
 EXTREMES = {"lowest": "MIN", "highest": "MAX"}
+FIRST = "first"
 CHART_OPERATIONS = {
     "line": {"type": "line"},
     "column": {"type": "bar"},
