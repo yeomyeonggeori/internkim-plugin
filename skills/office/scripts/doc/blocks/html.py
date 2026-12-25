@@ -17,6 +17,7 @@ from doc.blocks.latex_math import LatexNotReadable, latex_html
 from doc.blocks.markdown import CodeBlock, Equation, Image, ListItem, PageBreak, Paragraph, Quote, Table, ThematicBreak, inline_segments, link_parts, math_latex
 from doc.blocks.spacing import space_above
 from doc.blocks.stationery import LetterheadBlock, SignatureBlock
+from doc.blocks.unbroken import unbroken
 from doc.model.charts import specification
 from look.charts import CHART_HEIGHT_RATIO
 from paperwork.stationery import letterhead_html, signer_html, stationery_css
@@ -108,7 +109,7 @@ def block_html(block, design: Design, space: float = 0.0) -> str:
     if isinstance(block, Kind):
         return f'<p class="kind">{inline_html(block.text)}</p>'
     if isinstance(block, Title):
-        return f'<h1 class="title">{inline_html(block.text)}</h1>'
+        return f'<h1 class="title">{inline_html(unbroken(block.text, block.stated_values))}</h1>'
     if isinstance(block, Lead):
         return f'<p class="lead">{inline_html(block.text)}</p>'
     if isinstance(block, FieldStrip):
@@ -145,7 +146,7 @@ def block_html(block, design: Design, space: float = 0.0) -> str:
 def section_html(section: Section) -> str:
     tag, voice = f"h{section.level + 1}", SECTION_VOICES[section.level - 1]
     number = f'<span class="number">{section.number}</span> ' if section.number else ""
-    return f'<{tag} class="{voice}">{number}<span class="words">{inline_html(section.text)}</span></{tag}>'
+    return f'<{tag} class="{voice}">{number}<span class="words">{inline_html(unbroken(section.text))}</span></{tag}>'
 
 
 def fields_html(strip: FieldStrip, design: Design) -> str:

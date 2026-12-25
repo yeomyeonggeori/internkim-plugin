@@ -6,7 +6,7 @@ import functools
 from PIL import ImageFont
 
 from fonts.registry import BOLD_WEIGHT, REGULAR_WEIGHT, resolved_face
-from core.text_script import has_east_asian, is_ideograph
+from core.text_script import has_east_asian, is_breaking_space, is_ideograph
 
 
 MEASURE_SIZE = 200
@@ -44,7 +44,7 @@ def line_height_points(face: FontFace, size: float) -> float:
 def split_breakable(text: str) -> list[str]:
     pieces, current = [], ""
     for character in text:
-        if character.isspace() or is_ideograph(character):
+        if is_breaking_space(character) or is_ideograph(character):
             if current:
                 pieces.append(current)
             pieces.append(character)

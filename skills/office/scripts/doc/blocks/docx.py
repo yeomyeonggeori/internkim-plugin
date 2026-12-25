@@ -24,6 +24,7 @@ from doc.blocks.markdown import CodeBlock, Equation, Image, ListItem, PageBreak,
 from doc.blocks.spacing import space_above
 from doc.blocks.stationery import LetterheadBlock, SignatureBlock
 from doc.blocks.stationery_docx import add_letterhead, add_signature
+from doc.blocks.unbroken import unbroken
 from doc.blocks.word_styles import BODY_STYLE, CELL_STYLES, FIELD_TABLE, FIGURE_TABLE, LOOK_TABLE, cell_borders_xml, color_attributes, elements, has_look, table_borders_xml, twips, write_look
 from doc.doc_definitions import IMAGE_UNAVAILABLE
 from doc.model.charts import add_chart_part, drawing_run, next_drawing_id, specification
@@ -170,7 +171,7 @@ def add_kind(writer: WordWriter, block: Kind) -> None:
 
 
 def add_title(writer: WordWriter, block: Title) -> None:
-    add_inline_runs(writer, writer.paragraph("Title"), block.text)
+    add_inline_runs(writer, writer.paragraph("Title"), unbroken(block.text, block.stated_values))
 
 
 def add_lead(writer: WordWriter, block: Lead) -> None:
@@ -179,7 +180,7 @@ def add_lead(writer: WordWriter, block: Lead) -> None:
 
 def add_section(writer: WordWriter, block: Section) -> None:
     paragraph = writer.paragraph(f"Heading {block.level}")
-    add_inline_runs(writer, paragraph, block.text)
+    add_inline_runs(writer, paragraph, unbroken(block.text))
     if block.level == 1 and not block.number and is_numbered_style(paragraph.style):
         unnumber(paragraph)
 

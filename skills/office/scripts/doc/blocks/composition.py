@@ -38,6 +38,7 @@ class Kind:
 @dataclass(frozen=True)
 class Title:
     text: str
+    stated_values: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -171,13 +172,15 @@ def is_kind(block) -> bool:
 
 
 def split_opening(blocks: list, title: int, is_authored: bool) -> tuple[list, list]:
-    heading = [Title(strip_inline_markers(blocks[title].text))]
+    title_text = strip_inline_markers(blocks[title].text)
     if not is_authored:
-        return heading, blocks[title + 1:]
+        return [Title(title_text)], blocks[title + 1:]
     end = next((index for index in range(title + 1, len(blocks)) if not isinstance(blocks[index], OPENING)), len(blocks))
     kind = [Kind(strip_inline_markers(blocks[0].text))] if title else []
     before_a_section = end < len(blocks) and isinstance(blocks[end], (Heading, Quote))
-    return [*kind, *heading, *read_opening(blocks[title + 1:end], before_a_section)], blocks[end:]
+    opening = read_opening(blocks[title + 1:end], before_a_section)
+    stated = tuple(pair.value for block in opening if isinstance(block, FieldStrip) for pair in block.pairs if pair.value in title_text)
+    return [*kind, Title(title_text, stated), *opening], blocks[end:]
 
 
 def read_opening(blocks: list, before_a_section: bool) -> list:
