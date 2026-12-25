@@ -7,7 +7,7 @@ Work in `artifacts/<deck-slug>/`. Run `<skill>/scripts/office guide look`, then 
 | Stage | File | Check |
 | --- | --- | --- |
 | 1 look | `look.json` | `office check look.json` |
-| 2 outline | `outline.json` | `office check outline.json` |
+| 2 outline | `outline.json` and `signature.svg` | `office check outline.json` |
 | 3 pages | `pages/01.html`, `pages/02.html`, … one per outline page | `office check pages/NN.html` after writing each |
 | 4 build | `build/<deck-slug>.pptx` | the build's verdict |
 
@@ -17,11 +17,11 @@ Write `look.json` as `references/look.md` says. Only when the person asks for a 
 
 ## 2. Outline
 
-`outline.json` holds every page's content before any page exists, in the shape `guide design` gives: a core hook, then per page its title, type, brief, figures, photos and its `arrangement` in your own words, which changes from page to page as the content does. Pass the slide count the user asked for: `office check outline.json --slide-count 10`. On InternKim the same command judges the outline's statements against the request: `UNSUPPORTED_CLAIM` names one the request and its attachments do not support; restate it from them or drop it.
+`outline.json` holds every page's content before any page exists, in the shape `guide design` gives: a core hook, then per page its title, type, brief, figures, photos, its `arrangement` (the shape its content has: steps, sides, a table, a chart, a drawing, a figure, rows) and the `mark` its signature carries. `signature.svg` draws the look's signature once; the build sets it on every page. Pass the slide count the user asked for: `office check outline.json --slide-count 10`. On InternKim the same command judges the outline's statements against the request: `UNSUPPORTED_CLAIM` names one the request and its attachments do not support; restate it from them or drop it.
 
 ## 3. Pages
 
-One page per step: the check names the next page's outline entry; write `pages/NN.html` from that entry alone, run `office check pages/NN.html`, and fix it until it passes before writing the next. The build writes the title into `<h1 data-title></h1>` and each figure into `<span data-figure="1"></span>`, by its place in the entry's `figures`, and adds the footer. Text, color, lines and grounds are the look's classes; the page's own `<style>` only arranges.
+One page per step: the check names the next page's outline entry; write `pages/NN.html` from that entry alone, run `office check pages/NN.html`, and fix it until it passes before writing the next. The build writes the title into `<h1 data-title></h1>` and each figure into `<span data-figure="1"></span>`, by its place in the entry's `figures`, and adds the signature and the footer. Text, color, lines and grounds are the look's classes; the page's own `<style>` only arranges.
 
 A trend, ranking or share is a `<figure data-chart>` from the entry's figures, one unit per axis, and becomes a native editable chart in the PPTX; `office guide slides` lists the chart types and the icons. Speaker notes go in `<aside class="notes">`.
 

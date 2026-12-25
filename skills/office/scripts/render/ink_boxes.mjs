@@ -14,6 +14,10 @@ const emBand = (rect, emHeight) => {
 
 const toRect = (rect) => ({ left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom });
 
+const drawingLabelSelector = ".kit-drawing-label, .kit-signature > span";
+
+const isDrawingWithItsLabel = (first, second) => (first.localName === "svg" && second.matches(drawingLabelSelector)) || (second.localName === "svg" && first.matches(drawingLabelSelector));
+
 const isWithin = (rect, container, tolerance) => extentPast(rect, container) <= tolerance;
 
 const clips = (style) => [style.overflowX, style.overflowY, style.overflow].some((value) => value && value !== "visible");
@@ -98,7 +102,7 @@ export function measureInkBoxes(page, tools, { relation, tolerance, minimumArea,
       const candidates = content.filter((part) => !isBackdrop(part));
       return candidates.flatMap((first, index) =>
         candidates.slice(index + 1).flatMap((second) => {
-          if (first.element.contains(second.element) || second.element.contains(first.element)) return [];
+          if (first.element.contains(second.element) || second.element.contains(first.element) || isDrawingWithItsLabel(first.element, second.element)) return [];
           const covers = isLayered ? isTextStruck(first, second) || isTextStruck(second, first) : first.rects.some((one) => second.rects.some((other) => intersectionArea(one, other) >= minimumArea));
           if (!covers) return [];
           const name = describe(second.element);

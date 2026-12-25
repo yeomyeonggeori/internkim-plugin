@@ -798,10 +798,20 @@
     return Math.ceil(wide);
   }
 
+  function keepClearOfSignature(slide) {
+    const signature = slide.querySelector(".kit-signature");
+    const title = slide.querySelector("[data-title]");
+    if (!signature || !title || slide.getAttribute("data-type") === "cover") return;
+    const room = signature.getBoundingClientRect().left - title.getBoundingClientRect().left - neighbourGap;
+    if (room > 0) title.style.setProperty("max-width", `${room}px`);
+  }
+
   async function balanceHeadings(slide, layOut) {
-    const headings = Array.from(slide.querySelectorAll(headingSelector)).filter((heading) => !heading.closest("aside, table, .kit-foot"));
+    const headings = Array.from(slide.querySelectorAll(headingSelector)).filter((heading) => !heading.closest("aside, table, .kit-foot, .kit-across > * > *:first-child"));
     headings.forEach((heading) => heading.style.removeProperty("max-width"));
     if (!headings.length) return;
+    if (layOut) await layOut(slide);
+    keepClearOfSignature(slide);
     if (layOut) await layOut(slide);
     const wrapped = headings.map((heading) => ({ heading, words: wordBoxes(heading) })).filter(({ words }) => new Set(words.map((word) => Math.round(word.top / tightGap))).size > 1);
     wrapped.forEach(({ heading, words }) => heading.style.setProperty("max-width", `${balancedWidth(words, fontSize(heading) * 0.28, boxSize(heading).width) + tightGap}px`));
@@ -809,7 +819,7 @@
   }
 
   function stackSpace(upper, lower) {
-    if (lower.matches(".rule, .label")) return "var(--s3)";
+    if (lower.matches(".rule, .label, .kit-step")) return "var(--s3)";
     if (upper.matches("h1, h2, h3, h4, .title, .heading, .label, .figure-medium") || lower.matches("li")) return "var(--s1)";
     return "var(--s2)";
   }
@@ -817,7 +827,7 @@
   function standsTight(upper, lower) {
     const [above, below] = [upper.getBoundingClientRect(), lower.getBoundingClientRect()];
     if (!above.width || !below.width || getComputedStyle(lower).position === "absolute" || getComputedStyle(upper).position === "absolute") return false;
-    return above.left < below.right && below.left < above.right && Math.abs(below.top - above.bottom) < tightGap;
+    return above.left < below.right && below.left < above.right && Math.abs(below.top - above.bottom) <= tightGap;
   }
 
   function releasePlacedParts(slide) {
@@ -858,17 +868,65 @@
     return new Set(words.map((word) => Math.round(word.top / tightGap))).size * parseFloat(getComputedStyle(cell).lineHeight);
   }
 
-  async function spreadTables(slide, layOut) {
+  async function releaseStretchedTables(slide, layOut) {
     if (layOut) await layOut(slide);
-    const stretched = Array.from(slide.querySelectorAll("table")).map((table) => ({ table, slack: firstRowSlack(table) })).filter(({ slack }) => Number.isFinite(slack) && slack > tightGap);
-    stretched.forEach(({ table, slack }) => {
-      const rows = Array.from(table.querySelectorAll("tr"));
-      const body = rows.filter((row) => row.querySelector("td"));
-      const added = Math.min(widestRowPadding, (slack * rows.length) / (2 * body.length));
-      ["flex", "height"].forEach((name) => table.style.setProperty(name, name === "flex" ? "none" : "auto"));
-      body.flatMap((row) => Array.from(row.children)).forEach((cell) => ["padding-top", "padding-bottom"].forEach((name) => cell.style.setProperty(name, `${parseFloat(getComputedStyle(cell)[name === "padding-top" ? "paddingTop" : "paddingBottom"]) + added}px`)));
+    const stretched = Array.from(slide.querySelectorAll("table")).filter((table) => {
+      const slack = firstRowSlack(table);
+      return Number.isFinite(slack) && slack > tightGap;
+    });
+    stretched.forEach((table) => {
+      table.style.setProperty("flex", "none");
+      table.style.setProperty("height", "auto");
     });
     if (stretched.length && layOut) await layOut(slide);
+  }
+
+  function innerBottom(holder) {
+    const style = getComputedStyle(holder);
+    return holder.getBoundingClientRect().bottom - (parseFloat(style.paddingBottom) || 0) - (parseFloat(style.borderBottomWidth) || 0);
+  }
+
+  function lowestBelow(part) {
+    const bottom = part.getBoundingClientRect().bottom;
+    const below = Array.from(part.parentElement.children).filter((other) => other !== part && !other.matches("aside, style, .kit-foot, .kit-signature, .kit-logo") && getComputedStyle(other).position !== "absolute");
+    return Math.max(0, ...below.map((other) => other.getBoundingClientRect()).filter((box) => box.right > box.left && box.top >= bottom - 1).map((box) => box.bottom));
+  }
+
+  function roomBelow(part, slide) {
+    let lowest = part.getBoundingClientRect().bottom;
+    for (let holder = part; holder !== slide; holder = holder.parentElement) lowest = Math.max(lowest, lowestBelow(holder));
+    return innerBottom(slide) - lowest;
+  }
+
+  function sharedRoom(list, lists, slide) {
+    const box = list.getBoundingClientRect();
+    const stacked = lists.map((other) => other.getBoundingClientRect()).filter((other) => other.left < box.right && other.right > box.left);
+    return roomBelow(list, slide) / stacked.length;
+  }
+
+  const verticalPadding = [["padding-top", "paddingTop"], ["padding-bottom", "paddingBottom"]];
+
+  function growPadding(cells, added) {
+    cells.forEach((cell) => verticalPadding.forEach(([name, property]) => cell.style.setProperty(name, `${parseFloat(getComputedStyle(cell)[property]) + added}px`)));
+  }
+
+  function listRows(list) {
+    if (!list.matches("table")) return Array.from(list.children).map((row) => [row]);
+    return Array.from(list.querySelectorAll("tr")).filter((row) => row.querySelector("td")).map((row) => Array.from(row.children));
+  }
+
+  async function spreadRows(slide, layOut) {
+    if (!footedTypes.has(slide.getAttribute("data-type"))) return;
+    const lists = Array.from(slide.querySelectorAll(".rows, table"));
+    if (!lists.length) return;
+    if (layOut) await layOut(slide);
+    const loose = lists.map((list) => ({ rows: listRows(list), room: sharedRoom(list, lists, slide) + listSlack(list) })).filter(({ rows, room }) => rows.length && room > tightGap);
+    loose.forEach(({ rows, room }) => growPadding(rows.flat(), Math.min(widestRowPadding, room / (2 * rows.length))));
+    if (loose.length && layOut) await layOut(slide);
+  }
+
+  function listSlack(list) {
+    return Math.max(0, list.getBoundingClientRect().bottom - Math.max(0, ...Array.from(list.matches("table") ? list.querySelectorAll("tr") : list.children).map((row) => row.getBoundingClientRect().bottom)));
   }
 
   async function separateStacks(slide, layOut) {
@@ -892,27 +950,71 @@
     if (layOut) await layOut(slide);
   }
 
-  const sparseReach = 0.62;
-  const largerCopy = { table: "body", body: "lead", lead: "heading" };
+  const sparseReach = 0.85;
+  const emptyReach = 0.66;
+  const largerCopy = { table: "body", body: "lead", lead: "heading", display: "figure" };
+
+  function holdsInk(part) {
+    return !part.children.length || Array.from(part.childNodes).some((node) => node.nodeType === textNodeType && node.textContent.trim());
+  }
 
   function contentReach(slide) {
     const frame = slide.getBoundingClientRect();
     const style = getComputedStyle(slide);
     const [top, bottom] = [frame.top + parseFloat(style.paddingTop), frame.bottom - parseFloat(style.paddingBottom)];
-    const parts = Array.from(slide.querySelectorAll("*")).filter((part) => !part.closest("aside, style, .kit-foot, .kit-logo"));
-    const lowest = Math.max(top, ...parts.filter((part) => !part.children.length || part.matches("figure, svg, .panel, .tint, .inverse, .fill")).map((part) => part.getBoundingClientRect().bottom));
+    const parts = Array.from(slide.querySelectorAll("*")).filter((part) => !part.closest("aside, style, .kit-foot, .kit-logo, .kit-signature"));
+    const lowest = Math.max(top, ...parts.filter((part) => holdsInk(part) || part.matches("figure, svg, .panel, .tint, .inverse, .fill")).filter((part) => !part.matches(".sides > *")).map((part) => part.getBoundingClientRect().bottom));
     return (lowest - top) / (bottom - top);
   }
 
-  async function enlargeSparseCopy(slide, layOut) {
+  const largestCopy = { body: "heading", lead: "title" };
+  const stepGrowth = 1.7;
+
+  function setCopySizes(slide, larger) {
+    const sizes = Object.entries(larger).map(([name, taken]) => [name, lookSize(slide, taken)]);
+    sizes.forEach(([name, size]) => slide.style.setProperty(`--size-${name}`, `${size}px`));
+  }
+
+  function clearCopySizes(slide) {
     Object.keys(largerCopy).forEach((name) => slide.style.removeProperty(`--size-${name}`));
+  }
+
+  async function enlargeSparseCopy(slide, layOut) {
+    clearCopySizes(slide);
     if (!footedTypes.has(slide.getAttribute("data-type"))) return;
     if (layOut) await layOut(slide);
-    if (contentReach(slide) > sparseReach) return;
-    const sizes = Object.entries(largerCopy).map(([name, larger]) => [name, lookSize(slide, larger)]);
-    sizes.forEach(([name, size]) => slide.style.setProperty(`--size-${name}`, `${size}px`));
+    if (contentReach(slide) <= sparseReach) await tryCopySizes(slide, largerCopy, {}, 1, layOut);
+    if (slide.querySelector(".sides") && contentReach(slide) <= emptyReach) await tryCopySizes(slide, { ...largerCopy, ...largestCopy }, largerCopy, 0.92, layOut);
+  }
+
+  async function tryCopySizes(slide, sizes, before, fullReach, layOut) {
+    clearCopySizes(slide);
+    setCopySizes(slide, sizes);
     if (layOut) await layOut(slide);
-    if (contentReach(slide) > 1) sizes.forEach(([name]) => slide.style.removeProperty(`--size-${name}`));
+    if (contentReach(slide) <= fullReach) return;
+    clearCopySizes(slide);
+    setCopySizes(slide, before);
+    if (layOut) await layOut(slide);
+  }
+
+  function roomUnderText(list, slide) {
+    const lowest = Math.max(...Array.from(list.querySelectorAll("*")).filter(holdsInk).map((part) => part.getBoundingClientRect().bottom));
+    return roomBelow(list, slide) + list.getBoundingClientRect().bottom - lowest;
+  }
+
+  async function growSteps(slide, layOut) {
+    const numbers = Array.from(slide.querySelectorAll(".kit-step"));
+    if (!numbers.length || !footedTypes.has(slide.getAttribute("data-type"))) return;
+    if (layOut) await layOut(slide);
+    const room = Math.min(...numbers.map((number) => roomUnderText(number.closest(".steps"), slide)));
+    const size = fontSize(numbers[0]);
+    const grown = Math.floor(Math.min(size * stepGrowth, size + room));
+    if (grown <= size) return;
+    numbers.forEach((number) => {
+      number.style.setProperty("font-size", `${grown}px`);
+      number.setAttribute("data-kit-fitted", "");
+    });
+    if (layOut) await layOut(slide);
   }
 
   function lookSize(host, name) {
@@ -1031,7 +1133,7 @@
   }
 
   function separateUnits() {
-    document.querySelectorAll("section :not(figure *)").forEach((unit) => {
+    document.querySelectorAll("section :not(figure *, .kit-foot, .kit-signature, .kit-signature *)").forEach((unit) => {
       const number = lastTextNode(unit.previousSibling);
       if (!number || !/\d$/.test(number.textContent) || !/^[^\s\d]/.test(unit.textContent)) return;
       if (fontSize(unit) > smallerUnitShare * fontSize(number.parentElement)) return;
@@ -1107,11 +1209,11 @@
         rects.push(...Array.from(range.getClientRects()));
         return;
       }
-      if (node.nodeType === 1 && !node.matches("aside, .kit-logo")) Array.from(node.childNodes).forEach(visit);
+      if (node.nodeType === 1 && !(logoImage ? node.matches("aside, .kit-logo") : node.matches("aside, .kit-logo, .kit-signature"))) Array.from(node.childNodes).forEach(visit);
     };
     visit(slide);
     slide.querySelectorAll("img, svg, canvas, table, figure").forEach((element) => {
-      if (element !== logoImage && !element.closest("aside") && !element.parentElement.closest("svg")) rects.push(element.getBoundingClientRect());
+      if (element !== logoImage && !element.closest(logoImage ? "aside" : "aside, .kit-signature") && !element.parentElement.closest("svg")) rects.push(element.getBoundingClientRect());
     });
     return rects.filter((rect) => rect.width > 0 && rect.height > 0);
   }
@@ -1145,32 +1247,232 @@
     }
   }
 
+  const drawingSelector = "svg.drawing, .kit-signature > svg";
+  const shapeSelector = "path, line, polyline, polygon, rect, circle, ellipse";
+  const drawnPaints = { accent: "--accent-large", support: "--support", muted: "--faint", tint: "--tint", surface: "--surface", paper: "--paper" };
+  const paintOver = { accent: "--on-accent", support: "--paper", muted: "--paper", tint: "--ink", surface: "--ink", paper: "--ink" };
+  const lineWidths = { accent: 7, muted: 2 };
+  const plainLineWidth = 4;
+
+  function paintName(shape) {
+    return Object.keys(drawnPaints).find((name) => shape.classList.contains(name));
+  }
+
+  function hexPaint(host, variable) {
+    const channels = resolvedChannels(host, `var(${variable})`) || [0, 0, 0];
+    return `#${channels.map((channel) => Math.round(channel).toString(16).padStart(2, "0")).join("")}`;
+  }
+
+  function paintShapes(drawing) {
+    const host = drawing.parentElement;
+    drawing.querySelectorAll(shapeSelector).forEach((shape) => {
+      const color = hexPaint(host, drawnPaints[paintName(shape)] || "--ink");
+      const isSolid = shape.classList.contains("solid");
+      shape.removeAttribute("style");
+      const painted = { fill: isSolid ? color : "none", stroke: isSolid ? "none" : color, "stroke-linecap": "round", "stroke-linejoin": "round" };
+      Object.entries(painted).forEach(([name, value]) => shape.setAttribute(name, value));
+    });
+  }
+
+  const signatureSlot = { width: 200, height: 88 };
+  const coverScales = [2.2, 1.6, 1];
+
+  function sizeSignature(slide, scale) {
+    const signature = slide.querySelector(".kit-signature");
+    const { ratio, room } = window.deckKitSignature;
+    const width = Math.min(signatureSlot.width, signatureSlot.height * ratio) * scale;
+    const height = width / ratio;
+    const place = (part, sizes) => Object.entries(sizes).forEach(([name, value]) => part.style.setProperty(name, `${value}px`));
+    place(signature, { width, height });
+    place(signature.querySelector("span"), { left: room.left * width, top: room.top * height, width: room.width * width, height: room.height * height });
+  }
+
+  async function clearCoverTitle(slide, layOut) {
+    const signature = slide.querySelector(".kit-signature");
+    const title = slide.querySelector("[data-title]");
+    if (!layOut || !signature || !title || slide.getAttribute("data-type") !== "cover") return;
+    for (const scale of coverScales) {
+      sizeSignature(slide, scale);
+      await layOut(slide);
+      const box = signature.getBoundingClientRect();
+      if (!contentRects(slide, null).some((rect) => rect.right > box.left && rect.left < box.right && rect.bottom > box.top - neighbourGap && rect.top < box.bottom + neighbourGap)) return;
+    }
+  }
+
+  function drawSignatures() {
+    const drawn = window.deckKitSignature;
+    document.querySelectorAll(".kit-signature").forEach((signature) => signature.remove());
+    if (!drawn) return;
+    slides().filter((slide) => slide.getAttribute("data-mark")).forEach((slide) => {
+      const signature = element("div", "kit-signature");
+      signature.setAttribute("data-native-icon", "signature");
+      signature.innerHTML = drawn.markup;
+      const mark = element("span", "", { color: `var(${paintOver[drawn.ground] || "--paper"})` });
+      mark.textContent = slide.getAttribute("data-mark");
+      signature.appendChild(mark);
+      if (getComputedStyle(slide).position === "static") slide.style.setProperty("position", "relative");
+      slide.appendChild(signature);
+      sizeSignature(slide, slide.getAttribute("data-type") === "cover" ? coverScales[0] : 1);
+    });
+  }
+
+  const markShare = { width: 0.74, height: 0.66 };
+
+  async function fitMark(slide, layOut) {
+    const mark = slide.querySelector(".kit-signature > span");
+    if (!mark) return;
+    mark.style.removeProperty("font-size");
+    if (layOut) await layOut(slide);
+    const room = boxSize(mark);
+    const fitting = Math.min(1, (room.width * markShare.width) / drawnWidth(mark), (room.height * markShare.height) / fontSize(mark));
+    if (fitting < 1) mark.style.setProperty("font-size", `${Math.floor(fontSize(mark) * fitting)}px`);
+    mark.setAttribute("data-kit-fitted", "");
+    if (layOut) await layOut(slide);
+  }
+
+  const lastWordParts = "p, span, small, strong, address, aside, style, .kit-foot, .kit-logo, .kit-signature, .kit-signature *";
+
+  const growingParts = "img, figure, svg.drawing, table";
+
+  function settleLeadIns() {
+    slides().filter((slide) => footedTypes.has(slide.getAttribute("data-type"))).forEach((slide) => {
+      const parts = Array.from(slide.children).filter((part) => !part.matches("aside, style, .kit-foot, .kit-signature, .kit-logo"));
+      const first = parts[parts.findIndex((part) => part.matches("[data-title]")) + 1];
+      if (first && !first.matches(growingParts) && !first.querySelector(growingParts) && parts.slice(parts.indexOf(first) + 1).some((part) => part.matches(growingParts) || part.querySelector(growingParts))) first.classList.add("kit-lead-in");
+    });
+  }
+
+  function setLastWord() {
+    slides().filter((slide) => slide.getAttribute("data-type") === "closing" && slide.querySelector(":scope > [data-title]")).forEach((slide) => {
+      const parts = Array.from(slide.querySelectorAll("*")).filter((part) => !part.matches("[data-title], [data-title] *"));
+      if (parts.every((part) => part.matches(lastWordParts))) slide.classList.add("kit-last-word");
+    });
+  }
+
+  function drawDrawings() {
+    document.querySelectorAll("section svg.drawing").forEach((drawing) => drawing.setAttribute("data-native-icon", drawing.getAttribute("aria-label") || "drawing"));
+    document.querySelectorAll(drawingSelector).forEach(paintShapes);
+  }
+
+  function drawingFrame(drawing) {
+    const [left, top, width, height] = (drawing.getAttribute("viewBox") || "").split(/[\s,]+/).map(Number);
+    const box = drawing.getBoundingClientRect();
+    const scale = Math.min((box.right - box.left) / width, (box.bottom - box.top) / height);
+    const [marginLeft, marginTop] = [(box.right - box.left - width * scale) / 2, (box.bottom - box.top - height * scale) / 2];
+    return { scale, x: (value) => box.left + marginLeft + (value - left) * scale, y: (value) => box.top + marginTop + (value - top) * scale };
+  }
+
+  function keepProportions(drawing) {
+    const [, , width, height] = (drawing.getAttribute("viewBox") || "").split(/[\s,]+/).map(Number);
+    const { scale } = drawingFrame(drawing);
+    if (!(scale > 0)) return;
+    const kept = { flex: "none", width: `${Math.floor(width * scale)}px`, height: `${Math.floor(height * scale)}px`, "margin-left": "auto", "margin-right": "auto" };
+    Object.entries(kept).forEach(([name, value]) => drawing.style.setProperty(name, value));
+  }
+
+  function weighLines(drawing, scale) {
+    drawing.querySelectorAll(shapeSelector).forEach((shape) => shape.setAttribute("stroke-width", String(Math.round(((lineWidths[paintName(shape)] || plainLineWidth) / scale) * 100) / 100)));
+  }
+
+  const labelShift = { middle: "-50%", end: "-100%" };
+
+  function liftLabel(slide, text, frame) {
+    const origin = slide.getBoundingClientRect();
+    const label = element("span", "kit-drawing-label", {
+      left: `${frame.x(Number(text.getAttribute("x")) || 0) - origin.left}px`,
+      top: `${frame.y(Number(text.getAttribute("y")) || 0) - origin.top}px`,
+      transform: `translate(${labelShift[text.getAttribute("text-anchor")] || "0"}, -80%)`,
+      color: `var(${text.classList.contains("accent") ? "--accent-text" : text.classList.contains("muted") ? "--muted" : text.classList.contains("paper") ? "--paper" : "--ink"})`,
+    });
+    label.textContent = text.textContent.trim();
+    slide.appendChild(label);
+    text.remove();
+  }
+
+  async function settleDrawings(slide, layOut) {
+    const drawings = Array.from(slide.querySelectorAll(drawingSelector));
+    if (!drawings.length || !layOut) return;
+    await layOut(slide);
+    drawings.filter((drawing) => drawing.matches(".drawing")).forEach(keepProportions);
+    await layOut(slide);
+    drawings.map((drawing) => ({ drawing, frame: drawingFrame(drawing) })).filter(({ frame }) => frame.scale > 0).forEach(({ drawing, frame }) => {
+      weighLines(drawing, frame.scale);
+      drawing.querySelectorAll("text").forEach((text) => liftLabel(slide, text, frame));
+    });
+    if (getComputedStyle(slide).position === "static") slide.style.setProperty("position", "relative");
+    await layOut(slide);
+  }
+
+  const headSelector = "h2, h3, h4, .heading, .title, strong, b";
+  const writtenPosition = /^\D{0,5}0?(\d+)\D{0,3}$/;
+  const wideRow = 900;
+
+  function numberSteps() {
+    const opensWithFigure = (step) => Boolean(step.firstElementChild?.matches(".figure, .figure-medium") || step.firstElementChild?.querySelector(".figure, .figure-medium"));
+    document.querySelectorAll("section ol.steps").forEach((list) => Array.from(list.children).every(opensWithFigure) || Array.from(list.children).forEach((step, index) => {
+      const first = step.firstElementChild;
+      if (!first || first.matches(".kit-step")) return;
+      if (Number((first.textContent.trim().match(writtenPosition) || [])[1]) === index + 1) return first.classList.add("kit-step");
+      const number = element("b", "kit-step", { display: "block" });
+      number.textContent = String(index + 1);
+      step.insertBefore(number, step.firstChild);
+    }));
+  }
+
+  async function setRowsAcross(slide, layOut) {
+    const lists = Array.from(slide.querySelectorAll(".rows")).filter((list) => list.children.length && Array.from(list.children).every((row) => row.children.length > 1 && row.firstElementChild.matches(headSelector)));
+    lists.forEach((list) => list.classList.remove("kit-across"));
+    if (!lists.length) return;
+    if (layOut) await layOut(slide);
+    const wide = lists.filter((list) => boxSize(list).width >= wideRow);
+    wide.forEach((list) => list.classList.add("kit-across"));
+    if (wide.length && layOut) await layOut(slide);
+  }
+
   function prepare() {
     if (document.body.getAttribute("data-kit-prepared")) return;
     document.body.setAttribute("data-kit-prepared", "true");
     window.drawKitIcons();
     drawLogos();
+    drawSignatures();
+    drawDrawings();
+    numberSteps();
+    setLastWord();
+    settleLeadIns();
     drawFeet();
     alignNumbers();
     separateUnits();
     document.querySelectorAll("section figure[data-chart]").forEach(renderChart);
   }
 
+  function resetFits(slide) {
+    clearCopySizes(slide);
+    slide.querySelectorAll(".kit-step").forEach((number) => number.style.removeProperty("font-size"));
+    Array.from(slide.querySelectorAll(".rows, table")).flatMap(listRows).flat().forEach((cell) => verticalPadding.forEach(([name]) => cell.style.removeProperty(name)));
+  }
+
   async function render(layOut) {
     prepare();
     for (const slide of slides()) {
+      resetFits(slide);
       await fitDisplays(slide, layOut);
+      await setRowsAcross(slide, layOut);
       await balanceHeadings(slide, layOut);
       await fitFigures(slide, layOut);
       await separateStacks(slide, layOut);
       await openUnderTitle(slide, layOut);
-      await spreadTables(slide, layOut);
+      await releaseStretchedTables(slide, layOut);
       await tightenFullPage(slide, layOut);
       await enlargeSparseCopy(slide, layOut);
+      await spreadRows(slide, layOut);
+      await growSteps(slide, layOut);
+      await clearCoverTitle(slide, layOut);
+      await fitMark(slide, layOut);
       await fitDataLabels(slide, layOut);
       await fitTickGutters(slide, layOut);
       await squareRings(slide, layOut);
       await fitDonutCenters(slide, layOut);
+      await settleDrawings(slide, layOut);
     }
     await placeLogos(layOut);
   }

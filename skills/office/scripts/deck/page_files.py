@@ -12,7 +12,7 @@ from deck.page_figures import with_figures
 PAGE_FILE_PATTERN = re.compile(r"(\d+)\.html?$", re.IGNORECASE)
 SECTION_PATTERN = re.compile(r"<section\b[^>]*>.*?</section\s*>", re.IGNORECASE | re.DOTALL)
 OPENING_PATTERN = re.compile(r"<section\b([^>]*)>", re.IGNORECASE)
-OWNED_ATTRIBUTE_PATTERN = re.compile(r"\s(?:id|data-type|data-page)\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s>]+)", re.IGNORECASE)
+OWNED_ATTRIBUTE_PATTERN = re.compile(r"\s(?:id|data-type|data-page|data-mark)\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s>]+)", re.IGNORECASE)
 STYLE_BLOCK_PATTERN = re.compile(r"(<style\b[^>]*>)(.*?)(</style\s*>)", re.IGNORECASE | re.DOTALL)
 COMMENT_PATTERN = re.compile(r"/\*.*?\*/", re.DOTALL)
 DOCUMENT_SELECTOR_PATTERN = re.compile(r"(?::root|html|body)(?![-\w])")
@@ -119,11 +119,11 @@ def filled_section(section: str, entry: OutlinePage) -> str:
     return with_figures(titled_section(section, entry.title), entry)
 
 
-def scoped_page(section: str, number: int, page_type: str) -> tuple[str, str]:
+def scoped_page(section: str, number: int, entry: OutlinePage) -> tuple[str, str]:
     scope = page_identifier(number)
     opening = OPENING_PATTERN.match(section)
     attributes = OWNED_ATTRIBUTE_PATTERN.sub("", opening.group(1))
-    owned = f' id="{scope}" data-page="{number}" data-type="{html.escape(page_type)}"'
+    owned = f' id="{scope}" data-page="{number}" data-type="{html.escape(entry.type)}"' + (f' data-mark="{html.escape(entry.mark)}"' if entry.mark else "")
     inner = section[opening.end():]
     styles = "\n".join(scoped_stylesheet(block.group(2), scope) for block in STYLE_BLOCK_PATTERN.finditer(inner))
     return f"<section{owned}{attributes}>{STYLE_BLOCK_PATTERN.sub('', inner)}", styles
@@ -135,7 +135,7 @@ def deck_language(outline: Outline) -> str:
 
 
 def assembled_deck(outline: Outline, sections: dict[int, str]) -> str:
-    pages = [scoped_page(filled_section(section, outline.pages[number - 1]), number, outline.pages[number - 1].type) for number, section in sorted(sections.items())]
+    pages = [scoped_page(filled_section(section, outline.pages[number - 1]), number, outline.pages[number - 1]) for number, section in sorted(sections.items())]
     styles = "\n".join(style for _, style in pages if style.strip())
     body = "\n".join(markup for markup, _ in pages)
     title = html.escape(outline.pages[0].title if outline.pages else "")

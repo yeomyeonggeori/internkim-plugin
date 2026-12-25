@@ -16,6 +16,11 @@ from powerpoint.definitions import SLIDE_COUNT_MISMATCH
 VALUE_PATTERN = re.compile(r"[+\-−±]?\d[\d,.]*(?:\s?[조억만천]\s?\d[\d,.]*)*(?:[:~–/-]\d[\d,.]*)*")
 UNGROUPED_PATTERN = re.compile(r"(?<![\d.])\d{5,}")
 PAGE_TYPES = ("cover", "content", "data", "closing")
+BODY_TYPES = ("content", "data")
+MARKED_TYPES = ("cover", *BODY_TYPES)
+MARK_MAXIMUM = 8
+MONEY_OR_WEIGHT = '"£" for money or "lb" for weight'
+SIGNS_OF_UNITS = {"pound": MONEY_OR_WEIGHT, "pounds": MONEY_OR_WEIGHT, "dollar": '"$"', "dollars": '"$"', "euro": '"€"', "euros": '"€"', "yen": '"¥"', "percent": '"%"', "degree": '"°"', "degrees": '"°"'}
 
 OUTLINE_INVALID = IssueKind("OUTLINE_INVALID", ERROR, "outline.json is not the outline shape", 'write {"core_hook": "...", "pages": [{"title": "...", "type": "cover", "brief": ["..."], "arrangement": "..."}]} as office guide design shows')
 OUTLINE_INCOMPLETE = IssueKind("OUTLINE_INCOMPLETE", ERROR, "the outline lacks a value every deck needs", "add the value the message names")
@@ -56,12 +61,13 @@ class OutlinePage:
     photos: tuple[str, ...]
     arrangement: str = ""
     figures: tuple[OutlineFigure, ...] = ()
+    mark: str = ""
 
     def figure(self, series: str, label: str) -> OutlineFigure | None:
         return next((figure for figure in self.figures if (figure.series, figure.label) == (series, label)), None)
 
     def to_json(self) -> dict:
-        return {"title": self.title, "type": self.type, "brief": list(self.brief), "figures": [figure.to_json() for figure in self.figures], "photos": list(self.photos), "arrangement": self.arrangement}
+        return {"title": self.title, "type": self.type, "brief": list(self.brief), "figures": [figure.to_json() for figure in self.figures], "photos": list(self.photos), "arrangement": self.arrangement} | ({"mark": self.mark} if self.mark else {})
 
 
 @dataclass(frozen=True)
@@ -99,7 +105,7 @@ def texts_of(value: object) -> tuple[str, ...]:
 def outline_page(entry: object) -> OutlinePage:
     fields = entry if isinstance(entry, dict) else {}
     figures = fields.get("figures") if isinstance(fields.get("figures"), list) else []
-    return OutlinePage(text_of(fields.get("title")), text_of(fields.get("type")), texts_of(fields.get("brief")), texts_of(fields.get("photos")), text_of(fields.get("arrangement")), tuple(outline_figure(figure) for figure in figures))
+    return OutlinePage(text_of(fields.get("title")), text_of(fields.get("type")), texts_of(fields.get("brief")), texts_of(fields.get("photos")), text_of(fields.get("arrangement")), tuple(outline_figure(figure) for figure in figures), text_of(fields.get("mark")))
 
 
 def outline_figure(entry: object) -> OutlineFigure:
@@ -128,15 +134,24 @@ def page_issues(index: int, page: OutlinePage, listed_photos: set[str]) -> list[
     issues = [OUTLINE_INCOMPLETE.issue(f'{location} has no "{name}"', location) for name in missing]
     if page.type not in PAGE_TYPES:
         issues.append(OUTLINE_INCOMPLETE.issue(f'{location} "type" is "{page.type}"; it is one of {", ".join(PAGE_TYPES)}', location))
-    issues += figure_issues(location, page)
+    issues += mark_issues(location, page) + figure_issues(location, page)
     unlisted = [photo for photo in page.photos if photo not in listed_photos]
     return issues + [PHOTO_NOT_LISTED.issue(f"{location} plans {photo}, which office guide design does not list", location) for photo in unlisted]
+
+
+def mark_issues(location: str, page: OutlinePage) -> list[Issue]:
+    if page.type in MARKED_TYPES and not page.mark:
+        return [OUTLINE_INCOMPLETE.issue(f'{location} has no "mark", what the signature shows on this page', location)]
+    if len(page.mark) > MARK_MAXIMUM:
+        return [OUTLINE_INCOMPLETE.issue(f'{location} "mark" is "{page.mark}"; the signature has room for {MARK_MAXIMUM} characters', location)]
+    return []
 
 
 def figure_issues(location: str, page: OutlinePage) -> list[Issue]:
     issues = []
     for figure in page.figures:
-        problems = [problem for problem, is_missing in (("no label", not figure.label), (f'value "{figure.value}" is not a number', not VALUE_PATTERN.fullmatch(figure.value)), ('no "unit"', figure.unit is None), (f'value "{figure.value}" has no thousands separator, so the page would show it without one', UNGROUPED_PATTERN.search(figure.value) is not None)) if is_missing]
+        sign = SIGNS_OF_UNITS.get((figure.unit or "").partition(" ")[0].casefold())
+        problems = [problem for problem, is_missing in ((f'unit "{figure.unit}" is written as a sign, {sign}', sign is not None), ("no label", not figure.label), (f'value "{figure.value}" is not a number', not VALUE_PATTERN.fullmatch(figure.value)), ('no "unit"', figure.unit is None), (f'value "{figure.value}" has no thousands separator, so the page would show it without one', UNGROUPED_PATTERN.search(figure.value) is not None)) if is_missing]
         if problems:
             issues.append(FIGURE_INVALID.issue(f"{location} figure {figure.label or figure.value or '?'}: {', '.join(problems)}", location))
     keys = [(figure.series, figure.label) for figure in page.figures]

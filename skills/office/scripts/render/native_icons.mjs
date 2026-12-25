@@ -13,8 +13,16 @@ function hexColor(color) {
   return `#${channels.join("").toUpperCase()}`;
 }
 
+const drawingOf = (host) => (host.localName === "svg" ? host : Array.from(host.children).find((child) => child.localName === "svg"));
+
 function sizedMarkup(svg, color, width, height) {
-  return svg.outerHTML.replace(/currentColor/gi, color).replace(/^<svg\b/i, `<svg width="${round(width)}" height="${round(height)}"`);
+  const viewBox = svg.getAttribute("viewBox");
+  const frame = `xmlns="http://www.w3.org/2000/svg" width="${round(width)}" height="${round(height)}"${viewBox ? ` viewBox="${viewBox}"` : ""}`;
+  return svg.outerHTML.replace(/currentColor/gi, color).replace(/^<svg\b([^>]*)>/i, (opening, attributes) => `<svg ${frame}${presentationAttributes(attributes)}>`);
+}
+
+function presentationAttributes(attributes) {
+  return Array.from(attributes.matchAll(/\s(?:fill|stroke|stroke-width|stroke-linecap|stroke-linejoin)="[^"]*"/g), (match) => match[0]).join("");
 }
 
 async function pngOf(renderer, svg, color, width, height) {
@@ -25,7 +33,7 @@ async function pngOf(renderer, svg, color, width, height) {
 }
 
 async function writeIcon(renderer, directory, host, origin, fileStem) {
-  const svg = Array.from(host.children).find((child) => child.localName === "svg");
+  const svg = drawingOf(host);
   const rect = svg.getBoundingClientRect();
   const width = rect.right - rect.left;
   const height = rect.bottom - rect.top;
@@ -42,7 +50,7 @@ async function writeIcon(renderer, directory, host, origin, fileStem) {
 }
 
 function isDrawnIcon(host) {
-  const svg = Array.from(host.children).find((child) => child.localName === "svg");
+  const svg = drawingOf(host);
   if (!svg) return false;
   const rect = svg.getBoundingClientRect();
   return rect.right > rect.left && rect.bottom > rect.top;

@@ -12,7 +12,8 @@ from deck.outline import OutlineFigure, OutlinePage
 
 HEADING_TAGS = {"h1", "h2", "h3", "h4"}
 CELL_TAGS = {"td", "th"}
-OTHER_SYMBOL = "So"
+SIGN_CATEGORIES = {"So", "Sm"}
+SHARE_SIGNS = "%‰"
 LEADING_STYLE, FOLLOWING_STYLE = "figure", "figure-medium"
 FIGURE_NUMBER_PATTERN = re.compile(r"[1-9]\d*")
 CLASS_OPENING_PATTERN = re.compile(r"(\sclass\s*=\s*[\"']?)", re.IGNORECASE)
@@ -74,8 +75,9 @@ def bound_markup(section: str, node: Node, figure: OutlineFigure) -> str:
     return html.escape(" ".join(part for part in (qualifier, amount) if part), quote=False)
 
 
-def is_raised_sign(unit: str) -> bool:
-    return len(unit) == 1 and unicodedata.category(unit) == OTHER_SYMBOL
+def joined_sign(unit: str) -> str:
+    first = unit.strip().partition(" ")[0]
+    return first if first and (first[0] in SHARE_SIGNS or unicodedata.category(first[0]) in SIGN_CATEGORIES) else ""
 
 
 def names_currency(text: str) -> bool:
@@ -92,9 +94,9 @@ def starts_with_word(text: str, word: str) -> bool:
 
 def standing_markup(figure: OutlineFigure) -> str:
     unit = figure.unit or ""
-    sign = unit.strip() if is_raised_sign(unit.strip()) else ""
+    sign = joined_sign(unit)
     number = html.escape(f"{currency_prefix(unit)}{figure.value}{sign}", quote=False)
-    return f"{part('qualifier', f'{figure.qualifier} ' if figure.qualifier else '')}{number}{part('unit', '' if sign else unit_after(unit))}"
+    return f"{part('qualifier', f'{figure.qualifier} ' if figure.qualifier else '')}{number}{part('unit', unit_after(unit.strip().removeprefix(sign)))}"
 
 
 def part(name: str, text: str) -> str:

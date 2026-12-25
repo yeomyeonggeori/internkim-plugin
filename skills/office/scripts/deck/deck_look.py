@@ -20,7 +20,8 @@ COLOR_STYLES = ("muted", "accent", "accent-text", "support-text")
 GROUND_STYLES = ("panel", "tint", "inverse", "fill", "tag")
 RULE_STYLES = ("rule", "hair", "rows")
 TABLE_STYLES = ("open", "total", "mark", "number")
-STYLE_NAMES = TEXT_STYLES + COLOR_STYLES + GROUND_STYLES + RULE_STYLES + TABLE_STYLES
+SHAPE_STYLES = ("steps", "sides", "drawing")
+STYLE_NAMES = TEXT_STYLES + COLOR_STYLES + GROUND_STYLES + RULE_STYLES + TABLE_STYLES + SHAPE_STYLES
 
 LOOK_MISSING = IssueKind("LOOK_MISSING", ERROR, "look.json, what the deck looks like, is missing", "write look.json first, as references/look.md shows, then run office check look.json")
 
@@ -41,8 +42,9 @@ def look_rules(look: Look) -> list[str]:
     rules = [rule("section", slide_declarations(look) | panel), rule(".inverse", inverse_declarations(look) | panel), rule(".fill", fill_declarations(look) | panel)]
     if look.seeds.grouping != BLOCK:
         return rules
-    ground = {"panel-ground": f"#{look.screen['ink']}", "panel-ink": f"#{look.screen['paper']}"}
-    return rules + [rule(".fill", ground), rule(".panel", inverse_declarations(look)), rule(".inverse .panel", color_declarations(look.screen))]
+    ink, paper = f"#{look.screen['ink']}", f"#{look.screen['paper']}"
+    dark, light = {"panel-ground": ink, "panel-ink": paper}, {"panel-ground": paper, "panel-ink": ink}
+    return rules + [rule("section", dark), rule(".fill", dark), rule(".inverse", light), rule(".panel", inverse_declarations(look)), rule(".inverse .panel", color_declarations(look.screen))]
 
 
 def look_colors(look: Look) -> list[str]:

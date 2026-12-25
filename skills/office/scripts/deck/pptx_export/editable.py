@@ -117,7 +117,7 @@ def write_slide(archive: zipfile.ZipFile, number: int, slide: dict, background_p
     if ground is None:
         archive.write(background_path, f"ppt/media/background{number}.png")
     pictures = icon_pictures_xml(icons, first_chart_id + len(charts), scale)
-    archive.writestr(f"ppt/slides/slide{number}.xml", theme.referenced(slide_document(("" if ground else background_picture_xml()) + boxes + text_boxes + table_frames + chart_frames_xml(charts, first_chart_id, context) + pictures, background_xml(ground))))
+    archive.writestr(f"ppt/slides/slide{number}.xml", theme.referenced(slide_document(("" if ground else background_picture_xml()) + boxes + pictures + text_boxes + table_frames + chart_frames_xml(charts, first_chart_id, context), background_xml(ground))))
     archive.writestr(f"ppt/slides/_rels/slide{number}.xml.rels", slide_relationships_xml(number, slide_layout(blocks), has_notes, ground is None, links, charts, icons))
     write_chart_parts(archive, charts, context, theme)
     write_icon_media(archive, icons, layers_directory)

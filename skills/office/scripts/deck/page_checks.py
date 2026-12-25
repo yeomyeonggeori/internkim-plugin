@@ -35,7 +35,7 @@ ICON_UNKNOWN = IssueKind("ICON_UNKNOWN", ERROR, "a data-icon names an icon the k
 FIGURE_NOT_IN_OUTLINE = IssueKind("FIGURE_NOT_IN_OUTLINE", ERROR, "a data-figure names no figure of the page's outline entry", "write the figure's place in the entry's figures, starting at 1, or add the figure to outline.json and check it again")
 CHART_NOT_FROM_FIGURES = IssueKind("CHART_NOT_FROM_FIGURES", ERROR, "a chart plots a value that is not one of its page's outline figures, or not as the figure states it", "plot the page's outline figures: each data-labels entry is a figure's label, each value that figure's value, data-unit its unit, and a data-series name its series")
 CHART_MIXED_UNITS = IssueKind("CHART_MIXED_UNITS", ERROR, "one chart axis plots figures whose units differ, so a count and a share read as one kind of number", "keep one unit per axis: chart the figures that share a unit and show the other apart, such as a KPI for the count beside a chart of the percentages")
-PAGE_TITLE_UNBOUND = IssueKind("PAGE_TITLE_UNBOUND", ERROR, "the page does not hold exactly one element with data-title, where the build writes its outline entry's title", "write the title as one empty element, such as <h1 data-title></h1>; the build fills in the outline entry's title")
+PAGE_TITLE_UNBOUND = IssueKind("PAGE_TITLE_UNBOUND", ERROR, "the page does not hold exactly one element with data-title directly in its <section>, where the build writes and places its outline entry's title", "write the title as one empty element directly in the <section>, <h1 data-title></h1>; the build fills in the outline entry's title and sets it where every page has it")
 PAGE_DIFFERS_FROM_OUTLINE = IssueKind("PAGE_DIFFERS_FROM_OUTLINE", WARNING, "the page does not show the photo its outline entry plans", "show the photo the entry plans, or take it out of the entry")
 TEXT_REPEATED = IssueKind("TEXT_REPEATED", WARNING, "two texts of a page say the same thing in nearly the same words", "keep the one that stands better and drop the other, or let it say what the first does not: the change, the reason or what follows from it, from the outline entry")
 CHART_REPEATED = IssueKind("CHART_REPEATED", ERROR, "a table or a list beside a chart gives the same values the chart already writes on itself", "keep the one that shows the point better and take the other out; what stands beside a chart is what its values mean")
@@ -210,7 +210,11 @@ def values_beside_charts(page: Page) -> set[float]:
 
 def title_issues(page: Page) -> list[Issue]:
     count = sum(1 for element in (page.element, *page.element.descendants()) if "data-title" in element.attributes)
-    return [] if count == 1 else [PAGE_TITLE_UNBOUND.issue(f"{page.location} has {count} elements with data-title", page.location)]
+    if count != 1:
+        return [PAGE_TITLE_UNBOUND.issue(f"{page.location} has {count} elements with data-title", page.location)]
+    if not any("data-title" in element.attributes for element in page.element.child_elements()):
+        return [PAGE_TITLE_UNBOUND.issue(f"{page.location} sets its title inside another part, so the frame cannot place it", page.location)]
+    return []
 
 
 def numbers_in(values: list[str]) -> list[float]:

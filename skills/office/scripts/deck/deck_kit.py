@@ -24,7 +24,7 @@ SVG_COMMENT_PATTERN = re.compile(r"<!--.*?-->", re.DOTALL)
 SVG_ROOT_PATTERN = re.compile(r"<svg\b[^>]*>")
 SVG_SIZING_PATTERN = re.compile(r'\s(?:class|width|height)="[^"]*"')
 SPACE_BETWEEN_TAGS_PATTERN = re.compile(r"\s*(/?>)\s*")
-SLIDE_SIZE_PATTERN = re.compile(r"^section \{[^}]*?\bwidth: (\d+)px;\s*height: (\d+)px;", re.MULTILINE)
+SLIDE_SIZE_PATTERN = re.compile(r"^section \{[^}]*?\bwidth: (\d+)px[^;]*;\s*height: (\d+)px", re.MULTILINE)
 
 
 def strip_deck_kit(source_text: str) -> str:

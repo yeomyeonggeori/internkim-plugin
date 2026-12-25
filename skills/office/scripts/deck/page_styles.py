@@ -14,6 +14,7 @@ ARRANGING_PROPERTIES = re.compile(
     r"margin(?:-[a-z]+)*|position|top|right|bottom|left|inset|z-index|overflow(?:-[xy])?|object-(?:fit|position)|aspect-ratio|"
     r"vertical-align|text-align|white-space|word-break|overflow-wrap|table-layout|box-sizing|list-style(?:-[a-z]+)?"
 )
+EDGE_ALIGNMENTS = {"left", "start", "right", "end"}
 SPACE_VALUES = {"0", "auto", "inherit", *(f"var(--{name})" for name in SLIDE_SPACES), *(f"{pixels}px" for pixels in SLIDE_SPACES.values()), "0px"}
 RULE_PATTERN = re.compile(r"([^{}]*)\{([^{}]*)\}")
 COMMENT_PATTERN = re.compile(r"/\*.*?\*/", re.DOTALL)
@@ -34,12 +35,12 @@ def arrangement_issues(section: Element, location: str) -> list[Issue]:
 
 def style_rules(section: Element) -> list[tuple[str, str]]:
     sheets = [COMMENT_PATTERN.sub("", "".join(child for child in style.children if isinstance(child, str))) for style in find_all(section, "style")]
-    own = [(f"<{element.tag} style>", element.attributes["style"]) for element in (section, *section.descendants()) if "style" in element.attributes and not is_drawing(element)]
+    own = [(f"<{element.tag} style>", element.attributes["style"]) for element in (section, *section.descendants()) if "style" in element.attributes and not is_shape(element)]
     return [(selector.strip(), body) for sheet in sheets for selector, body in RULE_PATTERN.findall(sheet)] + own
 
 
-def is_drawing(element: Element) -> bool:
-    return element.tag in ("svg", "path", "g", "circle", "rect", "line", "polyline", "polygon", "text", "tspan")
+def is_shape(element: Element) -> bool:
+    return element.tag in ("path", "g", "circle", "rect", "line", "polyline", "polygon", "text", "tspan")
 
 
 def declaration_problems(selector: str, body: str) -> list[str]:
@@ -50,6 +51,8 @@ def declaration_problems(selector: str, body: str) -> list[str]:
 def declaration_problem(name: str, value: str) -> str:
     if not ARRANGING_PROPERTIES.fullmatch(name):
         return next((instead for pattern, instead in INSTEAD if pattern.fullmatch(name)), "a page's CSS only arranges its parts")
+    if name == "text-align" and value.split()[0] not in EDGE_ALIGNMENTS:
+        return "everything on a page starts on one left edge; leave text where its column starts"
     if not SPACED_PROPERTIES.fullmatch(name):
         return ""
     outside = [word for word in value.replace("!important", "").split() if word not in SPACE_VALUES]
