@@ -60,6 +60,7 @@ class AuthoredBlocksTest(unittest.TestCase):
             "**Client:** Sample Hall\n**Site:** Yard\n**Client:** Sample Hall": ["FACT_REPEATED"],
             "**Written by:** Jordan Example\n**Approved by:** Jordan Example\n\n```figures\nCost | $3,400\n```": [],
             "Two gutters cost $3,400, due 9 May.\n\n```figures\nCost | $3,400\nDue | 9 May\n```": ["FACT_REPEATED"],
+            "Two gutters cost $3,400, due 9 May.\n\n**Cost:** $3,400 with tax\n**Due:** 9 May\n**Client:** Sample Hall": ["FACT_REPEATED"],
             "Two gutters cost $3,400.\n\n```figures\nCost | $3,400\nLeaks | 12\n```": [],
             "Two gutters cost $13,400 and took 90 days.\n\n```figures\nCost | $3,400\nDays | 9\n```": [],
         }

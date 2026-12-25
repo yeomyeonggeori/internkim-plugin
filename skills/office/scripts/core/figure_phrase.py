@@ -47,3 +47,12 @@ def figure_phrase(text: str) -> FigurePhrase:
 
 def holds_a_number(text: str) -> bool:
     return any(character.isdigit() for character in text)
+
+
+def numbers_in(text: str) -> set[str]:
+    return {written_value(number) for number in re.findall(DIGITS, text)}
+
+
+def written_value(number: str) -> str:
+    digits = number.replace(",", "").strip().lstrip("0") or "0"
+    return digits.rstrip("0").rstrip(".") if "." in digits else digits

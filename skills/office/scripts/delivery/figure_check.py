@@ -4,9 +4,8 @@ from collections import Counter
 from dataclasses import dataclass, field
 import json
 import math
-import re
 
-from core.figure_phrase import DIGITS
+from core.figure_phrase import numbers_in
 from delivery.claim_kinds import Claim, Sources, is_statement
 from delivery.data_tables import AGGREGATES, COMPARISONS, COUNT, NO_DIVISOR, DataTable, NotCalculable, divided, measured
 from host import script_host
@@ -141,15 +140,6 @@ def whole_result(result: FigureResult, claim: Claim, given: set[str]) -> FigureR
 def given_numbers(sources: Sources) -> set[str]:
     texts = [*sources.request, *(attachment.text for attachment in sources.attachments if not attachment.tables)]
     return {number for text in texts for number in numbers_in(text)}
-
-
-def numbers_in(text: str) -> set[str]:
-    return {written_value(number) for number in re.findall(DIGITS, text)}
-
-
-def written_value(number: str) -> str:
-    digits = number.replace(",", "").strip().lstrip("0") or "0"
-    return digits.rstrip("0").rstrip(".") if "." in digits else digits
 
 
 def agreed_result(first: FigureResult, second: FigureResult | None) -> FigureResult:
