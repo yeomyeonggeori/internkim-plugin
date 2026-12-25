@@ -5,7 +5,7 @@ const layoutRounding = 1;
 const hidingOpacity = 0.5;
 
 export function measurePageGeometry(pages, thresholds, backdropSamplers = null) {
-  const { overlapRatioMinimum, aspectRatioTolerance, imageUpscaleMaximum, textPreviewLength, backgroundShareOfSlide, textContrastMinimum, largeTextContrastMinimum, largeTextShareOfWidth, largeBoldTextShareOfWidth, slideSize, designRules = [], composition = null } = thresholds;
+  const { overlapRatioMinimum, aspectRatioTolerance, imageUpscaleMaximum, textPreviewLength, backgroundShareOfSlide, textContrastMinimum, largeTextContrastMinimum, iconContrastMinimum, faintInkMaximum, largeTextShareOfWidth, largeBoldTextShareOfWidth, slideSize, designRules = [], composition = null } = thresholds;
 
   const isMeasurable = (element) => {
     const style = getComputedStyle(element);
@@ -206,9 +206,8 @@ export function measurePageGeometry(pages, thresholds, backdropSamplers = null) 
 
   const isMedia = (element) => mediaTags.has(element.tagName.toUpperCase());
 
-  const fillsUnder = (page, element, order) => {
-    const text = unionRect(ownTextRects(element));
-    const center = { x: (text.left + text.right) / 2, y: (text.top + text.bottom) / 2 };
+  const fillsUnder = (page, element, order, drawn) => {
+    const center = { x: (drawn.left + drawn.right) / 2, y: (drawn.top + drawn.bottom) / 2 };
     const key = order.get(element);
     return elementsOf(page)
       .filter((candidate) => !element.contains(candidate) || candidate === element)
@@ -224,9 +223,9 @@ export function measurePageGeometry(pages, thresholds, backdropSamplers = null) 
       .sort((first, second) => (paintsAbove(order.get(first), order.get(second)) ? 1 : paintsAbove(order.get(second), order.get(first)) ? -1 : 0));
   };
 
-  const backdropOf = (page, element, order) => {
+  const backdropOf = (page, element, order, drawn) => {
     let backdrop = null;
-    for (const fill of fillsUnder(page, element, order)) {
+    for (const fill of fillsUnder(page, element, order, drawn)) {
       const style = getComputedStyle(fill);
       if (isMedia(fill) || style.backgroundImage.includes("url(")) return null;
       const color = colorChannels(style.backgroundColor);
@@ -259,9 +258,28 @@ export function measurePageGeometry(pages, thresholds, backdropSamplers = null) 
     return ratios.length ? Math.min(...ratios) : null;
   };
 
-  const styledContrast = (page, element, ink, order) => {
-    const backdrop = backdropOf(page, element, order);
+  const styledContrast = (page, element, ink, order, drawn) => {
+    const backdrop = backdropOf(page, element, order, drawn);
     return backdrop && contrastRatio(blend(ink, backdrop), backdrop);
+  };
+
+  const inkOf = (element) => {
+    const color = colorChannels(getComputedStyle(element).color);
+    return color && { ...color, alpha: color.alpha * opacityOf(element) };
+  };
+
+  const lowContrastIcons = (page) => {
+    const order = paintOrder(page);
+    return Array.from(page.querySelectorAll("[data-icon]"))
+      .filter((host) => host.querySelector("svg") && isMeasurable(host))
+      .flatMap((host) => {
+        const drawing = host.querySelector("svg");
+        const ink = inkOf(drawing);
+        if (!ink || ink.alpha <= faintInkMaximum) return [];
+        const ratio = styledContrast(page, host, ink, order, drawing.getBoundingClientRect());
+        if (ratio === null || ratio >= iconContrastMinimum) return [];
+        return [{ ...describe(host), text: host.getAttribute("data-icon"), ratio: Math.round(ratio * 100) / 100, minimum: iconContrastMinimum }];
+      });
   };
 
   const lowContrastText = (page, sampleBackdrop) => {
@@ -271,9 +289,8 @@ export function measurePageGeometry(pages, thresholds, backdropSamplers = null) 
       .filter((element) => ownTextRects(element).length > 0)
       .flatMap((element) => {
         const style = getComputedStyle(element);
-        const color = colorChannels(style.color);
-        const ink = color && { ...color, alpha: color.alpha * opacityOf(element) };
-        const ratio = ink && (sampleBackdrop ? sampledContrast(element, ink, sampleBackdrop) : styledContrast(page, element, ink, order));
+        const ink = inkOf(element);
+        const ratio = ink && (sampleBackdrop ? sampledContrast(element, ink, sampleBackdrop) : styledContrast(page, element, ink, order, unionRect(ownTextRects(element))));
         if (ratio === null) return [];
         const minimum = isLargeText(style, slideWidth) ? largeTextContrastMinimum : textContrastMinimum;
         if (ratio >= minimum) return [];
@@ -290,6 +307,7 @@ export function measurePageGeometry(pages, thresholds, backdropSamplers = null) 
     distortedDrawings: distortedDrawings(page),
     coveredText: coveredText(page),
     lowContrastText: lowContrastText(page, backdropSamplers?.[index]),
+    lowContrastIcons: lowContrastIcons(page),
     designFindings: measureDesignRules(page, designRules, { describe, isMeasurable, elementsOf, ownTextRects, descendantTextRects, unionRect, slideSize, backgroundShareOfSlide, paintsAbove: paintsAboveOn(page) }),
     ...(composition ? { composition: measureComposition(page, composition, { describe, elementsOf, descendantTextRects }) } : {}),
   }));

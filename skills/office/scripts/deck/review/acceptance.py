@@ -5,7 +5,7 @@ import hashlib
 import json
 import pathlib
 
-from deck.deck_definitions import DRAWING_DISTORTED, IMAGE_DISTORTED, SLIDE_BLANK, TEXT_COVERED, TEXT_LOW_CONTRAST
+from deck.deck_definitions import DRAWING_DISTORTED, ICON_LOW_CONTRAST, IMAGE_DISTORTED, SLIDE_BLANK, TEXT_COVERED, TEXT_LOW_CONTRAST
 from core.design_rules import DESIGN_RULE_KINDS
 from core.office_result import Issue
 from core.text_checks import REQUIRED_TEXT_MISSING
@@ -22,6 +22,7 @@ OBJECTIVE_DEFECT_CODES = frozenset(
         DRAWING_DISTORTED.kind,
         SLIDE_BLANK.kind,
         TEXT_LOW_CONTRAST.kind,
+        ICON_LOW_CONTRAST.kind,
         CHART_POINT_OUTSIDE_AXIS.kind,
         CHART_ZERO_MISALIGNED.kind,
         REQUIRED_TEXT_MISSING,

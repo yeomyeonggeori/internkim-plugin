@@ -237,6 +237,16 @@ class PageCheckTest(unittest.TestCase):
         self.assertIn(("TEXT_LOW_CONTRAST", "page 2"), codes)
         self.assertEqual(result.status, "error")
 
+    @unittest.skipUnless(can_render(), "needs the renderer")
+    def test_an_icon_in_the_color_of_its_card_is_reported_and_a_visible_or_decorative_one_is_not(self):
+        styles = "<style>.card { background: var(--accent); color: var(--on-accent); padding: 24px; } .clear { color: var(--on-accent); } .decoration { opacity: 0.2; }</style>"
+        card = '<div class="card"><i class="{0}" data-icon="search"></i><p>재구매가 늘어난 고객이 많습니다</p></div>'
+        for shade, is_reported in (("untouched", True), ("clear", False), ("decoration", False)):
+            with self.subTest(shade):
+                page = f"<section>{styles}<h2 data-title></h2>{card.format(shade)}</section>"
+                result = self.check_page([COVER, STATEMENT], 2, page=page)
+                self.assertEqual(("ICON_LOW_CONTRAST", "page 2") in codes_of(result), is_reported)
+
 
 class DeckCheckCommandTest(unittest.TestCase):
     def test_the_command_prints_the_envelope_and_exits_one_on_errors(self):
