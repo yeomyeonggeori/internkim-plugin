@@ -153,7 +153,7 @@ def fields_html(strip: FieldStrip, design: Design) -> str:
     rows = "".join("<div>" + "".join(f'<div{style({"width": f"{width:.2f}pt"})}><p class="field-label">{inline_html(pair.label)}</p><p class="field-value">{inline_html(pair.value)}</p></div>' for pair, width in zip(row, grid.widths)) + "</div>" for row in grid.rows)
     if grid.is_stacked:
         rows = "".join(f'<div><p class="field-label"{style({"width": f"{grid.widths[0]:.2f}pt"})}>{inline_html(pair.label)}</p><p class="field-value"{style({"width": f"{grid.widths[1]:.2f}pt"})}>{inline_html(pair.value)}</p></div>' for (pair,) in grid.rows)
-    classes = ["fields", *(["stacked"] if grid.is_stacked else []), *(["attached"] if strip.is_under_letterhead else [])]
+    classes = ["fields", *(["stacked"] if grid.is_stacked else []), *(["attached"] if strip.is_under_letterhead else []), *(["over-section"] if strip.is_over_section else [])]
     return f'<div class="{" ".join(classes)}">{rows}</div>'
 
 
@@ -163,7 +163,8 @@ def figures_html(row: FigureRow, design: Design) -> str:
         f'<div{style({"width": f"{width:.2f}pt"})}><p class="figure"{style({"font-size": f"{grid.size:g}pt", "color": f"var(--{design.figure_color})" if index == 0 else "", **({"display": "block", "white-space": "normal"} if grid.is_wrapped else {})})}>{phrase_html(figure.phrase)}</p><p class="figure-caption">{inline_html(figure.caption)}</p></div>'
         for index, (figure, width) in enumerate(zip(row.figures, grid.widths))
     )
-    return f'<div class="figures{" attached" if row.is_under_fields else ""}">{cells}</div>'
+    classes = ["figures", *(["attached"] if row.is_under_fields else []), *(["over-section"] if row.is_over_section else [])]
+    return f'<div class="{" ".join(classes)}">{cells}</div>'
 
 
 def phrase_html(phrase: FigurePhrase) -> str:

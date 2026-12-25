@@ -56,6 +56,7 @@ class FieldStrip:
     pairs: tuple[FieldPair, ...]
     is_stacked: bool = False
     is_under_letterhead: bool = False
+    is_over_section: bool = False
 
     @property
     def text(self) -> str:
@@ -72,6 +73,7 @@ class KeyFigure:
 class FigureRow:
     figures: tuple[KeyFigure, ...]
     is_under_fields: bool = False
+    is_over_section: bool = False
 
     @property
     def text(self) -> str:
@@ -100,10 +102,10 @@ OPENING = (ThematicBreak, Paragraph, ListItem, Table, FigureRow)
 def composed(blocks: list, is_authored: bool = True) -> list:
     blocks = [read_figures(block) for block in blocks]
     if is_letter(blocks):
-        return sections_leveled(with_captions(with_letter_fields(blocks)), False)
+        return sharing_section_rules(sections_leveled(with_captions(with_letter_fields(blocks)), False))
     title = title_index(blocks, is_authored)
     opening, body = ([], blocks) if title is None else split_opening(blocks, title, is_authored)
-    return sections_leveled(with_captions(without_doubled_rules([*opening, *body])), is_authored)
+    return sharing_section_rules(sections_leveled(with_captions(without_doubled_rules([*opening, *body])), is_authored))
 
 
 def inserted(blocks: list, has_title: bool) -> list:
@@ -221,6 +223,14 @@ def without_doubled_rules(blocks: list) -> list:
 def is_ruled_already(blocks: list, index: int) -> bool:
     previous, following = blocks[index - 1] if index else None, blocks[index + 1] if index + 1 < len(blocks) else None
     return previous is None or following is None or isinstance(previous, TITLE_BLOCK) or isinstance(following, (Heading, ThematicBreak))
+
+
+def sharing_section_rules(blocks: list) -> list:
+    return [replace(block, is_over_section=True) if isinstance(block, (FieldStrip, FigureRow)) and is_ruled_section(block_at(blocks, index + 1)) else block for index, block in enumerate(blocks)]
+
+
+def is_ruled_section(block) -> bool:
+    return isinstance(block, Section) and block.level == 1
 
 
 def with_captions(blocks: list) -> list:

@@ -10,6 +10,7 @@ a { color: var(--accent-text); text-decoration: underline; }
 .fields.stacked > div + div { margin-top: var(--inside-row); }
 .figures { display: flex; border-top: var(--rule-strong) solid var(--ink); border-bottom: var(--rule-hairline) solid var(--line); }
 .attached { border-top: 0; }
+.over-section { border-bottom: 0; }
 .fields.attached { padding-top: 0; }
 .figures > div { box-sizing: border-box; padding: var(--inside-figures) var(--width-column); border-right: var(--rule-hairline) solid var(--line); }
 .figures > div:first-child { padding-left: 0; }
