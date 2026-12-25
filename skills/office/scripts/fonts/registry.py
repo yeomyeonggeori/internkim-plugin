@@ -128,7 +128,7 @@ BUNDLED_FAMILIES = FAMILIES
 
 def register_runtime_family(family: BundledFamily) -> None:
     global FAMILIES
-    FAMILIES = (*(known for known in BUNDLED_FAMILIES if known.name != family.name), family)
+    FAMILIES = (*(known for known in FAMILIES if known.name != family.name), family)
     family_names.cache_clear()
     face_names.cache_clear()
 

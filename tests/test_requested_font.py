@@ -103,19 +103,19 @@ class RequestedFontTest(unittest.TestCase):
         web = Web({"samplesans": {"SampleSans-Regular.ttf": b"<html>not a font</html>"}})
         self.assertIsNone(resolve_requested_font("Sample Sans", [], self.cache, web).font)
 
-    def test_a_font_that_forbids_embedding_gives_paperlogy_and_says_why(self):
+    def test_a_font_that_forbids_embedding_gives_way_and_says_why(self):
         web = Web({"samplesans": {"SampleSans-Regular.ttf": font_bytes("Sample Sans", fs_type=2)}})
         resolution = resolve_requested_font("Sample Sans", [], self.cache, web)
         self.assertIsNone(resolution.font)
         self.assertIn("do not allow embedding", resolution.note)
-        self.assertIn("Paperlogy", resolution.note)
+        self.assertIn("a shipped font stands in for it", resolution.note)
 
-    def test_a_missing_font_gives_paperlogy_a_note_naming_what_was_tried_and_an_offer(self):
+    def test_a_missing_font_gives_a_note_naming_what_was_tried_and_an_offer(self):
         resolution = resolve_requested_font("Nowhere Display", [], self.cache, Web({}))
         self.assertIsNone(resolution.font)
         self.assertEqual(resolution.tried, ("local file", "cache", "google fonts"))
         self.assertIn("Attach the Nowhere Display font file", resolution.note)
-        self.assertIn("rebuild the same deck", resolution.note)
+        self.assertIn("rebuild the same file", resolution.note)
 
     def test_an_unreachable_network_is_a_missing_font_not_a_failure(self):
         def offline(url: str) -> bytes:
@@ -124,7 +124,7 @@ class RequestedFontTest(unittest.TestCase):
         self.assertIsNone(resolve_requested_font("Sample Sans", [], self.cache, offline).font)
 
 
-DECK_PAGE = "<h2>Revenue grew 18 percent in the third quarter</h2><p>The logistics business closed the quarter above its plan in every region and every line of business we run.</p><svg aria-hidden=\"true\" width=\"1400\" height=\"520\" style=\"flex: 0 1 520px; min-height: 0; width: 100%\"></svg>"
+DECK_PAGE = "<h2>Revenue grew 18 percent in the third quarter</h2><p>The logistics business closed the quarter above its plan in every region and every line of business we run.</p><svg aria-hidden=\"true\" width=\"1400\" height=\"520\" style=\"flex: 0 1 420px; min-height: 0; width: 100%\"></svg>"
 
 
 def context_file(directory: Path, attachments: list[Path] = (), brand_font: str | None = None) -> Path:
@@ -136,28 +136,23 @@ def context_file(directory: Path, attachments: list[Path] = (), brand_font: str 
     return write_context_at(directory / "task" / "task-context.json", facts)
 
 
-def style_sheet_with(selection: str) -> str:
-    from staged_deck_fixture import style_sheet_markdown
-
-    return style_sheet_markdown().removesuffix("---\n") + (f"{selection}\n" if selection else "") + "---\n"
-
-
-def read_with(selection: str, directory: Path, context: Path, cache: Path):
+def read_with(families: dict[str, str], directory: Path, context: Path, cache: Path):
     import os
 
-    from deck.design_system import read_design_system
+    from staged_deck_fixture import look_text
+    from look.requested_look import read_requested_look
 
-    (directory / "DESIGN.md").write_text(style_sheet_with(selection), encoding="utf-8")
+    (directory / "look.json").write_text(look_text(families), encoding="utf-8")
     previous = {name: os.environ.get(name) for name in (CONTEXT_VARIABLE, "OFFICE_FONT_CACHE")}
     os.environ[CONTEXT_VARIABLE], os.environ["OFFICE_FONT_CACHE"] = str(context), str(cache)
     try:
-        return read_design_system(directory / "DESIGN.md")
+        return read_requested_look(directory / "look.json")
     finally:
         for name, value in previous.items():
             os.environ.pop(name, None) if value is None else os.environ.__setitem__(name, value)
 
 
-class DesignFileFontTest(unittest.TestCase):
+class LookFontTest(unittest.TestCase):
     def setUp(self):
         self.addCleanup(reset_runtime_families)
         self.directory = tempfile.TemporaryDirectory()
@@ -170,32 +165,22 @@ class DesignFileFontTest(unittest.TestCase):
         attachment.write_bytes(content)
         return attachment
 
-    def test_no_request_is_paperlogy(self):
-        system, issues = read_with("", self.path, context_file(self.path), self.cache)
-        self.assertEqual((system.fonts["body"], issues), ("Paperlogy", []))
-
-    def test_a_requested_font_that_was_attached_becomes_the_deck_family(self):
+    def test_an_attached_font_the_look_names_becomes_its_family(self):
         attached = [self.attach("Sample-Regular.ttf", font_bytes("Sample Sans")), self.attach("Sample-Bold.ttf", font_bytes("Sample Sans", 700))]
-        system, issues = read_with('requested-font: "Sample Sans"', self.path, context_file(self.path, attached), self.cache)
+        look, issues = read_with({"display": "Sample Sans", "text": "Sample Sans"}, self.path, context_file(self.path, attached), self.cache)
         self.assertEqual(issues, [])
-        self.assertEqual((system.fonts["display"], system.fonts["body"]), ("Sample Sans", "Sample Sans"))
+        self.assertEqual((look.seeds.display, look.seeds.text), ("Sample Sans", "Sample Sans"))
 
-    def test_a_requested_font_that_cannot_be_found_is_paperlogy_with_a_warning_that_says_so(self):
-        system, issues = read_with('requested-font: "Nowhere Display"', self.path, context_file(self.path), self.cache)
-        self.assertEqual(system.fonts["body"], "Paperlogy")
-        self.assertEqual([issue.kind.code for issue in issues], ["REQUESTED_FONT_UNAVAILABLE"])
-        self.assertEqual(issues[0].kind.severity, "warning")
-        self.assertIn("Attach the Nowhere Display font file", issues[0].message)
-
-    def test_a_brand_font_in_the_company_profile_counts_as_requested(self):
-        attached = [self.attach("Brand-Regular.ttf", font_bytes("Brand Face"))]
-        system, issues = read_with("", self.path, context_file(self.path, attached, brand_font="Brand Face"), self.cache)
-        self.assertEqual((system.fonts["body"], issues), ("Brand Face", []))
-
-    def test_a_request_in_the_design_file_wins_over_the_brand_font(self):
+    def test_two_attached_fonts_serve_one_look(self):
         attached = [self.attach("Brand-Regular.ttf", font_bytes("Brand Face")), self.attach("Asked-Regular.ttf", font_bytes("Asked Face"))]
-        system, _ = read_with('requested-font: "Asked Face"', self.path, context_file(self.path, attached, brand_font="Brand Face"), self.cache)
-        self.assertEqual(system.fonts["body"], "Asked Face")
+        look, issues = read_with({"display": "Brand Face", "text": "Asked Face"}, self.path, context_file(self.path, attached), self.cache)
+        self.assertEqual((look.seeds.display, look.seeds.text, issues), ("Brand Face", "Asked Face", []))
+
+    def test_a_font_that_cannot_be_found_gives_way_to_a_shipped_one_with_a_warning_that_says_so(self):
+        look, issues = read_with({"display": "Nowhere Display"}, self.path, context_file(self.path), self.cache)
+        self.assertEqual((look.seeds.display, look.seeds.text), ("Paperlogy", "Pretendard"))
+        self.assertEqual([(issue.kind.code, issue.kind.severity) for issue in issues], [("REQUESTED_FONT_UNAVAILABLE", "warning")])
+        self.assertIn("Attach the Nowhere Display font file", issues[0].message)
 
 
 class RequestedFontEmbeddedTest(unittest.TestCase):
@@ -215,8 +200,7 @@ class RequestedFontEmbeddedTest(unittest.TestCase):
             attached[0].write_bytes(font_bytes("Sample Sans"))
             attached[1].write_bytes(font_bytes("Sample Sans", 700))
             context = context_file(path, attached)
-            write_staged_deck(path, [DECK_PAGE])
-            (path / "DESIGN.md").write_text(style_sheet_with('requested-font: "Sample Sans"'), encoding="utf-8")
+            write_staged_deck(path, [DECK_PAGE], look={"display": "Sample Sans", "text": "Sample Sans"})
             environment = environment_with_context(context) | {"OFFICE_FONT_CACHE": str(path / "cache")}
             completed = subprocess.run([sys.executable, str(OFFICE_ENTRY), "create", "build/deck.pptx", "."], capture_output=True, text=True, cwd=path, env=environment)
             envelope = json.loads(completed.stdout)
@@ -227,7 +211,7 @@ class RequestedFontEmbeddedTest(unittest.TestCase):
                 slide = archive.read("ppt/slides/slide1.xml").decode("utf-8")
         self.assertTrue([name for name in names if name.startswith("ppt/fonts/")])
         self.assertIn('typeface="Sample Sans"', presentation)
-        self.assertIn('typeface="Sample Sans"', slide)
+        self.assertIn('typeface="+mn-lt"', slide)
 
 
 if __name__ == "__main__":
