@@ -48,6 +48,9 @@ class DeclaredWorkbookFixture(unittest.TestCase):
         arguments = ["read", "book.xlsx", "--sheet", sheet] + (["--range", cell_range] if cell_range else [])
         return run_office(arguments, self.directory.name)["details"]["range"]["values"]
 
+    def table_rows(self):
+        return self.values()[2:]
+
     def drawn_labels(self):
         chart = run_office(["read", "book.xlsx"], self.directory.name)["details"]["sheets"][0]["charts"][0]
         labels = self.values(cell_range=chart["data"][1].split("!")[1].replace("$", ""))
@@ -61,16 +64,16 @@ class DeclaredWorkbookFixture(unittest.TestCase):
 class ViewValueTest(DeclaredWorkbookFixture):
     def test_cells_sum_the_source_rows_of_their_coordinate(self):
         self.create(sales_declaration([BY_QUARTER]))
-        rows = self.values()
-        self.assertEqual(rows[1][:4], ["Quarter", 2025, 2026, "YoY"])
-        self.assertEqual(rows[2][:3], ["Q1", 1230, 1395])
-        self.assertEqual(rows[6][:2], ["Total", 5320])
+        rows = self.table_rows()
+        self.assertEqual(rows[0][:4], ["Quarter", 2025, 2026, "YoY"])
+        self.assertEqual(rows[1][:3], ["Q1", 1230, 1395])
+        self.assertEqual(rows[5][:2], ["Total", 5320])
 
     def test_a_sum_missing_a_value_adds_only_the_values_given_and_says_so(self):
         result = self.create(sales_declaration([BY_QUARTER]))
-        rows = self.values()
-        self.assertEqual(rows[3][2], 1010)
-        self.assertEqual(rows[6][2], 2405)
+        rows = self.table_rows()
+        self.assertEqual(rows[2][2], 1010)
+        self.assertEqual(rows[5][2], 2405)
         view = result["details"]["views"][0]
         self.assertEqual(view["rows"][2][2], "$1,010*")
         self.assertTrue(view["notes"][0].endswith("Revenue (2026 Q2 South)"), view["notes"])
@@ -84,14 +87,14 @@ class ViewValueTest(DeclaredWorkbookFixture):
 
     def test_a_period_with_no_rows_is_blank(self):
         self.create(sales_declaration([BY_QUARTER]))
-        self.assertIsNone(self.values()[5][2])
+        self.assertIsNone(self.table_rows()[4][2])
 
     def test_year_over_year_compares_only_cells_that_cover_the_same_rows(self):
         self.create(sales_declaration([BY_QUARTER]))
-        rows = self.values()
-        self.assertAlmostEqual(rows[2][3], 1395 / 1230 - 1)
-        self.assertIsNone(rows[3][3])
-        self.assertIsNone(rows[6][3])
+        rows = self.table_rows()
+        self.assertAlmostEqual(rows[1][3], 1395 / 1230 - 1)
+        self.assertIsNone(rows[2][3])
+        self.assertIsNone(rows[5][3])
 
     def test_a_share_divides_by_its_column_total(self):
         self.create(sales_declaration([BY_REGION]))
@@ -99,31 +102,35 @@ class ViewValueTest(DeclaredWorkbookFixture):
         self.assertAlmostEqual(rows["North"][3], (820 + 870 + 905 + 990) / 5320)
         self.assertEqual(rows["Total"][3], 1)
 
-    def test_views_on_one_sheet_stack_without_overlapping(self):
-        self.create(sales_declaration([BY_QUARTER, BY_REGION]))
-        rows = self.values()
-        titles = [row[0] for row in rows if row and row[0] in ("By quarter", "By region")]
-        self.assertEqual(titles, ["By quarter", "By region"])
+    def test_small_views_share_a_summary_sheet_side_by_side(self):
+        by_region = {"title": "By region", "rows": ["Region"], "measures": ["Revenue"], "totals": True}
+        views = [{name: value for name, value in BY_QUARTER.items() if name != "sheet"}, by_region]
+        self.create({**sales_declaration(views), "title": "Sales so far"})
+        rows = self.values("Summary")
+        self.assertEqual([value for value in rows[0] if value], ["Sales so far"])
+        self.assertEqual([value for value in rows[2] if value], ["By quarter", "By region"])
+        self.assertEqual([value for value in rows[3] if value], ["Unit: USD", "Unit: USD"])
+        self.assertEqual([value for value in rows[4] if value], ["Quarter", 2025, 2026, "YoY", "Region", "Revenue"])
 
 
 class MeasureArithmeticTest(DeclaredWorkbookFixture):
     def test_variance_and_its_percent_are_computed_per_row_and_on_the_total(self):
         self.create(BUDGET)
-        rows = self.values()
-        self.assertEqual(rows[1], ["Category", "Budget (USD)", "Actual (USD)", "Variance", "Variance %"])
-        self.assertEqual(rows[2][1:4], [100, 120, 20])
-        self.assertAlmostEqual(rows[2][4], 0.2)
+        rows = self.table_rows()
+        self.assertEqual(rows[0], ["Category", "Budget", "Actual", "Variance", "Variance %"])
+        self.assertEqual(rows[1][1:4], [100, 120, 20])
+        self.assertAlmostEqual(rows[1][4], 0.2)
 
     def test_a_variance_is_computed_only_over_the_same_records(self):
         self.create(BUDGET)
-        rows = self.values()
-        self.assertEqual(rows[3][2:5], [None, None, None])
-        self.assertEqual(rows[5][2], 130)
-        self.assertEqual(rows[5][3:5], [None, None])
+        rows = self.table_rows()
+        self.assertEqual(rows[2][2:5], [None, None, None])
+        self.assertEqual(rows[4][2], 130)
+        self.assertEqual(rows[4][3:5], [None, None])
 
     def test_a_zero_budget_leaves_the_percent_blank_instead_of_an_error(self):
         self.create(BUDGET)
-        self.assertIsNone(self.values()[4][4])
+        self.assertIsNone(self.table_rows()[3][4])
 
     def test_the_result_lists_each_blank_input_cell(self):
         result = self.create(BUDGET)
@@ -140,17 +147,16 @@ class MeasureArithmeticTest(DeclaredWorkbookFixture):
 class NumberFormatTest(DeclaredWorkbookFixture):
     def test_formats_follow_each_column_unit_and_each_computed_type(self):
         self.create(BUDGET)
-        details = run_office(["read", "book.xlsx", "--sheet", "Summary", "--range", "B3:E3", "--formats"], self.directory.name)["details"]
+        details = run_office(["read", "book.xlsx", "--sheet", "Summary", "--range", "B4:E7", "--formats"], self.directory.name)["details"]
         formats = {cell["cell"]: cell.get("numberFormat") for cell in details["range"]["cells"]}
-        self.assertEqual(formats["B3"], '"$"#,##0')
-        self.assertEqual(formats["E3"], "0.0%")
+        self.assertEqual([formats[cell] for cell in ("B4", "B5", "B7")], ['[$$-409]#,##0;"−"[$$-409]#,##0', '#,##0;"−"#,##0', '[$$-409]#,##0;"−"[$$-409]#,##0'])
+        self.assertEqual(formats["E4"], '0.0%;"−"0.0%')
 
-
-    def test_a_header_names_its_unit_once(self):
-        units = {"kind": "workbook", "tables": [{"name": "Data", "columns": [{"name": "Item"}, {"name": "units", "type": "quantity", "unit": "units"}, {"name": "Revenue", "type": "amount", "unit": "USD"}], "rows": [["A", 1, 10]]}],
-                 "views": [{"sheet": "Summary", "title": "By item", "rows": ["Item"], "measures": ["units", "Revenue"]}]}
+    def test_a_unit_is_said_once_and_a_measure_in_another_names_its_own(self):
+        units = {"kind": "workbook", "tables": [{"name": "Data", "columns": [{"name": "Item"}, {"name": "Weight", "type": "quantity", "unit": "kg"}, {"name": "Revenue", "type": "amount", "unit": "USD"}], "rows": [["A", 1, 10]]}],
+                 "views": [{"sheet": "Summary", "title": "By item", "rows": ["Item"], "measures": ["Weight", "Revenue"]}]}
         self.create(units)
-        self.assertEqual(self.values()[1], ["Item", "units", "Revenue (USD)"])
+        self.assertEqual(self.values()[1:3], [["Unit: USD", None, None], ["Item", "Weight (kg)", "Revenue"]])
 
     def test_a_numeric_dimension_is_written_as_it_is(self):
         typed_year = {**SALES_TABLE, "columns": [{"name": "Year", "type": "quantity", "role": "dimension"}, *SALES_TABLE["columns"][1:]]}
@@ -158,7 +164,8 @@ class NumberFormatTest(DeclaredWorkbookFixture):
         details = run_office(["read", "book.xlsx", "--sheet", "Data", "--range", "A3:D3", "--formats"], self.directory.name)["details"]
         formats = {cell["cell"]: cell.get("numberFormat") for cell in details["range"]["cells"]}
         self.assertIn(formats.get("A3"), (None, "General"))
-        self.assertEqual(formats["D3"], '"$"#,##0')
+        self.assertEqual(formats["D3"], '#,##0;"−"#,##0')
+
 
 class ChartTest(DeclaredWorkbookFixture):
     def test_a_chart_draws_missing_values_as_gaps(self):
@@ -315,7 +322,7 @@ class CompiledCellsTest(DeclaredWorkbookFixture):
         source = json.loads(Path(self.directory.name, "book.xlsx.source.json").read_text(encoding="utf-8"))
         self.assertEqual(source["declaration"], str(Path(self.directory.name, "book.workbook.json").resolve()))
         self.assertIn({"sheet": "Data", "range": "A1:C5"}, source["compiled"])
-        self.assertIn({"sheet": "Summary", "range": "A1:E7"}, source["compiled"])
+        self.assertIn({"sheet": "Summary", "range": "A2:E8"}, source["compiled"])
         self.assertEqual(source["blanks"], [{"field": "Data!C4", "label": "Travel Actual"}])
 
     def test_create_records_what_the_workbook_holds_beside_it(self):
@@ -341,9 +348,9 @@ class CompiledCellsTest(DeclaredWorkbookFixture):
     def test_apply_refuses_to_write_into_a_compiled_view(self):
         self.create(BUDGET)
         before = Path(self.directory.name, "book.xlsx").read_bytes()
-        result = self.apply([{"op": "set_cell", "sheet": "Summary", "cell": "C3", "value": 125}])
+        result = self.apply([{"op": "set_cell", "sheet": "Summary", "cell": "C4", "value": 125}])
         self.assertEqual(result["issues"][0]["code"], "COMPILED_CELLS")
-        self.assertIn("Summary!C3", result["issues"][0]["message"])
+        self.assertIn("Summary!C4", result["issues"][0]["message"])
         self.assertIn("book.workbook.json", result["issues"][0]["suggestion"])
         self.assertEqual(Path(self.directory.name, "book.xlsx").read_bytes(), before)
 

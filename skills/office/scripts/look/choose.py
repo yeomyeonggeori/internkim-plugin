@@ -57,6 +57,11 @@ def look_for(output_path: Path, subject: FileSubject, given: Path | None = None)
     return look
 
 
+def look_details(look: Look, output_path: Path, given: Path | None = None) -> dict[str, str]:
+    path = given or look_path_for(output_path)
+    return {"source": look.source, **({"path": str(path)} if path.is_file() else {})}
+
+
 def written_look(path: Path) -> Look:
     seeds, issues = read_seeds(path)
     if seeds is None:

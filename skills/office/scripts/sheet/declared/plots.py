@@ -4,20 +4,23 @@ from dataclasses import dataclass
 from decimal import Decimal
 from math import ceil
 
+from core.units import MILLIMETRES_PER_INCH, POINTS_PER_INCH
 from sheet.declared.source_tables import invalid
-from sheet.declared.units import Unit
+from sheet.declared.chart_look import SERIES_COLORS
+from sheet.declared.styles import ROW_POINTS
+from sheet.declared.units import NumberFormat, Unit
 from sheet.declared.vocabulary import PARTIAL_MARK
-from sheet.operations.charts import DEFAULT_HEIGHT, SERIES_PALETTE
+from sheet.operations.charts import DEFAULT_HEIGHT
 
 
 BAR_KINDS = ("column", "stacked", "bar")
-MOST_SERIES = len(SERIES_PALETTE)
+MOST_SERIES = len(SERIES_COLORS)
 MOST_BARS_SIDE_BY_SIDE = 40
 BAR_CENTIMETRES = 0.5
 BAR_CHART_FRAME_CENTIMETRES = 3
 TALLEST_CHART_CENTIMETRES = 18
 NARROWEST_CHART_CENTIMETRES = 14
-ROW_CENTIMETRES = 15 / 72 * 2.54
+ROW_CENTIMETRES = ROW_POINTS / POINTS_PER_INCH * MILLIMETRES_PER_INCH / 10
 MISSING_POINT = "=NA()"
 HIGHEST_COUNTED_BY_ONES = 4
 
@@ -26,7 +29,7 @@ HIGHEST_COUNTED_BY_ONES = 4
 class Point:
     cell: str | None = None
     value: Decimal | None = None
-    number_format: str | None = None
+    number_format: NumberFormat | None = None
     is_partial: bool = False
 
 
@@ -52,22 +55,31 @@ class Plot:
         return Plot([entry.header for entry in self.series], series, self.series_are_periods, self.categories_are_periods, self.adds_up)
 
 
-@dataclass
-class PlacedChart:
+@dataclass(frozen=True)
+class ChartSpot:
     sheet: str
-    anchor_row: int
+    row: int
+    first_column: int
+    last_column: int
     slot: int
     slots: int
-    view_columns: int
+
+
+@dataclass(frozen=True)
+class PlacedChart:
+    spot: ChartSpot
     kind: str
     title: str
     plot: Plot
     height: float
-    last_column: int = 1
+
+    @property
+    def sheet(self) -> str:
+        return self.spot.sheet
 
     @property
     def last_row(self) -> int:
-        return self.anchor_row + rows_spanned(self.height) - 1
+        return self.spot.row + rows_spanned(self.height) - 1
 
     @property
     def counts_by_ones(self) -> bool:
@@ -112,12 +124,17 @@ def chart_height(plot: Plot, kind: str) -> float:
     return min(max(DEFAULT_HEIGHT, BAR_CHART_FRAME_CENTIMETRES + BAR_CENTIMETRES * bars), TALLEST_CHART_CENTIMETRES)
 
 
-def placed_chart(entry: dict, plot: Plot, sheet: str, anchor_row: int, slot: int, slots: int, view_columns: int, location: str) -> PlacedChart:
+def charts_beside(centimetres: float, count: int) -> int:
+    return max(1, min(count, int(centimetres // NARROWEST_CHART_CENTIMETRES)))
+
+
+def placed_chart(entry: dict, view_title: str, plot: Plot, spot: ChartSpot, location: str) -> PlacedChart:
     chosen = drawn_plot(chosen_series(plot, entry.get("series") or plot.default_names, location), entry["type"])
     if not chosen.series or not chosen.categories:
         raise invalid(f"{location}.view: {entry['view']!r} has no numbers to draw", f"{location}.view")
     kind = drawn_kind(chosen, entry["type"])
-    return PlacedChart(sheet, anchor_row, slot, slots, view_columns, kind, entry.get("title") or entry["view"], chosen, chart_height(chosen, kind))
+    title = entry.get("title") or view_title
+    return PlacedChart(spot, kind, "" if title == view_title else title, chosen, chart_height(chosen, kind))
 
 
 def category_formula(plot: Plot, index: int) -> str:

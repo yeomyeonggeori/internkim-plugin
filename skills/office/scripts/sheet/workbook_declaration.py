@@ -32,11 +32,11 @@ VIEW_COLUMN = Record("added column", "a column computed from the view's own cell
     Field("type", Choice(NUMBER_TYPES), "how the result is written; percentChange and share are percent"),
 ))
 
-MARKS_FIELD = Field("marks", ListOf(Text(non_empty=True)), "limits, targets or budgets as comparisons, such as Actual > Budget or Temperature > 8; the cells of the first name that meet one are colored, and stay so when the data changes")
+MARKS_FIELD = Field("marks", ListOf(Text(non_empty=True)), "limits or budgets that are broken, as comparisons such as Actual > Budget or Temperature > 8; the cells of the first name that meet one are colored as a warning, and stay so when the data changes")
 
 DECLARED_VIEW = Record("declared view", "a summary the compiler writes as live formulas over a table", (
-    Field("sheet", Text(non_empty=True), "the sheet it goes on; views on one sheet stack downward", required=True),
-    Field("title", Text(non_empty=True), "the title row above it", required=True),
+    Field("sheet", Text(non_empty=True), "only when the request names the sheet; without it small views share one summary page and a wide or long one gets its own"),
+    Field("title", Text(non_empty=True), "the title above it, without the unit, which is written under it", required=True),
     Field("table", Text(non_empty=True), "the source table's name, default the first that has the view's columns"),
     Field("rows", ListOf(Text(non_empty=True), non_empty=True), "the dimension down the side, one row per member. For X by Y put X here and Y in columns; a second name here only splits each member further, such as city within country", required=True),
     Field("columns", Text(non_empty=True), "the dimension across the top, one column per member, such as months; measure names the one measure shown"),
@@ -71,9 +71,9 @@ SCHEDULE_FINDING = Record("schedule finding", "a line that names one period: whe
 ))
 
 DECLARED_SCHEDULE = Record("declared schedule", "a forecast, model or repayment plan: line items over periods, computed from the assumptions; a long one runs down the sheet", (
-    Field("sheet", Text(non_empty=True), "the sheet it goes on", required=True),
-    Field("title", Text(non_empty=True), "the title row above it", required=True),
-    Field("firstPeriod", CellValue(), "the first period's label, counted on from there: \"2026-01\", \"2026 Q1\", 2026 or \"Month 1\"", required=True),
+    Field("sheet", Text(non_empty=True), "only when the request names the sheet"),
+    Field("title", Text(non_empty=True), "what it shows, without the unit", required=True),
+    Field("firstPeriod", CellValue(), "the first period's label, counted on from there: \"2026-01\", \"Jan 2026\", \"2026 Q1\", 2026 or \"Month 1\"", required=True),
     Field("periods", Number(minimum=1, maximum=MOST_PERIODS, integer=True), "how many periods", required=True),
     Field("rows", ListOf(SCHEDULE_LINE, non_empty=True), "the line items, in reading order", required=True),
     Field("find", ListOf(SCHEDULE_FINDING), "the periods the request asks about, written above the schedule"),

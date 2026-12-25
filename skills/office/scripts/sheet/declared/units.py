@@ -1,10 +1,13 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections import Counter
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
 from decimal import Context, Decimal
 import re
 
-from core.currencies import CURRENCY_SYMBOLS, WRITTEN_CURRENCIES, currency_code, minor_unit_digits
+from charts.numbers import UNICODE_MINUS
+from core.currencies import CURRENCY_SYMBOLS, SYMBOL_LOCALES, WRITTEN_CURRENCIES, currency_code, minor_unit_digits
 from schemas.typed_values import parse_number, with_unit
 from sheet.workbook.cell_values import DISPLAYED_NUMBER, MAXIMUM_SIGNIFICANT_DIGITS
 
@@ -26,6 +29,26 @@ class Unit:
     @property
     def currency(self) -> str | None:
         return currency_code(self.name) if self.type == "amount" else None
+
+
+@dataclass(frozen=True)
+class NumberFormat:
+    digits: str
+    symbol: str = ""
+    suffix: str = ""
+    nothing: str = ""
+
+    @property
+    def code(self) -> str:
+        shown = f"{self.symbol}{self.digits}{self.suffix}"
+        return ";".join(section for section in (shown, f'"{UNICODE_MINUS}"{shown}', self.nothing) if section)
+
+    @property
+    def bare(self) -> NumberFormat:
+        return replace(self, symbol="")
+
+    def marked(self, mark: str) -> NumberFormat:
+        return replace(self, suffix=f'{self.suffix}"{mark}"')
 
 
 def declared_unit(value_type: str, name: str) -> Unit:
@@ -85,30 +108,34 @@ def projected_decimals(unit: Unit, values: list[Decimal], given: int) -> int:
     return given if is_unnoticed else computed_decimals(unit, values, given)
 
 
-def projected_amount_format(unit: Unit, decimals: int) -> str:
-    amount = number_format(unit, decimals)
-    return f'{amount};-{amount};"{NOTHING_DUE}"'
+def projected_amount_format(unit: Unit, decimals: int) -> NumberFormat:
+    return replace(number_format(unit, decimals), nothing=f'"{NOTHING_DUE}"')
 
 
-def number_format(unit: Unit, decimals: int) -> str:
+def number_format(unit: Unit, decimals: int) -> NumberFormat:
     places = "." + "0" * decimals if decimals else ""
     if unit.type == "percent":
-        return f"0{places}%"
-    symbol = CURRENCY_SYMBOLS.get(unit.currency)
-    return f'"{symbol}"#,##0{places}' if symbol else f"#,##0{places}"
+        return NumberFormat(f"0{places}%")
+    symbol = f"[${CURRENCY_SYMBOLS[unit.currency]}-{SYMBOL_LOCALES[unit.currency]}]" if unit.currency in CURRENCY_SYMBOLS else ""
+    return NumberFormat(f"#,##0{places}", symbol)
 
 
-def labelled_format(unit: Unit, decimals: int, language: str) -> str:
+def labelled_format(unit: Unit, decimals: int, language: str) -> NumberFormat:
     digits = number_format(unit, decimals)
     if not unit.name or unit.type == "percent" or unit.currency in CURRENCY_SYMBOLS:
         return digits
     if unit.currency and unit_label(unit, language) == unit.currency:
-        return f'"{unit.currency} "{digits}'
-    return digits + '"' + with_unit("", unit_label(unit, language)).replace('"', "") + '"'
+        return replace(digits, symbol=f'"{unit.currency} "')
+    return replace(digits, suffix='"' + with_unit("", unit_label(unit, language)).replace('"', "") + '"')
 
 
 def unit_label(unit: Unit, language: str) -> str:
     return WON_SUFFIX if unit.currency == WON and language == "ko" else unit.name
+
+
+def shared_unit(units: Iterable[Unit]) -> Unit | None:
+    named = Counter(unit for unit in units if unit.name and unit.type != "percent")
+    return max(named, key=lambda unit: (named[unit], unit.type == "amount"), default=None)
 
 
 def header_with_unit(name: str, unit: Unit, language: str) -> str:

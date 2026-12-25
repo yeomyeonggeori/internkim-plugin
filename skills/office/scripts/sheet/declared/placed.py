@@ -3,12 +3,17 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from decimal import Decimal
+from functools import cached_property
 
 from openpyxl.utils import get_column_letter
 
 from core.units import PIXELS_PER_CENTIMETRE
-from sheet.column_fit import MINIMUM_WIDTH, FittedCell, fitted_widths
+from schemas.expression import Binary, Number
+from sheet.column_fit import FittedCell, HeaderFit, fitted_widths
+from sheet.declared.hierarchy import LINE, TOTAL, LineLevel
 from sheet.declared.plots import Point
+from sheet.declared.styles import BODY_POINTS, HEADER_POINTS
+from sheet.declared.units import NumberFormat
 from sheet.declared.vocabulary import COUNTED, PARTIAL_MARK, SUMMED
 from sheet.preview.pages import column_pixels
 
@@ -17,8 +22,23 @@ TOTAL_WORDS = {
     "ko": {SUMMED: "합계", COUNTED: "합계", "average": "평균", "minimum": "최소", "maximum": "최대", "several": "전체"},
     "en": {SUMMED: "Total", COUNTED: "Total", "average": "Average", "minimum": "Minimum", "maximum": "Maximum", "several": "Overall"},
 }
+CAPTION_WORDS = {"ko": {"unit": "단위: {unit}", "marks": "표시: {marks}"}, "en": {"unit": "Unit: {unit}", "marks": "Marked: {marks}"}}
+CAPTION_SEPARATOR = " · "
+COMPARISON_SIGNS = {">=": "≥", "<=": "≤"}
 MORE_LABELS = {"ko": " 외 {count}개", "en": " and {count} more"}
 SHOWN_LABELS = 6
+
+
+@dataclass(frozen=True)
+class Spot:
+    sheet: str = ""
+    row: int = 1
+    column: int = 1
+    has_heading: bool = True
+
+    @property
+    def caption_row(self) -> int:
+        return self.row + int(self.has_heading)
 
 
 @dataclass(frozen=True)
@@ -29,11 +49,22 @@ class Mark:
     marked: list[str]
 
 
+@dataclass(frozen=True)
+class Finding:
+    label: tuple[int, int]
+    figure: tuple[int, int]
+    detail: tuple[int, int]
+    period: tuple[int, int]
+    value: tuple[int, int]
+    last_column: int
+
+
 @dataclass
 class Placed:
-    sheet: str
+    spot: Spot
     title: str
-    title_row: int
+    caption: str
+    unit: str
     header_row: int
     body_rows: list
     total_row: int | None
@@ -43,22 +74,44 @@ class Placed:
     group_row: int | None = None
     cells: dict = field(default_factory=dict)
     values: dict = field(default_factory=dict)
+    texts: dict = field(default_factory=dict)
     formats: dict = field(default_factory=dict)
     partial: set = field(default_factory=set)
     note_rows: list = field(default_factory=list)
-    mark_rows: list = field(default_factory=list)
-    result_lines: set = field(default_factory=set)
     marks: list = field(default_factory=list)
     groups: list = field(default_factory=list)
     has_even_columns: bool = False
-    finding_rows: list = field(default_factory=list)
-    found: dict = field(default_factory=dict)
+    findings: list = field(default_factory=list)
+    row_levels: dict[int, LineLevel] = field(default_factory=dict)
+    column_levels: dict[int, LineLevel] = field(default_factory=dict)
     plot: Callable | None = None
     period_choices: dict = field(default_factory=dict)
 
+    def __post_init__(self):
+        if self.spot.has_heading:
+            self.cells[(self.spot.row, self.spot.column)] = self.title
+        if self.caption:
+            self.cells[(self.spot.caption_row, self.spot.column)] = self.caption
+
     @property
-    def width(self) -> int:
+    def sheet(self) -> str:
+        return self.spot.sheet
+
+    @property
+    def first_column(self) -> int:
+        return self.spot.column
+
+    @property
+    def last_column(self) -> int:
         return max(column for _, column in self.cells)
+
+    @property
+    def column_count(self) -> int:
+        return self.last_column - self.first_column + 1
+
+    @property
+    def first_row(self) -> int:
+        return min(row for row, _ in self.cells)
 
     @property
     def last_row(self) -> int:
@@ -66,22 +119,30 @@ class Placed:
 
     @property
     def spanning_rows(self) -> set[int]:
-        return {row for row in (self.title_row, self.group_row, *self.note_rows, *self.mark_rows) if row}
+        return {row for row in range(self.spot.row, self.header_row)} | set(self.note_rows)
+
+    @property
+    def label_columns(self) -> range:
+        return range(self.first_column, self.first_column + self.label_count)
 
     @property
     def base_indexes(self) -> range:
-        return range(self.label_count + 1, self.label_count + len(self.base_columns) + 1)
+        first = self.first_column + self.label_count
+        return range(first, first + len(self.base_columns))
 
     @property
     def shown_values(self) -> dict:
-        return self.values | {(row, 2): str(period) for row, period in self.found.items()}
+        return self.values | self.texts
 
     @property
     def widths(self) -> dict[int, float]:
-        cells = (FittedCell(row, column, content, self.shown_values.get((row, column)), self.formats.get((row, column))) for (row, column), content in self.cells.items() if row not in self.spanning_rows)
-        widths = fitted_widths(cells, {self.header_row})
-        if self.has_even_columns:
-            widths |= dict.fromkeys(self.base_indexes, max(widths.get(column, MINIMUM_WIDTH) for column in self.base_indexes))
+        return self.widths_fitting(is_tight=False)
+
+    def widths_fitting(self, is_tight: bool) -> dict[int, float]:
+        cells = (self.fitted_cell(row, column) for row, column in self.cells if row not in self.spanning_rows)
+        widths = fitted_widths(cells, {self.header_row}, HeaderFit(HEADER_POINTS / BODY_POINTS, is_tight))
+        if self.has_even_columns and not is_tight:
+            widths |= dict.fromkeys(self.base_indexes, max(widths.get(column, 0) for column in self.base_indexes))
         return widths
 
     @property
@@ -92,10 +153,31 @@ class Placed:
     def rows_with_total(self) -> list[int]:
         return self.body_rows + ([self.total_row] if self.total_row else [])
 
-    def put(self, row: int, column: int, content, number_format_text: str | None = None, value: Decimal | None = None) -> None:
+    def fitted_cell(self, row: int, column: int) -> FittedCell:
+        number_format = self.formats.get((row, column))
+        return FittedCell(row, column, self.cells[(row, column)], self.shown_values.get((row, column)), number_format.code if number_format else None, self.level_at(row, column).indent if column in self.label_columns else 0)
+
+    def level_at(self, row: int, column: int) -> LineLevel:
+        return self.row_levels.get(row) or self.column_levels.get(column) or LINE
+
+    def repeats_label(self, row: int, column: int) -> bool:
+        return self.label_count > 1 and column < self.label_columns[-1] and row > self.body_rows[0] and row in self.body_rows and self.cells[(row, column)] == self.cells[(row - 1, column)]
+
+    @cached_property
+    def rows_with_symbols(self) -> set[int]:
+        money = [row for (row, _), shown_as in self.formats.items() if shown_as.symbol and row in self.rows_with_total]
+        return {*sorted(money)[:1], self.total_row, *(row for row, level in self.row_levels.items() if level == TOTAL)}
+
+    def display_format(self, row: int, column: int) -> str | None:
+        shown_as = self.formats.get((row, column))
+        if shown_as is None:
+            return None
+        return (shown_as if row in self.rows_with_symbols else shown_as.bare).code
+
+    def put(self, row: int, column: int, content, number_format: NumberFormat | None = None, value: Decimal | None = None) -> None:
         self.cells[(row, column)] = content
-        if number_format_text:
-            self.formats[(row, column)] = number_format_text
+        if number_format:
+            self.formats[(row, column)] = number_format
         if value is not None:
             self.values[(row, column)] = value
 
@@ -103,6 +185,18 @@ class Placed:
         if self.cells.get((row, column)) is None:
             return Point()
         return Point(cell_name(row, column), self.values.get((row, column)), self.formats.get((row, column)), (row, column) in self.partial)
+
+
+def caption_text(language: str, unit: str, marks: list[str]) -> str:
+    words = CAPTION_WORDS[language]
+    return CAPTION_SEPARATOR.join([*([words["unit"].format(unit=unit)] if unit else []), *([words["marks"].format(marks=", ".join(marks))] if marks else [])])
+
+
+def comparison_label(text: str, comparison: Binary) -> str:
+    left, _, right = text.partition(comparison.operator)
+    is_plain_number = isinstance(comparison.right, Number) and right.strip().isdigit()
+    limit = f"{comparison.right.value:,}" if is_plain_number else right.strip()
+    return f"{left.strip()} {COMPARISON_SIGNS.get(comparison.operator, comparison.operator)} {limit}"
 
 
 def centimetres_across(widths: Iterable[float]) -> float:
@@ -113,8 +207,8 @@ def cell_name(row: int, column: int) -> str:
     return f"{get_column_letter(column)}{row}"
 
 
-def marked_partial(number_format_text: str) -> str:
-    return f'{number_format_text}"{PARTIAL_MARK}"'
+def marked_partial(number_format: NumberFormat) -> NumberFormat:
+    return number_format.marked(PARTIAL_MARK)
 
 
 def shortened_list(labels: list[str], language: str) -> str:

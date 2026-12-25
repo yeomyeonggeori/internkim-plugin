@@ -8,6 +8,7 @@ from core.office_arguments import route_arguments
 from core.office_operations import apply_batch, save_atomically
 from core.office_result import OfficeFailure, Result, read_json_file, run_command
 from core.source_snapshot import write_source
+from look.choose import FileSubject, look_details, look_for
 from schemas.known_values import load_runtime_context
 from sheet.operations.operation_set import SHEET_OPERATIONS, SheetEditing, save_editing
 from schemas.blank_paths import blanked, replacement_map, withdrawn_marked
@@ -17,18 +18,23 @@ from sheet.workbook_declaration import DECLARATION_REQUIRED
 
 def create_declared(arguments, written, declaration_path):
     declaration = without_withdrawn_marks(blanked(written, arguments.blank, replacement_map(arguments.replace or [])))
+    from sheet.compile_workbook import compile_declaration
+    from sheet.declared.chart_look import leave_charts_untitled
     from sheet.declared.pages import set_up_pages
     from sheet.declared_workbook import compiled_ranges, declared_workbook, finish_charts, shown_contents
 
     context = load_runtime_context()
-    workbook, operations, compiler = declared_workbook(declaration, context.attachments if context else ())
-    blanks = withdrawn_marked(compiler.blanks, declaration_claims(written), arguments.blank, [])
+    compiler = compile_declaration(declaration, context.attachments if context else ())
     output_path = Path(os.path.expanduser(arguments.output))
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    editing = SheetEditing(workbook, None)
+    given_look = Path(arguments.look).expanduser() if arguments.look else None
+    look = look_for(output_path, subject_of(declaration, output_path), given_look)
+    workbook, operations = declared_workbook(compiler, look)
+    blanks = withdrawn_marked(compiler.blanks, declaration_claims(written), arguments.blank, [])
+    editing = SheetEditing(workbook, None, package_patches=[leave_charts_untitled])
     apply_batch(SHEET_OPERATIONS, editing, operations)
     finish_charts(workbook, compiler)
-    set_up_pages(workbook, compiler)
+    set_up_pages(workbook, compiler, look)
     issues = save_atomically(lambda temporary_path: save_editing(editing, temporary_path), str(output_path))
     contents = shown_contents(str(output_path), compiler)
     write_source(output_path, {
@@ -40,7 +46,12 @@ def create_declared(arguments, written, declaration_path):
         "charts": declaration.get("charts") or [],
     })
     summary = f"created {output_path}" + (f"; {len(blanks)} blank input cells for the person to fill or send: {', '.join(blank['label'] for blank in blanks)}" if blanks else "; no blank cells")
-    return Result(summary=summary, output_path=str(output_path), issues=(*compiler.issues, *issues), details={"blanks": blanks, "views": contents["views"]})
+    return Result(summary=summary, output_path=str(output_path), issues=(*compiler.issues, *issues), details={"blanks": blanks, "views": contents["views"], "look": look_details(look, output_path, given_look)})
+
+
+def subject_of(declaration: dict, output_path: Path) -> FileSubject:
+    parts = [part for name in ("views", "schedules") for part in declaration.get(name) or []]
+    return FileSubject(declaration.get("title") or output_path.stem, tuple([part["title"] for part in parts] + [table["name"] for table in declaration.get("tables") or []]))
 
 
 def declaration_source(arguments) -> tuple[object, str]:
