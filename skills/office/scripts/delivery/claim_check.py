@@ -14,7 +14,7 @@ from deck.page_blanks import slides_a_blanking_removes
 from delivery.claim_kinds import REWRITE, AttachmentText, Claim, Judgment, Sources, Verdict, judge
 from delivery.claim_rewrites import Outcome, treat
 from delivery.deck_refusal import is_deck, may_refuse, remember_refusal
-from delivery.file_text import OFFICE_ENTRY, REMAKE_VARIABLE, blank_in_place, text_claims
+from delivery.file_text import OFFICE_ENTRY, REMAKE_VARIABLE, can_be_edited, can_be_reworded, edit_in_place, text_claims
 from delivery.settled_claims import settled
 from host import script_host
 from host.task_context import TaskContext
@@ -256,22 +256,31 @@ def check_text(context: TaskContext, file_path: Path, snapshot: dict) -> ClaimCh
     check.asked = judgment.asked()
     check.add_cost(judgment.cost, judgment.calls)
     check.flagged = judgment.unsupported()
-    blank_text_in_place(check, file_path, snapshot, is_every_source_read)
+    treated = treated_text(check, sources, check.flagged) if is_every_source_read and can_be_edited(file_path) else Outcome(blank=check.flagged)
+    change_text_in_place(check, file_path, snapshot, treated, is_every_source_read)
     return check
 
 
-def blank_text_in_place(check: ClaimCheck, file_path: Path, snapshot: dict, is_every_source_read: bool) -> None:
-    if not check.flagged:
+def treated_text(check: ClaimCheck, sources: Sources, unsupported: list[Verdict]) -> Outcome:
+    treated = treated_claims(check, sources, Judgment(verdicts=[verdict for verdict in unsupported if can_be_reworded(verdict.claim)]))
+    treated.blank += [verdict for verdict in unsupported if not can_be_reworded(verdict.claim)]
+    return treated
+
+
+def change_text_in_place(check: ClaimCheck, file_path: Path, snapshot: dict, treated: Outcome, is_every_source_read: bool) -> None:
+    if treated.changes_nothing():
         return
     if not is_every_source_read:
         check.outcome = UNREAD_SOURCES
         return
-    if is_deck(file_path, snapshot) and refuses(check, file_path, snapshot, check.flagged, []):
+    if treated.blank and is_deck(file_path, snapshot) and refuses(check, file_path, snapshot, treated.blank, []):
         return
-    if blank_in_place(file_path, [verdict.claim for verdict in check.flagged]):
-        check.outcome, check.blanked = BLANKED, [verdict.place for verdict in check.flagged]
+    if not edit_in_place(file_path, [verdict.claim for verdict in treated.blank], treated.replaced):
+        check.outcome = NOT_EDITABLE
         return
-    check.outcome = NOT_EDITABLE
+    check.outcome = BLANKED if treated.blank else REWRITTEN
+    check.flagged, check.corrected = treated.blank, treated.corrected
+    check.blanked = [verdict.place for verdict in treated.blank]
 
 
 def remake_words(snapshot: dict, file_path: Path, paths: list[str], replacements: list[Claim]) -> list[str] | None:

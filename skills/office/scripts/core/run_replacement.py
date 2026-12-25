@@ -16,6 +16,27 @@ def replace_in_runs(runs: list, find: str, replace: str) -> int:
         count += 1
 
 
+def replace_changed_part(runs: list, text: str) -> None:
+    current = joined_text(runs)
+    if not current:
+        runs[0].text = text
+        return
+    before = shared_words_length(current, text)
+    after = shared_words_length(current[before:][::-1], text[before:][::-1])
+    start = before - 1 if before and before == len(current) - after else before
+    end = max(len(current) - after, start + 1)
+    replace_span(runs, start, end, text[start:len(text) - (len(current) - end)])
+
+
+def shared_words_length(first: str, second: str) -> int:
+    shared = next((index for index, (one, other) in enumerate(zip(first, second)) if one != other), min(len(first), len(second)))
+    return next(length for length in range(shared, -1, -1) if is_word_boundary(first, length) and is_word_boundary(second, length))
+
+
+def is_word_boundary(text: str, index: int) -> bool:
+    return index in (0, len(text)) or text[index].isspace() or text[index - 1].isspace()
+
+
 def replace_span(runs: list, start: int, end: int, replace: str) -> None:
     offset = 0
     replacement_written = False

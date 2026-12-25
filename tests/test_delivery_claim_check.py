@@ -470,6 +470,22 @@ class DeliveredFileTextTest(unittest.TestCase):
         self.assertNotIn("13%", notes[0])
         self.assertNotIn(INVENTED, notes[0])
 
+    def test_a_written_file_keeps_the_supported_part_of_a_sentence_and_its_bold_label(self):
+        stated = "새 사무실로 이전하고 층마다 라운지를 엽니다."
+        (self.directory / "memo.md").write_text(f"# 이전 안내\n\n1. **핵심 일정:** {stated}\n\n| 항목 | 내용 |\n| --- | --- |\n| 이전 | {INVENTED} |\n", encoding="utf-8")
+        self.office("create", "memo.docx", "memo.md")
+        whole = f"핵심 일정: {stated}"
+        texts = {whole: "핵심 일정: 새 사무실로 이전합니다.", INVENTED: "이전 기간에 전화 응대가 어려울 수 있습니다."}
+        with FakeHost(decide=kind_answers(dict.fromkeys(texts, "claim")), generate=narrowings(texts)):
+            result = deliver(self.directory, "memo.docx", self.context_path)
+        from docx import Document
+
+        document = Document(self.directory / "memo.docx")
+        item = next(paragraph for paragraph in document.paragraphs if "핵심 일정" in paragraph.text)
+        self.assertEqual([(run.text, bool(run.bold)) for run in item.runs], [("핵심 일정:", True), (" 새 사무실로 이전합니다.", False)])
+        self.assertEqual(document.tables[0].cell(1, 1).text, texts[INVENTED])
+        self.assertEqual(result["details"]["claimCheck"][0]["outcome"], "rewritten")
+
     def test_a_merged_file_rewritten_afterwards_is_judged_by_what_it_now_says(self):
         (self.directory / "notice.json").write_text(json.dumps(NOTICE | {"sections": [{"heading": "이전 안내", "blocks": [{"type": "paragraph", "text": "10월 20일 새 사무실로 이전합니다."}]}]}, ensure_ascii=False), encoding="utf-8")
         self.office("merge", "intl/letter", "notice.json", "notice.docx")

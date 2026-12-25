@@ -10,7 +10,7 @@ from schemas.blank_paths import WITHDRAWN, WITHDRAWN_SLIDE, WITHDRAWN_TEXT, WITH
 
 
 METADATA_SUFFIX = ".meta.json"
-CONTENT_FIELDS = ("schema", "given", "tables", "views", "charts", "slides")
+CONTENT_FIELDS = ("schema", "given", "tables", "assumptions", "views", "charts", "slides")
 COMPANION_FIELDS = ("blanks",)
 
 
