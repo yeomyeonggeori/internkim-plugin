@@ -18,7 +18,7 @@ from sheet.workbook_declaration import DECLARATION_REQUIRED
 def create_declared(arguments, written, declaration_path):
     declaration = without_withdrawn_marks(blanked(written, arguments.blank, replacement_map(arguments.replace or [])))
     from sheet.declared.pages import set_up_pages
-    from sheet.declared_workbook import compiled_ranges, declared_workbook, finish_charts, shown_views
+    from sheet.declared_workbook import compiled_ranges, declared_workbook, finish_charts, shown_contents
 
     context = load_runtime_context()
     workbook, operations, compiler = declared_workbook(declaration, context.attachments if context else ())
@@ -30,18 +30,17 @@ def create_declared(arguments, written, declaration_path):
     finish_charts(workbook, compiler)
     set_up_pages(workbook, compiler)
     issues = save_atomically(lambda temporary_path: save_editing(editing, temporary_path), str(output_path))
-    views = shown_views(str(output_path), compiler)
+    contents = shown_contents(str(output_path), compiler)
     write_source(output_path, {
         "declaration": declaration_path,
         "compiled": compiled_ranges(compiler),
         "blanks": blanks,
         "claims": declaration_claims(declaration),
-        "tables": [{"name": table.name, "columns": [column.name for column in table.columns], "rowCount": len(table.rows)} for table in compiler.tables],
-        "views": views,
+        **contents,
         "charts": declaration.get("charts") or [],
     })
     summary = f"created {output_path}" + (f"; {len(blanks)} blank input cells for the person to fill or send: {', '.join(blank['label'] for blank in blanks)}" if blanks else "; no blank cells")
-    return Result(summary=summary, output_path=str(output_path), issues=(*compiler.issues, *issues), details={"blanks": blanks, "views": views})
+    return Result(summary=summary, output_path=str(output_path), issues=(*compiler.issues, *issues), details={"blanks": blanks, "views": contents["views"]})
 
 
 def declaration_source(arguments) -> tuple[object, str]:

@@ -306,7 +306,9 @@ class CompiledCellsTest(DeclaredWorkbookFixture):
     def test_create_records_what_the_workbook_holds_beside_it(self):
         self.create(sales_declaration([BY_QUARTER], [{"view": "By quarter", "type": "line", "title": "Revenue trend"}]))
         source = json.loads(Path(self.directory.name, "book.xlsx.source.json").read_text(encoding="utf-8"))
-        self.assertEqual(source["tables"], [{"name": "Data", "columns": ["Year", "Quarter", "Region", "Revenue"], "rowCount": len(SALES_ROWS)}])
+        table = source["tables"][0]
+        self.assertEqual((table["name"], table["columns"], table["rowCount"]), ("Data", ["Year", "Quarter", "Region", "Revenue"], len(SALES_ROWS)))
+        self.assertEqual((len(table["rows"]), table["rows"][0]), (len(SALES_ROWS), ["2025", "Q1", "North", "$820"]))
         self.assertEqual(source["views"][0]["title"], "By quarter")
         self.assertEqual(source["views"][0]["rows"][1], ["Q1", "$1,230", "$1,395", "13.4%"])
         self.assertEqual(source["charts"], [{"view": "By quarter", "type": "line", "title": "Revenue trend"}])

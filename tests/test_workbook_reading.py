@@ -1,4 +1,5 @@
 import datetime
+import json
 from decimal import Decimal
 from pathlib import Path
 import tempfile
@@ -155,6 +156,11 @@ class ScheduleTest(CompiledOnce):
         self.assertEqual(self.shown("Cash plan")["found"], [f"Lowest Closing cash: {lowest}, €{min(balances):,.2f}"])
         self.assertEqual(self.values["Plan"]["H6"].value, 9000)
         self.assertIsNone(self.values["Plan"]["H7"].value)
+
+    def test_the_record_beside_the_file_says_which_views_an_assumption_changes(self):
+        recorded = json.loads(Path(self.directory, "book.xlsx.source.json").read_text(encoding="utf-8"))["assumptions"]
+        self.assertEqual([entry["value"] for entry in recorded], ["€5,000.50", "€1,200", "10%", "€1,500"])
+        self.assertEqual({tuple(entry["changesWhenEdited"]) for entry in recorded}, {("Cash plan",)})
 
     def test_a_row_has_one_format_and_an_input_looks_like_one(self):
         plan, inputs = self.workbook["Plan"], self.workbook["Assumptions"]

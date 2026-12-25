@@ -1,8 +1,11 @@
 from __future__ import annotations
 
-from openpyxl import Workbook
+import re
+
+from openpyxl import Workbook, load_workbook
 from openpyxl.utils import get_column_letter
 
+from core.number_format import displayed
 from sheet.column_fit import CELL_PADDING, column_width, fit_columns, fit_row_height, fit_table_rows, title_width
 from sheet.compile_workbook import Compiler, compile_declaration
 from sheet.declared.chart_blocks import COLUMNS_BEFORE_BLOCKS, block_width, written_chart
@@ -194,18 +197,41 @@ def finish_charts(workbook: Workbook, compiler: Compiler) -> None:
                 chart.y_axis.majorUnit = 1
 
 
-def shown_views(path: str, compiler: Compiler) -> list[dict]:
-    from openpyxl import load_workbook
-    from core.number_format import displayed
-
+def shown_contents(path: str, compiler: Compiler) -> dict[str, list[dict]]:
     workbook = load_workbook(path, data_only=True)
-    return [shown_view(workbook[placed.sheet], placed, displayed) for placed in compiler.views]
+    contents = {
+        "tables": [shown_table(workbook[table.sheet], table) for table in compiler.tables],
+        "assumptions": shown_assumptions(workbook, compiler),
+        "views": [shown_view(workbook[placed.sheet], placed) for placed in compiler.views],
+    }
+    return {name: shown for name, shown in contents.items() if shown or name != "assumptions"}
 
 
-def shown_view(sheet, placed: Placed, displayed) -> dict:
+def shown_cell(cell) -> str:
+    return displayed(cell.value, cell.number_format).text
+
+
+def shown_table(sheet, table: SourceTable) -> dict:
+    rows = [[shown_cell(cell) for cell in row] for row in sheet.iter_rows(min_row=FIRST_ROW, max_row=table.last_row, max_col=len(table.columns))] if table.rows else []
+    return {"name": table.name, "columns": [column.name for column in table.columns], "rowCount": len(table.rows), "rows": shortened_rows(rows)}
+
+
+def shown_assumptions(workbook: Workbook, compiler: Compiler) -> list[dict]:
+    assumptions = compiler.assumptions
+    return [{
+        "name": entry.name, "value": shown_cell(workbook[assumptions.sheet].cell(entry.row, 2)),
+        "changesWhenEdited": [placed.title for placed in compiler.views if reads(placed, assumptions.address(entry.name))],
+    } for entry in assumptions.entries.values()]
+
+
+def reads(placed: Placed, address: str) -> bool:
+    reference = re.compile(re.escape(address) + r"(?!\d)")
+    return any(isinstance(content, str) and content.startswith("=") and reference.search(content) for content in placed.cells.values())
+
+
+def shown_view(sheet, placed: Placed) -> dict:
     def shown(row: int, column: int) -> str:
-        cell = sheet.cell(row, column)
-        return displayed(cell.value, cell.number_format).text
+        return shown_cell(sheet.cell(row, column))
 
     columns = sorted({column for row, column in placed.cells if row == placed.header_row})
     rows = [*([placed.group_row] if placed.group_row else []), placed.header_row, *placed.rows_with_total]
