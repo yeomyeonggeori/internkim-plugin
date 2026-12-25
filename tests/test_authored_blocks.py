@@ -39,12 +39,20 @@ class AuthoredBlocksTest(unittest.TestCase):
             "## Summary\n\n**Client:** Sample Hall\n**Total cost:** $3,400\n": ["FACT_REPEATED"],
             "## Summary\n\n| Field | Detail |\n|---|---|\n| Client | Sample Hall |\n| Period | May 2027 |\n": ["FACT_REPEATED"],
             "## Cost\n\n**Labour:** $2,000\n**Cost:** $3,400\n": [],
+            "## People\n\n**For:** Sample Hall\n**When:** May 2027\n": ["VALUE_REPEATED"],
+            "## People\n\n**Paid by:** Sample Hall\n**Built by:** Sample Hall\n": [],
             "## Cost\n\nThe work costs $3,400 for Sample Hall in May 2027.\n": [],
             "## Cost\n\n```figures\nLabour | $2,000\n```\n": ["FIGURES_BELOW_A_HEADING"],
         }
         for section, codes in cases.items():
             with self.subTest(section):
                 self.assertEqual(found_in(opening + section), codes)
+
+    def test_a_list_of_the_large_figures_right_below_them_is_refused_and_a_later_table_may_hold_them(self):
+        opening = "# Roof repair\n\nTwo gutters need replacing.\n\n```figures\nCost | $3,400\nLeaks | 12\n```\n\n"
+        table = "## Numbers\n\n| Item | Detail |\n|---|---|\n| Cost | $3,400 |\n| Leaks | 12 (two rooms) |\n"
+        self.assertEqual(found_in(opening + table), ["FACT_REPEATED"])
+        self.assertEqual(found_in(f"{opening}## Need\n\nThe roof leaks.\n\n{table}"), [])
 
     def test_a_title_block_gives_each_fact_once(self):
         cases = {

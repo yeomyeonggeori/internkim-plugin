@@ -32,7 +32,7 @@ label | about €4,500
 
 - The `**Label:** value` lines hold what frames the document: period, sources, owner, place, date.
 - `figures` sets the one to four numbers the document turns on large. It repeats them; the sections still state them.
-- This block is the summary: it says each number once, in the paragraph or as a figure, and no section below repeats its lines. When the request names the headings, write those, in its order and words, and no other.
+- This block is the summary: a number the paragraph says is not a figure again, and no section below repeats its lines. When the request names the headings, write those, in its order and words, and no other.
 - Tables hold structured data under concise headers, one value to a cell; a second value gets its own column. A cell to be written in by hand holds `___`; a column no row fills is left out. `create` sets widths, alignment, sizes and spacing.
 
 Make a checklist of the source's names, dates, totals, percentages, owners and missing values, and confirm each appears in the document. Fix every warning `office check` reports.

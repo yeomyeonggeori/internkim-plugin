@@ -7,7 +7,7 @@ import re
 from core.office_result import Issue, OfficeFailure
 from doc.blocks.composition import FieldStrip, FigureRow, Lead, Section, Title, field_pairs
 from doc.blocks.markdown import ListItem, Paragraph, Table, strip_inline_markers
-from doc.doc_definitions import FACT_REPEATED, FIGURES_BELOW_A_HEADING, OPENING_WITHOUT_LEAD, TABLE_COLUMN_EMPTY
+from doc.doc_definitions import FACT_REPEATED, FIGURES_BELOW_A_HEADING, OPENING_WITHOUT_LEAD, TABLE_COLUMN_EMPTY, VALUE_REPEATED
 from doc.model.table_columns import columns_without_content, is_left_open
 
 
@@ -43,7 +43,7 @@ def require_sound(blocks: list) -> list[Issue]:
     refused = [*empty_column_issues(blocks), *misplaced_figure_issues(blocks), *repeated_fact_issues(blocks)]
     if refused:
         raise OfficeFailure(*refused)
-    return opening_issues(blocks)
+    return [*opening_issues(blocks), *repeated_value_issues(blocks)]
 
 
 def require_filled_columns(blocks: list) -> None:
@@ -73,7 +73,7 @@ def repeated_fact_issues(blocks: list) -> list[Issue]:
     opening, sections = parted(blocks)
     stated = [fact for block in opening for fact in title_block_facts(block)]
     twice = [fact.label for index, fact in enumerate(stated) if any(fact.says_what(earlier) for earlier in stated[:index])]
-    repeated = [(heading, [label for block in body for label in labels_repeated_in(block, stated)]) for heading, body in sections]
+    repeated = [(heading, [label for block in body for label in labels_repeated_in(block, stated, is_right_below=index == 0)]) for index, (heading, body) in enumerate(sections)]
     return [
         *([FACT_REPEATED.issue(f"the title block gives {', '.join(twice)} twice")] if twice else []),
         *figures_said_already(opening),
@@ -86,15 +86,25 @@ def figures_said_already(opening: list) -> list[Issue]:
     said = [figure for block in opening if isinstance(block, FigureRow) for figure in block.figures if is_number_said(figure.phrase.number, lead)]
     if len(said) < REPEATED_FACTS_MINIMUM:
         return []
-    return [FACT_REPEATED.issue(f"the paragraph under the title already says {', '.join(figure.phrase.text for figure in said)}, which stand again as large figures below it", suggestion="say each of them once: keep the paragraph and leave these figures out, or let the figures carry the numbers and the paragraph what they mean")]
+    return [FACT_REPEATED.issue(f"the paragraph under the title already says {', '.join(figure.phrase.text for figure in said)}, which stand again as large figures below it", suggestion="keep the paragraph as it is and leave these figures out; with none left, the document needs no figures")]
+
+
+def repeated_value_issues(blocks: list) -> list[Issue]:
+    opening, sections = parted(blocks)
+    stated = [fact for block in opening if isinstance(block, FieldStrip) for fact in title_block_facts(block)]
+    repeated = [(heading, [fact for block in body for fact in labeled_facts(block) if any(unspaced(fact.value) == unspaced(given.value) for given in stated)]) for heading, body in sections]
+    return [
+        VALUE_REPEATED.issue(f"the section {heading.text!r} gives {', '.join(f'{fact.label}: {fact.value}' for fact in facts)}, which the title block already gives")
+        for heading, facts in repeated if len({unspaced(fact.value) for fact in facts}) >= REPEATED_FACTS_MINIMUM
+    ]
 
 
 def is_number_said(number: str, unspaced_text: str) -> bool:
     return re.search(rf"(?<![\d.,]){re.escape(unspaced(number))}(?![\d]|[.,]\d)", unspaced_text) is not None
 
 
-def labels_repeated_in(block, stated: list[Fact]) -> list[str]:
-    comparable = [fact for fact in stated if not (fact.is_figure and isinstance(block, Table))]
+def labels_repeated_in(block, stated: list[Fact], is_right_below: bool) -> list[str]:
+    comparable = [fact for fact in stated if is_right_below or not (fact.is_figure and isinstance(block, Table))]
     return [fact.label for fact in labeled_facts(block) if any(fact.says_what(given) for given in comparable)]
 
 
