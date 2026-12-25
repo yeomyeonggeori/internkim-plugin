@@ -54,6 +54,13 @@ class DocumentPdfTest(unittest.TestCase):
             self.assertNotRegex(body[-1], r"^(\d+ ?)?추진 항목 \d+$", f"page {number} ends with a heading")
 
     @unittest.skipUnless(shutil.which("bun"), "bun is not installed")
+    def test_a_heading_with_a_chart_under_it_stays_on_its_page(self):
+        chart = "```chart\ntype: column\nlabels: 봄, 여름\nvalues: 3, 5\n```\n"
+        (self.directory / "차트.md").write_text(f"# 계절별 방문\n\n## 첫째\n\n{chart}\n## 둘째\n\n{chart}\n## 셋째\n\n{chart}", encoding="utf-8")
+        self.assertEqual(export_pdf("차트.md", self.directory)["status"], "ok")
+        self.assertEqual(run_office(["check", "차트.pdf"], self.directory)["details"]["pageCount"], 2)
+
+    @unittest.skipUnless(shutil.which("bun"), "bun is not installed")
     def test_a_character_no_font_draws_is_named(self):
         (self.directory / "기호.md").write_text("# 기호\n\n완료 😀\n", encoding="utf-8")
         envelope = export_pdf("기호.md", self.directory)

@@ -6,7 +6,7 @@ import re
 
 import pypdfium2
 
-from balance.measure import Body
+from balance.measure import TEXT_OBJECT, Body, placed_objects
 from doc.blocks.composition import Section
 from doc.blocks.html import inline_html
 
@@ -14,6 +14,7 @@ from doc.blocks.html import inline_html
 MAXIMUM_PAGINATION_PASSES = 12
 MARKUP_TAG = re.compile(r"<[^>]+>")
 WHITESPACE = re.compile(r"\s+")
+DRAWN_BELOW = "\n"
 
 
 def stranded_section(pdf_path: Path, blocks: list, body: Body, sections_on_new_page: frozenset[int]) -> int | None:
@@ -50,9 +51,17 @@ def section_run_start(blocks: list, index: int) -> int:
 def body_texts(pdf_path: Path, body: Body) -> list[str]:
     document = pypdfium2.PdfDocument(str(pdf_path))
     try:
-        return [compact(body_text(page, body)) for page in document]
+        return [compact(body_text(page, body)) + (DRAWN_BELOW if draws_below_its_text(page, body) else "") for page in document]
     finally:
         document.close()
+
+
+def draws_below_its_text(page, body: Body) -> bool:
+    lowest = {True: 0.0, False: 0.0}
+    for kind, _, bottom in placed_objects(page):
+        if bottom <= body.bottom:
+            lowest[kind == TEXT_OBJECT] = max(lowest[kind == TEXT_OBJECT], bottom)
+    return lowest[False] > lowest[True]
 
 
 def body_text(page, body: Body) -> str:
