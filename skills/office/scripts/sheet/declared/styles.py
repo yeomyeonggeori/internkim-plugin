@@ -6,6 +6,7 @@ from core.css_color import contrast_ratio
 from core.office_theme import THEME_SLOTS
 from look.derive import THEME_COLORS, Look
 from look.palette import FILLED_CONTRAST, READING_CONTRAST
+from sheet.declared.theme import OFFICE_FAMILY, SWISS, stand_in_kind, title_family
 from sheet.preview.colors import tinted
 
 
@@ -67,10 +68,10 @@ def ground_tint(color: str) -> float:
 def workbook_styles(look: Look) -> list[NamedStyle]:
     lined = ruled(rule("line"))
     return [
-        named(TITLE, text("ink", round(look.print_sizes.title * SCREEN_TITLE_SHARE), bold=True)),
-        named(HEADING, text("ink", HEADING_POINTS, bold=True)),
+        named(TITLE, display_text(look, round(look.print_sizes.title * SCREEN_TITLE_SHARE))),
+        named(HEADING, display_text(look, HEADING_POINTS)),
         named(NOTE, text("muted", NOTE_POINTS)),
-        named(FIGURE, text("ink", FIGURE_POINTS, bold=True)),
+        named(FIGURE, figure_text(look, "ink")),
         named(FIGURE_NOTE, text("muted")),
         named(HEADER, text("muted", HEADER_POINTS, bold=True), ruled(rule("ink"))),
         named(LINE, text("ink"), lined),
@@ -90,7 +91,18 @@ def open_fill() -> PatternFill:
 
 
 def text(color: str, points: float = BODY_POINTS, bold: bool = False, tint: float = 0.0) -> Font:
-    return Font(name="Calibri", family=2, scheme="minor", sz=points, bold=bold, color=painted(color, tint))
+    return Font(name=OFFICE_FAMILY, family=SWISS, scheme="minor", sz=points, bold=bold, color=painted(color, tint))
+
+
+def display_text(look: Look, points: float, color: str = "ink") -> Font:
+    family = title_family(look)
+    return Font(name=family, family=stand_in_kind(family), scheme="major", sz=points, bold=True, color=painted(color))
+
+
+def figure_text(look: Look, color: str) -> Font:
+    if look.seeds.figures == look.seeds.display:
+        return display_text(look, FIGURE_POINTS, color)
+    return Font(name=look.seeds.figures, family=stand_in_kind(look.seeds.figures), sz=FIGURE_POINTS, bold=True, color=painted(color))
 
 
 def dress(cell, style: str, horizontal: str = "left", number_format: str | None = None, indent: int = 0, wraps: bool = False) -> None:

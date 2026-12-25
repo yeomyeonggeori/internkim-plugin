@@ -4,6 +4,7 @@ import colorsys
 
 from lxml import etree
 from openpyxl.styles.colors import COLOR_INDEX
+from openpyxl.styles.fonts import DEFAULT_FONT
 
 from core.office_theme import OFFICE_THEME, THEME_SLOTS
 
@@ -23,6 +24,11 @@ def theme_palette(theme_bytes: bytes | None) -> tuple[str, ...]:
         element = scheme.find(f"{DRAWING_NAMESPACE}{slot}")
         colors.append(scheme_color(element) or fallback)
     return tuple(colors)
+
+
+def theme_title_family(theme_bytes: bytes | None) -> str:
+    latin = etree.fromstring(theme_bytes).find(f".//{DRAWING_NAMESPACE}majorFont/{DRAWING_NAMESPACE}latin") if theme_bytes else None
+    return latin.get("typeface") if latin is not None else DEFAULT_FONT.name
 
 
 def scheme_color(element) -> str | None:

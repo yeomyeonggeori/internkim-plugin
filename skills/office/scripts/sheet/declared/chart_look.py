@@ -10,7 +10,7 @@ from openpyxl.chart.shapes import GraphicalProperties
 from openpyxl.chart.text import RichText
 from openpyxl.drawing.colors import ColorChoice, SchemeColor
 from openpyxl.drawing.line import LineProperties
-from openpyxl.drawing.text import CharacterProperties, Paragraph, ParagraphProperties
+from openpyxl.drawing.text import CharacterProperties, Font, Paragraph, ParagraphProperties
 
 from charts.kinds import ROUND_CHART_KINDS, plot_kind
 from core.units import EMU_PER_POINT
@@ -73,6 +73,12 @@ def lettering(name: str, points: float, bold: bool = False) -> CharacterProperti
     return CharacterProperties(sz=round(points * 100), b=bold, solidFill=drawn(name))
 
 
+def title_lettering() -> CharacterProperties:
+    properties = lettering("ink", HEADING_POINTS, bold=True)
+    properties.latin, properties.ea = Font(typeface="+mj-lt"), Font(typeface="+mj-ea")
+    return properties
+
+
 def text_look(name: str, points: float, bold: bool = False) -> RichText:
     return RichText(p=[Paragraph(pPr=ParagraphProperties(defRPr=lettering(name, points, bold)), endParaRPr=CharacterProperties())])
 
@@ -115,9 +121,9 @@ def dress_title(chart) -> None:
     chart.title.layout = at_left(TITLE_TOP)
     chart.title.overlay = False
     for paragraph in chart.title.tx.rich.p:
-        paragraph.pPr = ParagraphProperties(defRPr=lettering("ink", HEADING_POINTS, bold=True))
+        paragraph.pPr = ParagraphProperties(defRPr=title_lettering())
         for run in paragraph.r:
-            run.rPr = lettering("ink", HEADING_POINTS, bold=True)
+            run.rPr = title_lettering()
 
 
 def dress_legend(chart) -> None:

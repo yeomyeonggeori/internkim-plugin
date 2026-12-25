@@ -11,14 +11,14 @@ from openpyxl.utils import get_column_letter, range_boundaries
 from core.number_format import Displayed, displayed
 from render.office_preview import PageGeometry, Preview, escaped, page_section, pixels, positioned, style_attribute
 from core.units import emu_to_pixels, inches_to_pixels, millimetres_to_pixels, points_to_pixels
-from fonts.registry import OFFICE_KOREAN_FAMILY
+from fonts.registry import OFFICE_KOREAN_FAMILY, shipped_family
 from fonts.preview import FontRegistry, FontRequest, css_font_family, draws_scripts_apart, script_font_family, script_runs
 from sheet.operations.formatting import STACKED_ROTATION, rotation_degrees
 from core.office_result import Issue
 from sheet.sheet_definitions import READABLE_PRINT_POINTS, SHEET_PRINTS_SMALL, SHEET_PRINTS_WIDE
 from sheet.operations.objects import EXCEL_DEFAULT_FIT_PAGES, is_fitted_to_pages
 from sheet.operations.charts import DEFAULT_ANCHOR_GAP, anchor_cell
-from sheet.preview.colors import css_color, theme_palette
+from sheet.preview.colors import css_color, theme_palette, theme_title_family
 from sheet.preview.conditional import ConditionalStyles
 from sheet.preview.charts import VISIBLE_PIXELS, chart_html, chart_kind, chart_title, drawing_box, image_html, is_whole
 from core.page_sizes import DEFAULT_PAPER, PAPER_BY_SPREADSHEET_CODE
@@ -29,6 +29,7 @@ DEFAULT_ROW_POINTS = 15
 FIT_SEARCH_STEPS = 30
 MAXIMUM_DIGIT_PIXELS = 7
 CELL_PADDING_PIXELS = 2
+CELL_SEAT_PIXELS = 2
 INDENT_PIXELS = 9
 GRIDLINE = "1px solid #d0d0d0"
 BORDER_STYLES = {
@@ -96,6 +97,7 @@ class SheetPreviewer:
         self.values = values
         self.file_name = file_name
         self.palette = palette
+        self.title_family = theme_title_family(workbook.loaded_theme)
         self.fonts = fonts
         self.preview = preview
         self.page_painted = False
@@ -224,7 +226,8 @@ class SheetPreviewer:
         if not text.text:
             return ""
         font = cell.font
-        request = font_request(font, scale)
+        is_bold = bool(font.b or extra.get("bold"))
+        request = replace(font_request(font, scale), bold=is_bold)
         alignment = cell.alignment
         horizontal = alignment.horizontal or ("right" if text.is_number else "center" if isinstance(value, bool) else "left")
         content = stacked(text.text) if alignment.textRotation == STACKED_ROTATION else text.text
@@ -241,13 +244,14 @@ class SheetPreviewer:
             "justify-content": HORIZONTAL.get(horizontal, "flex-start"),
             "align-items": "center" if rotation_style(alignment.textRotation) else VERTICAL.get(alignment.vertical or "bottom", "flex-end"),
             "padding": f"0 {pixels(CELL_PADDING_PIXELS * scale)}",
+            "padding-bottom": pixels(CELL_SEAT_PIXELS * scale) if (alignment.vertical or "bottom") == "bottom" else None,
             "padding-left": pixels((CELL_PADDING_PIXELS + INDENT_PIXELS * (alignment.indent or 0)) * scale) if alignment.indent else None,
             "box-sizing": "border-box",
             "overflow": "hidden",
             "white-space": "pre-wrap" if wraps else "pre",
             "font-family": css_font_family(request.latin, request.east_asia),
             "font-size": pixels(points_to_pixels(request.size)),
-            "font-weight": "700" if font.b else None,
+            "font-weight": "700" if is_bold else None,
             "font-style": "italic" if font.i else None,
             "color": extra.get("color") or text.color or css_color(font.color, self.palette),
             "line-height": pixels(self.fonts.line_height(request)),
@@ -286,7 +290,10 @@ class SheetPreviewer:
         for chart in getattr(frame.worksheet, "_charts", []):
             box = drawing_box(chart.anchor, frame, columns, body_rows, scale)
             if box is not None:
-                html.append(chart_html(chart, box, self.values, self.palette, self.preview, scale))
+                title = chart_title(chart)
+                if title:
+                    self.fonts.use(FontRequest(self.title_family, self.title_family, DEFAULT_FONT.sz, True), title)
+                html.append(chart_html(chart, box, self.values, self.palette, self.preview, scale, self.title_family))
                 self.page_drawings.append({"chart": chart_title(chart) or None, "type": chart_kind(chart), "shown": "whole" if is_whole(box, page_width, body_height) else "part, cut at the page edge"})
         for image in getattr(frame.worksheet, "_images", []):
             box = drawing_box(image.anchor, frame, columns, body_rows, scale, image)
@@ -356,7 +363,8 @@ def rotation_style(rotation: int | None) -> dict:
 
 
 def font_request(font, scale: float = 1.0) -> FontRequest:
-    return FontRequest(font.name or DEFAULT_FONT.name, OFFICE_KOREAN_FAMILY, (font.sz or DEFAULT_FONT.sz) * scale, bool(font.b))
+    name = font.name or DEFAULT_FONT.name
+    return FontRequest(name, name if shipped_family(name) is not None else OFFICE_KOREAN_FAMILY, (font.sz or DEFAULT_FONT.sz) * scale, bool(font.b))
 
 
 def fill_color(cell, palette: tuple) -> str | None:

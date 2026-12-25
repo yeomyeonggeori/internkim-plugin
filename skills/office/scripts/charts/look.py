@@ -107,7 +107,7 @@ class ChartLook:
         return replace(
             self,
             text=replace(self.text, family=family),
-            title=replace(self.title, family=family),
+            title=replace(self.title, family=self.title.family or family),
             labels=tuple(labels.typeset(family) if labels is not None else None for labels in self.labels),
         )
 

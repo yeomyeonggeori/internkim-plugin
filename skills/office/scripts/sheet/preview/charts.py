@@ -18,6 +18,8 @@ from sheet.workbook.theme_colors import DRAWN_SLOTS
 
 ACCENT_POSITIONS = tuple(THEME_SLOTS.index(slot) for slot in ACCENT_SLOTS)
 VISIBLE_PIXELS = 0.5
+# ECMA-376 Part 1, 20.1.4.1.24 latin: +mj-lt names the theme's major Latin font
+THEME_TITLE_FONT = "+mj-lt"
 SLOT_DRAWN_AS = {drawn: slot for slot, drawn in DRAWN_SLOTS.items()}
 WHOLE_PERCENT = 100000
 DRAWN_PLOT_KINDS = ("column", "bar", "line", "area", "pie", "doughnut", "scatter")
@@ -86,9 +88,11 @@ def absolute(box: Box) -> dict:
     return {"position": "absolute", "left": pixels(box.left), "top": pixels(box.top), "width": pixels(box.width), "height": pixels(box.height)}
 
 
-def chart_html(chart, box: Box, values_workbook, palette: tuple, preview, scale: float = 1.0) -> str:
+def chart_html(chart, box: Box, values_workbook, palette: tuple, preview, scale: float, title_family: str) -> str:
     model = chart_model(chart, values_workbook, preview)
     look = own_look(chart, chart_look(chart, model, palette), palette, scale)
+    if takes_title_font(chart.title):
+        look = replace(look, title=replace(look.title, family=title_family))
     return f"<div{style_attribute(absolute(box))}>{chart_svg(model, box.width, box.height, look, DEFAULT_FAMILY)}</div>"
 
 
@@ -134,6 +138,11 @@ def is_unframed(properties) -> bool:
 def starts_at_left(element) -> bool:
     layout = getattr(getattr(element, "layout", None), "manualLayout", None)
     return layout is not None and layout.xMode == "edge" and layout.x == 0
+
+
+def takes_title_font(title) -> bool:
+    latin = getattr(title_properties(title), "latin", None)
+    return latin is not None and latin.typeface == THEME_TITLE_FONT
 
 
 def title_properties(title):
