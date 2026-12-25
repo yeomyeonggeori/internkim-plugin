@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 
+from doc.preview.css import border_width
 from doc.preview.model import (
     BoxItem, CellBlock, ChartItem, FieldItem, ImageItem, LineBreakItem, NoteReferenceItem, PageBreakBlock, ParagraphBlock, TabItem, TableBlock, TextItem, TextStyle,
 )
@@ -236,7 +237,7 @@ def cell_content_width(table: TableBlock, cell: CellBlock) -> float:
 
 
 def cell_height(cell: CellBlock, layouts: list) -> float:
-    return sum(layout.height for layout in layouts) + cell.padding[0] + cell.padding[2]
+    return sum(layout.height for layout in layouts) + cell.padding[0] + cell.padding[2] + border_width(cell.borders.get("top")) + border_width(cell.borders.get("bottom"))
 
 
 def last_break(fragments: list[Fragment]) -> int:

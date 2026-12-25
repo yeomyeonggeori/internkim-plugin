@@ -12,6 +12,7 @@ HIGHLIGHT_COLORS = {
 }
 BORDER_STYLES = {"single": "solid", "thick": "solid", "double": "double", "dotted": "dotted", "dashed": "dashed", "dashSmallGap": "dashed", "dotDash": "dashed", "dotDotDash": "dotted", "triple": "double", "wave": "solid"}
 NO_BORDER = ("nil", "none")
+DOUBLE_BORDER_PIXELS = 3.0
 
 
 def hex_color(value: str | None) -> str | None:
@@ -26,10 +27,21 @@ def text_decoration(properties: dict) -> str | None:
 
 
 def border_value(border: dict | None) -> str | None:
-    if not border or border.get("style") in NO_BORDER:
+    if not is_drawn(border):
         return None
-    style = BORDER_STYLES.get(border.get("style"), "solid")
+    return f"{pixels(border_width(border))} {border_style(border)} {hex_color(border.get('color')) or '#000000'}"
+
+
+def is_drawn(border: dict | None) -> bool:
+    return bool(border) and border.get("style") not in NO_BORDER
+
+
+def border_style(border: dict) -> str:
+    return BORDER_STYLES.get(border.get("style"), "solid")
+
+
+def border_width(border: dict | None) -> float:
+    if not is_drawn(border):
+        return 0.0
     width = points_to_pixels(border.get("size", 4) / 8)
-    if style == "double":
-        width = max(width, 3.0)
-    return f"{pixels(width)} {style} {hex_color(border.get('color')) or '#000000'}"
+    return max(width, DOUBLE_BORDER_PIXELS) if border_style(border) == "double" else width
