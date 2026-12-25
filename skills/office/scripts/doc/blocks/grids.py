@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from math import ceil, sqrt
 
+from core.figure_phrase import FigurePhrase
 from doc.blocks.composition import FieldPair, FieldStrip, FigureRow, Section
 from doc.blocks.design import BOLD, POINTS_PER_MILLIMETRE, SECTION_VOICES, VOICES, WIDTHS, Design
 from doc.blocks.latex_math import text_with_math_drawn
@@ -18,6 +19,8 @@ FIELD_ROWS_MAXIMUM = 3
 FIELD_COLUMNS_MINIMUM = 3
 FIELD_LABEL_SHARE = 0.3
 FIGURE_SIZE_MINIMUM = 13.0
+ONE_LINE_SHARE = 0.7
+WRAPPED_LINES = 1.5
 MEASURING_SLACK = 1.5
 
 
@@ -32,6 +35,7 @@ class FieldGrid:
 class FigureGrid:
     widths: tuple[float, ...]
     size: float
+    is_wrapped: bool
 
 
 @dataclass(frozen=True)
@@ -81,10 +85,31 @@ def pair_width(design: Design, pair: FieldPair) -> float:
 
 
 def figure_grid(design: Design, row: FigureRow) -> FigureGrid:
-    width, gap = text_width_points(design) / len(row.figures), WIDTHS.column * POINTS_PER_MILLIMETRE
-    size = design.sizes.figure
-    needed = max(widest(design, "figure", figure.value) + widest(design, "figure-unit", figure.unit) for figure in row.figures)
-    return FigureGrid((width,) * len(row.figures), max(FIGURE_SIZE_MINIMUM, round(size * min(1.0, (width - gap) / needed), 1)))
+    width = text_width_points(design) / len(row.figures)
+    room = width - 2 * WIDTHS.column * POINTS_PER_MILLIMETRE
+    on_one_line = min(fitting_size(design, figure.phrase.number, room - words_width(design, figure.phrase.lead_in) - words_width(design, figure.phrase.unit) - unit_gap(figure.phrase) * POINTS_PER_MILLIMETRE) for figure in row.figures)
+    is_wrapped = on_one_line < design.sizes.figure * ONE_LINE_SHARE
+    size = min(wrapped_size(design, figure.phrase, room) for figure in row.figures) if is_wrapped else on_one_line
+    return FigureGrid((width,) * len(row.figures), max(FIGURE_SIZE_MINIMUM, round(size, 1)), is_wrapped)
+
+
+def wrapped_size(design: Design, phrase: FigurePhrase, room: float) -> float:
+    if " " in phrase.number:
+        longest_word = max(phrase.number.split(), key=lambda word: widest(design, "figure", word))
+        return min(fitting_size(design, longest_word, room), fitting_size(design, phrase.number, room * WRAPPED_LINES))
+    return fitting_size(design, phrase.number, room - words_width(design, phrase.lead_in))
+
+
+def fitting_size(design: Design, number: str, room: float) -> float:
+    return design.sizes.figure * min(1.0, room / widest(design, "figure", number))
+
+
+def words_width(design: Design, words: str) -> float:
+    return widest(design, "figure-unit", words) if words else 0.0
+
+
+def unit_gap(phrase: FigurePhrase) -> float:
+    return WIDTHS.unit if phrase.unit[:1].isalpha() else 0.0
 
 
 def table_grid(design: Design, table: Table) -> TableGrid:

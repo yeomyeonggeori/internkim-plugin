@@ -6,10 +6,10 @@ from pathlib import Path
 from balance.fit import fit_rhythm
 from balance.measure import measure_docx
 from balance.rhythm import Rhythm
-from doc.blocks.charts import require_valid_charts
 from doc.blocks.composition import composed, document_title
 from doc.blocks.design import Design, Page
 from doc.blocks.docx import word_document
+from doc.blocks.fences import require_valid_fences
 from doc.blocks.html_page import html_page
 from doc.blocks.latex_math import math_issues
 from doc.blocks.markdown import parse_markdown
@@ -26,7 +26,7 @@ def main() -> Result:
     markdown_path = Path(arguments.source)
     output_path = Path(arguments.output)
     blocks = parse_markdown(read_text_input(arguments.source))
-    require_valid_charts(blocks, markdown_path.name)
+    require_valid_fences(blocks, markdown_path.name)
     issues, details = export_document(composed(blocks), output_path, markdown_path.parent, look_choice(arguments))
     return Result(summary=f"created {output_path} from {markdown_path}", output_path=str(output_path), issues=tuple(issues), details=details)
 

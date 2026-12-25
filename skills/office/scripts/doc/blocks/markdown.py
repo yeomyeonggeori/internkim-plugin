@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 
 from doc.blocks.charts import FENCE, parse_chart_fence
+from doc.blocks.figures import FIGURES_FENCE_OPENING, parse_figures_fence
 from doc.blocks.stationery import stationery_block, stationery_fence_kind
 from doc.model.table_columns import with_figures_aligned
 from schemas.typed_values import BLANK
@@ -15,7 +16,7 @@ LIST_PATTERN = re.compile(r"^(\s*)([-*]|\d+[.)])\s+(.*)$")
 THEMATIC_BREAK_PATTERN = re.compile(r"^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$")
 IMAGE_LINE_PATTERN = re.compile(r"^\s*!\[([^\]]*)\]\(([^)\s]+)\)\s*$")
 LINK_PATTERN = re.compile(r"\[([^\]]+)\]\(([^)\s]+)\)")
-CHART_FENCE_OPENING = f"{FENCE}chart"
+DATA_FENCES = {f"{FENCE}chart": parse_chart_fence, FIGURES_FENCE_OPENING: parse_figures_fence}
 INLINE_MATH = r"\$(?=[^\s$])(?:\\.|[^$\\\n])+?(?<=[^\s\\])\$(?!\d)"
 INLINE_PATTERN = re.compile(rf"({INLINE_MATH}|\[[^\]]+\]\([^)\s]+\)|\*\*.+?\*\*|\*.+?\*|`.+?`)")
 INLINE_MATH_PATTERN = re.compile(INLINE_MATH)
@@ -110,8 +111,8 @@ def parse_markdown(markdown_text: str) -> list:
         if not stripped:
             index += 1
             continue
-        if stripped.lower() == CHART_FENCE_OPENING:
-            block, index = chart_block(lines, index)
+        if stripped.lower() in DATA_FENCES:
+            block, index = data_block(lines, index)
             blocks.append(block)
             continue
         if stationery_fence_kind(stripped):
@@ -148,9 +149,9 @@ def equation_block(lines: list[str], index: int):
     return Equation(" ".join(part for part in body if part).strip()), end + 1
 
 
-def chart_block(lines: list[str], index: int):
+def data_block(lines: list[str], index: int):
     end = next((position for position in range(index + 1, len(lines)) if lines[position].strip() == FENCE), len(lines))
-    return parse_chart_fence(lines[index + 1:end], index + 1), end + 1
+    return DATA_FENCES[lines[index].strip().lower()](lines[index + 1:end], index + 1), end + 1
 
 
 def code_block(lines: list[str], index: int):

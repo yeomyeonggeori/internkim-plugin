@@ -10,6 +10,7 @@ import pypdfium2
 from doc_fixture import run_office, write_json
 from render_fixture import can_render
 from doc.blocks.composition import Caption, FieldStrip, FigureRow, Kind, Lead, Section, Title, composed
+from doc.blocks.fences import fence_issues
 from doc.blocks.markdown import Paragraph, Table, ThematicBreak, parse_markdown
 from core.css_color import contrast_ratio
 from core.office_routing import LOOK_SUFFIX
@@ -19,7 +20,7 @@ from look.seeds import seeds_of
 
 
 SEEDS = {
-    "subject": "slate roof, copper gutter, lichen", "signature": "numbers in copper", "paper": "#FFFFFF", "ink": "#1D2329", "accent": "#A4502A", "support": "#6B7F4E",
+    "subject": "slate roof, copper gutter, lichen", "paper": "#FFFFFF", "ink": "#1D2329", "accent": "#A4502A", "support": "#6B7F4E",
     "display": "NanumMyeongjo", "text": "Pretendard", "contrast": "firm", "corner": "square", "grouping": "rule", "density": "regular",
 }
 REPORT = """지붕 점검 보고
@@ -31,9 +32,11 @@ REPORT = """지붕 점검 보고
 **점검일:** 2026년 5월 4일
 **점검자:** 이샘플
 
-| 점검한 구역 | 새는 곳 | 고칠 값 |
-|---|---|---|
-| 12곳 | 2곳 | 3,400,000원 |
+```figures
+점검한 구역 | 12곳
+새는 곳 | 2곳
+고칠 값 | 약 3,400,000원
+```
 
 ---
 
@@ -78,18 +81,19 @@ class CompositionTest(unittest.TestCase):
         self.assertEqual((kind, title), (Kind("지붕 점검 보고"), Title("견본관 지붕 점검 결과")))
         self.assertIsInstance(lead, Lead)
         self.assertEqual([pair.label for pair in fields.pairs], ["점검일", "점검자"])
-        self.assertEqual([(figure.value, figure.unit) for figure in figures.figures], [("12", "곳"), ("2", "곳"), ("3,400,000", "원")])
+        self.assertEqual([(figure.caption, figure.phrase.text) for figure in figures.figures], [("점검한 구역", "12곳"), ("새는 곳", "2곳"), ("고칠 값", "약 3,400,000원")])
         self.assertEqual(first, Section(1, "상태", "1"))
 
-    def test_a_time_or_a_date_stands_among_the_key_figures(self):
-        row = of_type(composition_of("# A\n\n| x | y |\n|---|---|\n| 4 | 18:40 |\n\n## B\n"), FigureRow)[0]
-        self.assertEqual([figure.value for figure in row.figures], ["4", "18:40"])
+    def test_a_figures_block_that_is_not_label_and_number_pairs_is_refused(self):
+        cases = {"no number": "Repairs | soon", "no label": "| 12", "a header row": "a | b | c\n1 | 2 | 3", "a clause": "Left | 12 boxes once the van is back", "five figures": "\n".join(f"n{count} | {count}" for count in range(5))}
+        for reason, lines in cases.items():
+            with self.subTest(reason):
+                self.assertEqual([issue.kind.code for issue in fence_issues(parse_markdown(f"```figures\n{lines}\n```\n"), "a.md")][:1], ["FIGURES_BLOCK_INVALID"])
 
     def test_nothing_is_promoted_that_the_source_did_not_set_apart(self):
         cases = {
             "a labelled step stays a step": ("# A\n\n1. **Date:** the day we move\n\n## B\n", FieldStrip),
-            "a table with a sentence is no figure row": ("# A\n\n| x | y |\n|---|---|\n| 3 | 3 boats moved to spring |\n\n## B\n", FigureRow),
-            "a table with words is no figure row": ("# A\n\n| x | y |\n|---|---|\n| 3 | soon |\n\n## B\n", FigureRow),
+            "a table stays a table": ("# A\n\n| Day | Room |\n|---|---|\n| 3 | 14 |\n\n## B\n", FigureRow),
             "two opening paragraphs are body text": ("# A\n\nOne.\n\nTwo.\n\n## B\n", Lead),
         }
         for reason, (markdown, promoted) in cases.items():

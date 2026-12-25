@@ -9,7 +9,7 @@ from doc.blocks.composition import aligned
 from doc.blocks.design import POINTS_PER_MILLIMETRE, WIDTHS, Design
 from doc.blocks.grids import table_grid, widest
 from doc.blocks.markdown import Table
-from doc.model.table_columns import is_figure, with_figures_aligned
+from doc.model.table_columns import cell_figure, with_figures_aligned
 from look.plain import plain_look
 
 
@@ -21,10 +21,10 @@ class FigureColumnTest(unittest.TestCase):
     def test_a_figure_is_a_number_with_at_most_a_short_unit_and_an_aside(self):
         for cell in ("29", "13.8% (4건)", "**28.23시간**", "₩1,200", "$3.40", "-24.1%", "10시간 아래", "3 days"):
             with self.subTest(cell=cell):
-                self.assertTrue(is_figure(cell))
+                self.assertIsNotNone(cell_figure(cell))
         for cell in ("6/1–6/7", "2026-06-01", "10:30", "INV-3381", "3 were hired after the second interview round", "미달 (+0.35시간)", ""):
             with self.subTest(cell=cell):
-                self.assertFalse(is_figure(cell))
+                self.assertIsNone(cell_figure(cell))
 
     def test_only_unmarked_columns_of_figures_after_the_first_are_right_aligned(self):
         rows = [["분기", "매출", "담당", "비고", "이익"], ["1", "412", "이샘플", "2", "—"], ["2", "468", "박예시", "증가", "21"]]

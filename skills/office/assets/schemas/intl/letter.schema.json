@@ -78,7 +78,7 @@
                 {
                   "name": "text",
                   "type": "text",
-                  "description": "the item in the request's words, without the date, owner, due date, amount or status, which have their own fields"
+                  "description": "the item in the request's words, its numbers included; its date, owner, due date and status go in their own fields"
                 },
                 {
                   "name": "date",
@@ -97,32 +97,6 @@
                   "type": "date",
                   "optional": true,
                   "description": "due date; null when the item needs one the request does not give; leave it out when none applies"
-                },
-                {
-                  "name": "quantity",
-                  "type": "quantity",
-                  "optional": true
-                },
-                {
-                  "name": "unit",
-                  "type": "text",
-                  "optional": true
-                },
-                {
-                  "name": "amount",
-                  "type": "amount",
-                  "optional": true
-                },
-                {
-                  "name": "currency",
-                  "type": "text",
-                  "optional": true,
-                  "description": "KRW, USD and so on"
-                },
-                {
-                  "name": "percent",
-                  "type": "percent",
-                  "optional": true
                 },
                 {
                   "name": "status",
@@ -160,7 +134,7 @@
                 },
                 {
                   "name": "unit",
-                  "type": "text",
+                  "type": "unit",
                   "optional": true,
                   "description": "currency code for amount, counted unit for quantity"
                 },
@@ -202,20 +176,13 @@
                     "person",
                     "organization",
                     "date",
-                    "amount",
-                    "quantity",
-                    "percent"
+                    "figure"
                   ]
                 },
                 {
                   "name": "value",
                   "type": "cell",
-                  "description": "null when the request does not give it"
-                },
-                {
-                  "name": "unit",
-                  "type": "text",
-                  "optional": true
+                  "description": "a figure as the request writes it, with its unit; null when the request does not give it"
                 }
               ]
             },

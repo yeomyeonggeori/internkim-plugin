@@ -3,7 +3,9 @@ from __future__ import annotations
 import copy
 import re
 
-from schemas.claims import sentences
+from core.figure_phrase import figure_phrase
+from schemas.claims import figure_label, sentences
+from schemas.typed_values import FIGURE_TYPE, numeric_value
 
 PATH_PART = re.compile(r"([^.\[\]#]+)|\[(\d+)\]")
 WITHDRAWN = "withdrawn"
@@ -39,7 +41,25 @@ def replacement_map(pairs: list[str]) -> dict[str, str]:
     return replacements
 
 
-def blanked(values: dict, paths: list[str], replacements: dict[str, str] | None = None) -> dict:
+def replaced_values(values: dict, replacements: dict[str, str]) -> dict[str, str | None]:
+    return {path: value_reworded(values, path, text) for path, text in replacements.items()}
+
+
+def value_reworded(values: dict, path: str, text: str) -> str | None:
+    found = located(values, path)
+    if found is None or found[2]:
+        return text
+    parent, last, _ = found
+    if last == FIGURE_TYPE and isinstance(parent, dict):
+        label = figure_label(parent)
+        return text.removeprefix(label) if text.startswith(label) else None
+    if numeric_value(parent[last], path) is None:
+        return text
+    amount = figure_phrase(text).amount
+    return None if amount is None else f"{amount:,}"
+
+
+def blanked(values: dict, paths: list[str], replacements: dict[str, str | None] | None = None) -> dict:
     result = copy.deepcopy(values)
     for path, text in (replacements or {}).items():
         replace_path(result, path, text)
@@ -68,7 +88,7 @@ def located(values: dict, path: str) -> tuple[object, str | int, str] | None:
     return parent, parts[-1], sentence
 
 
-def replace_path(values: dict, path: str, text: str) -> None:
+def replace_path(values: dict, path: str, text: str | None) -> None:
     found = located(values, path)
     if found is None:
         return

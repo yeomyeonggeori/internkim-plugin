@@ -22,7 +22,7 @@ POSTMORTEM = {
         ]},
         {"heading": "Impact", "blocks": [
             {"type": "fields", "fields": [
-                {"label": "Failed checkouts", "type": "quantity", "value": 1240},
+                {"label": "Failed checkouts", "type": "figure", "value": "1,240 orders"},
                 {"label": "Affected service", "type": "text", "value": "checkout"},
             ]},
         ]},
@@ -43,15 +43,28 @@ class WrittenClaimsTest(unittest.TestCase):
         self.assertEqual(claims, [
             {"path": "buyer", "at": "Buyer", "text": "견본상사", "named": True},
             {"path": "lines[0].item", "at": "Lines", "text": "노트북"},
-            {"path": "lines[0].quantity", "at": "Lines > 노트북", "text": "2"},
-            {"path": "lines[0].price", "at": "Lines > 노트북", "text": "1000"},
+            {"path": "lines[0].quantity", "at": "Lines > 노트북", "text": "2", "whole": True},
+            {"path": "lines[0].price", "at": "Lines > 노트북", "text": "1000", "whole": True},
         ])
 
     def test_a_table_cell_is_placed_by_its_row_and_column(self):
         block = {"type": "table", "columns": [{"name": "Channel", "type": "text"}, {"name": "Wait", "type": "quantity", "unit": "h"}], "rows": [["Chat", 11.3]]}
         claims = written_claims(load_schema("intl/report"), {"sections": [{"heading": "By channel", "blocks": [block]}]})
-        cell = next(claim for claim in claims if claim["text"] == "11.3")
+        cell = next(claim for claim in claims if claim["text"] == "11.3 h")
         self.assertTrue(cell["at"].endswith("By channel > Chat > Wait (h)"), cell["at"])
+
+    def test_a_number_is_claimed_with_its_unit_and_a_key_figure_with_its_label(self):
+        values = {"language": "ko", "figures": [{"label": "예상 손실", "figure": "약 $4,500"}], "sections": [{"heading": "비용", "blocks": [
+            {"type": "table", "columns": [{"name": "항목", "type": "text"}, {"name": "금액", "type": "amount", "unit": "KRW"}], "rows": [["수리", 1350000]]},
+            {"type": "fields", "fields": [{"label": "부품", "type": "figure", "value": "12 상자"}]},
+        ]}]}
+        claims = [(claim["path"], claim["text"]) for claim in written_claims(load_schema("intl/report"), values) if claim.get("whole")]
+        self.assertEqual(claims, [
+            ("figures[0].figure", "예상 손실: 약 $4,500"),
+            ("sections[0].blocks[0].rows[0][1]", "1,350,000원"),
+            ("sections[0].blocks[1].fields[0].value", "12 상자"),
+        ])
+        self.assertNotIn("KRW", claim_texts(written_claims(load_schema("intl/report"), values)))
 
     def test_a_paragraph_is_one_claim_per_sentence(self):
         claims = written_claims(load_schema("intl/report"), POSTMORTEM)
@@ -66,7 +79,7 @@ class WrittenClaimsTest(unittest.TestCase):
         self.assertIn("checkout", texts)
         self.assertIn("2026-09-30 14:02", texts)
         self.assertIn("120", texts)
-        self.assertIn("1240", texts)
+        self.assertIn("1,240 orders", texts)
         self.assertIn("Failed checkouts", texts)
 
     def test_a_choice_such_as_a_block_kind_is_not_a_claim(self):
@@ -168,6 +181,19 @@ class BlankPathsTest(unittest.TestCase):
         result = blanked(values, ["sections[0].blocks[0].text#0", "sections[0].blocks[0].text#2"])
         self.assertEqual(result["sections"][0]["blocks"][0]["text"], "Two.")
         self.assertEqual(values["sections"][0]["blocks"][0]["text"], "One. Two. Three.")
+
+    def test_a_corrected_claim_goes_back_as_the_value_it_was_made_from(self):
+        from schemas.blank_paths import replaced_values
+        values = {"figures": [{"label": "평균", "figure": "6.1시간"}], "rows": [["수리", 1350000]], "sections": [{"text": "One. Two."}]}
+        cases = {
+            ("figures[0].figure", "평균: 6.2시간"): "6.2시간",
+            ("figures[0].figure", "6.2시간이 평균"): None,
+            ("rows[0][1]", "1,360,000원"): "1,360,000",
+            ("sections[0].text#1", "Three."): "Three.",
+        }
+        for (path, text), value in cases.items():
+            with self.subTest(text):
+                self.assertEqual(replaced_values(values, {path: text}), {path: value})
 
     def test_a_cell_or_item_path_becomes_null_and_an_unknown_path_changes_nothing(self):
         from schemas.blank_paths import blanked

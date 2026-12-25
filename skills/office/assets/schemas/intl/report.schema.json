@@ -42,29 +42,17 @@
       "label": "figures",
       "type": "list",
       "optional": true,
-      "description": "the two to four numbers of the request the report turns on, set large under the title; left out when it gives fewer",
+      "description": "one to four numbers the document turns on, repeated large under the title; the sections state them too",
       "fields": [
         {
           "name": "label",
-          "type": "text"
-        },
-        {
-          "name": "type",
           "type": "text",
-          "choices": [
-            "amount",
-            "quantity",
-            "percent"
-          ]
+          "description": "what the number counts"
         },
         {
-          "name": "value",
-          "type": "cell"
-        },
-        {
-          "name": "unit",
-          "type": "text",
-          "optional": true
+          "name": "figure",
+          "type": "figure",
+          "description": "one number as the request writes it, with its unit and any word such as about: about €4,500, 12건, 3.8%"
         }
       ]
     },
@@ -110,7 +98,7 @@
                 {
                   "name": "text",
                   "type": "text",
-                  "description": "the item in the request's words, without the date, owner, due date, amount or status, which have their own fields"
+                  "description": "the item in the request's words, its numbers included; its date, owner, due date and status go in their own fields"
                 },
                 {
                   "name": "date",
@@ -129,32 +117,6 @@
                   "type": "date",
                   "optional": true,
                   "description": "due date; null when the item needs one the request does not give; leave it out when none applies"
-                },
-                {
-                  "name": "quantity",
-                  "type": "quantity",
-                  "optional": true
-                },
-                {
-                  "name": "unit",
-                  "type": "text",
-                  "optional": true
-                },
-                {
-                  "name": "amount",
-                  "type": "amount",
-                  "optional": true
-                },
-                {
-                  "name": "currency",
-                  "type": "text",
-                  "optional": true,
-                  "description": "KRW, USD and so on"
-                },
-                {
-                  "name": "percent",
-                  "type": "percent",
-                  "optional": true
                 },
                 {
                   "name": "status",
@@ -192,7 +154,7 @@
                 },
                 {
                   "name": "unit",
-                  "type": "text",
+                  "type": "unit",
                   "optional": true,
                   "description": "currency code for amount, counted unit for quantity"
                 },
@@ -234,20 +196,13 @@
                     "person",
                     "organization",
                     "date",
-                    "amount",
-                    "quantity",
-                    "percent"
+                    "figure"
                   ]
                 },
                 {
                   "name": "value",
                   "type": "cell",
-                  "description": "null when the request does not give it"
-                },
-                {
-                  "name": "unit",
-                  "type": "text",
-                  "optional": true
+                  "description": "a figure as the request writes it, with its unit; null when the request does not give it"
                 }
               ]
             },

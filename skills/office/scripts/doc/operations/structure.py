@@ -16,7 +16,7 @@ from doc.blocks.word_styles import LOOK_TABLE, body_style, has_look
 from doc.document_look import open_document_design
 from doc.operations.tracking import mark_block_deleted, mark_block_inserted, record_paragraph_property_change, snapshot_paragraph_properties
 from doc.blocks.markdown import Image, ListItem, Table, local_image_problem, parse_markdown
-from doc.blocks.charts import Chart
+from doc.blocks.fences import require_valid_fences
 from core.office_operations import OPERATION_NOT_APPLICABLE, Change
 from core.office_result import INPUT_NOT_FOUND, INVALID_VALUE, OfficeFailure
 
@@ -147,7 +147,9 @@ def plan_replace_blocks(editing: DocxEditing, operation: dict, location: str) ->
 
 
 def markdown_blocks(editing: DocxEditing, markdown: str, location: str) -> list:
-    blocks = inserted(parse_markdown(markdown), has_title(editing.document))
+    parsed = parse_markdown(markdown)
+    require_valid_fences(parsed, f"{location}.markdown")
+    blocks = inserted(parsed, has_title(editing.document))
     if not blocks:
         raise OfficeFailure(INVALID_VALUE.issue(f"{location}.markdown: no block in it", f"{location}.markdown"))
     for block in blocks:
@@ -156,8 +158,6 @@ def markdown_blocks(editing: DocxEditing, markdown: str, location: str) -> list:
 
 
 def require_markdown_block(editing: DocxEditing, block, location: str) -> None:
-    if isinstance(block, Chart) and block.problems:
-        raise OfficeFailure(INVALID_VALUE.issue(f"{location}.markdown: chart block: {block.problems[0]}", f"{location}.markdown"))
     if isinstance(block, Image):
         problem = local_image_problem(block.source, Path(block.source))
         if problem:

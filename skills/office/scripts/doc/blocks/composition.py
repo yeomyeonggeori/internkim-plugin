@@ -5,10 +5,12 @@ from decimal import Decimal
 from itertools import groupby
 import re
 
+from core.figure_phrase import FigurePhrase, figure_phrase
 from doc.blocks.charts import Chart
-from doc.blocks.markdown import Heading, Image, ListItem, Paragraph, Quote, Table, ThematicBreak, emphasized_whole, strip_inline_markers
+from doc.blocks.figures import Figures
+from doc.blocks.markdown import CodeBlock, Equation, Heading, Image, ListItem, Paragraph, Quote, Table, ThematicBreak, emphasized_whole, strip_inline_markers
 from doc.blocks.stationery import LetterheadBlock, SignatureBlock
-from doc.model.table_columns import figure_parts, with_figures_aligned
+from doc.model.table_columns import cell_figure, with_figures_aligned
 from schemas.text_blanks import display_width
 
 
@@ -16,8 +18,6 @@ KIND_WIDTH_MAXIMUM = 60
 LEAD_WIDTH_MAXIMUM = 320
 SECTION_DEPTH = 3
 NUMBERED_SECTIONS_MINIMUM = 3
-KEY_FIGURE_COUNTS = range(2, 5)
-READING_WIDTH_MAXIMUM = 10
 LETTER_OPENING_BLOCKS = 2
 FOLLOWS_THE_STYLE = "auto"
 COUNTING_WORDS = 2
@@ -63,9 +63,8 @@ class FieldStrip:
 
 @dataclass(frozen=True)
 class KeyFigure:
-    value: str
-    unit: str
     caption: str
+    phrase: FigurePhrase
 
 
 @dataclass(frozen=True)
@@ -75,7 +74,7 @@ class FigureRow:
 
     @property
     def text(self) -> str:
-        return "\n".join(f"{figure.value}{figure.unit} {figure.caption}" for figure in self.figures)
+        return "\n".join(f"{figure.phrase.text} {figure.caption}" for figure in self.figures)
 
 
 @dataclass(frozen=True)
@@ -93,11 +92,11 @@ class Caption:
 
 OBJECTS = (Table, Chart, Image)
 TITLE_BLOCK = (Kind, Title, Lead, FieldStrip, FigureRow)
-OPENING = (ThematicBreak, Paragraph, ListItem, Table)
+OPENING = (ThematicBreak, Paragraph, ListItem, Table, FigureRow)
 
 
 def composed(blocks: list, is_authored: bool = True) -> list:
-    blocks = [aligned(block) if isinstance(block, Table) else block for block in blocks]
+    blocks = [read_figures(block) for block in blocks]
     if is_letter(blocks):
         return sections_leveled(with_captions(with_letter_fields(blocks)), False)
     title = title_index(blocks, is_authored)
@@ -106,8 +105,16 @@ def composed(blocks: list, is_authored: bool = True) -> list:
 
 
 def inserted(blocks: list, has_title: bool) -> list:
-    blocks = with_captions([aligned(block) if isinstance(block, Table) else block for block in blocks])
+    blocks = with_captions([read_figures(block) for block in blocks])
     return [Section(max(1, block.level - has_title), strip_inline_markers(block.text), FOLLOWS_THE_STYLE) if isinstance(block, Heading) else block for block in blocks]
+
+
+def read_figures(block):
+    if isinstance(block, Table):
+        return aligned(block)
+    if isinstance(block, Figures):
+        return FigureRow(tuple(KeyFigure(label, figure_phrase(figure)) for label, figure in block.entries))
+    return block
 
 
 def with_letter_fields(blocks: list) -> list:
@@ -142,8 +149,8 @@ def is_sum_of(amounts: list[Decimal | None], total: Decimal) -> bool:
 
 
 def figure_amount(cell: str) -> Decimal | None:
-    parts = figure_parts(cell)
-    return parts.amount if parts is not None else None
+    figure = cell_figure(cell)
+    return figure.amount if figure is not None else None
 
 
 def title_index(blocks: list, is_authored: bool) -> int | None:
@@ -171,15 +178,15 @@ def split_opening(blocks: list, title: int, is_authored: bool) -> tuple[list, li
 
 def read_opening(blocks: list, before_a_section: bool) -> list:
     pairs, rest = taken_fields(blocks)
-    figures = next((block for block in rest if isinstance(block, Table) and is_figure_table(block)), None)
-    rest = [block for block in rest if block is not figures]
+    figures = [block for block in rest if isinstance(block, FigureRow)]
+    rest = [block for block in rest if not isinstance(block, FigureRow)]
     written = [block for block in rest if not isinstance(block, ThematicBreak)]
     paragraphs = [block for block in written if isinstance(block, Paragraph)]
     has_lead = before_a_section and len(paragraphs) == 1 and written[0] is paragraphs[0] and is_lead(paragraphs[0])
     return [
         *([Lead(paragraphs[0].text)] if has_lead else []),
         *([FieldStrip(tuple(pairs), is_stacked=not before_a_section)] if pairs else []),
-        *([figure_row(figures, bool(pairs))] if figures else []),
+        *(replace(row, is_under_fields=bool(pairs) and index == 0) for index, row in enumerate(figures)),
         *(written[1:] if has_lead else rest),
     ]
 
@@ -203,25 +210,6 @@ def taken_fields(blocks: list) -> tuple[list[FieldPair], list]:
 def field_pairs(text: str) -> list[FieldPair]:
     matches = [FIELD_PAIR.fullmatch(part.strip()) for part in FIELD_SEPARATOR.split(text.strip())]
     return [FieldPair(match["label"].strip(), match["value"].strip()) for match in matches] if all(matches) else []
-
-
-def is_figure_table(table: Table) -> bool:
-    if len(table.rows) != 2 or len(table.rows[1]) not in KEY_FIGURE_COUNTS:
-        return False
-    return all(header.strip() for header in table.rows[0]) and all(key_figure(cell, "") for cell in table.rows[1])
-
-
-def figure_row(table: Table, is_under_fields: bool) -> FigureRow:
-    return FigureRow(tuple(key_figure(cell, header) for cell, header in zip(table.rows[1], table.rows[0])), is_under_fields)
-
-
-def key_figure(cell: str, caption: str) -> KeyFigure | None:
-    parts = figure_parts(cell)
-    if parts is not None:
-        return KeyFigure(parts.value, parts.unit, caption)
-    text = strip_inline_markers(cell).strip()
-    is_short_reading = text[:1].isdigit() and display_width(text) <= READING_WIDTH_MAXIMUM
-    return KeyFigure(text, "", caption) if is_short_reading else None
 
 
 def without_doubled_rules(blocks: list) -> list:
