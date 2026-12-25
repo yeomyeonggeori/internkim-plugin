@@ -65,7 +65,7 @@ class OrnamentTest(unittest.TestCase):
     def test_a_line_or_a_drawing_that_stands_on_two_pages_is_refused(self):
         tag, first = '<p class="label">Raise the saddle</p>', page(BODY + DRAWN)
         self.assertEqual(repeated_content_issues([first, page(tag, 3), page("<ul><li>Raise the saddle</li></ul>", 4)]), [])
-        for number, body in ((3, tag), (3, DRAWN), (3, '<img src="/photos/bench.jpg">'), (3, f"<p>{ENTRY.title}</p>")):
+        for number, body in ((3, tag), (3, DRAWN), (3, '<img src="/photos/bench.jpg">'), (3, f"<p>{ENTRY.title}</p>"), (3, f"<p>{ENTRY.title}: notes</p>")):
             with self.subTest(body=body):
                 earlier = page(body, 2)
                 self.assertEqual([issue.location for issue in repeated_content_issues([earlier, page(body, number)]) if issue.location == "page 3"], ["page 3"])
@@ -104,6 +104,8 @@ class AsksTest(unittest.TestCase):
         line, asks = "<p>Too low strains the knee.</p>", "<ol data-asks></ol>"
         for body, found in ((asks + line, []), (line, ["ASKS_NOT_PLACED"]), (asks + asks + line, ["ASKS_NOT_PLACED"]), (asks + line + '<span class="figure" data-figure="2"></span>', ["FIGURE_NOT_LEAD"])):
             self.assertEqual([issue.kind.code for issue in content_issues(page(body, entry=self.ASKING))], found, body)
+        for crowded in (line + asks, asks + line + "<p>Too high rocks the hips.</p><p>Raise the saddle</p>"):
+            self.assertEqual([issue.kind.code for issue in content_issues(page(crowded, entry=self.ASKING))], ["ASKS_NOT_PLACED"], crowded)
         self.assertIn("ASKS_NOT_PLACED", codes(BODY + DRAWN + asks))
         self.assertIn("<ol data-asks><li>Buy a second stand</li><li>Open on Sundays</li></ol>", filled_section(f"<section>{asks}</section>", self.ASKING))
 
@@ -120,6 +122,10 @@ class LeadFigureTest(unittest.TestCase):
     def test_a_phrase_does_not_state_its_figure_twice(self):
         self.assertEqual(codes(BODY + DRAWN + '<p>Bend 25 (<span data-figure="2"></span>)</p>'), ["FIGURE_STATED_TWICE"])
         self.assertEqual(codes(BODY + DRAWN + '<p>Bend <span data-figure="2"></span></p>'), [])
+        spoken = replace(ENTRY, brief=(*ENTRY.brief, "Bend: 25°", "Riders who bent 25° or more had no pain in the knee after an hour"))
+        for line, found in (("Bend: 25°", ["FIGURE_STATED_TWICE"]), ("Riders who bent 25° or more had no pain in the knee after an hour", [])):
+            body = f'<div class="sides"><div><span class="figure" data-figure="2"></span><p>{line}</p></div><div><p>Too low strains the knee.</p></div></div>'
+            self.assertEqual([issue.kind.code for issue in content_issues(page(body + DRAWN, entry=spoken))], found, line)
 
     def test_a_figure_stands_as_the_outline_writes_it(self):
         self.assertIn("1,150", with_figures('<section><span data-figure="1"></span></section>', ENTRY))

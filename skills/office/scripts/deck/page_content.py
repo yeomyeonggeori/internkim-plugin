@@ -7,7 +7,7 @@ from core.office_result import ERROR, Issue, IssueKind
 from deck.deck_claims import FIGURE_ATTRIBUTE
 from deck.deck_source import Element, visible_text
 from deck.drawings import DRAWING_ATTRIBUTE, drawing_issues, drawings, drawn_outline
-from deck.outline import ASKS_ATTRIBUTE, OutlinePage
+from deck.outline import ASKS_ATTRIBUTE, OutlineFigure, OutlinePage
 from deck.page_checks import Page
 from deck.page_figures import numbered_figure
 
@@ -18,10 +18,14 @@ GROUND_CLASSES = {"panel", "tint", "inverse", "fill"}
 GROUPED_BY = {"steps", "sides", "rows"}
 GROUPING_TAGS = {"table", "ul", "ol", "figure"}
 LARGEST_CLASS = "figure"
+FIGURE_CLASSES = {LARGEST_CLASS, "figure-medium"}
 WRITTEN_CHART_ATTRIBUTES = ("data-center", "data-center-label")
 PIECE_PATTERN = re.compile(r"[.,;:!?·…—–()\[\]/|\n\"“”‘’]+")
 BLANK_CELLS = {"-", "–", "—"}
 PICTURED = "So"
+PARTS_UNDER_ASKS_MAXIMUM = 2
+TITLE_REPEATED_SHARE = 1.5
+LABEL_REPEATED_SHARE = 2
 SHOWN_PIECES_MAXIMUM = 6
 SHOWN_SOURCE_LENGTH = 60
 
@@ -29,8 +33,8 @@ TEXT_NOT_IN_OUTLINE = IssueKind("TEXT_NOT_IN_OUTLINE", ERROR, "the page shows wo
 PART_WITHOUT_CONTENT = IssueKind("PART_WITHOUT_CONTENT", ERROR, "a part of the page holds no text, figure, chart, table, photo or drawing of the outline", "delete it; space comes from gap and margin, a line or a ground from a class on a part that holds something")
 GROUND_AROUND_A_LABEL = IssueKind("GROUND_AROUND_A_LABEL", ERROR, "a ground stands behind a single word or line, which makes a badge of it", "take the class off, or set the ground behind the whole group the line belongs to")
 FIGURE_NOT_LEAD = IssueKind("FIGURE_NOT_LEAD", ERROR, "the number set largest is not the one the page's title is about", 'bind class="figure" to the figure the title states, or mark that figure "lead": true in the outline; every other number is figure-medium')
-FIGURE_STATED_TWICE = IssueKind("FIGURE_STATED_TWICE", ERROR, "one phrase states the same number twice, once typed and once bound", "keep the <span data-figure> and delete the typed number, or the other way round")
-ASKS_NOT_PLACED = IssueKind("ASKS_NOT_PLACED", ERROR, "what the entry asks for does not stand on the page once, or the page asks for something its entry does not", "place one empty <ol data-asks></ol> on the page whose entry has asks, and none on any other; the build writes them as its largest text")
+FIGURE_STATED_TWICE = IssueKind("FIGURE_STATED_TWICE", ERROR, "a number is said twice where it stands: typed beside its bound figure, again in the line that only names it, or again beside the ask that states it", "keep the <span data-figure> and cut the line to the words that name it, or delete the line or the figure")
+ASKS_NOT_PLACED = IssueKind("ASKS_NOT_PLACED", ERROR, "what the entry asks for does not lead its page", "place one empty <ol data-asks></ol> right after the title of the page whose entry has asks, with a line or a row of figures under it; what else the page held goes to the notes or an earlier page. No other page has one")
 REPEATED_ACROSS_PAGES = IssueKind("REPEATED_ACROSS_PAGES", ERROR, "the same line or drawing stands on more than one page, so it says nothing about either", "delete it; the build writes the deck's title and the page number at the foot of every page")
 PHOTO_NOT_PLANNED = IssueKind("PHOTO_NOT_PLANNED", ERROR, "the page shows a picture its outline entry does not plan", "take it out, or list the photo in the entry's photos")
 CONTENT_ISSUE_KINDS = (TEXT_NOT_IN_OUTLINE, PHOTO_NOT_PLANNED, PART_WITHOUT_CONTENT, GROUND_AROUND_A_LABEL, FIGURE_NOT_LEAD, FIGURE_STATED_TWICE, ASKS_NOT_PLACED, REPEATED_ACROSS_PAGES)
@@ -42,23 +46,55 @@ def content_issues(page: Page) -> list[Issue]:
 
 
 def ask_issues(page: Page) -> list[Issue]:
+    asks = page.entry.asks or ()
     placed = [part for part in shown_parts(page.element) if ASKS_ATTRIBUTE in part.attributes]
-    written = [part for part in placed if visible_text(part).strip() or part.tag != "ol"]
-    if len(placed) == int(bool(page.entry.asks)) and not written:
+    if not asks and not placed:
         return []
-    return [ASKS_NOT_PLACED.issue(f"{page.location} holds {len(placed)} empty <ol {ASKS_ATTRIBUTE}>, and its entry asks for {len(page.entry.asks or ())} things" if not written else f"{page.location} writes into the asks, which the build fills", page.location)]
+    after_title = parts_after_title(page.element)
+    problems = {
+        f"holds {len(placed)} <ol {ASKS_ATTRIBUTE}>, and its entry asks for {len(asks)} things": len(placed) != int(bool(asks)),
+        "writes into the asks, which the build fills": any(visible_text(part).strip() or part.tag != "ol" for part in placed),
+        "sets something between its title and what it asks for": bool(placed) and after_title[:1] != placed[:1],
+        f"holds {len(after_title) - 1} parts under what it asks for; at most {PARTS_UNDER_ASKS_MAXIMUM} leave it the largest": len(after_title) - 1 > PARTS_UNDER_ASKS_MAXIMUM,
+    }
+    return [ASKS_NOT_PLACED.issue(f"{page.location} {problem}", page.location) for problem, is_found in problems.items() if is_found][:1]
+
+
+def parts_after_title(section: Element) -> list[Element]:
+    children = section.child_elements()
+    title = next((index for index, child in enumerate(children) if "data-title" in child.attributes), -1)
+    return [child for child in children[title + 1:] if not child.is_notes() and child.tag != "style"]
 
 
 def doubled_figure_issues(page: Page) -> list[Issue]:
     held = [plain(text) for text in page.entry.texts()]
     doubled = [visible_text(holder).strip() for holder in text_holders(page.element) if states_a_figure_twice(holder, page.entry) and not any(plain(visible_text(holder)) in whole for whole in held)]
+    for group, part, figure in standing_figures(page):
+        beside = [visible_text(line).strip() for line in text_holders(group) if line is not part and names_figure_again(visible_text(line), figure)]
+        doubled += [f"{figure.amount} / {line}" for line in beside + [ask for ask in page.entry.asks or () if figure.value in ask]]
     return [FIGURE_STATED_TWICE.issue(f"{page.location}: {'; '.join(doubled)}", page.location)] if doubled else []
 
 
 def states_a_figure_twice(holder: Element, entry: OutlinePage) -> bool:
     typed = " ".join(runs(holder))
-    bound = [figure for part in holder.descendants() if FIGURE_ATTRIBUTE in part.attributes and (figure := numbered_figure(part.attributes[FIGURE_ATTRIBUTE], entry))]
+    bound = [figure for part in holder.descendants() if (figure := figure_of(part, entry))]
     return any(re.search(rf"(?<![\d.,]){re.escape(figure.value)}(?!\d|[.,]\d)", typed) for figure in bound)
+
+
+def figure_of(part: Element, entry: OutlinePage) -> OutlineFigure | None:
+    return numbered_figure(part.attributes[FIGURE_ATTRIBUTE], entry) if FIGURE_ATTRIBUTE in part.attributes else None
+
+
+def standing_figures(page: Page) -> list[tuple[Element, Element, OutlineFigure]]:
+    groups = (page.element, *shown_parts(page.element))
+    return [(group, part, figure) for group in groups for part in shown_children(group) if part.classes & FIGURE_CLASSES and (figure := figure_of(part, page.entry))]
+
+
+def names_figure_again(line: str, figure: OutlineFigure) -> bool:
+    if figure.value not in line:
+        return False
+    rest, label = plain(line.replace(figure.amount, "").replace(figure.value, "")), plain(figure.label)
+    return rest in label or label in rest and len(rest) <= LABEL_REPEATED_SHARE * len(label)
 
 
 def photo_issues(page: Page) -> list[Issue]:
@@ -172,6 +208,7 @@ def repeated_content_issues(pages: list[Page]) -> list[Issue]:
     for page in pages:
         others = {content: other.number for other in pages if other.number < page.number for content in (plain(other.entry.title), *standing_content(other))}
         repeated = [f"{kind} of page {others[content]}" for content, kind in standing_content(page).items() if content in others]
-        repeated += ["its own title" for line in free_lines(page.element) if line == plain(page.entry.title)]
+        title = plain(page.entry.title)
+        repeated += ["its own title" for line in free_lines(page.element) if title in line and len(line) <= TITLE_REPEATED_SHARE * len(title)]
         issues += [REPEATED_ACROSS_PAGES.issue(f"{page.location} repeats {', '.join(repeated)}", page.location)] if repeated else []
     return issues

@@ -71,6 +71,7 @@ section [data-asks] { display: flex; flex-direction: column; gap: var(--s4); pad
 section table { width: 100%; border-collapse: collapse; font-size: var(--size-table); line-height: 1.35; }
 section th { padding: 0 32px 12px 0; border-bottom: 2px solid var(--ink); font-size: var(--size-label); font-weight: 600; letter-spacing: 0.04em; text-align: left; vertical-align: bottom; color: var(--muted); }
 section td { padding: 15px 32px 15px 0; border-bottom: 1px solid var(--line); vertical-align: baseline; }
+section tr:last-child td { border-bottom: 0; }
 section .open td { padding-top: 24px; padding-bottom: 24px; }
 section .number { padding-right: 40px; text-align: right; font-variant-numeric: tabular-nums; }
 section th:last-child, section td:last-child, section .number:last-child { padding-right: 0; }

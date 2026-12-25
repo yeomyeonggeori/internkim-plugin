@@ -594,7 +594,9 @@
       ring.appendChild(svgLayer(colors[index], "0 0 200 200", "xMidYMid meet", [slice]));
       offset += length;
     });
-    if (!isPie) {
+    const said = donutCenter(figure, data).trim();
+    const isSaidLarge = Array.from(figure.closest("section").querySelectorAll(".figure")).some((large) => large.textContent.trim() === said);
+    if (!isPie && !isSaidLarge) {
       const center = element("div", "kit-donut-center");
       const big = element("b");
       big.textContent = donutCenter(figure, data);
@@ -940,6 +942,23 @@
 
   function listSlack(list) {
     return Math.max(0, list.getBoundingClientRect().bottom - Math.max(0, ...Array.from(list.matches("table") ? list.querySelectorAll("tr") : list.children).map((row) => row.getBoundingClientRect().bottom)));
+  }
+
+  const figureWords = "p, .label, .small, small, .heading, h2, h3, h4";
+
+  async function joinFigureWords(slide, layOut) {
+    slide.querySelectorAll("[data-kit-joined]").forEach((words) => {
+      words.style.removeProperty("margin-top");
+      words.removeAttribute("data-kit-joined");
+    });
+    if (layOut) await layOut(slide);
+    const nearest = lookSpace(slide, "s2");
+    const apart = Array.from(slide.querySelectorAll(".figure, .figure-medium")).map((figure) => ({ figure, words: figure.nextElementSibling })).filter(({ words }) => words?.matches(figureWords) && !words.matches(".rule, .hair")).map(({ figure, words }) => ({ words, gap: words.getBoundingClientRect().top - figure.getBoundingClientRect().bottom })).filter(({ gap }) => gap > nearest + tightGap);
+    apart.forEach(({ words, gap }) => {
+      words.style.setProperty("margin-top", `${(parseFloat(getComputedStyle(words).marginTop) || 0) - gap + nearest}px`);
+      words.setAttribute("data-kit-joined", "");
+    });
+    if (apart.length && layOut) await layOut(slide);
   }
 
   async function separateStacks(slide, layOut) {
@@ -1787,6 +1806,7 @@
       await setRowsAcross(slide, layOut);
       await balanceHeadings(slide, layOut);
       await fitFigures(slide, layOut);
+      await joinFigureWords(slide, layOut);
       await separateStacks(slide, layOut);
       await openUnderTitle(slide, layOut);
       await releaseStretchedTables(slide, layOut);

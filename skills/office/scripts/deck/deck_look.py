@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import asdict
 from pathlib import Path
 
+from core.css_color import relative_luminance
 from core.office_result import ERROR, Issue, IssueKind
 from core.office_routing import LOOK_FILE_NAME
 from deck.deck_kit import KIT_PATH
@@ -14,7 +15,7 @@ from look.variables import color_declarations, fill_declarations, inverse_declar
 
 LOOK_STYLESHEET_PATH = KIT_PATH / "look.css"
 BLOCK = "block"
-CHART_REST = {"loud": "var(--ink)"}
+LOUD = "loud"
 TEXT_STYLES = ("display", "title", "heading", "lead", "body", "small", "label", "figure", "figure-medium")
 COLOR_STYLES = ("muted", "accent", "accent-text", "support-text")
 GROUND_STYLES = ("panel", "tint", "inverse", "fill")
@@ -37,8 +38,12 @@ def look_style(look: Look) -> str:
     return "\n".join([*look_rules(look), LOOK_STYLESHEET_PATH.read_text(encoding="utf-8")])
 
 
+def has_dark_marks(look: Look) -> bool:
+    return look.seeds.contrast == LOUD and relative_luminance(look.seeds.ink) < relative_luminance(look.seeds.paper)
+
+
 def look_rules(look: Look) -> list[str]:
-    panel = panel_declarations(look.seeds.grouping) | {"chart-rest": CHART_REST.get(look.seeds.contrast, "var(--accent-soft)")}
+    panel = panel_declarations(look.seeds.grouping) | {"chart-rest": "var(--ink)" if has_dark_marks(look) else "var(--accent-soft)"}
     rules = [rule("section", slide_declarations(look) | panel), rule(".inverse", inverse_declarations(look) | panel), rule(".fill", fill_declarations(look) | panel)]
     if look.seeds.grouping != BLOCK:
         return rules
