@@ -109,12 +109,19 @@ def drawn_kind(plot: Plot, kind: str) -> str:
 
 def chosen_series(plot: Plot, names: list[str] | tuple[str, ...], location: str) -> Plot:
     if not names:
+        require_one_unit(plot, location)
         return plot
     known = {str(series.name): series for series in plot.series}
     unknown = [name for name in names if name not in known]
     if unknown:
         raise invalid(f"{location}.series: no series {unknown[0]!r}; the view draws {', '.join(known)}", f"{location}.series")
     return Plot(plot.categories, [known[name] for name in names], plot.categories_are_periods, plot.series_are_periods, plot.adds_up)
+
+
+def require_one_unit(plot: Plot, location: str) -> None:
+    if len({series.unit for series in plot.series}) > 1:
+        listed = ", ".join(f"{series.name} ({series.unit.name or series.unit.type})" for series in plot.series)
+        raise invalid(f"{location}: the view's measures are in different units and one chart draws one: {listed}", f"{location}.series", 'set "series" to the measures the chart is about')
 
 
 def chart_height(plot: Plot, kind: str) -> float:

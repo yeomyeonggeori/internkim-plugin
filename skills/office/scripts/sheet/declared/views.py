@@ -466,8 +466,7 @@ class ViewContext:
             series = [Series(self.entry["title"], f'"{self.measures[0].name}"', [self.row_total_point(row) for row in self.placed.body_rows])]
         else:
             series = [self.base_series(position) for position in range(len(self.placed.base_columns))]
-        alike = () if self.across else tuple(measure.name for measure in self.measures if measure.unit == self.measures[0].unit)
-        return Plot(labels, series, self.is_periodic(self.rows[-1]), self.across is not None and self.is_periodic(self.across), self.measures[0].combine in (SUMMED, COUNTED), alike)
+        return Plot(labels, series, self.is_periodic(self.rows[-1]), self.across is not None and self.is_periodic(self.across), self.measures[0].combine in (SUMMED, COUNTED))
 
     def is_periodic(self, column: Column) -> bool:
         return is_sequence([member for member in self.table.members(column.name) if member is not None])

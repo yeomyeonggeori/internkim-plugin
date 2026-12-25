@@ -88,7 +88,7 @@ DECLARED_CHART = Record("declared chart", "a chart under its view, without total
     Field("view", Text(non_empty=True), "the title of a view or schedule", required=True),
     Field("type", Choice(tuple(CHART_OPERATIONS)), "line for change over time, column or bar to compare, stacked for parts of a total, pie for shares of one total", required=True),
     Field("title", Text(), "the chart's title, default the view's"),
-    Field("series", ListOf(Text(non_empty=True)), "only these measures, column members or schedule rows"),
+    Field("series", ListOf(Text(non_empty=True)), "only these measures, column members or schedule rows; needed when the view's measures are in different units"),
 ))
 
 WORKBOOK_DECLARATION = Record("workbook declaration", "a workbook declared as typed source tables, assumptions, views, schedules and charts; office create compiles the formulas, number formats, chart ranges and page setup, and orders the sheets views first, then assumptions, then source tables", (
