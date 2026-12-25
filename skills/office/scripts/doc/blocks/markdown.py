@@ -41,6 +41,7 @@ class Table:
     alignments: tuple[str, ...] = ()
     has_total: bool = False
     widths_points: tuple[float, ...] = ()
+    write_in_columns: tuple[int, ...] = ()
 
     def row_voices(self) -> list[str]:
         last = len(self.rows) - 1

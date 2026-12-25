@@ -2,6 +2,7 @@ from datetime import date
 from decimal import Decimal
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -349,6 +350,25 @@ class ReportMergeTest(unittest.TestCase):
             text = json.loads(completed.stdout)["details"]["pages"][0]["text"]
             self.assertIn("Period September 30, 2026\n", text)
 
+    def test_the_author_line_names_whoever_the_request_names_else_a_requester_whose_name_the_reader_can_read(self):
+        cases = (
+            ("en", "Jordan Example", None, "Prepared by Jordan Example"),
+            ("en", "이샘플", None, ""),
+            ("en", "jordan", None, ""),
+            ("en", "이샘플", "Riley Sample", "Prepared by Riley Sample"),
+            ("ko", "이샘플", None, "작성자 이샘플"),
+            ("ko", "sample_01", None, ""),
+        )
+        for language, requester, author, line in cases:
+            with self.subTest(language=language, requester=requester, author=author), tempfile.TemporaryDirectory() as directory:
+                write_json(Path(directory, "values.json"), {"language": language, "title": "Outage", "sections": []} | ({"author": author} if author else {}))
+                write_json(Path(directory, "context.json"), runtime_context() | {"requester": {"name": requester}})
+                result = run_office_with_context(["merge", "intl/report", "values.json", "status.html"], directory, Path(directory, "context.json"))
+                shown = " ".join(re.sub(r"<[^>]+>", " ", Path(directory, "status.html").read_text(encoding="utf-8").split("<body")[1]).split())
+                self.assertIn(line, shown)
+                self.assertEqual(any(label in shown for label in ("Prepared by", "작성자")), bool(line))
+                self.assertEqual([blank["field"] for blank in result["details"]["blanks"]], [] if line else ["author"])
+
     def test_a_table_cell_left_null_is_a_blank_and_its_total_stays_blank(self):
         values = {"language": "en", "title": "Status", "sections": [{"heading": "Spend", "blocks": [{"type": "table", "columns": [{"name": "Item", "type": "text"}, {"name": "Cost", "type": "amount", "unit": "USD", "summed": True}], "rows": [["A", 10], ["B", None]]}]}]}
         with tempfile.TemporaryDirectory() as directory:
@@ -356,7 +376,17 @@ class ReportMergeTest(unittest.TestCase):
             write_json(Path(directory, "context.json"), runtime_context())
             result = run_office_with_context(["merge", "intl/report", "values.json", "status.docx"], directory, Path(directory, "context.json"))
             self.assertEqual(result["status"], "ok", result)
-            self.assertEqual([blank["label"] for blank in result["details"]["blanks"]], ["B Cost"])
+            self.assertEqual([blank["label"] for blank in result["details"]["blanks"]], ["B Cost", "author (requester)"])
+
+    def test_a_column_of_values_nobody_gave_is_drawn_with_room_to_write_them(self):
+        table = {"type": "table", "columns": [{"name": "Item", "type": "text"}, {"name": "Agreed cost", "type": "amount", "unit": "USD"}], "rows": [["Awning", None], ["Sign", None]]}
+        with tempfile.TemporaryDirectory() as directory:
+            write_json(Path(directory, "values.json"), {"language": "en", "title": "Shop front", "sections": [{"heading": "Work", "blocks": [table]}]})
+            write_json(Path(directory, "context.json"), runtime_context())
+            result = run_office_with_context(["merge", "intl/report", "values.json", "front.docx"], directory, Path(directory, "context.json"))
+            rows = Document(str(Path(directory, "front.docx"))).tables[-1].rows
+        self.assertEqual([blank["label"] for blank in result["details"]["blanks"]][:2], ["Awning Agreed cost", "Sign Agreed cost"])
+        self.assertEqual([(row.cells[1].text, row.height is not None) for row in rows[1:]], [("", True), ("", True)])
 
     def test_a_total_row_adds_only_the_columns_said_to_add_up(self):
         columns = [{"name": "Depot", "type": "text"}, {"name": "Orders", "type": "quantity", "summed": True}, {"name": "Average wait (days)", "type": "quantity", "unit": "days", "overall": 2.4}, {"name": "Score", "type": "quantity"}]
@@ -371,7 +401,7 @@ class ReportMergeTest(unittest.TestCase):
         self.assertEqual(rows[1:], [["East", "30", "2.0", "4"], ["West", "10", "3.6", "5"], ["Total", "40", "2.4", ""]])
 
     def test_an_emptied_unit_leaves_no_shell_and_an_emptied_section_keeps_one_line_to_fill(self):
-        values = {"language": "ko", "title": "안내", "sections": [
+        values = {"language": "ko", "title": "안내", "summary": "시범 운영을 알립니다.", "sections": [
             {"heading": "기대 효과", "blocks": [{"type": "items", "items": [{"text": None, "status": None}, {"text": None}]}]},
             {"heading": "개요", "blocks": [{"type": "paragraph", "text": "시범 운영을 합니다."}, {"type": "paragraph", "text": None}, {"type": "items", "items": [{"text": "개발팀"}, {"text": None}]}]},
             {"heading": "기타", "blocks": [{"type": "paragraph", "text": None}]},

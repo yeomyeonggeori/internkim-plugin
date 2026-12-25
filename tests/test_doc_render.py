@@ -1,4 +1,5 @@
 import base64
+from dataclasses import replace
 import io
 import json
 import os
@@ -14,7 +15,10 @@ from PIL import Image
 
 from doc_fixture import OFFICE_ENTRY, SCRIPTS_PATH, run_office, run_office_python
 from render_fixture import assert_pages_drawn, can_render, pdf_page_count
+from core.units import points_to_pixels
 from doc.model.lists import start_list
+from doc.preview.layout import BreakLayout as ParagraphBreak, cell_height
+from doc.preview.model import CellBlock
 from doc.preview.numbering import Numbering
 
 
@@ -194,6 +198,14 @@ for cell, text in zip(table.rows[0].cells, ["출장비 정산서", "결재", "�
 document.save("넓은표.docx")
 print((section.page_width - section.left_margin - section.right_margin) / 635)
 """
+
+
+class RowHeightTest(unittest.TestCase):
+    def test_a_row_is_as_tall_as_its_text_and_the_borders_drawn_inside_it(self):
+        thin, thick = {"style": "single", "size": 8}, {"style": "single", "size": 24}
+        cell = CellBlock(0, 0, 1, 1, [], (2, 0, 3, 0), borders={"top": thin, "bottom": thick, "right": thick})
+        self.assertAlmostEqual(cell_height(cell, [ParagraphBreak(20)]), 20 + 2 + 3 + points_to_pixels(1) + points_to_pixels(3))
+        self.assertAlmostEqual(cell_height(replace(cell, borders={"top": {"style": "nil", "size": 24}}), [ParagraphBreak(20)]), 25)
 
 
 class OverWideTableTest(unittest.TestCase):

@@ -1,4 +1,6 @@
+import { parseColor } from "./css_values.mjs";
 import { measureComposition, measureDesignRules } from "./design_rules.mjs";
+import { characterAtTheAnchor } from "./drawing_labels.mjs";
 import { placedCharacters } from "./inline_text.mjs";
 
 const layoutRounding = 1;
@@ -73,7 +75,7 @@ export function measurePageGeometry(pages, thresholds, backdropSamplers = null) 
     return width > 0 && height > 0 ? width / height : null;
   };
 
-  const keepsProportions = (svg) => (svg.getAttribute("preserveAspectRatio") || "xMidYMid meet").trim() !== "none";
+  const keepsProportions = (svg) => (svg.getAttribute("preserveAspectRatio") || "xMidYMid meet").trim() !== "none" && getComputedStyle(svg).objectFit !== "contain";
 
   const distortedDrawings = (page) =>
     Array.from(page.querySelectorAll("svg"))
@@ -251,10 +253,14 @@ export function measurePageGeometry(pages, thresholds, backdropSamplers = null) 
 
   const middleOf = (values) => [...values].sort((first, second) => first - second)[Math.floor(values.length / 2)];
 
+  const characterRects = (element) =>
+    element.closest("svg")
+      ? [characterAtTheAnchor(element)]
+      : Array.from(element.childNodes).filter((node) => node.nodeType === Node.TEXT_NODE).flatMap(placedCharacters).map((placed) => placed.rect);
+
   const sampledContrast = (element, ink, sampleBackdrop) => {
     if (ink.alpha === 0) return null;
-    const characters = Array.from(element.childNodes).filter((node) => node.nodeType === Node.TEXT_NODE).flatMap(placedCharacters).filter((placed) => placed.rect);
-    const ratios = characters.map(({ rect }) => middleOf(sampleBackdrop(rect).map((backdrop) => contrastRatio(blend(ink, backdrop), backdrop))));
+    const ratios = characterRects(element).filter(Boolean).map((rect) => middleOf(sampleBackdrop(rect).map((backdrop) => contrastRatio(blend(ink, backdrop), backdrop))));
     return ratios.length ? Math.min(...ratios) : null;
   };
 
@@ -263,19 +269,26 @@ export function measurePageGeometry(pages, thresholds, backdropSamplers = null) 
     return backdrop && contrastRatio(blend(ink, backdrop), backdrop);
   };
 
-  const inkOf = (element) => {
-    const color = colorChannels(getComputedStyle(element).color);
+  const fillOf = (element) => {
+    const own = element.style.getPropertyValue("fill") || element.getAttribute("fill");
+    if (own && own !== "inherit") return parseColor(own, colorChannels(getComputedStyle(element).color));
+    return element.tagName.toUpperCase() === "SVG" ? parseColor("black") : fillOf(element.parentElement);
+  };
+
+  const inkOf = (element, isPrinted) => {
+    const color = isPrinted && element.closest("svg") ? fillOf(element) : colorChannels(getComputedStyle(element).color);
     return color && { ...color, alpha: color.alpha * opacityOf(element) };
   };
 
   const lowContrastText = (page, sampleBackdrop) => {
     const slideWidth = page.getBoundingClientRect().width;
     const order = paintOrder(page);
+    const isDrawnLabel = (element) => Boolean(sampleBackdrop) && Boolean(element.closest("svg")) && Array.from(element.childNodes).some((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
     return elementsOf(page)
-      .filter((element) => ownTextRects(element).length > 0)
+      .filter((element) => ownTextRects(element).length > 0 || isDrawnLabel(element))
       .flatMap((element) => {
         const style = getComputedStyle(element);
-        const ink = inkOf(element);
+        const ink = inkOf(element, Boolean(sampleBackdrop));
         const ratio = ink && (sampleBackdrop ? sampledContrast(element, ink, sampleBackdrop) : styledContrast(page, element, ink, order, unionRect(ownTextRects(element))));
         if (ratio === null) return [];
         const minimum = isLargeText(style, slideWidth) ? largeTextContrastMinimum : textContrastMinimum;

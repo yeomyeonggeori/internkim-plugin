@@ -3,13 +3,14 @@ import tempfile
 import unittest
 
 from docx import Document
+from pypdf import PdfReader
 
 from doc_fixture import run_office, write_json
 from doc.blocks.composition import aligned
-from doc.blocks.design import POINTS_PER_MILLIMETRE, WIDTHS, Design
+from doc.blocks.design import POINTS_PER_MILLIMETRE, WIDTHS, WRITING_ROW, WRITING_WIDTH_MINIMUM, Design
 from doc.blocks.grids import table_grid, widest
 from doc.blocks.markdown import Table
-from doc.model.table_columns import cell_figure, with_figures_aligned
+from doc.model.table_columns import BLANK_IN_A_PHRASE, cell_figure, with_figures_aligned
 from look.plain import plain_look
 
 
@@ -46,8 +47,41 @@ class ColumnWidthTest(unittest.TestCase):
         self.assertGreaterEqual(widths[1] - WIDTHS.column * POINTS_PER_MILLIMETRE, widest(DESIGN, "cell", cells[0]) - 0.01)
         self.assertGreater(widths[2], TEXT_WIDTH / 2)
 
+    def test_a_column_to_write_in_takes_the_width_the_others_leave(self):
+        label, *written = self.widths(("Item", "Your notes"), ("Medicines", "___"))
+        self.assertAlmostEqual(label + sum(written), TEXT_WIDTH, places=3)
+        self.assertGreater(written[0], TEXT_WIDTH * 0.7)
+        day, morning, evening = self.widths(("Day", "Morning", "Evening"), ("Monday", "___", "___"), ("Tuesday", "", "___"))
+        self.assertAlmostEqual(morning, evening, places=3)
+        self.assertGreater(morning, day)
+
+    def test_a_label_beside_each_mark_stays_and_leaves_as_much_room_to_write(self):
+        labels = "First: ___\nSecond: ___"
+        table = aligned(Table([["Day", "Morning", "Evening"], ["Monday", labels, labels], ["Tuesday", labels, "___"]]))
+        self.assertEqual((table.write_in_columns, table.rows[2]), ((1, 2), ["Tuesday", "First:\nSecond:", ""]))
+        gap = WIDTHS.column * POINTS_PER_MILLIMETRE
+        for width in table_grid(DESIGN, table).widths[1:]:
+            self.assertGreaterEqual(width - gap - widest(DESIGN, "cell", "Second:"), WRITING_WIDTH_MINIMUM * POINTS_PER_MILLIMETRE)
+
+    def test_a_mark_inside_a_phrase_is_drawn_long_enough_to_write_on(self):
+        table = aligned(Table([["Dose", "Time", "Given by"], ["1", "___ h ___ min", "nurse"], ["2", "___ h ___ min", "___"]]))
+        self.assertEqual((table.write_in_columns, table.rows[1][1], table.rows[2][2]), ((1,), f"{BLANK_IN_A_PHRASE} h {BLANK_IN_A_PHRASE} min", "___"))
+        dose, time, given = table_grid(DESIGN, table).widths
+        self.assertGreater(widest(DESIGN, "cell", BLANK_IN_A_PHRASE), 10 * POINTS_PER_MILLIMETRE)
+        self.assertLess(dose + time + given, TEXT_WIDTH)
+
+    def test_words_keep_their_line_while_the_room_to_write_can_shrink(self):
+        day = "The third day (date: ___)"
+        widths = self.widths(("Day", "Morning", "Noon", "Evening", "Night"), (day, *["First: ___"] * 4))
+        self.assertGreaterEqual(widths[0], widest(DESIGN, "cell", day) - 0.01)
+        self.assertAlmostEqual(sum(widths), TEXT_WIDTH, places=3)
+
+    def test_a_blank_beside_filled_cells_is_a_missing_value_and_no_place_to_write(self):
+        table = aligned(Table([["Task", "Owner"], ["Count", "Jordan Example"], ["Report", "___"]]))
+        self.assertEqual((table.write_in_columns, table.rows[2]), ((), ["Report", "___"]))
+
     def test_no_table_is_wider_than_the_page_text(self):
-        for rows in ((("a", "b"),), (("word " * 40, "word " * 40),), (("unbreakable" * 19, "x"),), (("", ""),)):
+        for rows in ((("a", "b"),), (("word " * 40, "b", "c", "d"), ("word " * 40, "___", "___", "___")), (("word " * 40, "word " * 40),), (("unbreakable" * 19, "x"),), (("", ""),)):
             with self.subTest(rows=rows):
                 self.assertLessEqual(sum(self.widths(*rows)), TEXT_WIDTH + 0.01)
 
@@ -67,6 +101,26 @@ class WrittenTableTest(unittest.TestCase):
         self.assertLess(widths[0] * 2, widths[1])
         self.assertEqual([cell.width for cell in table.rows[1].cells], widths)
         self.assertEqual([cell.paragraphs[0].alignment for cell in table.rows[1].cells], [None, None, 2])
+
+    def test_the_rows_to_write_in_are_tall_and_hold_no_mark(self):
+        (self.directory / "table.md").write_text("| Item | Your notes |\n|---|---|\n| Medicines | ___ |\n| Questions | ___ |\n", encoding="utf-8")
+        header, *rows = self.table_of("table.md").rows
+        self.assertIsNone(header.height)
+        self.assertEqual({(round(row.height.mm), row.cells[1].text) for row in rows}, {(WRITING_ROW, "")})
+        run_office(["create", "table.html", "table.md"], self.directory)
+        self.assertIn('<table class="write-in"', (self.directory / "table.html").read_text(encoding="utf-8"))
+
+    def test_a_row_to_write_in_grows_with_the_lines_of_its_cells(self):
+        def line_positions(source: str) -> list[float]:
+            (self.directory / "table.md").write_text(source, encoding="utf-8")
+            run_office(["create", "table.pdf", "table.md"], self.directory)
+            found: list[float] = []
+            PdfReader(self.directory / "table.pdf").pages[0].extract_text(visitor_text=lambda text, _, matrix, *rest: found.append(matrix[5]) if text.strip() in ("Monday", "Tuesday") else None)
+            return found
+
+        table = "| Day | Morning |\n|---|---|\n| Monday | {0} |\n| Tuesday | {0} |\n"
+        one, three = (abs(first - second) for first, second in (line_positions(table.format(cell)) for cell in ("___", "<br>".join(["a: ___"] * 3))))
+        self.assertGreater(three, one * 1.5)
 
     def test_markdown_and_json_tables_follow_the_same_rule(self):
         rows = [["#", "Finding", "Count"], ["1", "Refunds wait for one approval a day", "29"], ["2", "Payment questions follow every release", "20"]]

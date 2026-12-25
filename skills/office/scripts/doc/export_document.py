@@ -14,6 +14,7 @@ from doc.blocks.html_page import html_page
 from doc.blocks.latex_math import math_issues
 from doc.blocks.markdown import parse_markdown
 from doc.blocks.pdf import render_document_pdf
+from doc.checks.authored import require_sound
 from doc.document_look import LookChoice, document_design
 from fonts.docx_embedding import save_document
 from core.office_arguments import route_arguments
@@ -38,9 +39,10 @@ def look_choice(arguments) -> LookChoice:
 
 
 def export_document(blocks: list, output_path: Path, source_directory: Path, choice: LookChoice = LookChoice(), page: Page = Page()) -> tuple[list[Issue], dict]:
+    issues = require_sound(blocks)
     design = document_design(blocks, output_path, choice, page)
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    issues = write_document(blocks, output_path, source_directory, design, choice.font_path)
+    issues += write_document(blocks, output_path, source_directory, design, choice.font_path)
     return issues, {"look": look_details(design.look, output_path, choice.path)}
 
 

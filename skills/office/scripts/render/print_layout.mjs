@@ -181,11 +181,31 @@ function holdBrokenLines(page) {
   }
 }
 
+const drawingsIn = (page) => Array.from(page.querySelectorAll("svg")).filter((drawing) => !drawing.parentElement.closest("svg"));
+
+function keepDrawingShapes(page) {
+  for (const drawing of drawingsIn(page)) {
+    const [width, height] = ["width", "height"].map((side) => drawing.getAttribute(side));
+    if (!drawing.hasAttribute("viewBox") && pixels(width) && pixels(height)) drawing.setAttribute("viewBox", `0 0 ${pixels(width)} ${pixels(height)}`);
+    if (!drawing.hasAttribute("viewBox")) continue;
+    const style = getComputedStyle(drawing);
+    const isSizedByItsAttributes = style.width === "auto" && style.height === "auto";
+    for (const [side, given] of Object.entries({ width, height })) {
+      if (given && isSizedByItsAttributes) drawing.style.setProperty(side, /^[\d.]+$/.test(given) ? `${given}px` : given);
+    }
+    ["width", "height", "preserveAspectRatio"].forEach((name) => drawing.removeAttribute(name));
+  }
+}
+
 function handFontIntoDrawings(page) {
-  for (const drawing of page.querySelectorAll("svg")) {
-    if (drawing.parentElement.closest("svg") || !drawing.querySelector("text")) continue;
+  for (const drawing of drawingsIn(page).filter((candidate) => candidate.querySelector("text"))) {
     const style = getComputedStyle(drawing.parentElement);
     const inherited = { "font-family": style.fontFamily, "font-size": `${pixels(style.fontSize)}`, "font-weight": style.fontWeight };
+    for (const text of drawing.querySelectorAll("text, tspan")) {
+      const [fontSize, fontWeight] = [getComputedStyle(text).fontSize, getComputedStyle(text).fontWeight];
+      if (fontSize !== style.fontSize) text.setAttribute("font-size", `${pixels(fontSize)}`);
+      if (fontWeight !== style.fontWeight) text.setAttribute("font-weight", fontWeight);
+    }
     Object.entries(inherited).filter(([name]) => !drawing.hasAttribute(name)).forEach(([name, value]) => drawing.setAttribute(name, value));
   }
 }
@@ -228,6 +248,7 @@ export async function settlePrintLayout(pages, layout) {
   pages.forEach(holdBrokenLines);
   pages.forEach(trimLineEdges);
   pages.forEach(holdCellContent);
+  pages.forEach(keepDrawingShapes);
   for (const settle of [sizePictures, settleFractions, settleRowGroups, sizeColumns, boxInlineParts, spaceInlineBoxes, drawBrokenLines, handFontIntoDrawings]) {
     for (const page of pages) {
       await layout.layOut(page);

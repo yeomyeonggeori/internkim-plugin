@@ -1,6 +1,7 @@
 html { background: #ffffff; word-break: keep-all; font-synthesis: none; }
 html, body { display: block !important; position: static !important; width: auto !important; max-width: none !important; height: auto !important; min-height: 0 !important; }
 body > section { box-sizing: border-box !important; position: relative !important; min-width: 0 !important; max-width: none !important; min-height: 0 !important; max-height: none !important; margin: 0 !important; overflow: hidden !important; }
+svg { object-fit: contain !important; }
 table { vertical-align: middle; }
 thead, tbody, tfoot, tr, td, th { vertical-align: inherit; }
 em, i, cite, dfn, var, address { font-style: normal; }

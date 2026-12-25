@@ -31,7 +31,8 @@ GUIDE_SECTIONS = (
 
 def schema_guide_text(name: str) -> str:
     schema = load_schema(name)
-    known = ", ".join(f"{label} ({provider})" for label, provider in schema.known.items())
+    given = {field.name for field in schema.fields}
+    known, defaults = (", ".join(f"{label} ({provider})" for label, provider in schema.known.items() if (label in given) == is_given) for is_given in (False, True))
     derived = ", ".join(entry.name for entry in schema.derived)
     lines = [
         f"{schema.name}: {schema.title or schema.extra.get('summary', '')}",
@@ -40,6 +41,8 @@ def schema_guide_text(name: str) -> str:
     ]
     if known:
         lines.append(f"Filled by the runtime, never written: {known}.")
+    if defaults:
+        lines.append(f"Filled by the runtime when left out: {defaults}.")
     if derived:
         lines.append(f"Computed by merge, never written: {derived}.")
     if schema.extra.get("guidance"):

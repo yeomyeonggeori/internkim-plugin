@@ -1,9 +1,11 @@
+import re
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
 
 from doc_fixture import run_office, run_office_python, write_json
+from look.plain import plain_look
 
 
 REPORT = """# 분기 보고
@@ -22,6 +24,8 @@ labels: 공공, 민간
 values: 60, 40
 ```
 """
+
+LOOK = {**plain_look().seeds.to_json(), "subject": "paper, pencil, desk lamp"}
 
 PATH_COUNT = """
 import pathlib
@@ -108,6 +112,24 @@ class DocumentChartTest(unittest.TestCase):
         self.assertIn('<c:orientation val="maxMin"/>', chart)
         self.assertIn('<c:showVal val="1"/>', chart)
         self.assertNotIn("majorGridlines", chart)
+
+    def test_a_look_for_readers_who_see_poorly_sets_the_words_of_a_chart_larger_and_an_edit_keeps_them_so(self):
+        size = r'<c:txPr>(?:(?!</c:txPr>).)*?sz="(\d+)"(?:(?!</c:txPr>).)*?</c:txPr>(?=<c:externalData|</c:chartSpace)'
+        def text_size() -> int:
+            with zipfile.ZipFile(self.directory / "report.docx") as archive:
+                chart = next(archive.read(name).decode("utf-8") for name in archive.namelist() if name.startswith("word/charts/chart"))
+            return int(re.search(size, chart, re.DOTALL).group(1))
+
+        write_json(self.directory / "report.look.json", {**LOOK, "reading": "regular"})
+        self.export("report.docx")
+        regular = text_size()
+        write_json(self.directory / "report.look.json", {**LOOK, "reading": "large"})
+        self.export("report.docx")
+        large = text_size()
+        self.assertGreater(large, regular * 1.3)
+        write_json(self.directory / "operations.json", [{"op": "edit_chart", "chart": 0, "title": "분기 매출"}])
+        run_office(["apply", "report.docx", "operations.json"], self.directory)
+        self.assertEqual(text_size(), large)
 
     def test_a_malformed_chart_block_stops_the_export(self):
         (self.directory / "report.md").write_text("```chart\ntype: column\nlabels: 가, 나\nvalues: 1, 둘\n```\n", encoding="utf-8")

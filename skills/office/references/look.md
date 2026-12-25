@@ -22,6 +22,7 @@ A file's look is decided once, from its subject, and written as eleven values. C
 - **paper, ink, accent, support** are colors of those three things. Paper is the page, light or dark: its hue is kept and code sets it as pale or as deep as reading needs, stronger in a loud file. Ink is the text, accent the one color kept for what matters most, support a second color for charts. Printed files turn a dark paper into ink on white by themselves.
 - **display** sets titles and large figures, **text** everything else. `office guide look` says what each family is like; add `"figures": "family"` only when numbers should differ from titles.
 - **contrast** is how far titles and figures stand from body text: quiet for a file read at a desk, firm for a meeting, loud for a room.
+- **reading** is left out, or `"reading": "large"` for readers who see poorly, as many old people do, and for text read off a wall: a printed file's text grows by a third.
 - **corner** and **grouping** say how parts are held together: hairline rules, tinted panels or inverted blocks.
 
 What the person asks for (a color, a mood, a font, "like our last report") overrides everything here. Then the company's brand color, which `office guide look` gives as the accent. Only then the subject.
