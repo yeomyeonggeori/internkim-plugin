@@ -11,6 +11,8 @@ from sheet.workbook.cell_values import DISPLAYED_NUMBER, MAXIMUM_SIGNIFICANT_DIG
 
 MAXIMUM_DECIMALS = 6
 COMPUTED_DECIMALS = 1
+UNNOTICED_ROUNDING = Decimal("0.01")
+NOTHING_DUE = "–"
 WON = "KRW"
 WON_SUFFIX = "원"
 LEADING_NUMBER = re.compile(r"-?\d[\d,]*(?:\.\d+)?")
@@ -76,6 +78,16 @@ def computed_decimals(unit: Unit, values: list[Decimal], given: int = 0) -> int:
     smallest = minor_unit_digits(unit.currency) if unit.currency else COMPUTED_DECIMALS
     is_whole = all(round(value, smallest) == round(value) for value in values)
     return given if is_whole else max(given, smallest)
+
+
+def projected_decimals(unit: Unit, values: list[Decimal], given: int) -> int:
+    is_unnoticed = all(abs(value - round(value, given)) <= abs(value) * UNNOTICED_ROUNDING for value in values)
+    return given if is_unnoticed else computed_decimals(unit, values, given)
+
+
+def projected_amount_format(unit: Unit, decimals: int) -> str:
+    amount = number_format(unit, decimals)
+    return f'{amount};-{amount};"{NOTHING_DUE}"'
 
 
 def number_format(unit: Unit, decimals: int) -> str:

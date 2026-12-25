@@ -137,8 +137,12 @@ class SourceTable:
     def decimals(self, column: Column, unit: Unit) -> int:
         if unit.type not in NUMBER_TYPES:
             return 0
+        sharing = [other for other in self.columns if other.holds_numbers] if unit.currency else [column]
+        return given_decimals(unit, [value for other in sharing for value in self.numbers_in(other, unit)])
+
+    def numbers_in(self, column: Column, unit: Unit) -> list[Decimal]:
         index = self.index(column.name)
-        return given_decimals(unit, [exact_number(row[index]) for position, row in enumerate(self.rows) if row[index] is not None and self.unit_at(position, column) == unit])
+        return [exact_number(row[index]) for position, row in enumerate(self.rows) if row[index] is not None and self.unit_at(position, column) == unit]
 
     def format(self, column: Column, unit: Unit, decimals: int) -> str:
         return labelled_format(unit, decimals, self.language) if self.has_mixed_units(column) else number_format(unit, decimals)

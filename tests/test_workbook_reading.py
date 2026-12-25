@@ -8,11 +8,13 @@ from openpyxl import load_workbook
 
 from doc_fixture import run_office, write_json
 from render_fixture import can_render
+from core.number_format import displayed
 from schemas.expression import parse_expression
 from sheet.declared.member_order import in_reading_order
 from sheet.declared.periods import period_labels
 from sheet.declared.plots import PlacedChart, Plot, Point, Series
-from sheet.declared.units import Unit, given_decimals, number_format, written_number
+from sheet.declared.source_tables import source_table
+from sheet.declared.units import Unit, given_decimals, number_format, projected_amount_format, projected_decimals, written_number
 from sheet.declared.view_formulas import excel_text
 
 
@@ -156,7 +158,7 @@ class ScheduleTest(CompiledOnce):
 
     def test_a_row_has_one_format_and_an_input_looks_like_one(self):
         plan, inputs = self.workbook["Plan"], self.workbook["Assumptions"]
-        self.assertEqual({plan.cell(7, column).number_format for column in range(2, 8)}, {'"€"#,##0.00'})
+        self.assertEqual({plan.cell(7, column).number_format for column in range(2, 8)}, {'"€"#,##0.00;-"€"#,##0.00;"–"'})
         self.assertEqual([inputs.cell(row, 2).number_format for row in range(3, 7)], ['"€"#,##0.00', '"€"#,##0', "0%", '"€"#,##0'])
         self.assertEqual(inputs["B3"].font.color.rgb, "000000FF")
 
@@ -166,7 +168,7 @@ class ScheduleTest(CompiledOnce):
         self.assertEqual(result["details"]["blanks"], [{"field": "Assumptions!B3", "label": "Opening cash"}])
         rows = result["details"]["views"][0]["rows"]
         self.assertEqual(rows[3][1:], [""] * 7)
-        self.assertEqual(rows[2][1], "€1,500.00")
+        self.assertEqual(rows[2][1], "€1,500")
 
     def test_rows_that_need_each_other_in_one_period_are_refused(self):
         schedule = {"sheet": "Plan", "title": "Loop", "firstPeriod": "Month 1", "periods": 2, "rows": [{"name": "Interest", "formula": "Debt * 5%"}, {"name": "Debt", "formula": "Interest + 100"}]}
@@ -196,6 +198,18 @@ class RuleTest(unittest.TestCase):
             with self.subTest(currency=currency, values=values):
                 unit = Unit("amount", currency)
                 self.assertEqual(number_format(unit, given_decimals(unit, [Decimal(value) for value in values])), expected)
+
+    def test_projected_amounts_show_smaller_digits_only_when_rounding_would_be_noticed(self):
+        dollars = Unit("amount", "USD")
+        for values, given, expected in ((["48500", "5803.2", "0"], 0, 0), (["2.08", "48500"], 0, 2), (["48500", "5803.2"], 2, 2)):
+            with self.subTest(values=values, given=given):
+                self.assertEqual(projected_decimals(dollars, [Decimal(value) for value in values], given), expected)
+        self.assertEqual([displayed(value, projected_amount_format(dollars, 0)).text for value in (0, 5803.2, -24135.17)], ["–", "$5,803", "-$24,135"])
+
+    def test_amounts_of_one_currency_in_one_table_show_the_same_decimals(self):
+        entry = {"name": "Bills", "columns": [{"name": "Net", "type": "amount", "unit": "USD"}, {"name": "Tax", "type": "amount", "unit": "USD"}, {"name": "Items", "type": "quantity"}], "rows": [[938, 93.8, 3]]}
+        table = source_table(entry, "tables[0]", "en")
+        self.assertEqual([table.decimals(column, column.unit) for column in table.columns], [2, 2, 0])
 
     def test_a_written_number_brings_its_unit(self):
         self.assertEqual(written_number("4%"), (Decimal("0.04"), Unit("percent")))

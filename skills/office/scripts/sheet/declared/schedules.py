@@ -10,7 +10,7 @@ from sheet.declared.periods import period_labels
 from sheet.declared.placed import TOTAL_WORDS, Mark, Placed, cell_name
 from sheet.declared.plots import Plot, Series
 from sheet.declared.source_tables import distinct, invalid
-from sheet.declared.units import Unit, computed_decimals, declared_unit, given_decimals, header_with_unit, number_format
+from sheet.declared.units import Unit, computed_decimals, declared_unit, given_decimals, header_with_unit, number_format, projected_amount_format, projected_decimals
 from sheet.declared.view_formulas import SHEET_FUNCTIONS, denominators, excel_text, guarded, result_unit
 from sheet.declared.vocabulary import EXTREMES, SUMMED
 
@@ -134,8 +134,10 @@ class ScheduleContext:
         given = max((given_decimals(entry.unit, [entry.value]) for entry in self.assumptions.entries.values() if entry.unit == unit and entry.value is not None), default=0)
         if unit.type == "quantity" and not denominators(self.lines[name].expression):
             return number_format(unit, given)
-        sharing = [other for other in self.names if self.units[other] == unit] if unit.type == "amount" else [name]
-        values = [value for (other, _), value in self.values.items() if other in sharing and value is not None]
+        if unit.type == "amount":
+            values = [value for (other, _), value in self.values.items() if self.units[other] == unit and value is not None]
+            return projected_amount_format(unit, projected_decimals(unit, values, given))
+        values = [value for (other, _), value in self.values.items() if other == name and value is not None]
         return number_format(unit, computed_decimals(unit, values, 0 if unit.type == "percent" else given))
 
     def placement(self) -> Placed:
