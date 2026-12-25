@@ -26,7 +26,7 @@ CHART_URI = "http://schemas.openxmlformats.org/drawingml/2006/chart"
 BAR_DIRECTIONS = {"column": "col", "stacked": "col", "stacked100": "col", "bar": "bar"}
 BAR_GROUPINGS = {"column": "clustered", "bar": "clustered", "stacked": "stacked", "stacked100": "percentStacked"}
 NATIVE_CHART_TYPES = (*BAR_DIRECTIONS, "line", "area", "combo", "scatter", "donut", "pie")
-LABEL_POSITIONS = {"column": "outEnd", "stacked": "ctr", "stacked100": "ctr", "bar": "outEnd", "line": "t", "area": "", "scatter": "r", "pie": "ctr"}
+LABEL_POSITIONS = {"column": "outEnd", "stacked": "ctr", "stacked100": "ctr", "bar": "outEnd", "line": "r", "area": "", "scatter": "r", "pie": "ctr"}
 WHOLE_CHART = {"left": 0, "top": 0, "width": 1, "height": 1}
 DONUT_HOLE_PERCENT = 60
 LINE_WIDTH_PIXELS = 5
@@ -271,10 +271,10 @@ def label_flags_xml(show_value: bool, show_percent: bool) -> str:
     )
 
 
-def label_body_xml(format_code: str, style: dict, position: str, show_percent: bool, context: TextContext) -> str:
+def label_body_xml(format_code: str, style: dict, position: str, show_percent: bool, context: TextContext, is_shown: bool = True) -> str:
     return (
         f'<c:numFmt formatCode="{attribute(format_code)}" sourceLinked="0"/><c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>'
-        f"{text_properties_xml(style, context)}{position_xml(position)}{label_flags_xml(not show_percent, show_percent)}"
+        f"{text_properties_xml(style, context)}{position_xml(position)}{label_flags_xml(is_shown and not show_percent, is_shown and show_percent)}"
     )
 
 
@@ -286,11 +286,10 @@ def point_labels_xml(layout: dict, index: int, kind: str, context: TextContext) 
     labels = series_labels(layout, index)
     if not labels:
         return ""
-    shown = "".join(
-        f'<c:dLbl><c:idx val="{label["point"]}"/>{label_body_xml(number_format(layout, index), label["text"], label_position(kind, label), False, context)}</c:dLbl>'
-        for label in labels
-    )
-    return f"<c:dLbls>{shown}{position_xml(label_position(kind, labels[0]))}{label_flags_xml(False, False)}</c:dLbls>"
+    usual, format_code = labels[0], number_format(layout, index)
+    is_every_point_shown = len(labels) == len(layout["series"][index]["values"])
+    points = "".join(f'<c:dLbl><c:idx val="{label["point"]}"/>{label_body_xml(format_code, label["text"], label_position(kind, label), False, context)}</c:dLbl>' for label in labels)
+    return f"<c:dLbls>{points}{label_body_xml(format_code, usual['text'], label_position(kind, usual), False, context, is_shown=is_every_point_shown)}</c:dLbls>"
 
 
 def position_xml(position: str) -> str:

@@ -18,7 +18,8 @@
   const insideLabelInks = ["var(--on-accent)", "var(--ink)", "var(--paper)"];
   const seriesInks = [2, 3, 4, 5, 6, 7, 8].map((place) => `var(--series-${place})`);
   const restInk = "var(--accent-soft)";
-  const labelSizes = ["heading", "table", "small"];
+  const labelSizes = ["table", "small"];
+  const endLabelGap = 20;
   const barLabelShare = 1 - barScaleShare;
   const displayLines = 3;
   const displayStep = 0.88;
@@ -309,6 +310,7 @@
     });
     area.appendChild(element("div", "kit-baseline", { top: percent(zero) }));
     labels.forEach((label) => area.appendChild(label));
+    if (mode !== "percent") chart.primaryRange = range;
     return { area, xOf: (index) => slot * index + slot / 2, range };
   }
 
@@ -380,6 +382,14 @@
     });
   }
 
+  function endLabels(series, formats, position) {
+    return series.map(({ values }, seriesIndex) => {
+      const last = values.length - 1;
+      const point = position(last, values[last]);
+      return valueLabel(formats[seriesIndex].format(values[last]), "kit-line-end", { left: percent(point.x), top: percent(point.y) }, { series: seriesIndex, index: last, position: "r" });
+    });
+  }
+
   function columnInkOver(figure, columns, columnScale, colors) {
     const top = (value) => (1 - columnScale.share(value)) * 100;
     return (index, y) => {
@@ -397,14 +407,13 @@
     const range = niceRange(data.series.flatMap((item) => item.values), lineStartsAtZero(figure));
     const xOf = lineX(data.labels.length);
     const position = (index, value) => ({ x: xOf(index), y: (1 - range.share(value)) * 100 });
-    const labelEveryPoint = data.series.length <= 2 && data.labels.length <= 8;
     data.series.forEach((item, seriesIndex) => {
       const points = item.values.map((value, index) => [position(index, value).x * 10, position(index, value).y * 10]);
       area.appendChild(polylineLayer(colors[seriesIndex], points, data.series.length === 1));
     });
     data.series.forEach((item, seriesIndex) => addDots(area, item.values, colors[seriesIndex], position));
-    const isBelow = (seriesIndex) => (index, value) => data.series.length === 2 && seriesIndex === 1 && value < data.series[0].values[index];
-    data.series.flatMap((item, seriesIndex) => lineLabels(item.values, seriesIndex, formats[seriesIndex].format, position, labelEveryPoint, isBelow(seriesIndex))).forEach((label) => area.appendChild(label));
+    endLabels(data.series, formats, position).forEach((label) => area.appendChild(label));
+    chart.primaryRange = range;
     data.labels.forEach((label) => addSlottedCategory(categories, label));
     area.appendChild(element("div", "kit-baseline kit-faint", { top: "100%" }));
   }
@@ -433,6 +442,7 @@
     labels.forEach((label) => area.appendChild(label));
     data.labels.forEach((label) => addSlottedCategory(categories, label));
     area.appendChild(element("div", "kit-baseline kit-faint", { top: "100%" }));
+    chart.primaryRange = range;
   }
 
   function largestMagnitude(values) {
@@ -688,12 +698,6 @@
     return data.series.map((_, seriesIndex) => data.labels.map((label) => (usesHighlight ? barColor(figure, data, seriesIndex, label, colors) : colors[seriesIndex])));
   }
 
-  function valueRange(figure, type, data, chart) {
-    if (type === "line") return niceRange(data.series.flatMap((item) => item.values), lineStartsAtZero(figure));
-    if (type === "area") return niceRange(data.labels.map((_, index) => data.series.reduce((sum, item) => sum + Math.max(0, item.values[index]), 0)), true);
-    return chart.primaryRange || null;
-  }
-
   function nativeChart(figure, type, data, formats, chart) {
     return {
       type,
@@ -703,7 +707,7 @@
       unitPrefixes: formats.map((format) => format.prefix),
       decimals: formats.map((format) => format.decimals),
       startsAtZero: type !== "line" || lineStartsAtZero(figure),
-      valueRange: rangeLimits(valueRange(figure, type, data, chart)),
+      valueRange: rangeLimits(chart.primaryRange),
       secondaryRange: rangeLimits(chart.secondaryRange),
       gapWidth: gapWidth(type, data),
       overlap: barOverlap(type, data),
@@ -1165,7 +1169,7 @@
   }
 
   function fittingLabelSize(chart, labels) {
-    if (labels.some((label) => label.classList.contains("kit-inside"))) return "table";
+    if (labels.some((label) => label.matches(".kit-inside, .kit-line-end, .kit-line-above"))) return "table";
     const room = labelRoom(chart);
     const drawn = fontSize(labels[0]);
     const widest = Math.max(...labels.map(drawnWidth));
@@ -1182,6 +1186,33 @@
     const width = box.right - box.left;
     const fitting = Array.from(area.querySelectorAll(".kit-data-label.kit-end")).map((label) => label.getBoundingClientRect()).filter((label) => label.right > box.right).map((label) => ((width - (label.right - label.left)) * width) / (label.left - box.left));
     if (fitting.length) area.style.setProperty("margin-right", `${Math.ceil(width - Math.min(...fitting))}px`);
+  }
+
+  function clearEndLabels(labels) {
+    const placed = labels.map((label) => ({ label, box: label.getBoundingClientRect() })).sort((first, second) => first.box.top - second.box.top);
+    const meetsNext = placed.map(({ box }, index) => index + 1 < placed.length && placed[index + 1].box.top < box.bottom);
+    placed.forEach(({ label }, index) => {
+      if (!meetsNext[index]) return;
+      if (meetsNext[index - 1]) return label.remove();
+      label.classList.replace("kit-line-end", "kit-line-above");
+      label.setAttribute("data-position", "t");
+    });
+  }
+
+  async function fitLineEnds(slide, layOut) {
+    const charts = Array.from(slide.querySelectorAll(".kit-chart-line"));
+    if (!charts.length) return;
+    charts.forEach((chart) => chart.style.removeProperty("--end-gutter"));
+    if (layOut) await layOut(slide);
+    charts.forEach((chart) => {
+      const labels = Array.from(chart.querySelectorAll(".kit-line-end, .kit-line-above"));
+      const room = boxSize(chart.querySelector(".kit-plot-area")).width;
+      const halfSlotShare = 1 / (2 * chart.nativeChart.labels.length);
+      const gutter = (Math.max(...labels.map(drawnWidth)) + endLabelGap - room * halfSlotShare) / (1 - halfSlotShare);
+      chart.style.setProperty("--end-gutter", `${Math.max(0, Math.ceil(gutter))}px`);
+      clearEndLabels(labels.filter((label) => label.matches(".kit-line-end")));
+    });
+    if (layOut) await layOut(slide);
   }
 
   async function fitDataLabels(slide, layOut) {
@@ -1879,6 +1910,7 @@
       await growSteps(slide, layOut);
       await hangClosing(slide, layOut);
       await fitDataLabels(slide, layOut);
+      await fitLineEnds(slide, layOut);
       await fitTickGutters(slide, layOut);
       await squareRings(slide, layOut);
       await fitDonutCenters(slide, layOut);

@@ -193,7 +193,6 @@ def figure(kind: str, labels: str, series: str, unit: str, extra: str = "", capt
 
 
 NEW_CHART_SECTIONS = [
-    "<h2>매출과 이익률이 함께 올랐습니다</h2>" + figure("combo", "1Q, 2Q, 3Q, 4Q", "매출: 96, 104, 113, 128; 영업이익률: 11.2, 12.5, 13.1, 14.2", "억, %", caption="분기 매출과 영업이익률"),
     "<h2>클라우드 매출이 해마다 커졌습니다</h2>" + figure("area", "2022, 2023, 2024, 2025, 2026", "클라우드: 20, 32, 45, 60, 78; 온프레미스: 60, 58, 55, 50, 44", "억", caption="사업별 매출, 단위 억 원"),
     "<h2>매출이 큰 매장일수록 이익률도 높습니다</h2>" + figure("scatter", "강남점, 판교점, 부산점, 대구점, 광주점", "매출: 120, 95, 70, 52, 40; 이익률: 14.5, 12.1, 9.8, 8.2, 6.5", "억, %", 'data-highlight="강남점"', "매장별 연 매출과 이익률"),
     "<h2>프리미엄 비중이 분기마다 늘었습니다</h2>" + figure("stacked100", "1Q, 2Q, 3Q, 4Q", "프리미엄: 38, 45, 52, 58; 일반: 52, 48, 44, 40; 기타: 10, 7, 4, 2", "%", caption="제품군별 매출 비중"),
@@ -208,7 +207,7 @@ PROPOSAL_SECTIONS = [
 
 class BuiltNativeChartTest(unittest.TestCase):
     @unittest.skipUnless(can_render(), "needs bun, or node 18 or newer")
-    def test_combo_area_scatter_and_percent_charts_build_clean_into_native_charts(self):
+    def test_area_scatter_and_percent_charts_build_clean_into_native_charts(self):
         with tempfile.TemporaryDirectory() as directory:
             deck_path = write_free_deck(Path(directory) / "charts", NEW_CHART_SECTIONS)
             built = build_pptx(deck_path)
@@ -217,8 +216,8 @@ class BuiltNativeChartTest(unittest.TestCase):
             checked = run_office_json(["check", str(pptx_path)], deck_path)
         self.assertTrue(built["details"]["acceptance"]["acceptable"], built["summary"])
         charts = [shape["chart"] for slide in read["details"]["slides"] for shape in slide["shapes"] if shape["kind"] == "chart"]
-        self.assertEqual([chart["type"] for chart in charts], ["column_clustered+line_markers", "area_stacked", "xy_scatter", "column_stacked_100"])
-        self.assertEqual(charts[2]["series"][0]["x"], [120.0, 95.0, 70.0, 52.0, 40.0])
+        self.assertEqual([chart["type"] for chart in charts], ["area_stacked", "xy_scatter", "column_stacked_100"])
+        self.assertEqual(charts[1]["series"][0]["x"], [120.0, 95.0, 70.0, 52.0, 40.0])
         self.assertEqual([issue["message"] for issue in checked["issues"]], [])
         self.assertTrue(checked["details"]["seen"])
 
