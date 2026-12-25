@@ -262,7 +262,7 @@ class ChartTest(OperationFixture):
         bars = self.chart_xml(1)
         self.assertLess(bars.index('<a:srgbClr val="1F4E79"/>'), bars.index('<a:srgbClr val="F59E0B"/>'))
         pie = self.chart_xml(2)
-        self.assertEqual(re.findall(r'<dPt><idx val="(\d)"/><spPr><a:solidFill[^>]*><a:srgbClr val="(\w+)"/>', pie), [("0", "111111"), ("1", "222222"), ("2", "10B981")])
+        self.assertEqual(re.findall(r'<dPt><idx val="(\d)"/><spPr><a:solidFill[^>]*><a:(?:srgb|scheme)Clr val="(\w+)"/>', pie), [("0", "111111"), ("1", "222222"), ("2", "accent3")])
         self.edit([{"op": "edit_chart", "chart": 0, "colors": ["AA0000"]}])
         self.assertIn('<a:srgbClr val="AA0000"/>', self.chart_xml(1))
         issue = self.refused([{"op": "edit_chart", "chart": 0, "colors": ["red"]}])

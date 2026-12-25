@@ -86,7 +86,7 @@ CHART_FIELDS = (
     Field("yTitle", Text(maximum_length=CHART_TITLE_LIMIT), "value axis title"),
     Field("legend", Choice(("bottom", "right", "top", "none")), "legend position, default bottom; none hides it"),
     Field("dataLabels", AnyOf((Boolean(), Choice(DATA_LABELS)), name="true, false or " + ", ".join(DATA_LABELS)), "label each point with its value (true), its category, or on a pie or doughnut its percent of the whole or category_percent for both; false or none removes them"),
-    Field("colors", ListOf(HexColor()), "one color per series in order, or per slice of a pie or doughnut, such as [\"1F4E79\", \"F59E0B\"]; series past the list take the default palette"),
+    Field("colors", ListOf(HexColor()), "one color per series in order, or per slice of a pie or doughnut, such as [\"1F4E79\", \"F59E0B\"]; without it add_chart takes the color of the range's header row, or the workbook's theme"),
     Field("width", Number(minimum=4, maximum=60), "width in centimetres, default 16"),
     Field("height", Number(minimum=3, maximum=40), "height in centimetres, default 8"),
 )
@@ -455,7 +455,7 @@ READABLE_PRINT_POINTS = 8
 PRINT_LAYOUT_FIX = "apply the operations in fix: they move a chart that sits beside the data under it, then fit the columns onto the fewest pages wide, in landscape when that keeps fewer, at which body text prints at a readable size"
 SHEET_PRINTS_WIDE = IssueKind("SHEET_PRINTS_WIDE", WARNING, "a sheet's columns print across more than one page wide, so each printed row is cut apart onto separate sheets of paper", PRINT_LAYOUT_FIX, suggestion_applies_fix=True)
 SHEET_PRINTS_SMALL = IssueKind("SHEET_PRINTS_SMALL", WARNING, f"a sheet's print scale, from fitting it to pages or set outright, shrinks its body text under {READABLE_PRINT_POINTS} pt, too small to read on paper", PRINT_LAYOUT_FIX, suggestion_applies_fix=True)
-NUMBER_TOO_WIDE = IssueKind("NUMBER_TOO_WIDE", ERROR, "a number is wider than its column and Excel shows it as ####", "apply the set_column_width in fix", suggestion_applies_fix=True)
+NUMBER_TOO_WIDE = IssueKind("NUMBER_TOO_WIDE", ERROR, "a number or a date, drawn in its cell's font, is wider than its column, and Excel shows it as ####", "apply the set_column_width in fix", suggestion_applies_fix=True)
 
 PRINT_LAYOUT_ISSUE_KINDS = (SHEET_PRINTS_WIDE, SHEET_PRINTS_SMALL)
 TABLE_CHECK_ISSUE_KINDS = (
