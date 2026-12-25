@@ -37,11 +37,10 @@ class BundledFamily:
     role: str
     faces: tuple[BundledFace, ...]
     other_names: tuple[str, ...] = ()
-    web_name: str | None = None
 
     @property
     def names(self) -> tuple[str, ...]:
-        return (self.name, *self.other_names, *((self.web_name,) if self.web_name else ()))
+        return (self.name, *self.other_names)
 
     @property
     def generic(self) -> str | None:
@@ -113,7 +112,7 @@ FAMILIES = (
         BundledFace(600, "Paperlogy-6SemiBold.woff2"),
         BundledFace(700, "Paperlogy-7Bold.woff2"),
         BundledFace(800, "Paperlogy-8ExtraBold.woff2"),
-    ), other_names=("페이퍼로지",), web_name="PaperlogyLocal"),
+    ), other_names=("페이퍼로지", "PaperlogyLocal")),
     BundledFamily("Freesentation", "freesentation", DECK, (
         BundledFace(400, "Freesentation-4Regular.woff2"),
         BundledFace(700, "Freesentation-7Bold.woff2"),
