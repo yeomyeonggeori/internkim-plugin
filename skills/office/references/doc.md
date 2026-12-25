@@ -25,7 +25,7 @@ One short paragraph with the outcome the reader needs first.
 **Label:** value
 
 ```figures
-label | one number as the source writes it, with its unit
+label | one number as the source writes it, with its unit and any word such as about
 label | about €4,500
 ```
 ~~~
