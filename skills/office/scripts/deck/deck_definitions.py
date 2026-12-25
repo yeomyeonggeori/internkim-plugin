@@ -8,6 +8,7 @@ from core.office_commands import EVERY_KIND
 from core.office_result import ERROR, WARNING, IssueKind
 from powerpoint.definitions import CHART_POINT_OUTSIDE_AXIS, CHART_ZERO_MISALIGNED, IMAGE_DISTORTED, SLIDE_COUNT_MISMATCH, review_check
 from deck.draft_claims import UNSUPPORTED_CLAIM
+from deck.outline_doubts import CHART_CONTRADICTED
 from deck.compose.composer import COMPOSER_ISSUE_KINDS
 from deck.compose.outline import OUTLINE_ISSUE_KINDS
 from deck.check_deck import NOT_A_DECK_FILE
@@ -43,6 +44,7 @@ CHECK_ISSUE_KINDS = (
     PLACEHOLDER_LEFT,
     *TEXT_CHECK_ISSUE_KINDS,
     UNSUPPORTED_CLAIM,
+    CHART_CONTRADICTED,
 )
 
 BUILD_ISSUE_KINDS = (

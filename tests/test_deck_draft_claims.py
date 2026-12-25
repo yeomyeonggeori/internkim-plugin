@@ -24,6 +24,10 @@ def answer_for(claim: dict | None, question: dict) -> dict:
     return {"type": "choice", "choice": kind, "probabilities": {kind: 0.9}}
 
 
+def claims_asked(host: FakeHost) -> list[dict]:
+    return [request for request in host.requests_to("decide") if "claims" in request["state"]]
+
+
 @unittest.skipUnless(can_render(), "the renderer is not available")
 class DraftClaimsTest(unittest.TestCase):
     def setUp(self):
@@ -44,7 +48,7 @@ class DraftClaimsTest(unittest.TestCase):
         with FakeHost(decide=judging_invented) as host:
             first = self.check()
             self.check()
-        asked = host.requests_to("decide")
+        asked = claims_asked(host)
         self.assertEqual(len(asked), 1)
         texts = [claim["text"] for claim in asked[0]["state"]["claims"].values()]
         self.assertIn(INVENTED, texts)
@@ -74,7 +78,7 @@ class DraftClaimsTest(unittest.TestCase):
             restated = [PAGES[0], {**PAGES[1], "points": [{**PAGES[1]["points"][0], "text": "The plan held in all five regions."}, PAGES[1]["points"][1]]}]
             write_deck(self.path, restated)
             envelope = self.check()
-        asked = [claim["text"] for claim in host.requests_to("decide")[1]["state"]["claims"].values()]
+        asked = [claim["text"] for claim in claims_asked(host)[1]["state"]["claims"].values()]
         self.assertEqual(asked, ["The plan held in all five regions."])
         self.assertNotIn("UNSUPPORTED_CLAIM", self.codes(envelope))
 

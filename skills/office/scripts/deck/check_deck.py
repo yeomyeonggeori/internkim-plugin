@@ -16,6 +16,7 @@ from deck.compose.written import texts_in
 from deck.deck_look import deck_look
 from deck.deck_preparation import prepare_deck
 from deck.draft_claims import draft_claim_issues
+from deck.outline_doubts import outline_doubt_issues
 from look.derive import Look
 
 
@@ -94,7 +95,7 @@ def check_outline(request: DeckRequest, may_ask: bool) -> DeckCheck:
     else:
         composed, measured = composed_deck(outline, look, request.directory)
         refusals += measured
-    issues += refusals + ([] if request.is_blank_remake else draft_claim_issues(outline_claims(document), may_ask))
+    issues += refusals + ([] if request.is_blank_remake else draft_claim_issues(outline_claims(document), may_ask) + outline_doubt_issues(outline, may_ask))
     issues += text_presence_issues(shown_text(document, composed), request.required_text, request.forbidden_text)
     ready = f"the outline passes: {len(outline.pages)} pages are placed. Build the deck with office create"
     return DeckCheck(stage_result(request.outline_path, issues, ready, {"slideCount": len(outline.pages), "look": {"source": look.source, "path": str(request.directory / LOOK_FILE_NAME)}}), look, document, composed)
