@@ -2,11 +2,12 @@ from __future__ import annotations
 
 from openpyxl.styles import Alignment, Border, Color, Font, NamedStyle, PatternFill, Side
 
-from core.css_color import contrast_ratio
+from core.css_color import contrast_ratio, hex_oklch
 from core.office_theme import THEME_SLOTS
 from look.derive import THEME_COLORS, Look
 from look.palette import FILLED_CONTRAST, READING_CONTRAST
 from sheet.declared.theme import OFFICE_FAMILY, SWISS, stand_in_kind, title_family
+from sheet.declared.vocabulary import PROBLEM
 from sheet.preview.colors import tinted
 
 
@@ -14,6 +15,7 @@ TITLE = "Title"
 HEADING = "Heading 2"
 NOTE = "Explanatory Text"
 FIGURE = "Key Figure"
+LEADING_FIGURE = "Leading Key Figure"
 FIGURE_NOTE = "Key Figure Note"
 HEADER = "Column Header"
 LINE = "Row"
@@ -33,6 +35,9 @@ SCREEN_TITLE_SHARE = 0.65
 TINT_STEPS = 20
 PALEST_TINT_STEP = 19
 STRONGEST_TINT_STEP = 16
+NEUTRAL_TINT = 0.4
+WARNING_HUE_DEGREES = 25
+DULLEST_WARNING_CHROMA = 0.08
 SLOT_OF = {name: slot for slot, name in reversed(THEME_COLORS.items())}
 
 
@@ -60,9 +65,9 @@ def reading_tint(color: str, ground: str) -> float:
     return next((-step for step in steps if contrast_ratio(tinted(color, -step), ground) >= READING_CONTRAST), -1.0)
 
 
-def ground_tint(color: str) -> float:
+def ground_tint(text_color: str, fill_color: str) -> float:
     steps = (step / TINT_STEPS for step in range(STRONGEST_TINT_STEP, PALEST_TINT_STEP))
-    return next((step for step in steps if contrast_ratio(color, tinted(color, step)) >= FILLED_CONTRAST), PALEST_TINT_STEP / TINT_STEPS)
+    return next((step for step in steps if contrast_ratio(text_color, tinted(fill_color, step)) >= FILLED_CONTRAST), PALEST_TINT_STEP / TINT_STEPS)
 
 
 def workbook_styles(look: Look) -> list[NamedStyle]:
@@ -72,6 +77,7 @@ def workbook_styles(look: Look) -> list[NamedStyle]:
         named(HEADING, display_text(look, HEADING_POINTS)),
         named(NOTE, text("muted", NOTE_POINTS)),
         named(FIGURE, figure_text(look, "ink")),
+        named(LEADING_FIGURE, figure_text(look, highlight_color(look))),
         named(FIGURE_NOTE, text("muted")),
         named(HEADER, text("muted", HEADER_POINTS, bold=True), ruled(rule("ink"))),
         named(LINE, text("ink"), lined),
@@ -120,6 +126,17 @@ def leave_open(cell) -> None:
     cell.fill = open_fill()
 
 
-def mark_colors(look: Look) -> dict[str, object]:
-    slot = SLOT_OF["negative"]
-    return {"fontColor": slot, "fill": f"{slot} +{ground_tint(look.print['negative']):.0%}", "bold": True}
+def highlight_color(look: Look) -> str:
+    return "ink" if reads_as_warning(look.print["accent-text"], look.print["negative"]) else "accent-text"
+
+
+def reads_as_warning(color: str, warning: str) -> bool:
+    (_, chroma, hue), (_, _, warning_hue) = hex_oklch(color), hex_oklch(warning)
+    return chroma >= DULLEST_WARNING_CHROMA and abs((hue - warning_hue + 180) % 360 - 180) < WARNING_HUE_DEGREES
+
+
+def mark_colors(look: Look, means: str) -> dict[str, object]:
+    text_color = "negative" if means == PROBLEM else highlight_color(look)
+    fill_color = {"negative": "negative", "accent-text": "accent", "ink": "line"}[text_color]
+    tint = NEUTRAL_TINT if fill_color == "line" else ground_tint(look.print[text_color], look.print[fill_color])
+    return {"fontColor": SLOT_OF[text_color], "fill": f"{SLOT_OF[fill_color]} +{tint:.0%}", "bold": True}

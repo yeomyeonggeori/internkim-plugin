@@ -127,11 +127,11 @@ class DeclarationClaimsTest(unittest.TestCase):
         declaration = {
             "kind": "workbook",
             "assumptions": [{"name": "Growth", "value": "3%", "note": "As agreed in May"}, {"name": "Rent", "value": None}],
-            "views": [{"sheet": "Summary", "title": "By room", "rows": ["Room"], "marks": ["Temperature > 8"]}],
+            "views": [{"sheet": "Summary", "title": "By room", "rows": ["Room"], "marks": [{"when": "Temperature > 8"}]}],
         }
         claims = declaration_claims(declaration)
-        self.assertEqual([(claim["path"], claim["text"]) for claim in claims], [("assumptions[0].value", "3%"), ("assumptions[0].note", "As agreed in May"), ("views[0].marks[0]", "Temperature > 8")])
-        withdrawn = {**declaration, "views": [{**declaration["views"][0], "marks": [None]}]}
+        self.assertEqual([(claim["path"], claim["text"]) for claim in claims], [("assumptions[0].value", "3%"), ("assumptions[0].note", "As agreed in May"), ("views[0].marks[0].when", "Temperature > 8")])
+        withdrawn = {**declaration, "views": [{**declaration["views"][0], "marks": [{"when": None}]}]}
         self.assertEqual(without_withdrawn_marks(withdrawn)["views"][0]["marks"], [])
 
 

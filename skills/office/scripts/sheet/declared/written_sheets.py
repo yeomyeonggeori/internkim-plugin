@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from openpyxl import Workbook
+from openpyxl.formatting.rule import FormulaRule
 from openpyxl.styles import Alignment, Font
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
@@ -135,14 +136,13 @@ def dress_findings(sheet, placed: Placed) -> None:
 
 
 def dress_finding(sheet, placed: Placed, finding: Finding, is_leading: bool) -> None:
-    for place, style, points in ((finding.label, styles.NOTE, LABEL_ROW_POINTS), (finding.figure, styles.FIGURE, FIGURE_ROW_POINTS), (finding.detail, styles.FIGURE_NOTE, LABEL_ROW_POINTS)):
+    for place, style, points in ((finding.label, styles.NOTE, LABEL_ROW_POINTS), (finding.figure, styles.LEADING_FIGURE if is_leading else styles.FIGURE, FIGURE_ROW_POINTS), (finding.detail, styles.FIGURE_NOTE, LABEL_ROW_POINTS)):
         cell = sheet.cell(*place)
         dress(cell, style, number_format=placed.formats[place].code if place in placed.formats else None)
         merge_across(sheet, place[0], place[1], finding.last_column)
         sheet.row_dimensions[place[0]].height = points
-    if is_leading:
-        figure = sheet.cell(*finding.figure)
-        figure.font = Font(name=figure.font.name, family=figure.font.family, scheme=figure.font.scheme, sz=figure.font.sz, bold=True, color=styles.painted("accent-text"))
+    for condition in finding.problem_conditions:
+        sheet.conditional_formatting.add(sheet.cell(*finding.figure).coordinate, FormulaRule([condition], font=Font(bold=True, color=styles.painted("negative"))))
 
 
 def dress_headers(sheet, placed: Placed) -> None:

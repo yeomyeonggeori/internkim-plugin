@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
 from functools import cached_property
@@ -19,7 +20,7 @@ from sheet.declared.source_tables import distinct, invalid, quoted
 from sheet.declared.styles import BODY_POINTS, FIGURE_POINTS, NOTE_POINTS
 from sheet.declared.units import NumberFormat, Unit, computed_decimals, declared_unit, given_decimals, header_with_unit, number_format, projected_amount_format, projected_decimals, shared_unit, unit_label
 from sheet.declared.view_formulas import SHEET_FUNCTIONS, denominators, excel_text, guarded, result_unit
-from sheet.declared.vocabulary import EXTREMES, FIRST, SUMMED
+from sheet.declared.vocabulary import EXTREMES, FIRST, NOTICE, PROBLEM, SUMMED
 from sheet.workbook.display_width import display_width
 
 
@@ -57,6 +58,7 @@ def in_period(expression, is_first: bool):
 
 @dataclass(frozen=True)
 class Found:
+    row: str
     label: str
     names_a_period: bool
     period_formula: str
@@ -118,7 +120,7 @@ class ScheduleContext:
         self.runs_across = len(self.periods) <= MOST_PERIODS_ACROSS
         self.shared_unit = shared_unit(self.units.values())
         self.levels = line_levels({name: line.expression_at(1) for name, line in self.lines.items()}, self.units, {name: {other for other in same_period_names(line.expression_at(1)) if other in self.lines} for name, line in self.lines.items()})
-        self.marked = [(text, *self.row_comparison(text, f"{location}.marks")) for text in entry.get("marks") or []]
+        self.marked = [(mark, *self.row_comparison(mark["when"], f"{location}.marks[{index}].when")) for index, mark in enumerate(entry.get("marks") or [])]
         self.written(finding_strips=0)
         if entry.get("find"):
             self.place_findings()
@@ -241,7 +243,7 @@ class ScheduleContext:
         levels = [self.levels[name] for name in self.names]
         return Placed(
             self.spot, self.entry["title"],
-            caption_text(self.language, unit, [comparison_label(text, comparison) for text, comparison, _ in self.marked]), unit,
+            caption_text(self.language, unit, [comparison_label(mark["when"], comparison) for mark, comparison, _ in self.marked]), unit,
             header_row, body_rows, total_row,
             label_count=1, base_columns=list(across),
             total_column=self.spot.column + len(across) + 1 if has_total and self.runs_across else None,
@@ -356,7 +358,15 @@ class ScheduleContext:
         self.placed.put(*value, found.value_formula, found.number_format, found.value)
         if found.period is not None:
             self.placed.texts[period] = found.period
-        self.placed.findings.append(Finding(label, figure, detail, period, value, span.last_column))
+        self.placed.findings.append(Finding(label, figure, detail, period, value, span.last_column, self.problem_conditions(found.row, cell_name(*period))))
+
+    def problem_conditions(self, row: str, period_cell: str) -> list[str]:
+        position = f"MATCH({period_cell},{self.period_range},0)"
+        return [
+            self.condition(comparison, lambda name: f"INDEX({self.line_range(name)},{position})")
+            for declared, comparison, marked_name in self.marked
+            if declared.get("means") == PROBLEM and marked_name == row
+        ]
 
     @property
     def period_range(self) -> str:
@@ -370,7 +380,7 @@ class ScheduleContext:
         present = [value for value in values if value is not None]
         found = (min if kind == LOWEST else max)(present) if present else None
         return Found(
-            self.words[kind].format(line=name), False,
+            name, self.words[kind].format(line=name), False,
             f'=IF(COUNT({line})=0,"",INDEX({self.period_range},MATCH({function}({line}),{line},0)))',
             f'=IF(COUNT({line})=0,"",{function}({line}))',
             self.number_format(name), None if found is None else str(self.periods[values.index(found)]), found,
@@ -390,7 +400,7 @@ class ScheduleContext:
         first = next((period for period, value in zip(searched, holds) if value), None) if None not in holds else None
         periods = f"{cell_name(*self.period_place(start))}:{cell_name(*self.period_place(len(self.periods) - 1))}"
         return Found(
-            self.words[FIRST].format(line=comparison_label(text, comparison)), True,
+            name, self.words[FIRST].format(line=comparison_label(text, comparison)), True,
             f'=IF(OR({is_partly_blank}),"",IFERROR(INDEX({periods},{place}),"{self.words["never"]}"))',
             f'=IF(OR({is_partly_blank}),"",IFERROR(INDEX({cells[name]},{place}),""))',
             self.number_format(name),
@@ -409,12 +419,13 @@ class ScheduleContext:
     def value_in(self, period: int):
         return lambda name: self.values[(name, period)] if name in self.lines else self.assumptions.value(name)
 
-    def mark(self, text: str, comparison: Binary, marked_name: str) -> Mark:
-        names = distinct(referenced_paths(comparison))
-        cells = {name: self.cell(name, 0) if name in self.lines else self.assumptions.address(name) for name in names}
-        condition = excel_text(comparison, lambda call: None, cells.get)
+    def mark(self, declared: dict, comparison: Binary, marked_name: str) -> Mark:
         marked = [f"{marked_name} {self.periods[period]}" for period in range(len(self.periods)) if evaluate(comparison, Scope(value_of=self.value_in(period)))]
-        return Mark(text, self.line_range(marked_name), f"=AND({','.join(f'ISNUMBER({cell})' for cell in cells.values())},{condition})", marked)
+        return Mark(declared["when"], self.line_range(marked_name), f"={self.condition(comparison, lambda name: self.cell(name, 0))}", marked, declared.get("means", NOTICE))
+
+    def condition(self, comparison: Binary, cell_of: Callable[[str], str]) -> str:
+        cells = {name: cell_of(name) if name in self.lines else self.assumptions.address(name) for name in distinct(referenced_paths(comparison))}
+        return f"AND({','.join(f'ISNUMBER({cell})' for cell in cells.values())},{excel_text(comparison, lambda call: None, cells.get)})"
 
     def result_names(self) -> list[str]:
         read = {name for line in self.lines.values() for name in same_period_names(line.expression)}

@@ -76,7 +76,7 @@ def chart_operations(workbook: Workbook, compiler: Compiler) -> list[dict]:
 
 
 def mark_operations(compiler: Compiler, look: Look) -> list[dict]:
-    return [{"op": "add_conditional_format", "sheet": placed.sheet, "range": mark.range, "rule": "formula", "formula": mark.formula, **mark_colors(look)} for placed in compiler.views for mark in placed.marks]
+    return [{"op": "add_conditional_format", "sheet": placed.sheet, "range": mark.range, "rule": "formula", "formula": mark.formula, **mark_colors(look, mark.means)} for placed in compiler.views for mark in placed.marks]
 
 
 def finish_charts(workbook: Workbook, compiler: Compiler) -> None:
@@ -141,7 +141,7 @@ def shown_view(sheet, placed: Placed) -> dict:
     if placed.findings:
         view["found"] = found
     if placed.marks:
-        view["marked"] = [{"mark": mark.text, "cells": mark.marked} for mark in placed.marks]
+        view["marked"] = [{"mark": mark.text, "means": mark.means, "cells": mark.marked} for mark in placed.marks]
     return view
 
 

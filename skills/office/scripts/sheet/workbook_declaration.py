@@ -3,7 +3,7 @@ from __future__ import annotations
 from core.office_result import ERROR, IssueKind
 from core.office_schema import Boolean, CellValue, Choice, Field, ListOf, Number, Record, Text
 from schemas.typed_values import NUMBER_TYPES
-from sheet.declared.vocabulary import CHART_OPERATIONS, COMBINATIONS, EXTREMES, FIRST, PERIOD
+from sheet.declared.vocabulary import CHART_OPERATIONS, COMBINATIONS, EXTREMES, FIRST, MEANINGS, PERIOD
 
 
 COLUMN_TYPES = ("text", "date", *NUMBER_TYPES)
@@ -32,7 +32,11 @@ VIEW_COLUMN = Record("added column", "a column computed from the view's own cell
     Field("type", Choice(NUMBER_TYPES), "how the result is written; percentChange and share are percent"),
 ))
 
-MARKS_FIELD = Field("marks", ListOf(Text(non_empty=True)), "limits or budgets that are broken, as comparisons such as Actual > Budget or Temperature > 8; the cells of the first name that meet one are colored as a warning, and stay so when the data changes")
+DECLARED_MARK = Record("declared mark", "a comparison whose cells are colored, and stay so when the data changes", (
+    Field("when", Text(non_empty=True), "a comparison such as Actual > Budget or Temperature > 8; the cells of its first name that meet it are colored", required=True),
+    Field("means", Choice(MEANINGS), "problem only when it is bad news that it holds, such as a budget overrun or cash below zero: a warning color, also on a figure find shows. Default notice, a calm highlight, which suits a payback or a target reached"),
+))
+MARKS_FIELD = Field("marks", ListOf(DECLARED_MARK), "the limits, budgets and targets to watch")
 
 DECLARED_VIEW = Record("declared view", "a summary the compiler writes as live formulas over a table", (
     Field("sheet", Text(non_empty=True), "only when the request names the sheet; without it small views share one summary page and a wide or long one gets its own"),

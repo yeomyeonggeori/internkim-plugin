@@ -49,6 +49,7 @@ class Mark:
     range: str
     formula: str
     marked: list[str]
+    means: str
 
 
 @dataclass(frozen=True)
@@ -59,6 +60,7 @@ class Finding:
     period: tuple[int, int]
     value: tuple[int, int]
     last_column: int
+    problem_conditions: list[str]
 
 
 @dataclass

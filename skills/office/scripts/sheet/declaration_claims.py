@@ -17,14 +17,14 @@ def declaration_claims(declaration: dict) -> list[dict]:
     for name in MARKED_PARTS:
         for index, part in enumerate(listed(declaration.get(name))):
             for position, mark in enumerate(listed(part.get("marks"))):
-                claims += text_claims("text", mark, f"{name}[{index}].marks[{position}]", (str(part.get("title") or ""), "mark"))
+                claims += text_claims("text", mark.get("when"), f"{name}[{index}].marks[{position}].when", (str(part.get("title") or ""), "mark"))
     for chart_index, chart in enumerate(listed(declaration.get("charts"))):
         claims += text_claims("text", chart.get("title"), f"charts[{chart_index}].title", ("chart title",))
     return claims
 
 
 def without_withdrawn_marks(declaration: dict) -> dict:
-    kept = {name: [part | {"marks": [mark for mark in part["marks"] if mark is not None]} if part.get("marks") else part for part in listed(declaration.get(name))] for name in MARKED_PARTS if declaration.get(name)}
+    kept = {name: [part | {"marks": [mark for mark in part["marks"] if mark.get("when") is not None]} if part.get("marks") else part for part in listed(declaration.get(name))] for name in MARKED_PARTS if declaration.get(name)}
     return declaration | kept
 
 

@@ -14,7 +14,7 @@ from sheet.declared.plots import BAR_KINDS, Plot, Point, Series
 from sheet.declared.source_tables import Column, SourceTable, distinct, invalid
 from sheet.declared.units import NumberFormat, Unit, computed_decimals, declared_unit, number_format, shared_unit, unit_label
 from sheet.declared.view_formulas import SHEET_FUNCTIONS, change_formula, combined_formula, denominators, excel_text, guarded, is_complete, result_unit, share_formula, values_count
-from sheet.declared.vocabulary import COUNTED, SUMMED
+from sheet.declared.vocabulary import COUNTED, NOTICE, SUMMED
 from sheet.sheet_definitions import COMPARISON_LEFT_BLANK
 
 
@@ -149,7 +149,10 @@ class ViewContext:
 
     def mark_labels(self) -> list[str]:
         names = self.known_names() + tuple(added["name"] for added in self.entry.get("add") or [])
-        return [comparison_label(text, parse_comparison(text, f"{self.location}.marks", names)) for text in self.entry.get("marks") or []]
+        return [comparison_label(mark["when"], parse_comparison(mark["when"], location, names)) for mark, location in self.declared_marks()]
+
+    def declared_marks(self) -> list[tuple[dict, str]]:
+        return [(mark, f"{self.location}.marks[{index}].when") for index, mark in enumerate(self.entry.get("marks") or [])]
 
     def has_total_column(self) -> bool:
         if self.entry.get("totalColumn") is not None:
@@ -411,7 +414,7 @@ class ViewContext:
         return guarded(excel_text(expression, lambda call: None, cell_of), zero_cells, conditions)
 
     def finish(self) -> None:
-        self.placed.marks = [self.mark(text, f"{self.location}.marks") for text in self.entry.get("marks") or []]
+        self.placed.marks = [self.mark(mark, location) for mark, location in self.declared_marks()]
         if self.placed.partial:
             row = self.placed.last_row + 1
             self.placed.note_rows.append(row)
@@ -423,8 +426,8 @@ class ViewContext:
             measures_missing.setdefault(measure.records_missing(), []).append(measure.name)
         return [f"{', '.join(distinct(names))} ({shortened_list(list(records), self.language)})" for records, names in measures_missing.items() if records]
 
-    def mark(self, text: str, location: str) -> Mark:
-        comparison = parse_comparison(text, location, self.known_names() + tuple(self.added_columns))
+    def mark(self, declared: dict, location: str) -> Mark:
+        comparison = parse_comparison(declared["when"], location, self.known_names() + tuple(self.added_columns))
         names = distinct(referenced_paths(comparison))
         columns = self.marked_columns(comparison, location)
         in_view = {name: self.column_named(name) for name in names if self.column_named(name) and self.across is None}
@@ -440,7 +443,7 @@ class ViewContext:
         cells = [cell_of(name, first) for name in names]
         condition = excel_text(comparison, lambda call: None, lambda name: cell_of(name, first))
         marked = [self.place_label(row, column) for row in rows for column in columns if evaluate(comparison, Scope(value_of=lambda name: self.compiler.assumptions.value(name) if name in self.compiler.assumptions.names else self.placed.values.get((row, in_view.get(name, column)))))]
-        return Mark(text, f"{cell_name(*first)}:{cell_name(*last)}", f"=AND({','.join(f'ISNUMBER({cell})' for cell in cells)},{condition})", marked)
+        return Mark(declared["when"], f"{cell_name(*first)}:{cell_name(*last)}", f"=AND({','.join(f'ISNUMBER({cell})' for cell in cells)},{condition})", marked, declared.get("means", NOTICE))
 
     def column_named(self, name: str) -> int | None:
         measure = self.measure_named(name)

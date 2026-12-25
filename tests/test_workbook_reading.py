@@ -36,7 +36,7 @@ SCHOOL = {
     "assumptions": [{"name": "Alert level", "value": "90%"}],
     "views": [
         {"sheet": "Summary", "title": "Spend by category and month", "rows": ["Category"], "columns": "Month", "measure": "Amount", "totals": True},
-        {"sheet": "Summary", "title": "Against budget", "rows": ["Category"], "measures": ["Budget", "Amount"], "totals": True, "add": [{"name": "Used", "expression": "Amount / Budget"}], "marks": ["Amount > Budget", "Used > Alert level"]},
+        {"sheet": "Summary", "title": "Against budget", "rows": ["Category"], "measures": ["Budget", "Amount"], "totals": True, "add": [{"name": "Used", "expression": "Amount / Budget"}], "marks": [{"when": "Amount > Budget", "means": "problem"}, {"when": "Used > Alert level"}]},
     ],
     "charts": [{"view": "Spend by category and month", "type": "column"}],
 }
@@ -51,7 +51,7 @@ PLAN = {
             {"name": "Closing cash", "formula": "previous(Closing cash, Opening cash) + Income - Rent paid"},
         ],
         "find": [{"row": "Closing cash", "find": "lowest"}],
-        "marks": ["Closing cash < Opening cash"],
+        "marks": [{"when": "Closing cash < Opening cash", "means": "problem"}],
     }],
 }
 
@@ -107,7 +107,7 @@ class ReadingOrderTest(CompiledOnce):
 
     def test_a_budget_in_another_table_is_compared_and_the_breaking_cells_are_marked(self):
         view = self.shown("Against budget")
-        self.assertEqual(view["marked"], [{"mark": "Amount > Budget", "cells": ["Paper", "Chalk"]}, {"mark": "Used > Alert level", "cells": ["Paper", "Chalk"]}])
+        self.assertEqual(view["marked"], [{"mark": "Amount > Budget", "means": "problem", "cells": ["Paper", "Chalk"]}, {"mark": "Used > Alert level", "means": "notice", "cells": ["Paper", "Chalk"]}])
         rules = [rule for formatting in self.workbook["Summary"].conditional_formatting for rule in formatting.rules]
         self.assertEqual([rule.type for rule in rules], ["expression", "expression"])
         self.assertIn("'Assumptions'!$B$3", rules[1].formula[0])
@@ -127,12 +127,14 @@ class ReadingOrderTest(CompiledOnce):
         self.assertEqual(run_office(["check", "book.xlsx"], self.directory)["issues"], [])
 
     @unittest.skipUnless(can_render(), "needs bun, or node 18 or newer")
-    def test_the_preview_colors_the_cells_a_formula_rule_marks(self):
+    def test_the_preview_warns_only_of_the_cells_a_declared_problem_marks(self):
         rendered = run_office(["render", "book.xlsx", "--sheet", "Summary"], self.directory)
         preview = Path(self.directory, rendered["details"]["preview"]).read_text(encoding="utf-8")
         self.assertEqual({drawing["shown"] for page in rendered["details"]["pageContents"] for drawing in page.get("drawings", [])}, {"whole"})
-        look = plain_look()
-        self.assertGreaterEqual(preview.lower().count(f"#{tinted(look.print['negative'], ground_tint(look.print['negative']))}".lower()), 4)
+        colors = plain_look().print
+        for text_color, fill_color in (("negative", "negative"), ("accent-text", "accent")):
+            ground = tinted(colors[fill_color], ground_tint(colors[text_color], colors[fill_color]))
+            self.assertEqual(preview.lower().count(f"background:#{ground}".lower()), 2, fill_color)
 
 
 class ScheduleTest(CompiledOnce):

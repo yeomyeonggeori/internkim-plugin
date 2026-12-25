@@ -6,7 +6,12 @@ from zipfile import ZipFile
 from openpyxl import load_workbook
 
 from doc_fixture import run_office, write_json
+from render_fixture import can_render
+from look.derive import Look
+from look.seeds import seeds_of
 from sheet.declared.pages import SHAPES, page_plan
+from sheet.declared.styles import mark_colors
+from sheet.preview.formula_rules import cells_matching_formula_rules
 from test_workbook_declaration import DeclaredWorkbookFixture
 
 
@@ -48,7 +53,7 @@ class WorkbookLookTest(DeclaredWorkbookFixture):
 
     def test_every_color_comes_from_the_theme_and_the_theme_from_the_look(self):
         write_json(Path(self.directory.name, "orchard.json"), ORCHARD)
-        result, workbook = self.build({**schedule(3, ROWS, marks=["u < 0"]), "charts": [{"view": "Plan", "type": "line"}]}, "--look", "orchard.json")
+        result, workbook = self.build({**schedule(3, ROWS, marks=[{"when": "u < 0"}]), "charts": [{"view": "Plan", "type": "line"}]}, "--look", "orchard.json")
         self.assertEqual(result["details"]["look"]["source"], "file")
         with ZipFile(Path(self.directory.name, "book.xlsx")) as package:
             parts = {name: package.read(name).decode("utf-8") for name in package.namelist() if name.endswith(".xml")}
@@ -57,6 +62,40 @@ class WorkbookLookTest(DeclaredWorkbookFixture):
         chart = next(text for name, text in parts.items() if name.startswith("xl/charts/chart"))
         self.assertNotIn("srgbClr", chart)
         self.assertEqual((workbook["Plan"]["A1"].style, workbook["Assumptions"]["B3"].style), ("Title", "Input"))
+
+    def test_a_figure_warns_only_when_it_meets_a_mark_declared_a_problem(self):
+        def figures_warned(*marks):
+            find = [{"find": "lowest", "row": "u"}, {"find": "first", "when": "u > 0"}, {"find": "highest", "row": "s"}]
+            _, workbook = self.build(schedule(3, ROWS, marks=list(marks), find=find))
+            sheet = workbook["Plan"]
+            matched = cells_matching_formula_rules(workbook, Path(self.directory.name, "book.xlsx"))
+            return {sheet.cell(row - 1, column).value for cells in matched.values() for row, column in cells if sheet.cell(row, column).style.endswith("Key Figure")}
+
+        self.assertEqual(figures_warned({"when": "u < 1000"}), set())
+        self.assertEqual(figures_warned({"when": "u < 1000", "means": "problem"}), {"Lowest u", "First period with u > 0"})
+        self.assertEqual(figures_warned({"when": "u < 0", "means": "problem"}), set())
+
+    def test_a_highlight_never_looks_like_a_warning(self):
+        def colors(accent, means):
+            seeds, problems = seeds_of({**ORCHARD, "accent": accent}, "look.json")
+            self.assertEqual(problems, [])
+            return mark_colors(Look(seeds), means)["fontColor"]
+
+        self.assertEqual([colors(accent, "notice") for accent in ("#1E7A4F", "#A86A00", "#B3261E", "#E85D1A")], ["hlink", "hlink", "dk1", "dk1"])
+        self.assertEqual({colors(accent, "problem") for accent in ("#1E7A4F", "#B3261E")}, {"accent4"})
+
+    @unittest.skipUnless(can_render(), "needs bun, or node 18 or newer")
+    def test_titles_take_the_display_family_through_the_theme(self):
+        write_json(Path(self.directory.name, "orchard.json"), {**ORCHARD, "display": "NanumMyeongjo"})
+        _, workbook = self.build({**schedule(3, ROWS), "charts": [{"view": "Plan", "type": "line", "title": "Balance"}]}, "--look", "orchard.json")
+        title = workbook["Plan"]["A1"].font
+        self.assertEqual((title.name, title.scheme, workbook["Plan"]["A4"].font.scheme), ("NanumMyeongjo", "major", "minor"))
+        with ZipFile(Path(self.directory.name, "book.xlsx")) as package:
+            self.assertRegex(package.read("xl/theme/theme1.xml").decode("utf-8"), r'majorFont>\s*<a:latin typeface="NanumMyeongjo"')
+        rendered = run_office(["render", "book.xlsx", "--sheet", "Plan"], self.directory.name)
+        preview = Path(self.directory.name, rendered["details"]["preview"]).read_text(encoding="utf-8")
+        for text in ("Orchard plan", "Balance"):
+            self.assertRegex(preview, rf'NanumMyeongjo[^<]*>(<[^>]*>)*{text}<')
 
     def test_a_file_without_a_look_is_still_ruled_and_says_which_look_it_took(self):
         result, workbook = self.build(schedule(3, ROWS))
