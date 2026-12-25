@@ -6,13 +6,17 @@ import re
 from PIL import Image, UnidentifiedImageError
 
 from docx.oxml.ns import qn
+from lxml import etree
 
+from core.office_theme import ACCENT_SLOTS
+from doc.model.chart_paint import is_painted
 from doc.model.charts import read_specification
 from doc.operations.pages import PICTURE_WATERMARK_PREFIX
 from doc.preview.model import BoxItem, ChartItem, ImageItem
 from doc.preview.tables import TableLayers
 from render.office_preview import data_uri
 from core.units import emu_to_pixels, inches_to_pixels, points_to_pixels
+from look.charts import chart_tones, series_colors, theme_palette
 
 
 NAMESPACES = {
@@ -70,8 +74,12 @@ def chart_items(chart, part, builder, width: float, height: float) -> list:
     if part is None or relationship_id not in part.rels:
         builder.preview.approximate("charts whose data part is missing")
         return [BoxItem([], width, height)]
-    chart_specification = read_specification(part.rels[relationship_id].target_part)
-    return [ChartItem(chart_specification.model(), chart_specification.look(builder.chart_palette), width, height)]
+    chart_part = part.rels[relationship_id].target_part
+    chart_specification = read_specification(chart_part)
+    if is_painted(etree.fromstring(chart_part.blob)):
+        palette = theme_palette(builder.theme_colors)
+        return [ChartItem(chart_specification.model(), chart_specification.look(series_colors(palette), chart_tones(palette)), width, height, builder.styles.theme_fonts.get("minorEastAsia") or "")]
+    return [ChartItem(chart_specification.model(), chart_specification.look(tuple(f"#{builder.theme_colors[slot].lower()}" for slot in ACCENT_SLOTS)), width, height)]
 
 
 def vml_items(picture, part, builder) -> list:

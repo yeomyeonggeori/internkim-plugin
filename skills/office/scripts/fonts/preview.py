@@ -34,9 +34,11 @@ class FontRegistry:
         self.used.setdefault((family, 700 if bold else 400), chosen)
         return chosen
 
-    def korean_family(self) -> str:
-        self.face(DEFAULT_FAMILY, False, True)
-        return DEFAULT_FAMILY
+    def chart_family(self, family: str) -> str:
+        chosen = family or DEFAULT_FAMILY
+        for bold in (False, True):
+            self.face(chosen, bold, True)
+        return chosen
 
     def use(self, request: FontRequest, text: str) -> None:
         for piece in script_runs(text):

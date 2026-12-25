@@ -30,7 +30,9 @@ class ParagraphSlice:
     def height(self) -> float:
         lines = self.layout.lines[self.first_line:self.last_line]
         block = self.layout.block
-        return sum(line.height for line in lines) + (block.space_before if self.with_space_before else 0) + (block.space_after if self.with_space_after else 0)
+        above = (block.space_before if self.with_space_before else 0) + (block.border_space("top") if self.first_line == 0 else 0)
+        below = block.border_space("bottom") + block.space_after if self.with_space_after else 0
+        return above + sum(line.height for line in lines) + below
 
 
 @dataclass
@@ -107,24 +109,24 @@ class Paginator:
     def __init__(self, layout: Layout):
         self.layout = layout
         self.pages: list[Page] = []
-        self.section_frames: dict[int, tuple] = {}
+        self.section_frames: dict[tuple, tuple] = {}
 
     def paginate(self, sections: list[SectionModel]) -> list[Page]:
         for section in sections:
             if section.starts_new_page or not self.pages:
-                self.new_page(section)
+                self.new_page(section, opens_section=True)
             layouts = self.layout.blocks(section.blocks, section.geometry.content_width)
             for index, block_layout in enumerate(layouts):
                 following = layouts[index + 1] if index + 1 < len(layouts) else None
                 self.place(block_layout, following, section)
         return self.pages
 
-    def frame(self, section: SectionModel) -> tuple:
-        key = id(section)
+    def frame(self, section: SectionModel, opens_section: bool) -> tuple:
+        has_own_lines = opens_section and section.first_page is not None
+        key = (id(section), has_own_lines)
         if key not in self.section_frames:
             geometry = section.geometry
-            header = self.layout.blocks(section.header, geometry.content_width)
-            footer = self.layout.blocks(section.footer, geometry.content_width)
+            header, footer = (self.layout.blocks(blocks, geometry.content_width) for blocks in (section.first_page if has_own_lines else (section.header, section.footer)))
             header_bottom = geometry.header_distance + sum(item.height for item in header)
             footer_top = geometry.height - geometry.footer_distance - sum(item.height for item in footer)
             body_top = max(geometry.margin_top, header_bottom)
@@ -132,8 +134,8 @@ class Paginator:
             self.section_frames[key] = (header, footer, body_top, body_bottom)
         return self.section_frames[key]
 
-    def new_page(self, section: SectionModel, follows_overflow: bool = False) -> Page:
-        header, footer, body_top, body_bottom = self.frame(section)
+    def new_page(self, section: SectionModel, follows_overflow: bool = False, opens_section: bool = False) -> Page:
+        header, footer, body_top, body_bottom = self.frame(section, opens_section)
         page = Page(section, header, footer, body_top, body_bottom, follows_overflow=follows_overflow)
         self.pages.append(page)
         return page
@@ -184,7 +186,7 @@ class Paginator:
     def lines_that_fit(self, layout: ParagraphLayout, first: int, space_before_suppressed: bool) -> int:
         block = layout.block
         lines = layout.lines
-        available = self.page.remaining - (block.space_before if first == 0 and not space_before_suppressed else 0)
+        available = self.page.remaining - (block.border_space("top") if first == 0 else 0) - (block.space_before if first == 0 and not space_before_suppressed else 0)
         count, used, notes = 0, 0.0, []
         for line in lines[first:]:
             notes = notes + line.notes

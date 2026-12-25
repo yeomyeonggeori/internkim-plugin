@@ -1,12 +1,11 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from docx.oxml.ns import qn
 from lxml import etree
 
-from charts.look import OFFICE_SERIES_COLORS
 from doc.model.package import open_document
 from doc.preview.css import DEFAULT_FONT_SIZE_POINTS, HIGHLIGHT_COLORS, hex_color, text_decoration
 from doc.preview.graphics import GRAPHIC_TAGS, graphic_items
@@ -16,11 +15,11 @@ from doc.preview.model import (
 )
 from doc.preview.numbering import Numbering, readable_symbol
 from doc.preview.sections import document_sections, page_number_start, section_geometry
-from doc.preview.styles import StyleSheet, merged, paragraph_properties, run_properties
+from doc.preview.styles import StyleSheet, merged, on, paragraph_properties, run_properties
 from doc.preview.tables import TableLayers, table_block
 from render.office_preview import Preview
 from core.units import points_to_pixels, twips_to_pixels
-from core.office_theme import ACCENT_SLOTS
+from core.office_theme import OFFICE_THEME
 from fonts.preview import DEFAULT_FAMILY, FontRequest, css_font_family
 
 
@@ -62,7 +61,7 @@ class DocxModelBuilder:
         self.document = open_document(str(path))
         theme = self.theme_root()
         self.styles = StyleSheet(self.document.styles.element, theme)
-        self.chart_palette = theme_accents(theme)
+        self.theme_colors = theme_colors(theme)
         self.numbering = Numbering(self.numbering_root())
         self.preview = Preview(title=path.stem)
         self.footnotes = self.notes("footnotes", "w:footnote")
@@ -89,14 +88,17 @@ class DocxModelBuilder:
         return {note.get(qn("w:id")): (note, part) for note in etree.fromstring(part.blob).iter(qn(tag))}
 
     def sections(self) -> list[SectionModel]:
-        models, header, footer = [], [], []
+        models = []
+        headers = footers = {"default": [], "first": []}
         for section in document_sections(self.document.element.body):
-            header = self.header_footer(section.properties, "w:headerReference", header)
-            footer = self.header_footer(section.properties, "w:footerReference", footer)
+            headers = self.running_parts(section.properties, "w:headerReference", headers)
+            footers = self.running_parts(section.properties, "w:footerReference", footers)
+            has_own_first_page = section.properties is not None and on(section.properties, "w:titlePg")
             geometry = section_geometry(section.properties, self.preview)
             blocks = self.blocks(section.elements, self.document.part, TableLayers())
             models.append(SectionModel(
-                geometry, blocks, header, footer,
+                geometry, blocks, headers["default"], footers["default"],
+                first_page=(headers["first"], footers["first"]) if has_own_first_page else None,
                 starts_new_page=not section.continues_page,
                 watermark=self.watermark,
                 watermark_image=self.watermark_image,
@@ -105,15 +107,13 @@ class DocxModelBuilder:
         self.count_comments()
         return models
 
-    def header_footer(self, properties, tag: str, inherited: list) -> list:
+    def running_parts(self, properties, tag: str, inherited: dict[str, list]) -> dict[str, list]:
         if properties is None:
             return inherited
         references = {reference.get(qn("w:type")): reference.get(qn("r:id")) for reference in properties.findall(qn(tag))}
-        if "first" in references and properties.find(qn("w:titlePg")) is not None:
-            self.preview.approximate("first-page headers or footers shown as the default one")
-        relationship_id = references.get("default")
-        if relationship_id is None:
-            return inherited
+        return inherited | {kind: self.running_part(references[kind]) for kind in inherited if kind in references}
+
+    def running_part(self, relationship_id: str) -> list:
         part = self.document.part.related_parts[relationship_id]
         return self.blocks(list(etree.fromstring(part.blob)), part, TableLayers())
 
@@ -201,8 +201,10 @@ class DocxModelBuilder:
             declarations.update({"color": MARKUP_COLORS[revision], "text-decoration": "underline" if revision == "inserted" else "line-through"})
         if commented:
             declarations["background"] = COMMENT_BACKGROUND
+        spacing = twips_to_pixels(properties.get("letter_spacing") or 0)
+        declarations["letter-spacing"] = f"{spacing:.2f}px" if spacing else None
         css = tuple((name, value) for name, value in declarations.items() if value)
-        return TextStyle(FontRequest(latin, east_asia, measured_size, bold), css)
+        return TextStyle(FontRequest(latin, east_asia, measured_size, bold), css, spacing, bool(properties.get("caps")))
 
     def inline_items(self, elements: list, part, state: InlineState, base_run: dict) -> list:
         items = []
@@ -303,7 +305,7 @@ class DocxModelBuilder:
         font = style.font
         css = dict(style.css)
         css.update({"font-size": f"{round(points_to_pixels(font.size * SCRIPT_SIZE_RATIO), 2)}px", "position": "relative", "top": "-0.45em"})
-        return TextStyle(FontRequest(font.latin, font.east_asia, font.size * SCRIPT_SIZE_RATIO, font.bold), tuple(css.items()))
+        return replace(style, font=replace(font, size=font.size * SCRIPT_SIZE_RATIO), css=tuple(css.items()))
 
     def note_reference(self, child, style: TextStyle) -> NoteReferenceItem:
         self.footnote_count += 1
@@ -342,12 +344,9 @@ def split_at_page_breaks(items: list) -> list[list]:
     return pieces
 
 
-def theme_accents(theme_root) -> tuple[str, ...]:
+def theme_colors(theme_root) -> dict[str, str]:
     if theme_root is None:
-        return OFFICE_SERIES_COLORS
-    colors = []
-    for slot in ACCENT_SLOTS:
-        element = theme_root.find(f".//{DRAWING_MAIN}{slot}")
-        color = next((child.get("val") or child.get("lastClr") for child in element), None) if element is not None else None
-        colors.append(f"#{color.lower()}" if color else None)
-    return tuple(color for color in colors if color) or OFFICE_SERIES_COLORS
+        return OFFICE_THEME
+    elements = {slot: theme_root.find(f".//{DRAWING_MAIN}{slot}") for slot in OFFICE_THEME}
+    colors = {slot: next((child.get("lastClr") or child.get("val") for child in element), None) for slot, element in elements.items() if element is not None}
+    return OFFICE_THEME | {slot: color for slot, color in colors.items() if color}

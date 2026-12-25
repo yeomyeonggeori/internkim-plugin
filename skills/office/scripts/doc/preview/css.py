@@ -29,7 +29,7 @@ def border_value(border: dict | None) -> str | None:
     if not border or border.get("style") in NO_BORDER:
         return None
     style = BORDER_STYLES.get(border.get("style"), "solid")
-    width = max(1.0, points_to_pixels(border.get("size", 4) / 8))
+    width = points_to_pixels(border.get("size", 4) / 8)
     if style == "double":
         width = max(width, 3.0)
     return f"{pixels(width)} {style} {hex_color(border.get('color')) or '#000000'}"

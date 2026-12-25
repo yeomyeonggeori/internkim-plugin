@@ -141,6 +141,7 @@ def border(element) -> dict:
     return {
         "style": element.get(qn("w:val"), "single"),
         "size": number(element.get(qn("w:sz"))) or 4,
+        "space": number(element.get(qn("w:space"))) or 0,
         "color": element.get(qn("w:color")),
     }
 
