@@ -22,8 +22,8 @@ LEFT_TO_THE_WRITER = ("figures",)
 INSTRUCTIONS = (
     "Choose the look of a business file from its subject. You are given the request, the file's title and headings, the company's brand color when it has one, and the looks of this person's recent files. "
     "Fill every field, in the order the schema lists them. "
-    "subject: three things a person in this subject's world sees every day, a phrase each, taken from the request and the headings. "
-    "paper, ink, accent, support: colors of those things, as #RRGGBB. Ink reads on paper at 7:1 and accent stands out from both. When a brand color is given, it is the accent. "
+    "subject: three physical things a person at work in this subject's world touches or sees every day, a phrase each with its material or color, such as a tool, a surface, a uniform or a sign. Do not repeat the headings: a heading names a topic, and a topic has no color. "
+    "paper, ink, accent, support: colors of those three things, as #RRGGBB. Paper is the lightest or the darkest of them, whatever its hue: white, grey, green, blue, pink or black as the things are. Ink reads on paper at 7:1 and accent stands out from both. When a brand color is given, it is the accent. "
     "display, text: one of the listed families each, by its character. "
     "contrast, corner, grouping, density: one of the listed words each. "
     "signature: one device for setting numbers or labels, in a sentence. "
