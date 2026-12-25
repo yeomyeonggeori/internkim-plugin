@@ -59,7 +59,7 @@ class RenderedPagesTest(WorkbookFixture):
         svg = self.chart_svgs(preview)[0]
         self.assertEqual(svg.count("<rect x=") - 1 - 2, 4)
         self.assertEqual(svg.count("<polyline"), 1)
-        self.assertRegex(svg, r'text-anchor="start" dominant-baseline="middle">0.3<')
+        self.assertRegex(svg, r'text-anchor="start" dominant-baseline="middle">0.30<')
         self.assertIn(">margin<", svg)
 
     def test_a_pie_is_drawn_in_the_slice_colors_it_was_given(self):
@@ -136,6 +136,14 @@ class RenderedPagesTest(WorkbookFixture):
         _, preview = self.render()
         first_row = re.search(r"grid-template-rows:([\d.]+)px", preview).group(1)
         self.assertLess(float(first_row), 30)
+
+    def test_a_contact_sheet_gives_a_portrait_page_beside_a_landscape_one_its_own_shape(self):
+        self.create_workbook([{"title": "Wide", "rows": MONTHS}, {"title": "Tall", "rows": MONTHS}])
+        self.apply([{"op": "page_setup", "sheet": "Wide", "orientation": "landscape"}, {"op": "page_setup", "sheet": "Tall", "orientation": "portrait"}])
+        envelope, _ = self.render()
+        contact_sheet = (self.directory / envelope["details"]["contactSheets"][0]).read_bytes()
+        width, height = (int.from_bytes(contact_sheet[start:start + 4], "big") for start in (16, 20))
+        self.assertGreater(height / width, 0.7)
 
     def test_a_page_with_nothing_on_it_is_reported_with_its_number(self):
         self.create_workbook([{"title": "Sales", "rows": MONTHS}])

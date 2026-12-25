@@ -101,18 +101,16 @@ class SheetPreviewer:
         self.page_drawings: list[dict] = []
         self.page_contents: list[dict] = []
         self.print_issues: list[Issue] = []
+        self.formula_matches: dict[int, set] = {}
 
     def sheet_pages(self, worksheet, sheet_values) -> list[tuple[PageGeometry, list[int], list[int], float, SheetFrame]]:
         layout = self.print_layout(worksheet, sheet_values)
         if layout is None:
             return []
         frame, geometry, scale = layout.frame, layout.geometry, layout.scale
-        title_height = sum(frame.heights[row] for row in frame.title_rows) * scale
         breaks = {brk.id for brk in worksheet.row_breaks.brk} if worksheet.row_breaks else set()
-        body_rows = [row for row in frame.rows if row not in frame.title_rows]
-        row_chunks = chunks(body_rows, [frame.heights[row] * scale for row in body_rows], geometry.content_height - title_height, breaks)
         self.print_issues.extend(print_layout_issues(worksheet, layout))
-        return [(geometry, columns, frame.title_rows + rows, scale, frame) for columns in layout.column_chunks for rows in row_chunks]
+        return [(geometry, columns, rows, scale, frame) for columns in layout.column_chunks for rows in printed_rows(frame, scale, geometry.content_height, breaks)]
 
     def print_layout(self, worksheet, sheet_values) -> PrintLayout | None:
         frame = self.frame(worksheet, sheet_values)
@@ -182,7 +180,7 @@ class SheetPreviewer:
     def grid_html(self, frame: SheetFrame, columns: list[int], rows: list[int], scale: float) -> str:
         column_index = {column: index for index, column in enumerate(columns)}
         row_index = {row: index for index, row in enumerate(rows)}
-        conditional = ConditionalStyles(frame.worksheet, frame.values, self.palette)
+        conditional = ConditionalStyles(frame.worksheet, frame.values, self.palette, self.formula_matches)
         backgrounds, texts = [], []
         for row in rows:
             for column in columns:
@@ -332,6 +330,14 @@ def page_content(page_number: int, frame: SheetFrame, columns: list[int], rows: 
     if drawings:
         content["drawings"] = drawings
     return content
+
+
+def printed_rows(frame: SheetFrame, scale: float, content_height: float, breaks: set) -> list[list[int]]:
+    title_height = sum(frame.heights[row] for row in frame.title_rows) * scale
+    body_rows = [row for row in frame.rows if row not in frame.title_rows]
+    pages = chunks(body_rows, [frame.heights[row] * scale for row in body_rows], content_height - title_height, breaks)
+    first, *rest = pages
+    return [sorted(frame.title_rows + first), *(frame.title_rows + rows for rows in rest)]
 
 
 def text_decoration(font) -> str | None:

@@ -29,6 +29,7 @@ DOUGHNUT_HOLE = 55
 LEGEND_POSITIONS = {"bottom": "b", "right": "r", "top": "t"}
 LINE_PLOT_KINDS = ("line", "radar")
 GENERAL = "General"
+REVERSED_ORIENTATION = "maxMin"
 SHARE_FORMAT = "0%"
 
 
@@ -182,6 +183,8 @@ def new_chart(chart_type: str, operation: dict):
         chart = BarChart()
         chart.type = "bar" if operation.get("horizontal") else "col"
         chart.gapWidth = BAR_GAP_WIDTH
+        if operation.get("horizontal"):
+            read_from_the_top(chart)
     elif chart_type == "line":
         chart = LineChart()
     elif chart_type == "area":
@@ -199,6 +202,11 @@ def new_chart(chart_type: str, operation: dict):
         if chart_type == "bar":
             chart.overlap = 100
     return chart
+
+
+def read_from_the_top(chart) -> None:
+    chart.x_axis.scaling.orientation = REVERSED_ORIENTATION
+    chart.y_axis.crosses = "max"
 
 
 def category_chart(worksheet, bounds, columns: list[int], operation: dict):

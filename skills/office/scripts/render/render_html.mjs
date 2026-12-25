@@ -307,7 +307,7 @@ async function main() {
       result.pixels = request.pixels;
     }
     if (request.contactSheets) {
-      const sheets = await writeContactSheets(renderer, request.contactSheets, drawn.map((page, index) => ({ number: index + 1, png: page.png })), drawn[0]?.size || viewport);
+      const sheets = await writeContactSheets(renderer, request.contactSheets, drawn.map((page, index) => ({ number: index + 1, png: page.png, size: page.size || viewport })));
       await fs.writeFile(path.join(request.contactSheets, "contact-sheets.json"), `${JSON.stringify(sheets, null, 2)}\n`);
       result.contactSheets = sheets.map((sheet) => path.join(request.contactSheets, sheet.filename));
       timer.mark("contactSheets");

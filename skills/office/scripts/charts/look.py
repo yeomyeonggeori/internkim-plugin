@@ -88,6 +88,7 @@ class ChartLook:
     secondary_limits: tuple[float | None, float | None] = NO_LIMITS
     horizontal_limits: tuple[float | None, float | None] = NO_LIMITS
     axis_format: str | None = GENERAL_FORMAT
+    secondary_format: str | None = None
 
     def color_of(self, series: int, point: int) -> str:
         own = self.point_colors[series] if series < len(self.point_colors) else {}
