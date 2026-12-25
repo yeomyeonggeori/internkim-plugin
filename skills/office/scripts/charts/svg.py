@@ -97,7 +97,7 @@ def chart_svg(model: ChartModel, width: float, height: float, look: ChartLook, f
     entries = legend_entries(model, look)
     plot, legend = split_legend(area, look.legend_position if entries else None, entries, look.text)
     plot, axis_titles = titled_plot(model, plot, look.text)
-    parts = [frame_svg(width, height, look.frame), title_svg(model.title, width, look.title), axis_titles, body_svg(model, plot, look)]
+    parts = [frame_svg(width, height, look.frame), title_svg(model.title, width, look), axis_titles, body_svg(model, plot, look)]
     if legend is not None:
         parts.append(legend_svg(entries, legend, look.legend_position, look.text))
     return (
@@ -146,8 +146,9 @@ def frame_svg(width: float, height: float, color: str | None) -> str:
     return f'<rect x="0.5" y="0.5" width="{width - 1:.1f}" height="{height - 1:.1f}" fill="#FFFFFF" stroke="{color}"/>'
 
 
-def title_svg(title: str, width: float, look: TextLook) -> str:
-    return text_svg(width / 2, EDGE + look.size * TITLE_LINE_SHARE / 2, title, look) if title else ""
+def title_svg(title: str, width: float, look: ChartLook) -> str:
+    middle = EDGE + look.title.size * TITLE_LINE_SHARE / 2
+    return text_svg(0, middle, title, look.title, "start") if look.title_is_leading else text_svg(width / 2, middle, title, look.title)
 
 
 def text_svg(x: float, y: float, text: str, look: TextLook, anchor: str = "middle") -> str:

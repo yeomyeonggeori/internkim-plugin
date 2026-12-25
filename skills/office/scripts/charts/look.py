@@ -74,6 +74,7 @@ class ChartLook:
     labels: tuple[LabelLook | None, ...] = ()
     text: TextLook = TextLook()
     title: TextLook = TextLook(size=DEFAULT_TITLE_SIZE, bold=True)
+    title_is_leading: bool = False
     legend_position: str | None = "b"
     value_axis_shown: bool = True
     secondary_axis_shown: bool = True
@@ -110,38 +111,45 @@ class ChartLook:
         )
 
 
-DOCUMENT_TEXT = TextLook("#595959", 10)
-DOCUMENT_LABEL_TEXT = TextLook("#262626", 10)
-DOCUMENT_SLICE_TEXT = TextLook("#FFFFFF", 11, bold=True)
-DOCUMENT_TITLE = TextLook("#262626", 14, bold=True)
-DOCUMENT_GRID_COLOR = "#E6E6E6"
-DOCUMENT_AXIS_COLOR = "#8C8C8C"
-DOCUMENT_FRAME_COLOR = "#D9D9D9"
+@dataclass(frozen=True)
+class ChartTones:
+    text: TextLook = TextLook("#595959", 10)
+    label: TextLook = TextLook("#262626", 10)
+    slice: TextLook = TextLook("#FFFFFF", 11, bold=True)
+    title: TextLook = TextLook("#262626", 14, bold=True)
+    gridlines: str = "#E6E6E6"
+    axis_line: str = "#8C8C8C"
+    frame: str | None = "#D9D9D9"
+    title_is_leading: bool = False
+
+
+OFFICE_TONES = ChartTones()
 DOCUMENT_GAP_WIDTH = 54
 DOCUMENT_HOLE_PERCENT = 55
 
 
-def document_look(colors: tuple[str, ...], series_count: int, is_round: bool, is_stacked: bool, legend: bool, data_labels: str | None) -> ChartLook:
-    labels = document_labels(data_labels, is_round, is_stacked)
+def document_look(colors: tuple[str, ...], series_count: int, is_round: bool, is_stacked: bool, legend: bool, data_labels: str | None, tones: ChartTones = OFFICE_TONES) -> ChartLook:
+    labels = document_labels(data_labels, is_round, is_stacked, tones)
     return ChartLook(
         series_colors=colors,
         slice_colors=colors,
         labels=(labels,) * series_count,
-        text=DOCUMENT_TEXT,
-        title=DOCUMENT_TITLE,
+        text=tones.text,
+        title=tones.title,
+        title_is_leading=tones.title_is_leading,
         legend_position="b" if legend else None,
-        gridlines=DOCUMENT_GRID_COLOR,
-        axis_line=DOCUMENT_AXIS_COLOR,
-        frame=DOCUMENT_FRAME_COLOR,
+        gridlines=tones.gridlines,
+        axis_line=tones.axis_line,
+        frame=tones.frame,
         gap_width=DOCUMENT_GAP_WIDTH,
         hole_percent=DOCUMENT_HOLE_PERCENT,
         axis_format=None,
     )
 
 
-def document_labels(mode: str | None, is_round: bool, is_stacked: bool) -> LabelLook | None:
+def document_labels(mode: str | None, is_round: bool, is_stacked: bool, tones: ChartTones) -> LabelLook | None:
     if mode is None and is_round:
-        return LabelLook(PointLabel(show_percent=True, format_code=None, position="ctr", text=DOCUMENT_SLICE_TEXT))
+        return LabelLook(PointLabel(show_percent=True, format_code=None, position="ctr", text=tones.slice))
     flags = LABEL_FLAGS.get(mode or "none", ())
     if not flags:
         return None
@@ -152,7 +160,7 @@ def document_labels(mode: str | None, is_round: bool, is_stacked: bool) -> Label
         show_category="showCatName" in flags,
         format_code=None,
         position="ctr" if inside else OUTSIDE_POSITION,
-        text=DOCUMENT_SLICE_TEXT if is_round and inside else DOCUMENT_LABEL_TEXT,
+        text=tones.slice if is_round and inside else tones.label,
     ))
 
 

@@ -13,8 +13,9 @@ from pptx.oxml import parse_xml as parse_chart_xml
 
 from charts.combo import CHART_NAMESPACE, category_chart_data, combo_axis_ranges, combo_chart_space, lines_need_own_axis
 from charts.kinds import COMBO_CHART_KIND, OFFICE_CHART_KINDS, ROUND_CHART_KINDS, document_kind, drawn_kind, is_stacked_kind, office_chart_type, plot_kind
-from charts.look import DOCUMENT_GAP_WIDTH, ChartLook, document_look
+from charts.look import DOCUMENT_GAP_WIDTH, OFFICE_TONES, ChartLook, ChartTones, document_look
 from charts.svg import ChartModel, ChartSeries
+from doc.model.chart_paint import is_painted, paint_chart
 
 
 RELATIONSHIP_NAMESPACE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -80,8 +81,8 @@ class ChartSpecification:
             secondary_axis=self.uses_secondary_axis,
         )
 
-    def look(self, colors: tuple[str, ...]) -> ChartLook:
-        look = document_look(colors, len(self.series), self.kind in ROUND_CHART_KINDS, is_stacked_kind(self.kind), self.shows_legend, "value" if self.shows_values else None)
+    def look(self, colors: tuple[str, ...], tones: ChartTones = OFFICE_TONES) -> ChartLook:
+        look = document_look(colors, len(self.series), self.kind in ROUND_CHART_KINDS, is_stacked_kind(self.kind), self.shows_legend, "value" if self.shows_values else None, tones)
         primary, secondary = (*self.axis_limits(), AUTOMATIC_AXIS, AUTOMATIC_AXIS)[:2]
         if self.shows_values:
             look = replace(look, value_axis_shown=False, gridlines=None)
@@ -120,7 +121,7 @@ def specification(operation: dict) -> ChartSpecification:
     )
 
 
-def chart_space(specification: ChartSpecification):
+def chart_space(specification: ChartSpecification, takes_look: bool = False):
     if specification.kind != COMBO_CHART_KIND:
         root = parse_chart_xml(category_chart_data(specification.categories, list(specification.series)).xml_bytes(office_chart_type(specification.kind)))
     else:
@@ -135,6 +136,9 @@ def chart_space(specification: ChartSpecification):
         chart.legend.include_in_layout = False
     if drawn_kind(specification.kind) in BAR_KINDS:
         set_bars(chart, specification)
+    if takes_look:
+        paint_chart(chart, specification.kind)
+        return root
     for size in root.iter("{http://schemas.openxmlformats.org/drawingml/2006/main}defRPr"):
         size.set("sz", CHART_TEXT_SIZE)
     return root
@@ -167,12 +171,12 @@ def workbook_blob(specification: ChartSpecification) -> bytes:
     return category_chart_data(specification.categories, list(specification.series)).xlsx_blob
 
 
-def add_chart_part(document, specification: ChartSpecification) -> str:
+def add_chart_part(document, specification: ChartSpecification, takes_look: bool = False) -> str:
     package = document.part.package
     chart_part = Part(package.next_partname("/word/charts/chart%d.xml"), CONTENT_TYPE.DML_CHART, b"", package)
     workbook_part = Part(package.next_partname("/word/embeddings/Microsoft_Excel_Worksheet%d.xlsx"), CONTENT_TYPE.SML_SHEET, workbook_blob(specification), package)
     workbook_relationship = chart_part.relate_to(workbook_part, RELATIONSHIP_TYPE.PACKAGE)
-    chart_part._blob = chart_blob(chart_space(specification), workbook_relationship)
+    chart_part._blob = chart_blob(chart_space(specification, takes_look), workbook_relationship)
     return document.part.relate_to(chart_part, RELATIONSHIP_TYPE.CHART)
 
 
@@ -182,8 +186,9 @@ def rewrite_chart_part(chart_part, specification: ChartSpecification) -> None:
         package = chart_part.package
         workbook_part = Part(package.next_partname("/word/embeddings/Microsoft_Excel_Worksheet%d.xlsx"), CONTENT_TYPE.SML_SHEET, b"", package)
         workbook_relationship = chart_part.relate_to(workbook_part, RELATIONSHIP_TYPE.PACKAGE)
+    was_painted = is_painted(etree.fromstring(chart_part.blob))
     chart_part.rels[workbook_relationship].target_part._blob = workbook_blob(specification)
-    chart_part._blob = chart_blob(chart_space(specification), workbook_relationship)
+    chart_part._blob = chart_blob(chart_space(specification, was_painted), workbook_relationship)
 
 
 def drawing_run(relationship_id: str, width_emu: int, height_emu: int, drawing_id: int, name: str):
