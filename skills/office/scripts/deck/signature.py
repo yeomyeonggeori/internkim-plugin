@@ -87,6 +87,7 @@ def signature_problems(root: ElementTree.Element, shapes: list[Shape]) -> list[s
         ("it is not one <svg> with a viewBox", local_name(root) != "svg" or not root.get("viewBox")),
         (f"it holds {', '.join(f'<{name}>' for name in foreign)}", bool(foreign)),
         (f"it holds {len(shapes)} shapes", len(shapes) > MAXIMUM_SHAPES),
+        ("it is one plain box, which stands for nothing; add the lines that make the thing recognizable", [shape.name for shape in shapes] == ["rect"]),
         ("no shape of it is solid, so its mark has nothing to stand on", not foreign and not any(SOLID in shape.classes and shape.bounds and shape.bounds.area for shape in shapes)),
     ) if is_found]
 

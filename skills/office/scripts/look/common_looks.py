@@ -3,13 +3,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from core.css_color import hex_oklch
-from core.office_result import WARNING, Issue, IssueKind
+from core.office_result import ERROR, WARNING, Issue, IssueKind
 from look.seeds import Seeds
 
 
 LOOK_COMMON = IssueKind("LOOK_COMMON", WARNING, "the look is one that turns up whatever the subject is, so the file reads as nobody's choice", "take paper and accent from other things the subject names and check again; keep these only when the person or their brand asked for them")
 
-PAPER_VIVID = IssueKind("PAPER_VIVID", WARNING, "the paper is a vivid color, and text is read on it page after page", "keep its hue and take it lighter or darker until it is quiet; the full color is the accent's, or that of one page set to fill")
+PAPER_VIVID = IssueKind("PAPER_VIVID", ERROR, "the paper is a vivid color, and text is read on it page after page", "keep its hue and take it lighter or darker until it is quiet; the full color is the accent's, or that of one page set to fill")
 
 
 @dataclass(frozen=True)

@@ -1,3 +1,4 @@
+from dataclasses import replace
 import json
 from pathlib import Path
 import random
@@ -6,6 +7,7 @@ import unittest
 
 import doc_fixture  # noqa: F401
 from core.css_color import contrast_ratio
+from look.common_looks import common_look_issues, paper_issues
 from look.derive import Look
 from look.palette import filled_palette, inverse_palette, print_palette, screen_palette
 from look.plain import plain_look
@@ -69,6 +71,12 @@ class SeedsTest(unittest.TestCase):
         self.assertIn("Comic Sans", self.problems(display="Comic Sans"))
         self.assertIn("contrast", self.problems(contrast="shouting"))
         self.assertIn("paper", self.problems(paper="cream"))
+
+    def test_a_vivid_paper_is_refused_and_a_look_of_every_file_is_named(self):
+        harbor = seeds_of(HARBOR, "look.json")[0]
+        for paper, codes in (("#F2EFE6", []), ("#F6D9A8", []), ("#17352E", []), ("#F6D743", ["PAPER_VIVID"]), ("#E4572E", ["PAPER_VIVID"])):
+            self.assertEqual([issue.kind.code for issue in paper_issues(replace(harbor, paper=paper), "look.json")], codes, paper)
+        self.assertEqual([issue.kind.code for issue in common_look_issues(replace(harbor, paper="#FFFFFF"), "look.json")], ["LOOK_COMMON"])
 
     def test_a_font_the_person_asked_for_is_known(self):
         self.assertEqual(seeds_of({**HARBOR, "display": "Sample Sans"}, "look.json", ("Sample Sans",))[1], [])
