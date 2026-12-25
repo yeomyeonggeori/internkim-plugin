@@ -6,6 +6,7 @@ from math import ceil
 
 from sheet.declared.source_tables import invalid
 from sheet.declared.units import Unit
+from sheet.declared.vocabulary import PARTIAL_MARK
 from sheet.operations.charts import DEFAULT_HEIGHT, SERIES_PALETTE
 
 
@@ -26,6 +27,7 @@ class Point:
     cell: str | None = None
     value: Decimal | None = None
     number_format: str | None = None
+    is_partial: bool = False
 
 
 @dataclass(frozen=True)
@@ -116,6 +118,11 @@ def placed_chart(entry: dict, plot: Plot, sheet: str, anchor_row: int, slot: int
         raise invalid(f"{location}.view: {entry['view']!r} has no numbers to draw", f"{location}.view")
     kind = drawn_kind(chosen, entry["type"])
     return PlacedChart(sheet, anchor_row, slot, slots, view_columns, kind, entry.get("title") or entry["view"], chosen, chart_height(chosen, kind))
+
+
+def category_formula(plot: Plot, index: int) -> str:
+    is_partial = any(series.points[index].is_partial for series in plot.series)
+    return f'={plot.categories[index]}&"{PARTIAL_MARK}"' if is_partial else f"={plot.categories[index]}"
 
 
 def point_formula(point: Point) -> str:

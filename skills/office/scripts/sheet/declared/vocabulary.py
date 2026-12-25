@@ -11,6 +11,7 @@ COMBINED_BY = {
     "maximum": ("MAX", "_xlfn.MAXIFS"),
 }
 COMBINATIONS = (*COMBINED_BY, COUNTED)
+PARTIAL_MARK = "*"
 EXTREMES = {"lowest": "MIN", "highest": "MAX"}
 CHART_OPERATIONS = {
     "line": {"type": "line"},

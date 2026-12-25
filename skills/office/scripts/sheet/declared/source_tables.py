@@ -92,9 +92,15 @@ class SourceTable:
         letter = self.named(name).letter
         return f"{quoted(self.sheet)}!${letter}${FIRST_ROW}:${letter}${self.last_row}"
 
-    def record_label(self, row: list, column: Column) -> str:
-        dimensions = [str(row[self.index(dimension.name)]) for dimension in self.dimensions if row[self.index(dimension.name)] is not None and dimension.name != column.name]
-        return " ".join([*dimensions, column.name])
+    def record_label(self, row: list) -> str:
+        members = [row[self.index(name)] for name in self.identifying_dimensions]
+        return " ".join(str(member) for member in members if member is not None)
+
+    @cached_property
+    def identifying_dimensions(self) -> tuple[str, ...]:
+        names = tuple(dimension.name for dimension in self.dimensions)
+        leading = (names[:count] for count in range(1, len(names) + 1))
+        return next((chosen for chosen in leading if len(self.rows_by(chosen)) == len(self.rows)), names)
 
     def index(self, name: str) -> int:
         return next(index for index, column in enumerate(self.columns) if column.name == name)

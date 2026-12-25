@@ -409,9 +409,14 @@ class ViewContext:
             self.placed.mark_rows.append(row)
             self.placed.cells[(row, 1)] = text
         if self.placed.partial:
-            missing = distinct(label for measure in self.measures for label in measure.missing_labels())
             self.placed.note_rows.append(row + 1)
-            self.placed.cells[(row + 1, 1)] = PARTIAL_NOTES[self.language].format(labels=shortened_list(missing, self.language))
+            self.placed.cells[(row + 1, 1)] = PARTIAL_NOTES[self.language].format(labels=", ".join(self.values_not_given()))
+
+    def values_not_given(self) -> list[str]:
+        measures_missing = {}
+        for measure in self.measures:
+            measures_missing.setdefault(measure.records_missing(), []).append(measure.name)
+        return [f"{', '.join(distinct(names))} ({shortened_list(list(records), self.language)})" for records, names in measures_missing.items() if records]
 
     def mark(self, text: str, location: str) -> Mark:
         comparison = parse_comparison(text, location, self.known_names() + tuple(self.added_columns))
@@ -469,7 +474,8 @@ class ViewContext:
             return self.placed.point(row, self.placed.total_column)
         first, last = self.base_index(0), self.base_index(len(self.placed.base_columns) - 1)
         value = self.measures[0].value(self.row_members(row))
-        return Point(f"SUM({cell_name(row, first)}:{cell_name(row, last)})", value, self.placed.formats.get((row, first)))
+        is_partial = any((row, column) in self.placed.partial for column in range(first, last + 1))
+        return Point(f"SUM({cell_name(row, first)}:{cell_name(row, last)})", value, self.placed.formats.get((row, first)), is_partial)
 
     def category_label(self, row: int) -> str:
         return '&" "&'.join(self.label_text(cell_name(row, index), column) for index, column in enumerate(self.rows, start=1))

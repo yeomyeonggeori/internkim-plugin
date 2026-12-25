@@ -6,7 +6,7 @@ from openpyxl.utils import get_column_letter
 
 from core.units import PIXELS_PER_CENTIMETRE
 from sheet.column_fit import MINIMUM_WIDTH
-from sheet.declared.plots import NARROWEST_CHART_CENTIMETRES, PlacedChart, Plot, Series, point_formula
+from sheet.declared.plots import NARROWEST_CHART_CENTIMETRES, PlacedChart, Plot, Series, category_formula, point_formula
 from sheet.declared.units import number_format
 from sheet.declared.vocabulary import CHART_OPERATIONS
 from sheet.preview.pages import column_pixels
@@ -54,8 +54,8 @@ def block_width(plot: Plot) -> int:
 
 
 def written_block(sheet, plot: Plot, first_row: int, first_column: int) -> str:
-    for offset, category in enumerate(plot.categories, start=1):
-        sheet.cell(first_row + offset, first_column, f"={category}")
+    for index in range(len(plot.categories)):
+        sheet.cell(first_row + index + 1, first_column, category_formula(plot, index))
     for column, series in enumerate(plot.series, start=first_column + 1):
         sheet.cell(first_row, column, f"={series.header}")
         for offset, point in enumerate(series.points, start=1):

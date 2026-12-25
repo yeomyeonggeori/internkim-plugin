@@ -72,6 +72,6 @@ class Measure:
     def format(self, unit: Unit, decimals: int) -> str:
         return self.table.format(self.column, unit, decimals)
 
-    def missing_labels(self) -> list[str]:
+    def records_missing(self) -> tuple[str, ...]:
         index = self.table.index(self.name)
-        return [self.table.record_label(row, self.column) for row in self.table.rows if row[index] is None]
+        return tuple(self.table.record_label(row) for row in self.table.rows if row[index] is None)

@@ -48,6 +48,11 @@ class DeclaredWorkbookFixture(unittest.TestCase):
         arguments = ["read", "book.xlsx", "--sheet", sheet] + (["--range", cell_range] if cell_range else [])
         return run_office(arguments, self.directory.name)["details"]["range"]["values"]
 
+    def drawn_labels(self):
+        chart = run_office(["read", "book.xlsx"], self.directory.name)["details"]["sheets"][0]["charts"][0]
+        labels = self.values(cell_range=chart["data"][1].split("!")[1].replace("$", ""))
+        return [str(row[0]) for row in labels]
+
     def formats(self, sheet="Summary"):
         cells = run_office(["read", "book.xlsx", "--sheet", sheet, "--formats"], self.directory.name)["details"]
         return cells
@@ -68,7 +73,14 @@ class ViewValueTest(DeclaredWorkbookFixture):
         self.assertEqual(rows[6][2], 2405)
         view = result["details"]["views"][0]
         self.assertEqual(view["rows"][2][2], "$1,010*")
-        self.assertIn("2026 Q2 South Revenue", view["notes"][0])
+        self.assertTrue(view["notes"][0].endswith("Revenue (2026 Q2 South)"), view["notes"])
+
+    def test_measures_missing_the_same_records_name_them_once(self):
+        columns = [{"name": "Code"}, {"name": "Item"}, {"name": "Site"}, {"name": "Counted", "type": "quantity"}, {"name": "Cost", "type": "amount", "unit": "USD"}]
+        rows = [["P-1", "Bolt", "East", 4, 8], ["P-2", "Nut", "East", None, None], ["P-3", "Cap", "West", 2, 6]]
+        stock = {"kind": "workbook", "language": "en", "tables": [{"name": "Stock", "columns": columns, "rows": rows}], "views": [{"sheet": "Summary", "title": "By site", "rows": ["Site"], "measures": ["Counted", "Cost"]}]}
+        view = self.create(stock)["details"]["views"][0]
+        self.assertTrue(view["notes"][0].endswith("Not given: Counted, Cost (P-2)"), view["notes"])
 
     def test_a_period_with_no_rows_is_blank(self):
         self.create(sales_declaration([BY_QUARTER]))
@@ -155,13 +167,15 @@ class ChartTest(DeclaredWorkbookFixture):
         self.assertEqual(len(sheet["charts"]), 1)
         series_cells = sheet["charts"][0]["data"][2].split("!")[1].replace("$", "")
         values = self.values(cell_range=series_cells)
-        self.assertEqual([row[0] for row in values], [1395, "#N/A", "#N/A", "#N/A"])
+        self.assertEqual([row[0] for row in values], [1395, 1010, "#N/A", "#N/A"])
 
-    def test_a_partial_sum_is_left_out_of_its_chart(self):
-        self.create(sales_declaration([BY_QUARTER], [{"view": "By quarter", "type": "line"}]))
-        sheet = run_office(["read", "book.xlsx"], self.directory.name)["details"]["sheets"][0]
-        series_cells = sheet["charts"][0]["data"][2].split("!")[1].replace("$", "")
-        self.assertEqual(self.values(cell_range=series_cells)[1][0], "#N/A")
+    def test_a_partial_sum_is_drawn_with_the_mark_its_table_carries(self):
+        self.create(sales_declaration([BY_QUARTER], [{"view": "By quarter", "type": "column"}]))
+        self.assertEqual(self.drawn_labels(), ["Q1", "Q2*", "Q3", "Q4"])
+
+    def test_the_mark_follows_a_partial_sum_when_a_chart_turns_its_series_around(self):
+        self.create(sales_declaration([BY_REGION], [{"view": "By region", "type": "line"}]))
+        self.assertEqual(self.drawn_labels(), ["2025", "2026*"])
 
     def test_a_view_with_two_row_dimensions_is_charted_with_joined_labels(self):
         by_year_quarter = {"sheet": "Summary", "title": "By year and quarter", "rows": ["Year", "Quarter"], "columns": "Region", "measure": "Revenue"}
@@ -181,19 +195,20 @@ class PartialPropagationTest(DeclaredWorkbookFixture):
         shown = result["details"]["views"][0]["rows"]
         self.assertTrue(all(row[2].endswith("*") for row in shown[1:]), shown)
 
-    def test_a_chart_point_summing_a_missing_input_is_left_out(self):
+    def test_a_chart_point_summing_a_missing_input_is_marked(self):
         by_period = {"sheet": "Summary", "title": "By period", "rows": ["Year", "Quarter"], "measures": ["Revenue"]}
         self.create(sales_declaration([by_period], [{"view": "By period", "type": "line"}]))
         sheet = run_office(["read", "book.xlsx"], self.directory.name)["details"]["sheets"][0]
         series_cells = sheet["charts"][0]["data"][0].split("!")[1].replace("$", "")
-        self.assertEqual([row[0] for row in self.values(cell_range=series_cells)][-1], "#N/A")
+        self.assertEqual([row[0] for row in self.values(cell_range=series_cells)][-1], 1010)
+        self.assertEqual(self.drawn_labels()[-2:], ["2026 Q1", "2026 Q2*"])
 
-    def test_the_preview_draws_a_left_out_point_as_a_gap(self):
+    def test_the_preview_draws_a_missing_point_as_a_gap(self):
         self.create(sales_declaration([BY_QUARTER], [{"view": "By quarter", "type": "line"}]))
         rendered = run_office(["render", "book.xlsx", "--sheet", "Summary"], self.directory.name)
         self.assertNotEqual(rendered["status"], "error", rendered)
         preview = Path(self.directory.name, rendered["details"]["preview"]).read_text(encoding="utf-8")
-        self.assertEqual(preview.count("<circle"), 5)
+        self.assertEqual(preview.count("<circle"), 6)
 
 
 class CheckTest(DeclaredWorkbookFixture):
@@ -268,7 +283,7 @@ class AttachedTableTest(DeclaredWorkbookFixture):
     def test_an_attached_csv_read_through_csv_path_compiles(self):
         result = self.create_with_attachment({"name": "Data", "columns": BUDGET_COLUMNS, "csvPath": "attachments/budget.csv"})
         self.assertEqual(result["status"], "ok", result)
-        self.assertEqual(result["details"]["blanks"], [{"field": "Data!D4", "label": "Travel 2026-07 actual"}])
+        self.assertEqual(result["details"]["blanks"], [{"field": "Data!D4", "label": "Travel actual"}])
 
     def test_an_attached_tsv_is_read_with_tabs(self):
         result = self.create_with_attachment({"name": "Data", "columns": BUDGET_COLUMNS, "csvPath": "attachments/budget.tsv"}, "budget.tsv", BUDGET_CSV.replace(",", "\t"))

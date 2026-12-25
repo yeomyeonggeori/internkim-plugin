@@ -9,7 +9,7 @@ from openpyxl.utils import get_column_letter
 from core.units import PIXELS_PER_CENTIMETRE
 from sheet.column_fit import MINIMUM_WIDTH, FittedCell, fitted_widths
 from sheet.declared.plots import Point
-from sheet.declared.vocabulary import COUNTED, SUMMED
+from sheet.declared.vocabulary import COUNTED, PARTIAL_MARK, SUMMED
 from sheet.preview.pages import column_pixels
 
 
@@ -17,7 +17,6 @@ TOTAL_WORDS = {
     "ko": {SUMMED: "합계", COUNTED: "합계", "average": "평균", "minimum": "최소", "maximum": "최대", "several": "전체"},
     "en": {SUMMED: "Total", COUNTED: "Total", "average": "Average", "minimum": "Minimum", "maximum": "Maximum", "several": "Overall"},
 }
-PARTIAL_MARK = "*"
 MORE_LABELS = {"ko": " 외 {count}개", "en": " and {count} more"}
 SHOWN_LABELS = 6
 
@@ -100,9 +99,9 @@ class Placed:
             self.values[(row, column)] = value
 
     def point(self, row: int, column: int) -> Point:
-        if (row, column) in self.partial or self.cells.get((row, column)) is None:
+        if self.cells.get((row, column)) is None:
             return Point()
-        return Point(cell_name(row, column), self.values.get((row, column)), self.formats.get((row, column)))
+        return Point(cell_name(row, column), self.values.get((row, column)), self.formats.get((row, column)), (row, column) in self.partial)
 
 
 def centimetres_across(widths: Iterable[float]) -> float:

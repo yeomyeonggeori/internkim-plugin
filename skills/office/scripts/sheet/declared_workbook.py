@@ -38,7 +38,7 @@ def write_source_table(workbook: Workbook, table: SourceTable, compiler: Compile
                 style_label(cell, indent)
             if row[index - 1] is None:
                 style_blank_input(cell)
-                compiler.blanks.append({"field": f"{table.sheet}!{cell.coordinate}", "label": table.record_label(row, column)})
+                compiler.blanks.append({"field": f"{table.sheet}!{cell.coordinate}", "label": f"{table.record_label(row)} {column.name}"})
     sheet.freeze_panes = f"A{FIRST_ROW}"
     sheet.auto_filter.ref = f"A{HEADER_ROW}:{get_column_letter(len(table.columns))}{table.last_row}"
     fit_table_columns(sheet)
