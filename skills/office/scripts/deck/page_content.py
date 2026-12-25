@@ -1,0 +1,154 @@
+from __future__ import annotations
+
+import re
+import unicodedata
+
+from core.office_result import ERROR, Issue, IssueKind
+from deck.deck_claims import FIGURE_ATTRIBUTE
+from deck.deck_source import Element, visible_text
+from deck.drawings import DRAWING_ATTRIBUTE, drawing_issues, drawings, drawn_outline
+from deck.outline import OutlinePage
+from deck.page_checks import Page
+
+
+BOUND_ATTRIBUTES = {"data-title", FIGURE_ATTRIBUTE, "data-chart", DRAWING_ATTRIBUTE, "data-logo"}
+CONTENT_TAGS = {"img", "br", "wbr", "col", "colgroup", "td", "th"}
+GROUND_CLASSES = {"panel", "tint", "inverse", "fill"}
+GROUPED_BY = {"steps", "sides", "rows"}
+GROUPING_TAGS = {"table", "ul", "ol", "figure"}
+LARGEST_CLASS = "figure"
+WRITTEN_CHART_ATTRIBUTES = ("data-center", "data-center-label")
+PIECE_PATTERN = re.compile(r"[.,;:!?·…—–()\[\]/|\n\"“”‘’]+")
+BLANK_CELLS = {"-", "–", "—"}
+PICTURED = "So"
+SHOWN_PIECES_MAXIMUM = 6
+SHOWN_SOURCE_LENGTH = 60
+
+TEXT_NOT_IN_OUTLINE = IssueKind("TEXT_NOT_IN_OUTLINE", ERROR, "the page shows words its outline entry does not hold", "set the entry's own words, whole or cut; a line the page needs goes into the entry's brief first, and the outline is checked again")
+PART_WITHOUT_CONTENT = IssueKind("PART_WITHOUT_CONTENT", ERROR, "a part of the page holds no text, figure, chart, table, photo or drawing of the outline", "delete it; space comes from gap and margin, a line or a ground from a class on a part that holds something")
+GROUND_AROUND_A_LABEL = IssueKind("GROUND_AROUND_A_LABEL", ERROR, "a ground stands behind a single word or line, which makes a badge of it", "take the class off, or set the ground behind the whole group the line belongs to")
+FIGURE_NOT_LEAD = IssueKind("FIGURE_NOT_LEAD", ERROR, "the number set largest is not the one the page's title is about", 'bind class="figure" to the figure the title states, or mark that figure "lead": true in the outline; every other number is figure-medium')
+REPEATED_ACROSS_PAGES = IssueKind("REPEATED_ACROSS_PAGES", ERROR, "the same line or drawing stands on more than one page, so it says nothing about either", "delete it; the build writes the deck's title and the page number at the foot of every page")
+PHOTO_NOT_PLANNED = IssueKind("PHOTO_NOT_PLANNED", ERROR, "the page shows a picture its outline entry does not plan", "take it out, or list the photo in the entry's photos")
+CONTENT_ISSUE_KINDS = (TEXT_NOT_IN_OUTLINE, PHOTO_NOT_PLANNED, PART_WITHOUT_CONTENT, GROUND_AROUND_A_LABEL, FIGURE_NOT_LEAD, REPEATED_ACROSS_PAGES)
+
+
+def content_issues(page: Page) -> list[Issue]:
+    planned = page.entry.drawing.labels if page.entry.drawing else ()
+    return text_issues(page) + drawing_issues(page.element, planned, page.location) + photo_issues(page) + empty_part_issues(page) + ground_issues(page) + lead_figure_issues(page)
+
+
+def photo_issues(page: Page) -> list[Issue]:
+    unplanned = [source for image in page.images() if (source := image.attributes.get("src", "").strip()) not in page.entry.photos]
+    return [PHOTO_NOT_PLANNED.issue(f"{page.location} shows {', '.join(source[:SHOWN_SOURCE_LENGTH] for source in unplanned)}, which its outline entry does not plan", page.location)] if unplanned else []
+
+
+def shown_children(element: Element) -> list[Element]:
+    return [child for child in element.child_elements() if not child.is_notes() and child.tag != "style" and "data-title" not in child.attributes]
+
+
+def shown_parts(element: Element) -> list[Element]:
+    return [part for child in shown_children(element) for part in (child, *(() if child.tag == "svg" else shown_parts(child)))]
+
+
+def writes(element: Element) -> bool:
+    return any(isinstance(child, str) and child.strip() for child in element.children)
+
+
+def text_holders(element: Element) -> list[Element]:
+    return [holder for child in shown_children(element) if child.tag != "svg" for holder in ([child] if writes(child) else text_holders(child))]
+
+
+def plain(text: str) -> str:
+    return "".join(character for character in unicodedata.normalize("NFKC", text).casefold() if character.isalnum())
+
+
+def runs(element: Element) -> list[str]:
+    if FIGURE_ATTRIBUTE in element.attributes:
+        return []
+    pieces: list[str] = []
+    for child in element.children:
+        pieces += [child] if isinstance(child, str) else runs(child)
+    return pieces
+
+
+def unheld_pieces(text: str, runs_of_text: list[str], held: list[str]) -> list[str]:
+    def is_held(piece: str) -> bool:
+        return any(plain(piece) in whole for whole in held)
+
+    if is_held(text):
+        return []
+    return [piece.strip() for run in runs_of_text if not is_held(run) for piece in PIECE_PATTERN.split(run) if not is_held(piece)]
+
+
+def unheld_signs(text: str, entry: OutlinePage) -> list[str]:
+    written = "".join(entry.texts())
+    if text.strip() in BLANK_CELLS or text.strip() in written:
+        return []
+    signs = [character for character in text if unicodedata.category(character) == PICTURED and character not in written]
+    return signs or ([] if plain(text) else [text.strip()])
+
+
+def text_issues(page: Page) -> list[Issue]:
+    held = [plain(text) for text in page.entry.texts()]
+    written = [(visible_text(holder), runs(holder)) for holder in text_holders(page.element)]
+    written += [(figure.attributes[name], [figure.attributes[name]]) for figure in page.charts() for name in WRITTEN_CHART_ATTRIBUTES if figure.attributes.get(name)]
+    found = [piece for text, pieces in written for piece in (*unheld_pieces(text, pieces, held), *(unheld_signs(text, page.entry) if text.strip() else ()))]
+    shown = ", ".join(f'"{piece}"' for piece in dict.fromkeys(found[:SHOWN_PIECES_MAXIMUM]))
+    return [TEXT_NOT_IN_OUTLINE.issue(f"{page.location} shows {shown}, which outline entry {page.number} does not hold", page.location)] if found else []
+
+
+def holds_content(element: Element) -> bool:
+    return bool(visible_text(element).strip()) or any(part.tag in CONTENT_TAGS or BOUND_ATTRIBUTES & set(part.attributes) for part in (element, *element.descendants()))
+
+
+def described(element: Element) -> str:
+    return f"<{element.tag}{''.join(f' {name}="{value}"' for name, value in element.attributes.items() if name != 'style')}>"
+
+
+def empty_part_issues(page: Page) -> list[Issue]:
+    empty = [part for part in shown_parts(page.element) if part.tag != "svg" and not holds_content(part)]
+    return [PART_WITHOUT_CONTENT.issue(f"{page.location}: {', '.join(dict.fromkeys(map(described, empty)))} holds nothing", page.location)] if empty else []
+
+
+def content_count(element: Element) -> int:
+    held = [part for part in (element, *element.descendants()) if part.tag in ("img", "table") or BOUND_ATTRIBUTES & set(part.attributes)]
+    return len(text_holders(element)) + (2 if held else 0) if not writes(element) else 1 + (1 if held else 0)
+
+
+def ground_issues(page: Page) -> list[Issue]:
+    grounds = [part for parent in (page.element, *shown_parts(page.element)) if not parent.classes & GROUPED_BY and parent.tag not in ("tr", "table", "tbody") for part in shown_children(parent) if part.classes & GROUND_CLASSES and content_count(part) < 2]
+    return [GROUND_AROUND_A_LABEL.issue(f"{page.location}: {', '.join(map(described, grounds))} holds one line", page.location)] if grounds else []
+
+
+def lead_figure_issues(page: Page) -> list[Issue]:
+    lead = page.entry.lead
+    largest = [part for part in shown_parts(page.element) if LARGEST_CLASS in part.classes]
+    bound = [next((inner.attributes[FIGURE_ATTRIBUTE] for inner in (part, *part.descendants()) if FIGURE_ATTRIBUTE in inner.attributes), "") for part in largest]
+    place = str(page.entry.figures.index(lead) + 1) if lead else ""
+    wrong = [number for number in bound if number.strip() != place or not place]
+    if not wrong:
+        return []
+    stated = f'its lead is data-figure="{place}", {lead.shown()}' if lead else "its entry marks no figure as the lead"
+    return [FIGURE_NOT_LEAD.issue(f"{page.location} sets {'data-figure ' + wrong[0] if wrong[0] else 'typed text'} as its largest number, but {stated}", page.location)]
+
+
+def free_lines(element: Element) -> list[str]:
+    free = [child for child in shown_children(element) if child.tag not in GROUPING_TAGS and child.tag != "svg" and not child.classes & GROUPED_BY]
+    return [line for child in free for line in ([plain(visible_text(child))] if writes(child) else free_lines(child)) if line]
+
+
+def standing_content(page: Page) -> dict[str, str]:
+    lines = {line: "a line" for line in free_lines(page.element)}
+    drawn = {f"{drawn_outline(drawing)}": "the drawing" for drawing in drawings(page.element)}
+    return lines | drawn | {image.attributes.get("src", ""): "the photo" for image in page.images()}
+
+
+def repeated_content_issues(pages: list[Page]) -> list[Issue]:
+    issues = []
+    for page in pages:
+        others = {content: other.number for other in pages if other.number < page.number for content in (plain(other.entry.title), *standing_content(other))}
+        repeated = [f"{kind} of page {others[content]}" for content, kind in standing_content(page).items() if content in others]
+        repeated += ["its own title" for line in free_lines(page.element) if line == plain(page.entry.title)]
+        issues += [REPEATED_ACROSS_PAGES.issue(f"{page.location} repeats {', '.join(repeated)}", page.location)] if repeated else []
+    return issues

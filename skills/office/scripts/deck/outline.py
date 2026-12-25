@@ -19,8 +19,7 @@ YEAR_DIGITS = 4
 YEARS = range(1900, 2101)
 PAGE_TYPES = ("cover", "content", "data", "closing")
 BODY_TYPES = ("content", "data")
-MARKED_TYPES = ("cover", *BODY_TYPES)
-MARK_MAXIMUM = 8
+DRAWING_LABELS_MINIMUM = 2
 MONEY_OR_WEIGHT = '"£" for money or "lb" for weight'
 SIGNS_OF_UNITS = {"pound": MONEY_OR_WEIGHT, "pounds": MONEY_OR_WEIGHT, "dollar": '"$"', "dollars": '"$"', "euro": '"€"', "euros": '"€"', "yen": '"¥"', "percent": '"%"', "degree": '"°"', "degrees": '"°"'}
 
@@ -39,6 +38,7 @@ class OutlineFigure:
     unit: str | None
     series: str = ""
     qualifier: str = ""
+    lead: bool = False
 
     @property
     def number(self) -> float | None:
@@ -52,7 +52,16 @@ class OutlineFigure:
         return " ".join(part for part in (self.label, self.series, self.qualifier, self.amount) if part)
 
     def to_json(self) -> dict:
-        return {"label": self.label, "value": self.value, "unit": self.unit} | ({"series": self.series} if self.series else {}) | ({"qualifier": self.qualifier} if self.qualifier else {})
+        return {"label": self.label, "value": self.value, "unit": self.unit} | ({"series": self.series} if self.series else {}) | ({"qualifier": self.qualifier} if self.qualifier else {}) | ({"lead": True} if self.lead else {})
+
+
+@dataclass(frozen=True)
+class OutlineDrawing:
+    shows: str
+    labels: tuple[str, ...]
+
+    def to_json(self) -> dict:
+        return {"shows": self.shows, "labels": list(self.labels)}
 
 
 @dataclass(frozen=True)
@@ -63,13 +72,23 @@ class OutlinePage:
     photos: tuple[str, ...]
     arrangement: str = ""
     figures: tuple[OutlineFigure, ...] = ()
-    mark: str = ""
+    drawing: OutlineDrawing | None = None
+
+    @property
+    def lead(self) -> OutlineFigure | None:
+        marked = [figure for figure in self.figures if figure.lead]
+        titled = marked or figures_in_title(self)
+        return titled[0] if len(titled) == 1 else self.figures[0] if len(self.figures) == 1 else None
+
+    def texts(self) -> tuple[str, ...]:
+        drawn = (self.drawing.shows, *self.drawing.labels) if self.drawing else ()
+        return (self.title, *self.brief, *(text for figure in self.figures for text in (figure.shown(), figure.amount, figure.value)), *drawn)
 
     def figure(self, series: str, label: str) -> OutlineFigure | None:
         return next((figure for figure in self.figures if (figure.series, figure.label) == (series, label)), None)
 
     def to_json(self) -> dict:
-        return {"title": self.title, "type": self.type, "brief": list(self.brief), "figures": [figure.to_json() for figure in self.figures], "photos": list(self.photos), "arrangement": self.arrangement} | ({"mark": self.mark} if self.mark else {})
+        return {"title": self.title, "type": self.type, "brief": list(self.brief), "figures": [figure.to_json() for figure in self.figures], "photos": list(self.photos), "arrangement": self.arrangement} | ({"drawing": self.drawing.to_json()} if self.drawing else {})
 
 
 @dataclass(frozen=True)
@@ -107,14 +126,18 @@ def texts_of(value: object) -> tuple[str, ...]:
 def outline_page(entry: object) -> OutlinePage:
     fields = entry if isinstance(entry, dict) else {}
     figures = fields.get("figures") if isinstance(fields.get("figures"), list) else []
-    return OutlinePage(text_of(fields.get("title")), text_of(fields.get("type")), texts_of(fields.get("brief")), texts_of(fields.get("photos")), text_of(fields.get("arrangement")), tuple(outline_figure(figure) for figure in figures), text_of(fields.get("mark")))
+    return OutlinePage(text_of(fields.get("title")), text_of(fields.get("type")), texts_of(fields.get("brief")), texts_of(fields.get("photos")), text_of(fields.get("arrangement")), tuple(outline_figure(figure) for figure in figures), outline_drawing(fields.get("drawing")))
+
+
+def outline_drawing(entry: object) -> OutlineDrawing | None:
+    return OutlineDrawing(text_of(entry.get("shows")), texts_of(entry.get("labels"))) if isinstance(entry, dict) else None
 
 
 def outline_figure(entry: object) -> OutlineFigure:
     fields = entry if isinstance(entry, dict) else {}
     value = fields.get("value")
     unit = fields.get("unit")
-    return OutlineFigure(text_of(fields.get("label")), str(value).strip() if isinstance(value, (int, float, str)) and not isinstance(value, bool) else "", unit.strip() if isinstance(unit, str) else None, text_of(fields.get("series")), text_of(fields.get("qualifier")))
+    return OutlineFigure(text_of(fields.get("label")), str(value).strip() if isinstance(value, (int, float, str)) and not isinstance(value, bool) else "", unit.strip() if isinstance(unit, str) else None, text_of(fields.get("series")), text_of(fields.get("qualifier")), fields.get("lead") is True)
 
 
 def write_outline(path: pathlib.Path, outline: Outline) -> None:
@@ -136,16 +159,27 @@ def page_issues(index: int, page: OutlinePage, listed_photos: set[str]) -> list[
     issues = [OUTLINE_INCOMPLETE.issue(f'{location} has no "{name}"', location) for name in missing]
     if page.type not in PAGE_TYPES:
         issues.append(OUTLINE_INCOMPLETE.issue(f'{location} "type" is "{page.type}"; it is one of {", ".join(PAGE_TYPES)}', location))
-    issues += mark_issues(location, page) + figure_issues(location, page)
+    issues += drawing_issues(location, page) + lead_issues(location, page) + figure_issues(location, page)
     unlisted = [photo for photo in page.photos if photo not in listed_photos]
     return issues + [PHOTO_NOT_LISTED.issue(f"{location} plans {photo}, which office guide design does not list", location) for photo in unlisted]
 
 
-def mark_issues(location: str, page: OutlinePage) -> list[Issue]:
-    if page.type in MARKED_TYPES and not page.mark:
-        return [OUTLINE_INCOMPLETE.issue(f'{location} has no "mark", what the signature shows on this page', location)]
-    if len(page.mark) > MARK_MAXIMUM:
-        return [OUTLINE_INCOMPLETE.issue(f'{location} "mark" is "{page.mark}"; the signature has room for {MARK_MAXIMUM} characters', location)]
+def drawing_issues(location: str, page: OutlinePage) -> list[Issue]:
+    if page.drawing is None or page.drawing.shows and len(page.drawing.labels) >= DRAWING_LABELS_MINIMUM:
+        return []
+    return [OUTLINE_INCOMPLETE.issue(f'{location} "drawing" says what it shows and names at least {DRAWING_LABELS_MINIMUM} of its parts in "labels"; a picture with nothing to name is an ornament', location)]
+
+
+def figures_in_title(page: OutlinePage) -> list[OutlineFigure]:
+    return [figure for figure in page.figures if figure.value and re.search(rf"(?<![\d.,]){re.escape(figure.value)}(?!\d|[.,]\d)", page.title)]
+
+
+def lead_issues(location: str, page: OutlinePage) -> list[Issue]:
+    marked, titled = [figure for figure in page.figures if figure.lead], figures_in_title(page)
+    if len(marked) > 1:
+        return [FIGURE_INVALID.issue(f'{location} marks {len(marked)} figures "lead"; one figure is the one its title is about', location)]
+    if marked and titled and marked[0] not in titled:
+        return [FIGURE_INVALID.issue(f'{location} leads with {marked[0].shown()}, but its title states {titled[0].amount}; the figure set large is the one the title is about', location)]
     return []
 
 

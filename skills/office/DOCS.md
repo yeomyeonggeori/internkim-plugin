@@ -114,17 +114,15 @@ The snapshot beside the PDF names the HTML it came from, and `office read` retur
 
 ## Decks
 
-A deck is five things the model writes, and the build draws the rest:
+A deck is three things the model writes, and the build draws the rest:
 
 | File | What it decides |
 | --- | --- |
 | `look.json` | the colors, typefaces and scale of the whole deck, taken from the subject's physical things |
-| `outline.json` | each page's title, facts and figures, its `mark`, and its `arrangement` in the writer's own words |
-| `signature.svg` | one small drawing of the subject, with a solid shape that holds each page's mark |
-| `pages/NN.html` | one page, composed from the classes of `assets/deck-kit/look.css` |
-| the speaker notes | what is said, inside each page |
+| `outline.json` | everything the deck says: each page's title, its copy, its figures, its photos, the drawing it needs, and its `arrangement` in the writer's own words |
+| `pages/NN.html` | how one page stands, composed from the classes of `assets/deck-kit/look.css`, and its speaker notes |
 
-The page frame, the title's place, the footer, the signature and the figures come from the build. A figure is written once in the outline with its label, value and unit, and `data-figure` sets it on the page as one phrase: the currency sign before the number, a percent or a degree at the number's height, a word unit after it and smaller. The same spans become runs of one text box in the PPTX.
+The page frame, the title's place, the footer and the figures come from the build. A figure is written once in the outline with its label, value and unit, and `data-figure` sets it on the page as one phrase: the currency sign before the number, a percent or a degree at the number's height, a word unit after it and smaller. The same spans become runs of one text box in the PPTX.
 
 ### Shapes instead of layouts
 
@@ -132,9 +130,22 @@ An earlier build sorted pages into named layouts and asked a model which one a p
 
 The kit measures after it lays a page out. It sizes the numerals of steps, spreads a list to the foot, sets sparse copy a size larger and keeps a figure inside its column. The gate then refuses what is still wrong, by geometry alone: a page that leaves its height or width empty (`FOOT_NOT_REACHED`, `WIDTH_NOT_REACHED`), more than a third of the pages as rows of text (`ROWS_REPEATED`), a cover that carries more than its title and three lines (`COVER_CROWDED`), and a size, color or typeface outside the look.
 
+### An ornament cannot be written
+
+For one iteration the look had a signature, a device every page carried. Models drew name tags and route badges that repeated a section's name, and readers asked what they were for. A sentence against decoration would have been read and passed over, so the page has no place to put one:
+
+- **Words** are the outline entry's own, whole or cut (`TEXT_NOT_IN_OUTLINE`). The comparison is exact text, letter for letter, and judges no meaning.
+- **A drawing** is the one the entry describes, and its labels are the parts the entry names (`DRAWING_NOT_IN_OUTLINE`). A label that touches no line, or that a line runs through, is refused.
+- **A photo** is one the entry plans, and there are no icons.
+- **Paint** comes from the look's classes. A part that holds nothing (`PART_WITHOUT_CONTENT`) and a ground around a single line (`GROUND_AROUND_A_LABEL`) are refused.
+- **The largest number** is the figure the title is about (`FIGURE_NOT_LEAD`).
+- **What stands on two pages** is refused (`REPEATED_ACROSS_PAGES`). The footer repeats, and the build writes it.
+
+A designed page has no outline, so its rules read the page alone: a painted shape holds words, and an inline SVG names at least two of its parts.
+
 ### The PPTX
 
-Colors are the theme's scheme colors and typefaces its theme fonts, so a person who changes the theme in PowerPoint restyles the deck. The title is the layout's title placeholder, and the footer and slide number are fields. Tables, charts, text and the labels of a drawing are native; a drawing and the signature are SVG pictures.
+Colors are the theme's scheme colors and typefaces its theme fonts, so a person who changes the theme in PowerPoint restyles the deck. The title is the layout's title placeholder, and the footer and slide number are fields. Tables, charts, text and the labels of a drawing are native; a drawing is an SVG picture that carries what it shows as its description.
 
 ## Page balance
 
@@ -314,5 +325,5 @@ Two host defects found here are worth fixing alongside step 2: the palette narro
 3. **Uneven coverage blanks the comparison and is told to the model, never written in the sheet.** A note under the view named every member that covered fewer members of another dimension than its siblings. Records that are transactions rarely cover the same members, so it stood under almost every real view and cast doubt on right figures. What it guarded is a change between a year of two quarters and a year of four: that cell stays blank, and `create` returns `COMPARISON_LEFT_BLANK` naming it. Only a first or last period that covers fewer numbered or named periods than every other counts, so a category without a record in one month is still compared.
 4. **A jurisdiction's default tax stays.** `kr/quote` charges 10% VAT on each row the request does not mark exempt, as Korean quotations do. `intl/invoice` requires a stated rate and leaves tax and total blank without one.
 5. **An attached table is read through `csvPath`.** While the task context lists an attached CSV or TSV, a declaration that types its rows is refused and names `csvPath`.
-6. **The snapshot says what the file holds.** Besides what a remake needs, a workbook's snapshot carries its tables (name, headers, record count and rows, the middle of a long one left out), its assumptions with the views each one changes, its views as they display and its charts; a merged document's carries its schema and given values; a deck's carries its slides, each with its title, the rest of its text, its tables as rows, its charts' data and its icons, without speaker notes and without the values the claim check blanked. `delivery/delivered_metadata.py` names those fields, and `blanks` as a companion that goes with them and never alone. The skill writes them as `holds` in `<file>.meta.json`, with the notes for the reply, and the host hands them with the delivered file to the check that judges the file against the request, so that check reads recorded facts instead of the file's name and size. A snapshot with none of those fields hands nothing, and the check reads the file's delivery record as it did before: in the office showcase a deck's snapshot held only `{"blanks": []}`, and the check judged each of three correct decks not made (0.19 to 0.30).
+6. **The snapshot says what the file holds.** Besides what a remake needs, a workbook's snapshot carries its tables (name, headers, record count and rows, the middle of a long one left out), its assumptions with the views each one changes, its views as they display and its charts; a merged document's carries its schema and given values; a deck's carries its slides, each with its title, the rest of its text, its tables as rows, and its charts' data, without speaker notes and without the values the claim check blanked. `delivery/delivered_metadata.py` names those fields, and `blanks` as a companion that goes with them and never alone. The skill writes them as `holds` in `<file>.meta.json`, with the notes for the reply, and the host hands them with the delivered file to the check that judges the file against the request, so that check reads recorded facts instead of the file's name and size. A snapshot with none of those fields hands nothing, and the check reads the file's delivery record as it did before: in the office showcase a deck's snapshot held only `{"blanks": []}`, and the check judged each of three correct decks not made (0.19 to 0.30).
 7. **The skill asks the host's judges itself.** The claim check, a deck's visual review and its repairs, the outline's claim check and gathering the data room's photos once ran in InternKim's host, which read files the skill wrote and answered between commands. They are this skill's code now. The claim check runs once, when the file is delivered, in `office delivery-check`, which the host runs on every delivered file because SKILL.md names it; the rest run inside the command that needs them. Both reach the host through the three things any skill gets from it: the task context, the script host granted to each command (`/decide`, `/generate`, `/tools/<name>`), and `<file>.meta.json` beside the file it delivers. The host knows nothing of this skill, and the skill on any other host makes the same files without the checks.

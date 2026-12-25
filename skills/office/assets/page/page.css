@@ -8,4 +8,3 @@ em { font-weight: 600; }
 sup, sub { display: inline-block; font-size: 0.65em; line-height: 1; }
 sup { transform: translateY(-0.55em); }
 sub { transform: translateY(0.25em); }
-.kit-icon { display: inline-flex; vertical-align: -0.125em; }

@@ -17,10 +17,10 @@ BLOCK = "block"
 CHART_REST = {"loud": "var(--ink)"}
 TEXT_STYLES = ("display", "title", "heading", "lead", "body", "small", "label", "figure", "figure-medium")
 COLOR_STYLES = ("muted", "accent", "accent-text", "support-text")
-GROUND_STYLES = ("panel", "tint", "inverse", "fill", "tag")
+GROUND_STYLES = ("panel", "tint", "inverse", "fill")
 RULE_STYLES = ("rule", "hair", "rows")
 TABLE_STYLES = ("open", "total", "mark", "number")
-SHAPE_STYLES = ("steps", "sides", "drawing")
+SHAPE_STYLES = ("steps", "sides")
 STYLE_NAMES = TEXT_STYLES + COLOR_STYLES + GROUND_STYLES + RULE_STYLES + TABLE_STYLES + SHAPE_STYLES
 
 LOOK_MISSING = IssueKind("LOOK_MISSING", ERROR, "look.json, what the deck looks like, is missing", "write look.json first, as references/look.md shows, then run office check look.json")
@@ -66,7 +66,6 @@ def look_limits(look: Look) -> dict[str, object]:
 
 def look_summary(look: Look) -> dict:
     return {
-        "signature": look.seeds.signature,
         "sizes": style_sizes(look),
         "colors": {name: f"#{look.screen[name]}" for name in ("paper", "ink", "muted", "accent", "support")},
         "fonts": {"display": look.seeds.display, "text": look.seeds.text},

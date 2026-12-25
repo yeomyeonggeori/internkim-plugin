@@ -33,6 +33,9 @@
     {"code": "CENTRED_TEXT", "measure": "centredText", "threshold": {"minimumInset": 24, "tolerance": 4},
      "meaning": "a text stands centred while the rest of the page hangs from its left edges",
      "suggestion": "start it where its column starts: take out justify-content: center, align-items: center or the auto margins that centre it"},
+    {"code": "COLUMNS_DRIFT", "measure": "sharedColumns", "threshold": {"minimumRows": 3, "tolerance": 6},
+     "meaning": "the rows of one list start their columns at different places, so the eye finds no edge to read down",
+     "suggestion": "give the columns the same width in every row, or make the list a table"},
     {"code": "CARD_NOT_FILLED", "measure": "cardFill", "threshold": {"maximumEmptyShare": 0.59, "minimumEmptyHeight": 220, "minimumGap": 64, "pageTypes": ["content", "data"]},
      "meaning": "a card or panel on a content or data page leaves a large stretch of its height empty, above, between or below what it holds, most often a box stretched to fill the page around one number or a line or two pushed to its ends",
      "suggestion": "make the box fit what it holds instead of stretching it: drop the box and let the number or line stand on the page under a rule, set align-items: start on the row that stretches it, or join thin cards into one list or table; never add words or a decorative bar to fill it"},
@@ -67,7 +70,14 @@
      "suggestion": "move the text in, or shorten what pushes it out; the margin of a page is the padding of its <section>, 12 mm or more on a letter-size sheet"},
     {"code": "LOWER_PART_EMPTY", "measure": "lowerPart", "severity": "warning", "threshold": {"maximumImbalance": 0.2, "maximumEmptyShare": 0.22, "footerMaximum": 0.05, "ruleMaximum": 8},
      "meaning": "the content of the page ends high and its lower part is left empty, or holds only a footer or an empty stretch of a box",
-     "suggestion": "set the main parts larger or space the groups further apart so the content reaches the footer or the bottom margin, or name a smaller sheet in @page; never add words or stretch an empty box to fill it"}
+     "suggestion": "set the main parts larger or space the groups further apart so the content reaches the footer or the bottom margin, or name a smaller sheet in @page; never add words or stretch an empty box to fill it"},
+    {"code": "COLUMNS_DRIFT"},
+    {"code": "PAINT_WITHOUT_CONTENT", "measure": "emptyPaint", "threshold": {"minimumArea": 24},
+     "meaning": "a colored or bordered shape holds no word, picture or drawing, so it is an ornament",
+     "suggestion": "delete it; draw a line as the border of the part it separates, and a ground behind the words it groups"},
+    {"code": "MARGIN_OVERRUN", "measure": "marginOverrun", "threshold": {"tolerance": 4},
+     "meaning": "the page's last part runs into its bottom margin, toward the edge of the paper",
+     "suggestion": "shorten the text or take space out between the groups until the last part ends where the margin begins"}
   ],
   "deckRules": [
     {"code": "REPEATED_COMPOSITION", "measure": "composition", "threshold": {"minimumShareOfPage": 0.15, "sizeTolerance": 0.12, "alignmentTolerance": 24, "maximumPages": 2, "pageTypes": ["content", "data"]},

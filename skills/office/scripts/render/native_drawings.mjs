@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { fromHtml } from "@takumi-rs/helpers/html";
 
-export const nativeIconAttribute = "data-native-icon";
+export const nativeDrawingAttribute = "data-native-drawing";
 
 const fallbackScale = 4;
 
@@ -32,7 +32,7 @@ async function pngOf(renderer, svg, color, width, height) {
   return renderer.render(node, { width: scaledWidth, height: scaledHeight, format: "png" });
 }
 
-async function writeIcon(renderer, directory, host, origin, fileStem) {
+async function writeDrawing(renderer, directory, host, origin, fileStem) {
   const svg = drawingOf(host);
   const rect = svg.getBoundingClientRect();
   const width = rect.right - rect.left;
@@ -42,29 +42,29 @@ async function writeIcon(renderer, directory, host, origin, fileStem) {
   await fs.writeFile(path.join(directory, `${fileStem}.png`), await pngOf(renderer, svg, color, width, height));
   svg.remove();
   return {
-    name: host.getAttribute(nativeIconAttribute),
+    name: host.getAttribute(nativeDrawingAttribute),
     box: { left: round(rect.left - origin.left), top: round(rect.top - origin.top), right: round(rect.right - origin.left), bottom: round(rect.bottom - origin.top) },
     svg: `${fileStem}.svg`,
     png: `${fileStem}.png`,
   };
 }
 
-function isDrawnIcon(host) {
+function isDrawn(host) {
   const svg = drawingOf(host);
   if (!svg) return false;
   const rect = svg.getBoundingClientRect();
   return rect.right > rect.left && rect.bottom > rect.top;
 }
 
-export async function extractNativeIcons({ pages, renderer, directory }) {
+export async function extractNativeDrawings({ pages, renderer, directory }) {
   await fs.mkdir(directory, { recursive: true });
   const layouts = [];
   for (const [pageIndex, page] of pages.entries()) {
     const origin = page.getBoundingClientRect();
-    const hosts = Array.from(page.querySelectorAll(`[${nativeIconAttribute}]`)).filter(isDrawnIcon);
-    const icons = [];
-    for (const [iconIndex, host] of hosts.entries()) icons.push(await writeIcon(renderer, directory, host, origin, `icon.${String(pageIndex + 1).padStart(3, "0")}.${iconIndex + 1}`));
-    layouts.push({ icons });
+    const hosts = Array.from(page.querySelectorAll(`[${nativeDrawingAttribute}]`)).filter(isDrawn);
+    const drawings = [];
+    for (const [drawingIndex, host] of hosts.entries()) drawings.push(await writeDrawing(renderer, directory, host, origin, `drawing.${String(pageIndex + 1).padStart(3, "0")}.${drawingIndex + 1}`));
+    layouts.push({ drawings });
   }
   return layouts;
 }

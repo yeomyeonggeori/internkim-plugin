@@ -15,7 +15,7 @@ section { padding: 18mm; display: flex; flex-direction: column }
 </style></head><body><section>…</section></body></html>
 ```
 
-3. Run `<skill>/scripts/office create ~/documents/<title>.pdf ~/documents/<title>.html` with each fact as its own `--required-text`. `office guide page` lists the paper sizes, fonts and weights, icons and issue codes.
+3. Run `<skill>/scripts/office create ~/documents/<title>.pdf ~/documents/<title>.html` with each fact as its own `--required-text`. `office guide page` lists the paper sizes, fonts and weights and issue codes.
 4. Look at every image in `details.pages`. Fix the HTML and run it again until every error is gone and each warning is fixed or judged harmless.
 5. Keep the `.html` and its pictures beside the PDF. For a later change, edit that file and run the command again; `office read <title>.pdf` names it as `source`.
 
@@ -25,7 +25,7 @@ section { padding: 18mm; display: flex; flex-direction: column }
 - Paint: linear, radial and conic gradients, `border-radius`, solid, dashed, dotted and double borders, `box-shadow`, `clip-path`, `transform`, `opacity`, `object-fit`, inline SVG, `::before` and `::after`.
 - Not drawn, and reported when used: `columns` (use grid), `grid-template-areas`, `writing-mode`, CSS counters, italics, blur filters, web fonts, scripts and other files' styles. The message names what to write instead.
 - A page is as tall as its sheet. Content that does not fit is cut off and reported, never moved to the next page: shorten it, or add a `<section>`.
-- No font here has emoji. Use an icon, `<i data-icon="calendar"></i>`, or a word.
+- No font here has emoji, and there are no icons: the word says it.
 
 ## Design
 
@@ -37,5 +37,5 @@ Take the design from the subject, the reader and the place the page will hang or
 - **One look for files that belong together.** With a `<title>.look.json` beside it (`references/look.md`), a page takes the look's faces, and its colors as `var(--paper)`, `--ink`, `--muted`, `--line`, `--surface`, `--accent`, `--on-accent`; others are reported.
 - **Shared edges.** A wide, even margin and a few lines on which text, tables and pictures start. Numbers align right.
 - **Fill the sheet by scale.** Short content gets larger, or a smaller sheet; long content loses words before size.
-- **Only what is true.** No invented slogans, figures, logos, QR codes or quotes, and no picture that says nothing about the subject.
-- Avoid the marks of a template: a thick stripe on one side of a card, a row of identical icon cards, everything centered, a gradient on every surface.
+- **Only what is true and says something.** No invented slogans, figures, logos, QR codes or quotes. A colored shape holds words, and a line is the border of the part it separates; an SVG is a diagram whose `<text>` names its parts. Anything else drawn is refused as an ornament.
+- Avoid the marks of a template: a thick stripe on one side of a card, a row of identical cards, everything centered, a gradient on every surface.

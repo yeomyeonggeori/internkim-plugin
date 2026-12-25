@@ -13,7 +13,7 @@ from core.office_result import ERROR, Issue, OfficeFailure, Result, run_command
 from core.skill_paths import ASSETS_PATH
 from core.source_snapshot import write_source
 from core.text_checks import text_presence_issues
-from deck.deck_kit import ICON_STYLESHEET_PATH, KIT_MARKER
+from deck.deck_kit import KIT_MARKER
 from deck.deck_look import look_colors
 from deck.layout_thresholds import large_text_thresholds, renderer_thresholds
 from deck.review.geometry_checks import geometry_warnings
@@ -40,7 +40,7 @@ IMAGE_UPSCALE_MAXIMUM = 1
 def base_styles(sheet: Sheet, look: Look | None) -> tuple[str, ...]:
     default = f'html {{ font-family: "{default_family(SANS_BODY).name}"; }}'
     page_box = f"{PAGE_SELECTOR} {{ width: {sheet.width}px !important; height: {sheet.height}px !important; }}"
-    return ICON_STYLESHEET_PATH.read_text(encoding="utf-8"), BASE_STYLESHEET_PATH.read_text(encoding="utf-8"), default, *look_styles(look), page_box
+    return BASE_STYLESHEET_PATH.read_text(encoding="utf-8"), default, *look_styles(look), page_box
 
 
 def look_styles(look: Look | None) -> tuple[str, ...]:
@@ -84,7 +84,7 @@ def render_request(source: PageSource, look: Look | None, html_path: Path, pdf_p
 def draw_pages(source: PageSource, look: Look | None, output_path: Path) -> tuple[RenderedPages, list[dict]]:
     with tempfile.TemporaryDirectory(prefix="office-page-") as scratch:
         html_path, geometry_path = Path(scratch) / "page.html", Path(scratch) / "geometry.json"
-        html_path.write_text(source.drawable_html(), encoding="utf-8")
+        html_path.write_text(source.html, encoding="utf-8")
         rendered: list[RenderedPages] = []
         draw(output_path, lambda pdf_path: rendered.append(render_html(render_request(source, look, html_path, pdf_path, geometry_path))))
         return rendered[0], json.loads(geometry_path.read_text(encoding="utf-8"))["slides"]

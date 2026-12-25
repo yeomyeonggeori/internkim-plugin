@@ -22,7 +22,7 @@ INSTEAD = (
     (re.compile(r"padding.*"), "the page frame and the classes panel, tint, rule and rows hold their own padding; set parts apart with gap or margin"),
     (re.compile(r"font.*|line-height|letter-spacing|text-transform"), f"set the text with a class: {', '.join(TEXT_STYLES)}, or <strong>"),
     (re.compile(r"color|-webkit-text-fill-color|opacity"), f"color text with a class: {', '.join(COLOR_STYLES)}"),
-    (re.compile(r"background.*|box-shadow|border-radius|filter"), "give a part a ground with a class: panel, tint, inverse, fill or tag"),
+    (re.compile(r"background.*|box-shadow|border-radius|filter"), "give a part a ground with a class: panel, tint, inverse or fill"),
     (re.compile(r"border.*|outline.*"), "draw a line with a class: rule (2px over a part), hair (1px over a part) or rows (between the items of a list)"),
 )
 STYLE_NOT_ARRANGEMENT = IssueKind("STYLE_NOT_ARRANGEMENT", ERROR, "the page's own CSS sets something other than where parts stand; text, color, lines and grounds come from the look's classes", "delete the declaration and put the class the message names on the element; a gap or margin is var(--s1) to var(--s6), 0 or auto")

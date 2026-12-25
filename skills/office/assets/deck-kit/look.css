@@ -32,7 +32,6 @@ section .support-text { color: var(--support-text); }
 div.inverse, div.fill, li.inverse, li.fill { padding: var(--s4); border-radius: var(--corner); }
 .panel { padding: var(--panel-padding); border-top: var(--panel-rule); border-radius: var(--panel-corner); background: var(--panel-ground); color: var(--panel-ink); }
 .tint { --muted: var(--accent-text); padding: var(--s4); border-radius: var(--corner); background: var(--tint); }
-.tag { display: inline-block; align-self: flex-start; width: max-content; padding: 6px 24px; border-radius: var(--corner); font-weight: 600; background: var(--accent); color: var(--on-accent); }
 .rule { padding-top: var(--s3); border-top: 2px solid var(--ink); }
 .panel.rule, .tint.rule, .inverse.rule, .fill.rule { padding-top: var(--s4); border-top: 0; }
 .hair { padding-top: var(--s2); border-top: 1px solid var(--line); }
@@ -47,12 +46,12 @@ div.inverse, div.fill, li.inverse, li.fill { padding: var(--s4); border-radius: 
 .kit-across > * > .figure-medium, .kit-across > * > .number { flex: none; }
 .kit-across > *, .kit-across > * > p { font-size: var(--size-lead); line-height: 1.45; }
 
-.steps { display: flex !important; flex-direction: row !important; gap: var(--s4); list-style: none; border-top: 2px solid var(--ink); }
+.steps { display: flex !important; flex-direction: row !important; width: 100% !important; max-width: none !important; gap: var(--s4); list-style: none; border-top: 2px solid var(--ink); }
 .steps > * { display: block !important; flex: 1 1 0 !important; min-width: 0; width: auto !important; margin: 0 !important; padding-top: var(--s3); }
 section .steps > .tint, section .steps > .inverse, section .steps > .fill, section .steps > .panel { padding: var(--s3) var(--s3) var(--s3); border-radius: 0; }
 .steps > * > * + * { margin-top: var(--s2); }
 .steps .kit-step { font-family: var(--figure-font); font-size: var(--size-display); font-weight: var(--figure-weight); line-height: 1; letter-spacing: 0; color: var(--accent-large); }
-.sides { display: flex !important; flex-direction: row !important; gap: var(--s3); align-items: stretch !important; }
+.sides { display: flex !important; flex-direction: row !important; width: 100% !important; max-width: none !important; gap: var(--s3); align-items: stretch !important; }
 .sides > * { flex: 1 1 0; min-width: 0; justify-content: flex-start !important; padding: var(--s4); border-radius: var(--corner); }
 .sides > *:not(.tint):not(.inverse):not(.fill) { background: var(--surface); }
 .sides > * > * + * { margin-top: var(--s3); }
@@ -60,14 +59,9 @@ section .steps > .tint, section .steps > .inverse, section .steps > .fill, secti
 section ul, section ol { padding-left: 1.2em; }
 section ul.rows, section ol.rows, section ul.steps, section ol.steps, section ul.sides { padding-left: 0; list-style: none; }
 
-svg.drawing { display: block; flex: 1 1 0; width: 100%; min-height: 0; }
+svg[data-drawing] { display: block; flex: 1 1 0; width: 100%; min-height: 0; }
 .kit-drawing-label { position: absolute; margin: 0; white-space: nowrap; font-size: var(--size-small); font-weight: 600; line-height: 1.2; }
-.kit-signature { position: absolute; top: 60px; right: 96px; margin: 0; }
-.kit-signature > svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
-.kit-signature > span { position: absolute; display: flex; align-items: center; justify-content: center; font-family: var(--figure-font); font-size: var(--size-heading); font-weight: 700; line-height: 1; white-space: nowrap; }
-section[data-type="cover"] > .kit-signature { top: 72px; }
-section[data-type="cover"] > .kit-signature > span { font-size: var(--size-title); }
-
+section[data-type="cover"] > section[data-type="cover"] > 
 section table { width: 100%; border-collapse: collapse; font-size: var(--size-table); line-height: 1.35; }
 section th { padding: 0 16px 12px 0; border-bottom: 2px solid var(--ink); font-size: var(--size-label); font-weight: 600; letter-spacing: 0.04em; text-align: left; vertical-align: bottom; color: var(--muted); }
 section td { padding: 15px 16px 15px 0; border-bottom: 1px solid var(--line); vertical-align: baseline; }

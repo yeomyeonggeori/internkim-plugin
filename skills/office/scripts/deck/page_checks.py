@@ -12,7 +12,7 @@ from core.office_schema import closest_name, names_suggestion
 from core.text_checks import PLACEHOLDER_LEFT, PLACEHOLDER_PATTERN
 from deck.chart_data import axis_unit_texts, chart_series, series_axes
 from deck.deck_claims import FIGURE_ATTRIBUTE
-from deck.deck_kit import chart_types, icon_names
+from deck.deck_kit import chart_types
 from deck.deck_source import Element, find_all, normalized_text, visible_text
 from deck.outline import OutlinePage
 from deck.page_styles import STYLE_NOT_ARRANGEMENT, arrangement_issues
@@ -31,7 +31,6 @@ COMPARABLE_LENGTH_SHARE = 0.5
 SLIDE_WITHOUT_CONTENT = IssueKind("SLIDE_WITHOUT_CONTENT", ERROR, "a page has no visible text, image or chart", "give the page the content its outline entry names")
 CHART_DATA_INVALID = IssueKind("CHART_DATA_INVALID", ERROR, "a chart's data attributes do not parse or do not line up", "give data-labels and data-values (or data-series) the same number of plain numbers")
 IMAGE_NOT_FOUND = IssueKind("IMAGE_NOT_FOUND", ERROR, "an image is remote or its file does not exist, so the page would show an empty box", "point src at an image office guide design lists, or remove the image")
-ICON_UNKNOWN = IssueKind("ICON_UNKNOWN", ERROR, "a data-icon names an icon the kit does not ship", "use a name office guide slides lists under Icons, or drop the data-icon")
 FIGURE_NOT_IN_OUTLINE = IssueKind("FIGURE_NOT_IN_OUTLINE", ERROR, "a data-figure names no figure of the page's outline entry", "write the figure's place in the entry's figures, starting at 1, or add the figure to outline.json and check it again")
 CHART_NOT_FROM_FIGURES = IssueKind("CHART_NOT_FROM_FIGURES", ERROR, "a chart plots a value that is not one of its page's outline figures, or not as the figure states it", "plot the page's outline figures: each data-labels entry is a figure's label, each value that figure's value, data-unit its unit, and a data-series name its series")
 CHART_MIXED_UNITS = IssueKind("CHART_MIXED_UNITS", ERROR, "one chart axis plots figures whose units differ, so a count and a share read as one kind of number", "keep one unit per axis: chart the figures that share a unit and show the other apart, such as a KPI for the count beside a chart of the percentages")
@@ -39,7 +38,7 @@ PAGE_TITLE_UNBOUND = IssueKind("PAGE_TITLE_UNBOUND", ERROR, "the page does not h
 PAGE_DIFFERS_FROM_OUTLINE = IssueKind("PAGE_DIFFERS_FROM_OUTLINE", WARNING, "the page does not show the photo its outline entry plans", "show the photo the entry plans, or take it out of the entry")
 TEXT_REPEATED = IssueKind("TEXT_REPEATED", WARNING, "two texts of a page say the same thing in nearly the same words", "keep the one that stands better and drop the other, or let it say what the first does not: the change, the reason or what follows from it, from the outline entry")
 CHART_REPEATED = IssueKind("CHART_REPEATED", ERROR, "a table or a list beside a chart gives the same values the chart already writes on itself", "keep the one that shows the point better and take the other out; what stands beside a chart is what its values mean")
-PAGE_CHECK_ISSUE_KINDS = (SLIDE_WITHOUT_CONTENT, CHART_DATA_INVALID, CHART_NOT_FROM_FIGURES, CHART_MIXED_UNITS, PAGE_TITLE_UNBOUND, IMAGE_NOT_FOUND, ICON_UNKNOWN, FIGURE_NOT_IN_OUTLINE, CHART_REPEATED, STYLE_NOT_ARRANGEMENT, PAGE_DIFFERS_FROM_OUTLINE, TEXT_REPEATED)
+PAGE_CHECK_ISSUE_KINDS = (SLIDE_WITHOUT_CONTENT, CHART_DATA_INVALID, CHART_NOT_FROM_FIGURES, CHART_MIXED_UNITS, PAGE_TITLE_UNBOUND, IMAGE_NOT_FOUND, FIGURE_NOT_IN_OUTLINE, CHART_REPEATED, STYLE_NOT_ARRANGEMENT, PAGE_DIFFERS_FROM_OUTLINE, TEXT_REPEATED)
 
 
 @dataclass(frozen=True)
@@ -68,7 +67,6 @@ def page_issues(page: Page, directory: pathlib.Path) -> list[Issue]:
         + chart_issues(page)
         + chart_figure_issues(page)
         + title_issues(page)
-        + icon_issues(page.element, page.location)
         + image_issues(page, directory)
         + placeholder_issues(page)
         + figure_binding_issues(page)
@@ -83,11 +81,6 @@ def empty_page_issues(page: Page) -> list[Issue]:
     if page.text() or any(element.tag in CONTENT_TAGS for element in page.element.descendants()):
         return []
     return [SLIDE_WITHOUT_CONTENT.issue(f"{page.location} shows nothing", page.location)]
-
-
-def icon_issues(element: Element, location: str) -> list[Issue]:
-    names = [descendant.attributes["data-icon"].strip() for descendant in element.descendants() if "data-icon" in descendant.attributes]
-    return [ICON_UNKNOWN.issue(f'{location}: data-icon="{name}" is not an icon the kit ships', location, suggestion=names_suggestion(name, icon_names())) for name in names if name not in icon_names()]
 
 
 def chart_issues(page: Page) -> list[Issue]:

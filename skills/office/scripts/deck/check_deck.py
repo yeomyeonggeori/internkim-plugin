@@ -13,14 +13,13 @@ from deck.deck_html import gate_measurements, slide_rule_issues
 from deck.deck_look import read_deck_look
 from deck.deck_preparation import prepare_deck
 from deck.deck_source import find_all, parse_source
-from deck.drawings import loose_label_issues
 from deck.draft_claims import draft_claim_issues, draft_claims
 from deck.outline import Outline, outline_issues, read_outline
 from deck.page_checks import Page, page_issues
+from deck.page_content import content_issues, repeated_content_issues
 from deck.page_figures import with_figures
 from deck.page_files import assembled_deck, lone_section, page_number, page_path
 from deck.page_shapes import cover_issues, repeated_rows_issues
-from deck.signature import read_signature
 from look.derive import Look
 
 
@@ -106,7 +105,7 @@ def check_outline(outline_path: pathlib.Path, requested_slide_count: int | None)
     outline, read_issues = read_outline(outline_path)
     if outline is None:
         return stage_result(outline_path, issues + read_issues, "")
-    issues += outline_issues(outline, listed_photos(), requested_slide_count) + read_signature(directory)[1]
+    issues += outline_issues(outline, listed_photos(), requested_slide_count)
     if has_errors(issues):
         return stage_result(outline_path, issues, "")
     issues += draft_claim_issues(draft_claims(outline, assembled_deck(outline, existing_sections(directory, outline))))
@@ -116,10 +115,10 @@ def check_outline(outline_path: pathlib.Path, requested_slide_count: int | None)
 def page_assignment(outline: Outline, number: int) -> str:
     entry = outline.pages[number - 1]
     parts = [f"Write pages/{number:02d}.html from outline entry {number} alone; the build writes its title, \"{entry.title}\", into <h1 data-title></h1>", f"brief: {' / '.join(entry.brief)}"]
-    parts += [f"figures: {', '.join(f'data-figure=\"{place}\" is {figure.shown()}' for place, figure in enumerate(entry.figures, start=1))}"] if entry.figures else []
+    parts += [f"figures: {', '.join(f'data-figure=\"{place}\" is {figure.shown()}{" (the lead)" if figure is entry.lead else ""}' for place, figure in enumerate(entry.figures, start=1))}"] if entry.figures else []
     parts += [f"photos: {', '.join(entry.photos)}"] if entry.photos else []
     parts += [f"arrangement: {entry.arrangement}"]
-    parts += [f'the build draws the signature with "{entry.mark}" at the top right'] if entry.mark else []
+    parts += [f"drawing: {entry.drawing.shows}, with the labels {', '.join(entry.drawing.labels)}"] if entry.drawing else []
     return "; ".join(parts) + f". Then run office check pages/{number:02d}.html"
 
 
@@ -136,7 +135,7 @@ def checked_page(directory: pathlib.Path, outline: Outline, number: int) -> tupl
     if section is None:
         return None, [PAGE_NOT_ONE_SECTION.issue(f"{path.relative_to(directory)} is not one <section>", f"page {number}")]
     page = read_page(section, number, outline)
-    return page, page_issues(page, directory) + cover_issues(page) + loose_label_issues(page.element, page.location)
+    return page, page_issues(page, directory) + cover_issues(page) + content_issues(page)
 
 
 def read_page(section: str, number: int, outline: Outline) -> Page:
@@ -146,7 +145,7 @@ def read_page(section: str, number: int, outline: Outline) -> Page:
 
 def shape_issues(directory: pathlib.Path, outline: Outline, numbers: range) -> list[Issue]:
     pages = [read_page(section, number, outline) for number, section in existing_sections(directory, outline).items() if number < numbers.stop]
-    return [issue for issue in repeated_rows_issues(pages, [entry.type for entry in outline.pages]) if issue.location in {f"page {number}" for number in numbers}]
+    return [issue for issue in repeated_rows_issues(pages, [entry.type for entry in outline.pages]) + repeated_content_issues(pages) if issue.location in {f"page {number}" for number in numbers}]
 
 
 def render_gate_issues(source_path: pathlib.Path, outline: Outline, numbers: list[int], look: Look, judged: set[int]) -> list[Issue]:
@@ -200,7 +199,7 @@ def check_staged_deck(request: DeckRequest) -> DeckCheck:
     outline, outline_problems = outline_for_pages(request.directory) if look else (None, [])
     if look is None or outline is None:
         return DeckCheck(stage_result(request.outline_path, issues + outline_problems, ""))
-    issues += outline_issues(outline, listed_photos(), request.requested_slide_count) + read_signature(request.directory)[1]
+    issues += outline_issues(outline, listed_photos(), request.requested_slide_count)
     issues += deck_file_issues(request.directory, outline)
     pages = [checked_page(request.directory, outline, number) for number in range(1, len(outline.pages) + 1) if page_path(request.directory, number).is_file()]
     issues += [issue for _, page_issues_found in pages for issue in page_issues_found]

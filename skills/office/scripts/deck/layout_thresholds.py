@@ -15,7 +15,6 @@ LARGE_TEXT_CONTRAST_MINIMUM = 3.0
 LARGE_TEXT_PIXELS = 24
 LARGE_BOLD_TEXT_PIXELS = 18.66
 # WCAG 2.2 success criterion 1.4.11, which leaves out pure decoration
-ICON_CONTRAST_MINIMUM = 3.0
 DECORATION_INK_MAXIMUM = 0.5
 
 
@@ -32,7 +31,6 @@ def renderer_thresholds() -> dict[str, object]:
         "imageUpscaleMaximum": IMAGE_UPSCALE_MAXIMUM,
         "textContrastMinimum": TEXT_CONTRAST_MINIMUM,
         "largeTextContrastMinimum": LARGE_TEXT_CONTRAST_MINIMUM,
-        "iconContrastMinimum": ICON_CONTRAST_MINIMUM,
         "faintInkMaximum": DECORATION_INK_MAXIMUM,
     }
 

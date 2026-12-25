@@ -20,7 +20,6 @@ def slide_holds(number: int, section: Node) -> dict:
         "text": slide_text(section, title_node),
         "tables": [table_rows(table) for table in section.elements() if table.tag == "table" and not is_in_notes(table)],
         "charts": [chart_holds(figure) for figure in section.elements() if unit_role(figure) == "chart"],
-        "icons": [node.attributes["data-icon"] for node in section.elements() if node.attributes.get("data-icon")],
     }
     return {key: value for key, value in holds.items() if value or key in ("slide", "title")}
 

@@ -33,7 +33,7 @@ def named_figure(node: Node, entry: OutlinePage) -> OutlineFigure | None:
 
 
 def with_figures(section: str, entry: OutlinePage) -> str:
-    styles = default_styles(section)
+    styles = default_styles(section, entry)
     for node in reversed(bound_figures(section)):
         figure = named_figure(node, entry)
         if figure is not None:
@@ -42,10 +42,12 @@ def with_figures(section: str, entry: OutlinePage) -> str:
     return section
 
 
-def default_styles(section: str) -> dict[int, str]:
+def default_styles(section: str, entry: OutlinePage) -> dict[int, str]:
     unstyled = [node for node in bound_figures(section) if not is_in_a_sentence(node) and not is_styled(node)]
-    has_leading = any(LEADING_STYLE in node.classes for node in parsed(section).elements())
-    return {node.start: FOLLOWING_STYLE if has_leading or index else LEADING_STYLE for index, node in enumerate(unstyled)}
+    leading = [node for node in unstyled if named_figure(node, entry) is entry.lead is not None][:1]
+    if any(LEADING_STYLE in node.classes for node in parsed(section).elements()):
+        leading = []
+    return {node.start: LEADING_STYLE if node in leading else FOLLOWING_STYLE for node in unstyled}
 
 
 def is_in_a_sentence(node: Node) -> bool:

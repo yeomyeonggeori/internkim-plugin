@@ -801,20 +801,10 @@
     return Math.ceil(wide);
   }
 
-  function keepClearOfSignature(slide) {
-    const signature = slide.querySelector(".kit-signature");
-    const title = slide.querySelector("[data-title]");
-    if (!signature || !title || slide.getAttribute("data-type") === "cover") return;
-    const room = signature.getBoundingClientRect().left - title.getBoundingClientRect().left - neighbourGap;
-    if (room > 0) title.style.setProperty("max-width", `${room}px`);
-  }
-
   async function balanceHeadings(slide, layOut) {
     const headings = Array.from(slide.querySelectorAll(headingSelector)).filter((heading) => !heading.closest("aside, table, .kit-foot, .kit-across > * > *:first-child"));
     headings.forEach((heading) => heading.style.removeProperty("max-width"));
     if (!headings.length) return;
-    if (layOut) await layOut(slide);
-    keepClearOfSignature(slide);
     if (layOut) await layOut(slide);
     const wrapped = headings.map((heading) => ({ heading, words: wordBoxes(heading) })).filter(({ words }) => new Set(words.map((word) => Math.round(word.top / tightGap))).size > 1);
     wrapped.forEach(({ heading, words }) => heading.style.setProperty("max-width", `${balancedWidth(words, fontSize(heading) * 0.28, boxSize(heading).width) + tightGap}px`));
@@ -868,7 +858,7 @@
     if (!layOut || !first || slide.getAttribute("data-type") !== "closing" || slide.matches(".kit-last-word")) return;
     await layOut(slide);
     if (contentReach(slide) > hungReach) return;
-    const drawn = Array.from(slide.querySelectorAll(":scope > :not([data-title], aside, style, .kit-signature, .kit-logo) *, :scope > :not([data-title], aside, style, .kit-signature, .kit-logo)"));
+    const drawn = Array.from(slide.querySelectorAll(":scope > :not([data-title], aside, style, .kit-logo) *, :scope > :not([data-title], aside, style, .kit-logo)"));
     const lowest = Math.max(...drawn.filter(holdsInk).map((part) => part.getBoundingClientRect().bottom + groundPadding(part)));
     const room = innerBottom(slide) - lowest;
     if (!(room > 0)) return;
@@ -911,7 +901,7 @@
 
   function lowestBelow(part) {
     const bottom = part.getBoundingClientRect().bottom;
-    const below = Array.from(part.parentElement.children).filter((other) => other !== part && !other.matches("aside, style, .kit-foot, .kit-signature, .kit-logo") && getComputedStyle(other).position !== "absolute");
+    const below = Array.from(part.parentElement.children).filter((other) => other !== part && !other.matches("aside, style, .kit-foot, .kit-logo") && getComputedStyle(other).position !== "absolute");
     return Math.max(0, ...below.map((other) => other.getBoundingClientRect()).filter((box) => box.right > box.left && box.top >= bottom - 1).map((box) => box.bottom));
   }
 
@@ -991,7 +981,7 @@
     const frame = slide.getBoundingClientRect();
     const style = getComputedStyle(slide);
     const [top, bottom] = [frame.top + parseFloat(style.paddingTop), frame.bottom - parseFloat(style.paddingBottom)];
-    const parts = Array.from(slide.querySelectorAll("*")).filter((part) => !part.closest("aside, style, .kit-foot, .kit-logo, .kit-signature"));
+    const parts = Array.from(slide.querySelectorAll("*")).filter((part) => !part.closest("aside, style, .kit-foot, .kit-logo"));
     const lowest = Math.max(top, ...parts.filter((part) => holdsInk(part) || part.matches("figure, svg, .panel, .tint, .inverse, .fill")).filter((part) => !part.matches(".sides > *")).map((part) => part.getBoundingClientRect().bottom));
     return (lowest - top) / (bottom - top);
   }
@@ -1024,7 +1014,7 @@
     await tryCopySizes(slide, { ...copy, table: "lead" }, copy, 1, layOut, () => tableLines(slide) === lines);
   }
 
-  const pictureSelector = "svg.drawing, figure[data-chart], img";
+  const pictureSelector = "svg[data-drawing], figure[data-chart], img";
 
   function columnsBesidePicture(picture, slide) {
     for (let part = picture; part !== slide; part = part.parentElement) {
@@ -1033,7 +1023,7 @@
         const box = other.getBoundingClientRect();
         return other !== part && box.right > box.left && (box.left >= own.right - 1 || box.right <= own.left + 1) && box.top < own.bottom && box.bottom > own.top;
       });
-      if (beside.length) return beside.filter((column) => column.querySelector("p, li") && !column.querySelector(pictureSelector) && !column.matches(".kit-signature, .kit-foot"));
+      if (beside.length) return beside.filter((column) => column.querySelector("p, li") && !column.querySelector(pictureSelector) && !column.matches(".kit-foot"));
     }
     return [];
   }
@@ -1044,7 +1034,7 @@
 
   async function enlargeCopyBesidePicture(slide, layOut) {
     if (!layOut) return;
-    const columns = new Set(Array.from(slide.querySelectorAll(pictureSelector)).filter((picture) => !picture.closest("aside, .kit-signature, .kit-logo")).flatMap((picture) => columnsBesidePicture(picture, slide)));
+    const columns = new Set(Array.from(slide.querySelectorAll(pictureSelector)).filter((picture) => !picture.closest("aside, .kit-logo")).flatMap((picture) => columnsBesidePicture(picture, slide)));
     for (const column of columns) {
       const top = column.getBoundingClientRect().top;
       const room = innerBottom(slide) - top;
@@ -1233,13 +1223,60 @@
     });
   }
 
+  const keptSide = 0.06;
+  const closedDigits = ".figure, .figure-medium, .kit-step";
+
+  function spareSide(sides, character, side) {
+    return Math.max(0, (sides[character]?.[side] ?? 0) - keptSide);
+  }
+
+  function digitSides(host) {
+    const { fontFamily, fontWeight } = getComputedStyle(host);
+    return window.deckKitDigits?.[fontFamily.split(",")[0].replace(/["']/g, "").trim()]?.[fontWeight];
+  }
+
+  function closedRuns(text, sides) {
+    const characters = Array.from(text);
+    return characters.reduce((runs, character, index) => {
+      const next = characters[index + 1];
+      const spare = spareSide(sides, character, 1) + (next ? spareSide(sides, next, 0) : 0);
+      const last = runs.at(-1);
+      if (last && Math.abs(last.spare - spare) < 0.001) last.text += character;
+      else runs.push({ text: character, spare });
+      return runs;
+    }, []);
+  }
+
+  function closeText(node, sides) {
+    const host = node.parentElement;
+    const spacing = (parseFloat(getComputedStyle(host).letterSpacing) || 0) / fontSize(host);
+    closedRuns(node.textContent, sides).forEach(({ text, spare }) => {
+      const run = element("kit-digits", "", { "letter-spacing": `${Math.round((spacing - spare) * 1000) / 1000}em` });
+      run.textContent = text;
+      host.insertBefore(run, node);
+    });
+    node.remove();
+  }
+
+  function closeDigits() {
+    document.querySelectorAll(closedDigits).forEach((figure) => {
+      const sides = digitSides(figure);
+      if (!sides) return;
+      const numbers = Array.from(figure.childNodes).flatMap((node) => (node.nodeType === textNodeType ? [node] : node.localName === lastDigitTag ? Array.from(node.childNodes) : [])).filter((node) => /\d/.test(node.textContent));
+      if (!numbers.length) return;
+      const opening = figure.textContent.trim()[0];
+      if (sides[opening]) figure.style.setProperty("text-indent", `-${Math.round(spareSide(sides, opening, 0) * 1000) / 1000}em`);
+      numbers.forEach((node) => closeText(node, sides));
+    });
+  }
+
   function lastTextNode(node) {
     if (!node) return null;
     return node.nodeType === textNodeType ? node : lastTextNode(node.lastChild);
   }
 
   function separateUnits() {
-    document.querySelectorAll("section :not(figure *, .kit-foot, .kit-signature, .kit-signature *)").forEach((unit) => {
+    document.querySelectorAll("section :not(figure *, .kit-foot)").forEach((unit) => {
       const number = lastTextNode(unit.previousSibling);
       if (!number || !/\d$/.test(number.textContent) || !/^[^\s\d]/.test(unit.textContent)) return;
       if (fontSize(unit) > smallerUnitShare * fontSize(number.parentElement)) return;
@@ -1315,11 +1352,11 @@
         rects.push(...Array.from(range.getClientRects()));
         return;
       }
-      if (node.nodeType === 1 && !(logoImage ? node.matches("aside, .kit-logo") : node.matches("aside, .kit-logo, .kit-signature"))) Array.from(node.childNodes).forEach(visit);
+      if (node.nodeType === 1 && !node.matches("aside, .kit-logo")) Array.from(node.childNodes).forEach(visit);
     };
     visit(slide);
     slide.querySelectorAll("img, svg, canvas, table, figure").forEach((element) => {
-      if (element !== logoImage && !element.closest(logoImage ? "aside" : "aside, .kit-signature") && !element.parentElement.closest("svg")) rects.push(element.getBoundingClientRect());
+      if (element !== logoImage && !element.closest("aside") && !element.parentElement.closest("svg")) rects.push(element.getBoundingClientRect());
     });
     return rects.filter((rect) => rect.width > 0 && rect.height > 0);
   }
@@ -1353,10 +1390,9 @@
     }
   }
 
-  const drawingSelector = "svg.drawing, .kit-signature > svg";
+  const drawingSelector = "svg[data-drawing]";
   const shapeSelector = "path, line, polyline, polygon, rect, circle, ellipse";
   const drawnPaints = { accent: "--accent-large", support: "--support", muted: "--faint", tint: "--tint", surface: "--surface", paper: "--paper" };
-  const paintOver = { accent: "--on-accent", support: "--paper", muted: "--paper", tint: "--ink", surface: "--ink", paper: "--ink" };
   const lineWidths = { accent: 7, muted: 2 };
   const plainLineWidth = 4;
 
@@ -1380,70 +1416,13 @@
     });
   }
 
-  const signatureSlot = { width: 200, height: 88 };
-  const coverScales = [2.2, 1.6, 1];
+  const lastWordParts = "p, span, small, strong, address, aside, style, .kit-foot, .kit-logo";
 
-  function sizeSignature(slide, scale) {
-    const signature = slide.querySelector(".kit-signature");
-    const { ratio, room } = window.deckKitSignature;
-    const width = Math.min(signatureSlot.width, signatureSlot.height * ratio) * scale;
-    const height = width / ratio;
-    const place = (part, sizes) => Object.entries(sizes).forEach(([name, value]) => part.style.setProperty(name, `${value}px`));
-    place(signature, { width, height });
-    place(signature.querySelector("span"), { left: room.left * width, top: room.top * height, width: room.width * width, height: room.height * height });
-  }
-
-  async function clearCoverTitle(slide, layOut) {
-    const signature = slide.querySelector(".kit-signature");
-    const title = slide.querySelector("[data-title]");
-    if (!layOut || !signature || !title || slide.getAttribute("data-type") !== "cover") return;
-    for (const scale of coverScales) {
-      sizeSignature(slide, scale);
-      await layOut(slide);
-      const box = signature.getBoundingClientRect();
-      if (!contentRects(slide, null).some((rect) => rect.right > box.left && rect.left < box.right && rect.bottom > box.top - neighbourGap && rect.top < box.bottom + neighbourGap)) return;
-    }
-    signature.remove();
-  }
-
-  function drawSignatures() {
-    const drawn = window.deckKitSignature;
-    document.querySelectorAll(".kit-signature").forEach((signature) => signature.remove());
-    if (!drawn) return;
-    slides().filter((slide) => slide.getAttribute("data-mark")).forEach((slide) => {
-      const signature = element("div", "kit-signature");
-      signature.setAttribute("data-native-icon", "signature");
-      signature.innerHTML = drawn.markup;
-      const mark = element("span", "", { color: `var(${paintOver[drawn.ground] || "--paper"})` });
-      mark.textContent = slide.getAttribute("data-mark");
-      signature.appendChild(mark);
-      if (getComputedStyle(slide).position === "static") slide.style.setProperty("position", "relative");
-      slide.appendChild(signature);
-      sizeSignature(slide, slide.getAttribute("data-type") === "cover" ? coverScales[0] : 1);
-    });
-  }
-
-  const markShare = { width: 0.74, height: 0.66 };
-
-  async function fitMark(slide, layOut) {
-    const mark = slide.querySelector(".kit-signature > span");
-    if (!mark) return;
-    mark.style.removeProperty("font-size");
-    if (layOut) await layOut(slide);
-    const room = boxSize(mark);
-    const fitting = Math.min(1, (room.width * markShare.width) / drawnWidth(mark), (room.height * markShare.height) / fontSize(mark));
-    if (fitting < 1) mark.style.setProperty("font-size", `${Math.floor(fontSize(mark) * fitting)}px`);
-    mark.setAttribute("data-kit-fitted", "");
-    if (layOut) await layOut(slide);
-  }
-
-  const lastWordParts = "p, span, small, strong, address, aside, style, .kit-foot, .kit-logo, .kit-signature, .kit-signature *";
-
-  const growingParts = "img, figure, svg.drawing, table";
+  const growingParts = "img, figure, svg[data-drawing], table";
 
   function settleLeadIns() {
     slides().filter((slide) => filledTypes.has(slide.getAttribute("data-type"))).forEach((slide) => {
-      const parts = Array.from(slide.children).filter((part) => !part.matches("aside, style, .kit-foot, .kit-signature, .kit-logo"));
+      const parts = Array.from(slide.children).filter((part) => !part.matches("aside, style, .kit-foot, .kit-logo"));
       const first = parts[parts.findIndex((part) => part.matches("[data-title]")) + 1];
       if (first && !first.matches(growingParts) && !first.querySelector(growingParts) && parts.slice(parts.indexOf(first) + 1).some((part) => part.matches(growingParts) || part.querySelector(growingParts))) first.classList.add("kit-lead-in");
     });
@@ -1457,8 +1436,10 @@
   }
 
   function drawDrawings() {
-    document.querySelectorAll("section svg.drawing").forEach((drawing) => drawing.setAttribute("data-native-icon", drawing.getAttribute("aria-label") || "drawing"));
-    document.querySelectorAll(drawingSelector).forEach(paintShapes);
+    document.querySelectorAll(drawingSelector).forEach((drawing) => {
+      drawing.setAttribute("data-native-drawing", drawing.getAttribute("aria-label") || "drawing");
+      paintShapes(drawing);
+    });
   }
 
   function drawingFrame(drawing) {
@@ -1500,7 +1481,7 @@
     const drawings = Array.from(slide.querySelectorAll(drawingSelector));
     if (!drawings.length || !layOut) return;
     await layOut(slide);
-    drawings.filter((drawing) => drawing.matches(".drawing")).forEach(keepProportions);
+    drawings.forEach(keepProportions);
     await layOut(slide);
     drawings.map((drawing) => ({ drawing, frame: drawingFrame(drawing) })).filter(({ frame }) => frame.scale > 0).forEach(({ drawing, frame }) => {
       weighLines(drawing, frame.scale);
@@ -1516,10 +1497,11 @@
 
   function numberSteps() {
     const opensWithFigure = (step) => Boolean(step.firstElementChild?.matches(".figure, .figure-medium") || step.firstElementChild?.querySelector(".figure, .figure-medium"));
-    document.querySelectorAll("section ol.steps").forEach((list) => Array.from(list.children).every(opensWithFigure) || Array.from(list.children).forEach((step, index) => {
-      const first = step.firstElementChild;
-      if (!first || first.matches(".kit-step")) return;
-      if (Number((first.textContent.trim().match(writtenPosition) || [])[1]) === index + 1) return first.classList.add("kit-step");
+    const opensWithPosition = (step, index) => Number((step.firstElementChild?.textContent.trim().match(writtenPosition) || [])[1]) === index + 1;
+    const lists = Array.from(document.querySelectorAll("section ol.steps")).map((list) => Array.from(list.children)).filter((steps) => !steps.every(opensWithFigure));
+    lists.filter((steps) => steps.every(opensWithPosition)).flat().forEach((step) => step.firstElementChild.classList.add("kit-step"));
+    lists.forEach((steps) => steps.forEach((step, index) => {
+      if (!step.firstElementChild || step.firstElementChild.matches(".kit-step")) return;
       const number = element("b", "kit-step", { display: "block" });
       number.textContent = String(index + 1);
       step.insertBefore(number, step.firstChild);
@@ -1539,9 +1521,7 @@
   function prepare() {
     if (document.body.getAttribute("data-kit-prepared")) return;
     document.body.setAttribute("data-kit-prepared", "true");
-    window.drawKitIcons();
     drawLogos();
-    drawSignatures();
     drawDrawings();
     numberSteps();
     setLastWord();
@@ -1549,6 +1529,7 @@
     drawFeet();
     alignNumbers();
     separateUnits();
+    closeDigits();
     document.querySelectorAll("section figure[data-chart]").forEach(renderChart);
   }
 
@@ -1576,8 +1557,6 @@
       await spreadRows(slide, layOut);
       await growSteps(slide, layOut);
       await hangClosing(slide, layOut);
-      await clearCoverTitle(slide, layOut);
-      await fitMark(slide, layOut);
       await fitDataLabels(slide, layOut);
       await fitTickGutters(slide, layOut);
       await squareRings(slide, layOut);

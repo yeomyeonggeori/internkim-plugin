@@ -55,7 +55,7 @@ export function measureInkBoxes(page, tools, { relation, tolerance, minimumArea,
 
   const isShape = (element) => {
     if (element.textContent.trim()) return false;
-    if (element.localName === "svg") return isPlacedFreely(element, page) && !element.closest("[data-icon]");
+    if (element.localName === "svg") return isPlacedFreely(element, page);
     return !element.matches(atomicSelector) && !element.querySelector(atomicSelector);
   };
 

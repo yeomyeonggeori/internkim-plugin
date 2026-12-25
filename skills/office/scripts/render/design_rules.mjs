@@ -260,7 +260,9 @@ export function measureDesignRules(page, rules, tools) {
       return elementsOf(page).filter((element) => !element.closest(`.kit-foot, .kit-logo, ${notesSelector}`) && !isPlacedApart(element)).flatMap((element) => {
         const rects = ownTextRects(element);
         if (!rects.length) return [];
-        const [beyond, below] = [Math.max(...rects.map((rect) => rect.right)) - right, Math.max(...rects.map((rect) => rect.bottom)) - bottom];
+        const lineHeight = pixels(styleOf(element).lineHeight) || Infinity;
+        const footOf = (rect) => rect.bottom - Math.max(0, rect.height - lineHeight) / 2;
+        const [beyond, below] = [Math.max(...rects.map((rect) => rect.right)) - right, Math.max(...rects.map(footOf)) - bottom];
         const crossed = [beyond > tolerance ? `${Math.round(beyond)}px past the right margin` : "", below > tolerance ? `${Math.round(below)}px below the foot line` : ""].filter(Boolean);
         return crossed.length ? [finding(element, crossed.join(" and "))] : [];
       });
@@ -308,6 +310,46 @@ export function measureDesignRules(page, rules, tools) {
     },
 
     inkBoxes: (threshold) => measureInkBoxes(page, { describe, elementsOf, ownTextRects, isPainted, paintsAbove }, threshold),
+
+    emptyPaint: ({ minimumArea }) => {
+      const holdsSomething = (element) => descendantTextRects(element).length > 0 || Boolean(element.querySelector("img, svg, canvas, video, table, figure")) || element.matches("img, svg, canvas, video, hr, td, th, col, input");
+      const isWriteInLine = (element) => !isVisibleColor(backgroundOf(element)) && borderWidths(styleOf(element)).filter((width) => width >= 0.5).length === 1;
+      const paintsNothing = (style) => !isVisibleColor(parseColor(style.backgroundColor)) && (!style.backgroundImage || style.backgroundImage === "none") && !borderWidths(style).some((width) => width >= 0.5);
+      const emptyBoxes = shownParts().filter((element) => !element.closest("svg, figure[data-chart], table") && isPainted(element) && !holdsSomething(element) && !isWriteInLine(element) && areaOf(rectOf(element)) >= minimumArea);
+      const ornaments = shownParts().flatMap((element) => ["::before", "::after"].filter((side) => {
+        const style = getComputedStyle(element, side);
+        return /^["']\s*["']$/.test(style.content || "") && style.display !== "none" && !paintsNothing(style);
+      }).map((side) => finding(element, `its ${side} is painted and holds no word`)));
+      return [...emptyBoxes.map((element) => finding(element, "painted, with nothing in it")), ...ornaments];
+    },
+
+    marginOverrun: ({ tolerance }) => {
+      const frame = rectOf(page);
+      const foot = frame.bottom - pixels(styleOf(page).paddingBottom);
+      const isPlaced = (element) => {
+        for (let current = element; current && current !== page; current = current.parentElement) if (["absolute", "fixed"].includes(styleOf(current).position)) return true;
+        return false;
+      };
+      const over = shownParts().filter((element) => (isPainted(element) || ownTextRects(element).length > 0) && !isPlaced(element) && rectOf(element).bottom > foot + tolerance && rectOf(element).bottom < frame.bottom - 1);
+      const outermost = over.filter((element) => !over.some((other) => other !== element && other.contains(element)));
+      return outermost.map((element) => finding(element, `ends ${Math.round(rectOf(element).bottom - foot)}px inside the page's bottom margin`));
+    },
+
+    sharedColumns: ({ minimumRows, tolerance }) => {
+      const columnsOf = (row) => {
+        const cells = Array.from(row.children).filter((cell) => !cell.closest("aside") && styleOf(cell).position !== "absolute").map(rectOf).filter((rect) => rect.width > 0 && rect.height > 0).sort((first, second) => first.left - second.left);
+        const isAcross = cells.length > 1 && cells.every((cell, index) => index === 0 || cell.left >= cells[index - 1].right - tolerance);
+        return isAcross && Math.max(...cells.map((cell) => cell.top)) < Math.min(...cells.map((cell) => cell.bottom)) ? cells.map((cell) => cell.left) : null;
+      };
+      return shownParts().filter((list) => !list.closest("table, svg, figure") && list.children.length >= minimumRows).flatMap((list) => {
+        const rows = Array.from(list.children).map((row) => (descendantTextRects(row).length > 0 ? columnsOf(row) : null));
+        const tops = Array.from(list.children).map((row) => rectOf(row).top);
+        const isStacked = tops.every((top, index) => index === 0 || top > tops[index - 1] + tolerance);
+        if (!isStacked || rows.some((row) => !row || row.length !== rows[0].length)) return [];
+        const drift = Math.max(...rows[0].map((_, column) => Math.max(...rows.map((row) => row[column])) - Math.min(...rows.map((row) => row[column]))));
+        return drift > tolerance ? [finding(list, `the same column starts up to ${Math.round(drift)}px apart from row to row`)] : [];
+      });
+    },
 
     lineRunt: (threshold) => measureLineRunts(page, { describe, elementsOf }, threshold),
 

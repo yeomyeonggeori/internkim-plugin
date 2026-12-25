@@ -7,13 +7,14 @@ import tempfile
 
 from core.design_rules import render_rule_issues
 from core.office_result import ERROR, WARNING, Issue, IssueKind, OfficeFailure
-from deck.deck_kit import KIT_MARKER, inject_deck_kit, slide_size
+from deck.deck_kit import KIT_MARKER, inject_deck_kit, kit_script_element, slide_size
+from deck.deck_look import look_families
 from deck.deck_photos import focus_photos
 from deck.deck_preparation import kit_additions, prepare_deck
 from deck.layout_thresholds import gate_thresholds
+from fonts.digit_sides import digit_script
 from look.derive import Look
 from deck.resource_inlining import VENDORED_FONTS_MARKER, inject_vendored_paperlogy_fallback, inline_local_fonts, inline_local_images
-from deck.signature import signature_script
 from deck.slide_source import SPEAKER_NOTES_CLASS
 from deck.slide_viewer import SLIDE_VIEWER_MARKER, inject_screen_slide_viewer
 from render.renderer import RENDER_FAILED, RENDERER_UNAVAILABLE, RenderFailed, RendererUnavailable, RenderRequest, render_html
@@ -28,7 +29,7 @@ GATE_HTML_FILE = "gate.html"
 
 
 def kit_html_text(source_path: pathlib.Path, look: Look) -> str:
-    source_text = inject_deck_kit(source_path.read_text(encoding="utf-8"), kit_additions(prepare_deck(), look) + signature_script(source_path.parent))
+    source_text = inject_deck_kit(source_path.read_text(encoding="utf-8"), kit_additions(prepare_deck(), look) + kit_script_element(digit_script(tuple(look_families(look)))))
     source_text = inject_vendored_paperlogy_fallback(source_text)
     source_text = inline_local_images(focus_photos(source_text, source_path.parent), source_path.parent)
     return inline_local_fonts(source_text, source_path.parent)
