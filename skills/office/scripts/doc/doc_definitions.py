@@ -486,6 +486,14 @@ CHART_KEYS = tuple(CHART_FENCE_KEYS)
 
 def markdown_lines() -> list[str]:
     return [
+        "  what stands before the first ## becomes the title block; write a part only when the source gives it:",
+        "    a line above the # title: what kind of document it is",
+        "    one short paragraph under the title: the outcome, set large",
+        "    **Label:** value lines: the strip of dates, people and places",
+        "    a table of one row holding 2 to 4 numbers: the key figures, set large",
+        "  three or more ## sections are numbered for you",
+        "  *a line* directly above or below a table, chart or picture is its caption",
+        "  a column's unit goes once in its header, as Cost ($); a last row in **bold** is the total",
         "  a ```chart fence holds one key: value per line and becomes a native Word chart:",
         *(f"    {key}: {meaning}" for key, meaning in CHART_FENCE_KEYS.items()),
         "  LaTeX in $...$, or alone on a $$...$$ line, becomes a Word equation",

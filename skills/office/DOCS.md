@@ -90,7 +90,20 @@ One small expression language serves schema `derived` fields, workbook views and
 
 `intl/report` and `intl/letter` are schemas whose given fields are sections of typed blocks: `paragraph`, `items`, `table`, `fields` and `chart`. An item carries its own typed `date`, `owner`, `due`, `quantity`, `amount`, `percent` and `status`. A table declares typed columns and can add a total row, and a chart names labels and series. Author and date are known fields, so the model has nowhere to type them.
 
-Every Word table shares the page by what its columns hold: short cells stay on one line, and a column of figures with no alignment of its own is right-aligned (`doc/model/table_columns.py`). Tables of twelve rows or fewer are never split across pages.
+`summary` and `figures` are optional and fill the title block. Both hold only what the request states, so a report without them opens on its fields.
+
+## How a document is drawn
+
+Markdown, a JSON spec, a report or letter schema and a converted file all become the same blocks, and two steps stand between those and the page.
+
+- `doc/blocks/composition.py` reads the title block, section numbers, captions, the row of key figures and the total row from where the source puts them. It reads position and number, never what a word means: a total row is one whose figures are the sums of the rows above, or one written in bold. A converted file keeps its own headings and numbers.
+- `doc/blocks/design.py` holds every size, space, width, line height and margin, scaled by the look. `doc/blocks/grids.py` measures the columns with the fonts the page is drawn in.
+
+The Word writer (`docx.py`, `word_styles.py`) and the PDF writer (`html.py`, `pdf.py`) draw from those two and hold no number of their own, which is what makes a Word file and its PDF the same document. The Word file names its styles, its theme carries the look's colors and fonts, and its section numbers and page numbers are Word's own. Styles also name each font literally, because viewers such as macOS Quick Look read no theme.
+
+Text in Latin script hangs from a side column that the section headings start in. Korean text runs the full width, since its lines are already short in characters. Tables of twelve rows or fewer are never split across pages.
+
+A document's look is chosen once and kept in `<title>.look.json`. A letter asks no model for one: it takes the look file beside it, or the plain look in the company's brand color. Company forms and contracts keep their stationery.
 
 A paragraph is still free prose. It is the one place on this path where a fact the request does not state can still enter a document, as the failure modes below record.
 
@@ -114,9 +127,9 @@ The snapshot beside the PDF names the HTML it came from, and `office read` retur
 
 ## Page balance
 
-A document is fitted to its pages by how it is drawn. The document PDF layout (`document-pdf.css`), the company form layout (`paperwork.css`) and the Word writer take their vertical spacing, type size and line height from one `Rhythm` (`scripts/balance/`). When a document's last page is filled under 30%, it is drawn again with spacing, line height and type tightened within bounds, in the smallest step that removes that page. When no step does, the document is left as drawn and `office check` reports it. A short document stays at the top of its page, as a memo or letter does. A form keeps only the last line of its final section with the signature, so a long closing section, such as a meeting's action items, breaks across the page instead of moving to the next page whole.
+A document is fitted to its pages by how it is drawn. The document PDF layout (`document-pdf.css`), the company form layout (`paperwork.css`) and the Word writer take their vertical spacing, type size and line height from one `Rhythm` (`scripts/balance/`). When a document's last page is filled under 30%, it is drawn again with spacing, line height and type tightened within bounds, in the smallest step that removes that page. When no step does, spacing and line height are loosened by the smallest step that fills the last page to 30%. When that fails too, the document is left as drawn and `office check` reports it. A short document stays at the top of its page, as a memo or letter does. A form keeps only the last line of its final section with the signature, so a long closing section, such as a meeting's action items, breaks across the page instead of moving to the next page whole.
 
-`office check` reports `details` for every PDF and Word file, and raises the codes below for a file `merge` wrote from a schema (the file has its `.source.json`). It measures the rendered geometry of a PDF, or the laid-out pages of a Word file, against the body area set by the skill's margins (16 mm sides and top, 20 mm bottom):
+`office check` reports `details` for every PDF and Word file, and raises the codes below for a file `merge` wrote from a schema (the file has its `.source.json`). It measures the rendered geometry of a PDF, or the laid-out pages of a Word file, against the body area set by the document's margins (24 mm sides and top, 22 mm bottom) or a company form's (16 mm and 20 mm):
 
 | Code | Fires when | Thresholds |
 | --- | --- | --- |
