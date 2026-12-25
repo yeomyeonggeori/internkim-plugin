@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from core.currencies import CURRENCY_SYMBOLS
 from core.office_result import INVALID_VALUE, OfficeFailure
 from doc.blocks.stationery import LetterheadBlock, SignatureBlock
 from paperwork.jurisdictions import JURISDICTIONS, DEFAULT_JURISDICTION
@@ -17,7 +16,8 @@ WORDS = {
 }
 ITEM_DETAILS = ("date", "owner", "due", "quantity", "amount", "percent", "status")
 BLANK_WHEN_NULL = ("owner", "due")
-MEASURED_TYPES = ("quantity", "percent")
+PERCENT_UNIT = "%"
+KEY_FIGURES_MINIMUM = 2
 
 
 def localized(text: object, language: str) -> str:
@@ -83,6 +83,17 @@ class MarkdownDocument:
                 self.add(f"**{localized(entry['label'], self.language)}**: {value}  ")
         self.add("")
 
+    def part_figures(self, part: dict) -> None:
+        location = part["field"]
+        figures = [(index, figure) for index, figure in enumerate(self.instance.given.get(location) or []) if figure.get("value") is not None]
+        shown = [(figure.get("label") or "", format_value(figure.get("type") or "text", figure["value"], figure.get("unit") or "", self.language, f"{location}[{index}].value")) for index, figure in figures]
+        if len(shown) < KEY_FIGURES_MINIMUM:
+            self.add(*(f"**{label}**: {value}  " for label, value in shown), "")
+            return
+        for cells in ([label for label, _ in shown], ["---"] * len(shown), [value for _, value in shown]):
+            self.add("| " + " | ".join(cells) + " |")
+        self.add("")
+
     def part_sections(self, part: dict) -> None:
         sections = self.instance.given.get(part["field"]) or []
         for section_index, section in enumerate(sections):
@@ -138,6 +149,8 @@ class MarkdownDocument:
         if not columns:
             raise OfficeFailure(INVALID_VALUE.issue(f"{location}.columns: a table needs its columns", f"{location}.columns"))
         decimals = [column_decimals(column, index, rows, location) for index, column in enumerate(columns)]
+        if block.get("caption"):
+            self.add(f"*{block['caption']}*", "")
         self.add("| " + " | ".join(column_header(column) for column in columns) + " |")
         self.add("|" + "|".join("---:" if column.get("type") in NUMBER_TYPES else "---" for column in columns) + "|")
         for row_index, row in enumerate(rows):
@@ -152,10 +165,9 @@ class MarkdownDocument:
             self.blanks.append({"field": location, "label": f"{row[0] if row and row[0] is not None else ''} {column.get('name') or ''}".strip()})
             return " "
         value_type = column.get("type", "text")
-        if value_type in MEASURED_TYPES:
-            return f"{grouped(parse_number(value, location), decimals)}{'%' if value_type == 'percent' else ''}"
-        unit = "" if value_type == "amount" and column.get("unit", "").upper() not in CURRENCY_SYMBOLS else column.get("unit", "")
-        return format_value(value_type, value, unit, self.language, location).replace("|", "/")
+        if value_type in NUMBER_TYPES:
+            return grouped(parse_number(value, location), decimals)
+        return format_value(value_type, value, column.get("unit", ""), self.language, location).replace("|", "/")
 
     def total_cell(self, index: int, column: dict, rows: list, location: str, decimals: int) -> str:
         if index == 0:
@@ -200,10 +212,10 @@ def column_decimals(column: dict, index: int, rows: list, location: str) -> int:
 
 
 def column_header(column: dict) -> str:
-    unit = column.get("unit") or ""
+    unit = PERCENT_UNIT if column.get("type") == "percent" else column.get("unit") or ""
     name = column.get("name") or ""
-    names_its_unit = f"({unit})" in name.replace(" ", "")
-    return f"{name} ({unit})" if unit and not names_its_unit and column.get("type") in ("amount", "quantity") else name
+    names_its_unit = f"({unit})" in name.replace(" ", "") or unit == PERCENT_UNIT and PERCENT_UNIT in name
+    return f"{name} ({unit})" if unit and not names_its_unit and column.get("type") in NUMBER_TYPES else name
 
 
 def chart_number(value: object) -> str:

@@ -264,8 +264,7 @@ def cell_edges(placement: Placement, row_count: int, column_count: int, borders:
         "bottom": edge(own, conditional, "bottom", borders.get("bottom") if at_bottom else borders.get("insideH")),
         "right": edge(own, conditional, "right", borders.get("right") if at_right else borders.get("insideV")),
     }
-    if at_top:
-        chosen["top"] = edge(own, conditional, "top", borders.get("top"))
+    chosen["top"] = edge(own, conditional, "top", borders.get("top") if at_top else None)
     if at_left:
         chosen["left"] = edge(own, conditional, "left", borders.get("left") or borders.get("start"))
     return {side: value for side, value in chosen.items() if value}

@@ -1,0 +1,312 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from decimal import Decimal
+from itertools import groupby
+import re
+
+from doc.blocks.charts import Chart
+from doc.blocks.markdown import Heading, Image, ListItem, Paragraph, Quote, Table, ThematicBreak, emphasized_whole, strip_inline_markers
+from doc.blocks.stationery import LetterheadBlock, SignatureBlock
+from doc.model.table_columns import figure_parts, with_figures_aligned
+from schemas.text_blanks import display_width
+
+
+KIND_WIDTH_MAXIMUM = 60
+LEAD_WIDTH_MAXIMUM = 320
+SECTION_DEPTH = 3
+NUMBERED_SECTIONS_MINIMUM = 3
+KEY_FIGURE_COUNTS = range(2, 5)
+READING_WIDTH_MAXIMUM = 10
+LETTER_OPENING_BLOCKS = 2
+FOLLOWS_THE_STYLE = "auto"
+COUNTING_WORDS = 2
+SUMMED_ROWS_MINIMUM = 3
+SUMMED_COLUMNS_MINIMUM = 2
+FIELD_PAIR = re.compile(r"\*\*(?P<label>[^*\n]+?)\s*(?:[:：]\*\*|\*\*\s*[:：])[ \t]*(?P<value>[^\n]*)")
+FIELD_SEPARATOR = re.compile(r"\s*[\n·|/,]\s*(?=\*\*)")
+ORDINAL = re.compile(r"(\d+)[.)]\s+")
+ENUMERATION_LETTER = re.compile(r"(\w)[.)]\s")
+
+
+@dataclass(frozen=True)
+class Kind:
+    text: str
+
+
+@dataclass(frozen=True)
+class Title:
+    text: str
+
+
+@dataclass(frozen=True)
+class Lead:
+    text: str
+
+
+@dataclass(frozen=True)
+class FieldPair:
+    label: str
+    value: str
+
+
+@dataclass(frozen=True)
+class FieldStrip:
+    pairs: tuple[FieldPair, ...]
+    is_stacked: bool = False
+    is_under_letterhead: bool = False
+
+    @property
+    def text(self) -> str:
+        return "\n".join(f"{pair.label} {pair.value}" for pair in self.pairs)
+
+
+@dataclass(frozen=True)
+class KeyFigure:
+    value: str
+    unit: str
+    caption: str
+
+
+@dataclass(frozen=True)
+class FigureRow:
+    figures: tuple[KeyFigure, ...]
+    is_under_fields: bool = False
+
+    @property
+    def text(self) -> str:
+        return "\n".join(f"{figure.value}{figure.unit} {figure.caption}" for figure in self.figures)
+
+
+@dataclass(frozen=True)
+class Section:
+    level: int
+    text: str
+    number: str = ""
+
+
+@dataclass(frozen=True)
+class Caption:
+    text: str
+    is_above: bool = False
+
+
+OBJECTS = (Table, Chart, Image)
+TITLE_BLOCK = (Kind, Title, Lead, FieldStrip, FigureRow)
+OPENING = (ThematicBreak, Paragraph, ListItem, Table)
+
+
+def composed(blocks: list, is_authored: bool = True) -> list:
+    blocks = [aligned(block) if isinstance(block, Table) else block for block in blocks]
+    if is_letter(blocks):
+        return sections_leveled(with_captions(with_letter_fields(blocks)), False)
+    title = title_index(blocks, is_authored)
+    opening, body = ([], blocks) if title is None else split_opening(blocks, title, is_authored)
+    return sections_leveled(with_captions(without_doubled_rules([*opening, *body])), is_authored)
+
+
+def inserted(blocks: list, has_title: bool) -> list:
+    blocks = with_captions([aligned(block) if isinstance(block, Table) else block for block in blocks])
+    return [Section(max(1, block.level - has_title), strip_inline_markers(block.text), FOLLOWS_THE_STYLE) if isinstance(block, Heading) else block for block in blocks]
+
+
+def with_letter_fields(blocks: list) -> list:
+    pairs = {index: field_pairs(block.text) for index, block in enumerate(blocks[:LETTER_OPENING_BLOCKS]) if isinstance(block, Paragraph)}
+    return [FieldStrip(tuple(pairs[index]), is_stacked=True, is_under_letterhead=True) if pairs.get(index) else block for index, block in enumerate(blocks)]
+
+
+def aligned(table: Table) -> Table:
+    if not table.rows:
+        return table
+    width = max(map(len, table.rows))
+    rows = [[*row, *[""] * (width - len(row))] for row in table.rows]
+    has_total = len(rows) > 2 and (is_bold_row(rows[-1]) or sums_the_rows_above(rows))
+    rows = [[strip_inline_markers(cell) if index == 0 or (has_total and index == len(rows) - 1) else cell for cell in row] for index, row in enumerate(rows)]
+    return replace(table, rows=rows, alignments=with_figures_aligned(rows, (*table.alignments, *[""] * (width - len(table.alignments)))), has_total=has_total)
+
+
+def is_bold_row(row: list[str]) -> bool:
+    cells = [cell.strip() for cell in row if cell.strip()]
+    return bool(cells) and all(cell.startswith("**") and cell.endswith("**") and len(cell) > 4 for cell in cells)
+
+
+def sums_the_rows_above(rows: list[list[str]]) -> bool:
+    *above, last = [[figure_amount(cell) for cell in row] for row in rows[1:]]
+    summed = [index for index, total in enumerate(last) if total is not None and is_sum_of([row[index] for row in above], total)]
+    needed = 1 if len(above) >= SUMMED_ROWS_MINIMUM else SUMMED_COLUMNS_MINIMUM
+    return len(summed) >= needed
+
+
+def is_sum_of(amounts: list[Decimal | None], total: Decimal) -> bool:
+    return len(amounts) > 1 and total != 0 and all(amount is not None for amount in amounts) and sum(amounts) == total
+
+
+def figure_amount(cell: str) -> Decimal | None:
+    parts = figure_parts(cell)
+    return parts.amount if parts is not None else None
+
+
+def title_index(blocks: list, is_authored: bool) -> int | None:
+    first = next((index for index, block in enumerate(blocks) if isinstance(block, Heading)), None)
+    if first is None or blocks[first].level != 1:
+        return None
+    if first == 0:
+        return 0 if is_authored or sum(1 for block in blocks if isinstance(block, Heading) and block.level == 1) == 1 else None
+    return first if is_authored and first == 1 and is_kind(blocks[0]) else None
+
+
+def is_kind(block) -> bool:
+    return isinstance(block, Paragraph) and "\n" not in block.text and not field_pairs(block.text) and display_width(block.text) <= KIND_WIDTH_MAXIMUM
+
+
+def split_opening(blocks: list, title: int, is_authored: bool) -> tuple[list, list]:
+    heading = [Title(strip_inline_markers(blocks[title].text))]
+    if not is_authored:
+        return heading, blocks[title + 1:]
+    end = next((index for index in range(title + 1, len(blocks)) if not isinstance(blocks[index], OPENING)), len(blocks))
+    kind = [Kind(strip_inline_markers(blocks[0].text))] if title else []
+    before_a_section = end < len(blocks) and isinstance(blocks[end], (Heading, Quote))
+    return [*kind, *heading, *read_opening(blocks[title + 1:end], before_a_section)], blocks[end:]
+
+
+def read_opening(blocks: list, before_a_section: bool) -> list:
+    pairs, rest = taken_fields(blocks)
+    figures = next((block for block in rest if isinstance(block, Table) and is_figure_table(block)), None)
+    rest = [block for block in rest if block is not figures]
+    written = [block for block in rest if not isinstance(block, ThematicBreak)]
+    paragraphs = [block for block in written if isinstance(block, Paragraph)]
+    has_lead = before_a_section and len(paragraphs) == 1 and written[0] is paragraphs[0] and is_lead(paragraphs[0])
+    return [
+        *([Lead(paragraphs[0].text)] if has_lead else []),
+        *([FieldStrip(tuple(pairs), is_stacked=not before_a_section)] if pairs else []),
+        *([figure_row(figures, bool(pairs))] if figures else []),
+        *(written[1:] if has_lead else rest),
+    ]
+
+
+def is_lead(paragraph: Paragraph) -> bool:
+    return "\n" not in paragraph.text and display_width(paragraph.text) <= LEAD_WIDTH_MAXIMUM
+
+
+def taken_fields(blocks: list) -> tuple[list[FieldPair], list]:
+    pairs, rest = [], []
+    for is_list, run in groupby(blocks, key=lambda block: isinstance(block, ListItem)):
+        members = list(run)
+        read = [field_pairs(block.text) if isinstance(block, Paragraph) or isinstance(block, ListItem) and not block.is_numbered else [] for block in members]
+        for block, block_pairs in zip(members, read):
+            is_field = bool(block_pairs) and (not is_list or all(read))
+            pairs.extend(block_pairs if is_field else [])
+            rest.extend([] if is_field else [block])
+    return pairs, rest
+
+
+def field_pairs(text: str) -> list[FieldPair]:
+    matches = [FIELD_PAIR.fullmatch(part.strip()) for part in FIELD_SEPARATOR.split(text.strip())]
+    return [FieldPair(match["label"].strip(), match["value"].strip()) for match in matches] if all(matches) else []
+
+
+def is_figure_table(table: Table) -> bool:
+    if len(table.rows) != 2 or len(table.rows[1]) not in KEY_FIGURE_COUNTS:
+        return False
+    return all(header.strip() for header in table.rows[0]) and all(key_figure(cell, "") for cell in table.rows[1])
+
+
+def figure_row(table: Table, is_under_fields: bool) -> FigureRow:
+    return FigureRow(tuple(key_figure(cell, header) for cell, header in zip(table.rows[1], table.rows[0])), is_under_fields)
+
+
+def key_figure(cell: str, caption: str) -> KeyFigure | None:
+    parts = figure_parts(cell)
+    if parts is not None:
+        return KeyFigure(parts.value, parts.unit, caption)
+    text = strip_inline_markers(cell).strip()
+    is_short_reading = text[:1].isdigit() and display_width(text) <= READING_WIDTH_MAXIMUM
+    return KeyFigure(text, "", caption) if is_short_reading else None
+
+
+def without_doubled_rules(blocks: list) -> list:
+    return [block for index, block in enumerate(blocks) if not (isinstance(block, ThematicBreak) and is_ruled_already(blocks, index))]
+
+
+def is_ruled_already(blocks: list, index: int) -> bool:
+    previous, following = blocks[index - 1] if index else None, blocks[index + 1] if index + 1 < len(blocks) else None
+    return previous is None or following is None or isinstance(previous, TITLE_BLOCK) or isinstance(following, (Heading, ThematicBreak))
+
+
+def with_captions(blocks: list) -> list:
+    return [captioned(blocks, index) if isinstance(block, Paragraph) else block for index, block in enumerate(blocks)]
+
+
+def captioned(blocks: list, index: int):
+    text = emphasized_whole(blocks[index].text)
+    if not text:
+        return blocks[index]
+    if index and isinstance(blocks[index - 1], OBJECTS):
+        return Caption(text)
+    if index + 1 < len(blocks) and isinstance(blocks[index + 1], OBJECTS):
+        return Caption(text, is_above=True)
+    return blocks[index]
+
+
+def sections_leveled(blocks: list, is_authored: bool) -> list:
+    levels = [block.level for block in blocks if isinstance(block, Heading)]
+    if not levels:
+        return blocks
+    shift = min(levels) - 1
+    sections = [Section(min(block.level - shift, SECTION_DEPTH), strip_inline_markers(block.text)) for block in blocks if isinstance(block, Heading)]
+    leveled = iter(numbered(sections) if is_authored else sections)
+    return [next(leveled) if isinstance(block, Heading) else block for block in blocks]
+
+
+def numbered(sections: list[Section]) -> list[Section]:
+    leading = [section for section in sections if section.level == 1]
+    ordinals = [ORDINAL.match(section.text) for section in leading]
+    written = [int(ordinal[1]) for ordinal in ordinals if ordinal]
+    if written:
+        return [with_written_number(section) for section in sections] if written == list(range(1, len(written) + 1)) else sections
+    if len(leading) < NUMBERED_SECTIONS_MINIMUM or counts_itself([section.text for section in leading]):
+        return sections
+    numbers = iter(range(1, len(leading) + 1))
+    return [replace(section, number=str(next(numbers))) if section.level == 1 else section for section in sections]
+
+
+def with_written_number(section: Section) -> Section:
+    ordinal = ORDINAL.match(section.text) if section.level == 1 else None
+    return replace(section, number=ordinal[1], text=section.text[ordinal.end():]) if ordinal else section
+
+
+def counts_itself(headings: list[str]) -> bool:
+    letters = [ENUMERATION_LETTER.match(heading) for heading in headings]
+    return sum(1 for letter in letters if letter) > 1 or any(count_up([heading.split()[position:position + 1] for heading in headings]) for position in range(COUNTING_WORDS))
+
+
+def count_up(words: list[list[str]]) -> bool:
+    counts = [count for count in (numeral(word) for found in words for word in found) if count is not None]
+    return len(counts) > 1 and counts == list(range(counts[0], counts[0] + len(counts)))
+
+
+def numeral(word: str) -> int | None:
+    digits = re.search(r"\d+", word)
+    if digits:
+        return int(digits[0])
+    values = [UNICODE_NUMERALS.get(character) for character in word]
+    return next((value for value in values if value is not None), None)
+
+
+UNICODE_NUMERALS = {chr(start + offset): offset + 1 for start, count in ((0x2160, 12), (0x2460, 20)) for offset in range(count)}
+
+
+def document_title(blocks: list) -> str:
+    return next((block.text for block in blocks if isinstance(block, (Title, Section))), "")
+
+
+def running_kind(blocks: list) -> str:
+    return next((block.text for block in blocks if isinstance(block, Kind)), "")
+
+
+def running_title(blocks: list) -> str:
+    return next((block.text for block in blocks if isinstance(block, Title)), "")
+
+
+def is_letter(blocks: list) -> bool:
+    return any(isinstance(block, (LetterheadBlock, SignatureBlock)) for block in blocks)

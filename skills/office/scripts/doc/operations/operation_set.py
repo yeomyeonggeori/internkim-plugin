@@ -9,7 +9,10 @@ from docx.oxml.ns import qn
 from docx.table import Table
 from docx.text.paragraph import Paragraph
 
+from doc.blocks.markdown import Table as LookTable
+from doc.blocks.word_styles import body_style, has_look
 from doc.doc_definitions import OPERATIONS
+from doc.model.table_columns import with_figures_aligned
 from doc.model.language import make_east_asia_language_korean
 from doc.operations.formats import plan_define_style, plan_format_text, plan_set_paragraph_format
 from doc.operations.pages import plan_insert_image, plan_insert_section_break, plan_set_footer, plan_set_header, plan_set_page_setup, plan_set_watermark
@@ -21,7 +24,7 @@ from doc.operations.charts import plan_delete_chart, plan_edit_chart, plan_inser
 from doc.operations.drawings import plan_insert_text_box, plan_set_image_properties
 from doc.operations.inline import plan_insert_equation, plan_insert_field
 from doc.operations.notes import plan_delete_note, plan_edit_note
-from doc.operations.structure import plan_clear_list, plan_insert_markdown, plan_move_blocks, plan_replace_blocks, plan_set_list
+from doc.operations.structure import plan_clear_list, plan_insert_markdown, plan_move_blocks, plan_replace_blocks, plan_set_list, written_elements
 from doc.model.comments import plan_add_comment, plan_delete_comment, plan_reply_comment, plan_resolve_comment
 from doc.model.body import PARAGRAPH_TAG, TABLE_TAG, paragraph_runs, table_cell_texts
 from core.table_labels import resolve_cell_address
@@ -127,7 +130,7 @@ def place_new_block(editing: DocxEditing, place, element) -> str:
 
 
 def plan_insert_paragraph(editing: DocxEditing, operation: dict, location: str) -> Change:
-    style = operation.get("style") or "Normal"
+    style = operation.get("style") or body_style(editing.document)
     require_style(editing, style, (WD_STYLE_TYPE.PARAGRAPH,), f"{location}.style")
     place = placement(editing, operation, location)
 
@@ -166,19 +169,27 @@ def plan_insert_table(editing: DocxEditing, operation: dict, location: str) -> C
     ragged = [index for index, row in enumerate(rows) if len(row) != width]
     if width == 0 or ragged:
         raise OfficeFailure(INVALID_VALUE.issue(f"{location}.rows: every row needs the header row's {width} cells", f"{location}.rows"))
-    style = operation.get("style") or "Table Grid"
-    require_style(editing, style, (WD_STYLE_TYPE.TABLE,), f"{location}.style")
+    texts = [["" if value is None else str(value) for value in row] for row in rows]
+    style = operation.get("style") or ("" if has_look(editing.document) else "Table Grid")
+    if style:
+        require_style(editing, style, (WD_STYLE_TYPE.TABLE,), f"{location}.style")
     place = placement(editing, operation, location)
 
     def change() -> str:
-        table = editing.document.add_table(rows=len(rows), cols=width)
-        table.style = style
-        for row_cells, values in zip(table.rows, rows):
-            for cell, value in zip(row_cells.cells, values):
-                cell.text = "" if value is None else str(value)
-        tracked = place_new_block(editing, place, table._tbl)
+        elements = [styled_table(editing, texts, style)] if style else written_elements(editing, [LookTable(texts, with_figures_aligned(texts, ("",) * width))], reads_markdown=False)
+        for element in elements:
+            tracked = place_new_block(editing, place, element)
         return f"inserted a {len(rows)}x{width} table{tracked}"
     return change
+
+
+def styled_table(editing: DocxEditing, texts: list[list[str]], style: str):
+    table = editing.document.add_table(rows=len(texts), cols=len(texts[0]))
+    table.style = style
+    for row, values in zip(table.rows, texts):
+        for cell, value in zip(row.cells, values):
+            cell.text = value
+    return table._tbl
 
 
 def plan_insert_page_break(editing: DocxEditing, operation: dict, location: str) -> Change:

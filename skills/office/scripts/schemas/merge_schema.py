@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from pathlib import Path
-from types import SimpleNamespace
 
 from core.office_arguments import route_arguments
 from core.office_result import WRONG_OUTPUT_FORMAT, OfficeFailure, Result, read_json_file, run_command
@@ -29,11 +28,11 @@ def main() -> Result:
     require_output_kind(schema, output_path)
     instance = schema_instance(schema, values, output_path)
     instance.withdrawn = frozenset(path for path in arguments.blank or () if path in written)
-    issues, drawn_blanks = render(instance, output_path)
+    issues, drawn_blanks, look = render(instance, output_path, Path(arguments.look) if arguments.look else None)
     blanks = given_blanks(schema, values) + drawn_blanks + unknown_known_values(instance)
     blanks = withdrawn_marked(blanks, written_claims(schema, written), arguments.blank, held_blanks(schema, document))
     source_path = write_source(output_path, schema_source(instance, blanks))
-    details = {"blanks": blanks, "emptyOptional": empty_optional_fields(schema.fields, values), "source": str(source_path)}
+    details = {"blanks": blanks, "emptyOptional": empty_optional_fields(schema.fields, values), "source": str(source_path)} | look
     return Result(summary=summary(schema, output_path, blanks), output_path=str(output_path), issues=tuple(issues), details=details)
 
 
@@ -87,17 +86,17 @@ def schema_source(instance: Instance, blanks: list[dict]) -> dict:
             "claims": written_claims(instance.schema, instance.original)}
 
 
-def render(instance: Instance, output_path: Path) -> tuple[list, list]:
+def render(instance: Instance, output_path: Path, look: Path | None) -> tuple[list, list, dict]:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     if instance.schema.kind == "form":
-        return render_form(instance, output_path), []
+        return render_form(instance, output_path), [], {}
     if instance.schema.kind == "docx-form":
         from schemas.fill_company_form import fill_docx_form
-        return fill_docx_form(instance, output_path), []
+        return fill_docx_form(instance, output_path), [], {}
     if instance.schema.kind == "xlsx-form":
         from schemas.fill_company_form import fill_xlsx_form
-        return fill_xlsx_form(instance, output_path), []
-    return render_document(instance, output_path)
+        return fill_xlsx_form(instance, output_path), [], {}
+    return render_document(instance, output_path, look)
 
 
 def render_form(instance: Instance, output_path: Path) -> list:
@@ -111,20 +110,19 @@ def render_form(instance: Instance, output_path: Path) -> list:
     return list(render_paperwork_pdf(document, find_jurisdiction(instance.schema.jurisdiction), output_path))
 
 
-def render_document(instance: Instance, output_path: Path) -> tuple[list, list]:
+def render_document(instance: Instance, output_path: Path, look: Path | None) -> tuple[list, list, dict]:
     from doc.blocks.charts import require_valid_charts
-    from doc.blocks.docx import DEFAULT_DOCUMENT_FONT
+    from doc.blocks.composition import composed
     from doc.blocks.markdown import parse_markdown
-    from doc.export_document import WRITERS
-    from fonts.registry import BODY_SIZE_POINTS
+    from doc.document_look import LookChoice
+    from doc.export_document import export_document
     from schemas.document_layout import MarkdownDocument
 
     markdown = MarkdownDocument(instance).render()
     blocks = parse_markdown(markdown.text())
     require_valid_charts(blocks, output_path.name)
-    options = SimpleNamespace(font=DEFAULT_DOCUMENT_FONT, font_size=BODY_SIZE_POINTS, font_path="")
-    issues = WRITERS[output_path.suffix.lower().lstrip(".")](blocks, output_path, output_path.parent, options)
-    return list(issues), markdown.blanks
+    issues, details = export_document(composed(blocks), output_path, output_path.parent, LookChoice(look))
+    return issues, markdown.blanks, details
 
 
 def given_blanks(schema: DocumentSchema, values: dict) -> list[dict]:

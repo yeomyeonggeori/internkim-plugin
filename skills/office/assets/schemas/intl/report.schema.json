@@ -32,6 +32,43 @@
       "optional": true
     },
     {
+      "name": "summary",
+      "type": "text",
+      "optional": true,
+      "description": "one or two sentences with the outcome a reader needs first, set large under the title; only what the request states"
+    },
+    {
+      "name": "figures",
+      "label": "figures",
+      "type": "list",
+      "optional": true,
+      "description": "the two to four numbers of the request the report turns on, set large under the title; left out when it gives fewer",
+      "fields": [
+        {
+          "name": "label",
+          "type": "text"
+        },
+        {
+          "name": "type",
+          "type": "text",
+          "choices": [
+            "amount",
+            "quantity",
+            "percent"
+          ]
+        },
+        {
+          "name": "value",
+          "type": "cell"
+        },
+        {
+          "name": "unit",
+          "type": "text",
+          "optional": true
+        }
+      ]
+    },
+    {
       "name": "sections",
       "label": "sections",
       "type": "list",
@@ -269,6 +306,12 @@
         "level": 1
       },
       {
+        "type": "lines",
+        "lines": [
+          "{summary}"
+        ]
+      },
+      {
         "type": "labeled",
         "rows": [
           {
@@ -300,6 +343,10 @@
             "value": "{date}"
           }
         ]
+      },
+      {
+        "type": "figures",
+        "field": "figures"
       },
       {
         "type": "sections",

@@ -13,7 +13,8 @@ from fonts.preview import FontRegistry, is_ideograph_piece
 DEFAULT_TAB_PIXELS = 48
 SINGLE_LINE_TWIPS = 240
 LABEL_GAP_PIXELS = 6
-FIELD_SAMPLE = {"page": "9", "pages": "99"}
+ROUNDING_PIXELS = 0.01
+FIELD_SAMPLE = {"page": "9", "pages": "9"}
 
 
 @dataclass
@@ -55,7 +56,7 @@ class ParagraphLayout:
 
     @property
     def height(self) -> float:
-        return self.block.space_before + sum(line.height for line in self.lines) + self.block.space_after
+        return self.block.space_before + self.block.border_space("top") + sum(line.height for line in self.lines) + self.block.border_space("bottom") + self.block.space_after
 
 
 @dataclass
@@ -123,13 +124,13 @@ class Layout:
             return [Fragment("image", item.width * scale, item.height * scale, item=item)]
         if isinstance(item, ChartItem):
             scale = min(1.0, available / item.width) if item.width > available > 0 else 1.0
-            return [Fragment("chart", item.width * scale, item.height * scale, item=item, text=self.fonts.korean_family())]
+            return [Fragment("chart", item.width * scale, item.height * scale, item=item, text=self.fonts.chart_family(item.family))]
         if isinstance(item, BoxItem):
             inner = self.blocks(item.blocks, item.width)
             height = max(item.height, sum(layout.height for layout in inner))
             return [Fragment("box", min(item.width, available), height, item=item, inner=inner)]
         if isinstance(item, FieldItem):
-            return [Fragment("field", self.fonts.width(item.style.font, FIELD_SAMPLE[item.kind]), self.fonts.line_height(item.style.font, "9"), style=item.style, item=item)]
+            return [Fragment("field", self.text_width(item.style, FIELD_SAMPLE[item.kind]), self.fonts.line_height(item.style.font, "9"), style=item.style, item=item)]
         if isinstance(item, NoteReferenceItem):
             text = str(item.number)
             return [Fragment("note", self.fonts.width(item.style.font, text), self.fonts.line_height(item.style.font, text), text=text, style=item.style, item=item)]
@@ -138,13 +139,16 @@ class Layout:
     def text_fragment(self, piece: str, style: TextStyle) -> Fragment:
         return Fragment(
             "text",
-            self.fonts.width(style.font, piece),
+            self.text_width(style, piece),
             self.fonts.line_height(style.font, piece),
             text=piece,
             style=style,
             is_space=piece.isspace(),
             is_ideograph=is_ideograph_piece(piece),
         )
+
+    def text_width(self, style: TextStyle, text: str) -> float:
+        return self.fonts.width(style.font, text.upper() if style.is_capital else text) + style.letter_spacing * len(text)
 
     def label_fragment(self, block: ParagraphBlock) -> list[Fragment]:
         if not block.label or block.label_style is None:
@@ -169,7 +173,7 @@ class Layout:
             if fragment.kind == "tab":
                 fragment.width = self.tab_width(block, start + sum(item.width for item in current), fragments[index + 1:], right_limit)
             current.append(fragment)
-            if fragment.is_space or sum(item.width for item in trimmed(current)) <= right_limit - start:
+            if fragment.is_space or sum(item.width for item in trimmed(current)) <= right_limit - start + ROUNDING_PIXELS:
                 continue
             cut = last_break(current)
             if cut:
