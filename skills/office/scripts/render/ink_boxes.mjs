@@ -14,8 +14,12 @@ const emBand = (rect, emHeight) => {
 
 const toRect = (rect) => ({ left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom });
 
-export function measureInkBoxes(page, tools, { relation, tolerance, minimumArea, backdropShare }) {
-  const { describe, elementsOf, ownTextRects, isPainted } = tools;
+const isWithin = (rect, container, tolerance) => extentPast(rect, container) <= tolerance;
+
+const clips = (style) => [style.overflowX, style.overflowY, style.overflow].some((value) => value && value !== "visible");
+
+export function measureInkBoxes(page, tools, { relation, tolerance, minimumArea, backdropShare, isLayered = false }) {
+  const { describe, elementsOf, ownTextRects, isPainted, paintsAbove } = tools;
   const frame = toRect(page.getBoundingClientRect());
   const frameArea = area(frame);
 
@@ -36,10 +40,29 @@ export function measureInkBoxes(page, tools, { relation, tolerance, minimumArea,
     .map((element) => ({ element, textRects: textRectsOf(element), rects: [...textRectsOf(element), ...boxRectsOf(element)], box: toRect(element.getBoundingClientRect()) }))
     .filter((part) => part.rects.length > 0);
 
-  const isContainer = (element) => {
-    const style = getComputedStyle(element);
-    return isPainted(element) || [style.overflowX, style.overflowY, style.overflow].some((value) => value && value !== "visible");
+  const isContainer = (element) => isPainted(element) || clips(getComputedStyle(element));
+
+  const isPlacedFreely = (element, within) => {
+    for (let current = element; current && current !== within; current = current.parentElement) {
+      if (["absolute", "fixed"].includes(getComputedStyle(current).position)) return true;
+    }
+    return false;
   };
+
+  const isShape = (element) => {
+    if (element.textContent.trim()) return false;
+    if (element.localName === "svg") return isPlacedFreely(element, page) && !element.closest("[data-icon]");
+    return !element.matches(atomicSelector) && !element.querySelector(atomicSelector);
+  };
+
+  const content = isLayered ? parts.filter((part) => !isShape(part.element)) : parts;
+
+  const isLetOut = (part, holder) => isLayered && !clips(getComputedStyle(holder.element)) && isPlacedFreely(part.element, holder.element);
+
+  const isOverlay = (text, other) =>
+    paintsAbove(text.element, other.element) && other.textRects.length === 0 && text.textRects.every((rect) => isWithin(rect, other.box, tolerance) || intersectionArea(rect, other.box) === 0);
+
+  const isTextStruck = (text, other) => text.textRects.some((one) => other.rects.some((rect) => intersectionArea(one, rect) >= minimumArea)) && !isOverlay(text, other);
 
   const isBackdrop = (part) => isPainted(part.element) || part.element.matches(atomicSelector) ? area(part.box) >= frameArea * backdropShare : false;
 
@@ -49,14 +72,20 @@ export function measureInkBoxes(page, tools, { relation, tolerance, minimumArea,
 
   const measures = {
     frame: () => {
-      const offenders = parts.filter((part) => part.rects.some((rect) => extentPast(rect, frame) > tolerance));
-      return outermost(offenders).map((part) => flag(part, `${Math.round(Math.max(...part.rects.map((rect) => extentPast(rect, frame))))}px past the slide's edge`));
+      const offenders = content.filter((part) => part.rects.some((rect) => extentPast(rect, frame) > tolerance));
+      return outermost(offenders).map((part) => flag(part, `${Math.round(Math.max(...part.rects.map((rect) => extentPast(rect, frame))))}px past the page's edge`));
+    },
+
+    edge: () => {
+      const nearest = (part) => Math.min(...part.textRects.map((rect) => -extentPast(rect, frame)));
+      const offenders = content.filter((part) => part.textRects.length > 0 && nearest(part) < tolerance && nearest(part) >= 0);
+      return outermost(offenders).map((part) => flag(part, `${Math.round(nearest(part))}px from the edge of the paper`));
     },
 
     container: () => {
       const containers = elementsOf(page).slice(1).filter(isContainer).map((element) => ({ element, box: toRect(element.getBoundingClientRect()) }));
-      const violations = parts.flatMap((part) => {
-        const holders = containers.filter((holder) => holder.element.contains(part.element));
+      const violations = content.flatMap((part) => {
+        const holders = containers.filter((holder) => holder.element.contains(part.element) && !isLetOut(part, holder));
         const inkWithin = (holder) => (holder.element === part.element ? part.textRects : part.rects);
         const broken = holders.map((holder) => ({ part, holder, past: Math.max(-Infinity, ...inkWithin(holder).map((rect) => extentPast(rect, holder.box))) })).filter((violation) => violation.past > tolerance);
         return broken.length ? [broken.reduce((innermost, violation) => (innermost.holder.element.contains(violation.holder.element) ? violation : innermost))] : [];
@@ -66,11 +95,11 @@ export function measureInkBoxes(page, tools, { relation, tolerance, minimumArea,
     },
 
     sibling: () => {
-      const candidates = parts.filter((part) => !isBackdrop(part));
+      const candidates = content.filter((part) => !isBackdrop(part));
       return candidates.flatMap((first, index) =>
         candidates.slice(index + 1).flatMap((second) => {
           if (first.element.contains(second.element) || second.element.contains(first.element)) return [];
-          const covers = first.rects.some((one) => second.rects.some((other) => intersectionArea(one, other) >= minimumArea));
+          const covers = isLayered ? isTextStruck(first, second) || isTextStruck(second, first) : first.rects.some((one) => second.rects.some((other) => intersectionArea(one, other) >= minimumArea));
           if (!covers) return [];
           const name = describe(second.element);
           return [flag(first, `covers or is covered by ${name.selector}${name.text ? ` "${name.text.slice(0, 24)}"` : ""}`)];

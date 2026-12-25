@@ -1,6 +1,10 @@
 import { measureComposition, measureDesignRules } from "./design_rules.mjs";
+import { placedCharacters } from "./inline_text.mjs";
 
-export function measurePageGeometry(pages, thresholds) {
+const layoutRounding = 1;
+const hidingOpacity = 0.5;
+
+export function measurePageGeometry(pages, thresholds, backdropSamplers = null) {
   const { overlapRatioMinimum, aspectRatioTolerance, imageUpscaleMaximum, textPreviewLength, backgroundShareOfSlide, textContrastMinimum, largeTextContrastMinimum, largeTextShareOfWidth, largeBoldTextShareOfWidth, slideSize, designRules = [], composition = null } = thresholds;
 
   const isMeasurable = (element) => {
@@ -39,14 +43,16 @@ export function measurePageGeometry(pages, thresholds) {
 
   const area = (rect) => Math.max(0, rect.right - rect.left) * Math.max(0, rect.bottom - rect.top);
 
+  const isDistorted = (rect, naturalRatio) => Math.abs(rect.width / rect.height / naturalRatio - 1) > aspectRatioTolerance && Math.abs(rect.width - rect.height * naturalRatio) > layoutRounding;
+
   const distortedImages = (page) =>
     Array.from(page.querySelectorAll("img"))
       .filter((image) => isMeasurable(image) && image.naturalWidth > 0 && image.naturalHeight > 0 && getComputedStyle(image).objectFit === "fill")
       .map((image) => {
         const rect = image.getBoundingClientRect();
-        return { image, renderedRatio: rect.width / rect.height, naturalRatio: image.naturalWidth / image.naturalHeight };
+        return { image, rect, renderedRatio: rect.width / rect.height, naturalRatio: image.naturalWidth / image.naturalHeight };
       })
-      .filter(({ renderedRatio, naturalRatio }) => Math.abs(renderedRatio / naturalRatio - 1) > aspectRatioTolerance)
+      .filter(({ rect, naturalRatio }) => isDistorted(rect, naturalRatio))
       .map(({ image, renderedRatio, naturalRatio }) => ({ ...describe(image), renderedRatio: roundRatio(renderedRatio), naturalRatio: roundRatio(naturalRatio) }));
 
   const upscale = (image, rect) => {
@@ -74,9 +80,9 @@ export function measurePageGeometry(pages, thresholds) {
       .filter((svg) => isMeasurable(svg) && keepsProportions(svg) && viewBoxRatio(svg))
       .map((svg) => {
         const rect = svg.getBoundingClientRect();
-        return { svg, renderedRatio: rect.height > 0 ? rect.width / rect.height : 0, naturalRatio: viewBoxRatio(svg) };
+        return { svg, rect, renderedRatio: rect.height > 0 ? rect.width / rect.height : 0, naturalRatio: viewBoxRatio(svg) };
       })
-      .filter(({ renderedRatio, naturalRatio }) => renderedRatio > 0 && Math.abs(renderedRatio / naturalRatio - 1) > aspectRatioTolerance)
+      .filter(({ rect, renderedRatio, naturalRatio }) => renderedRatio > 0 && isDistorted(rect, naturalRatio))
       .map(({ svg, renderedRatio, naturalRatio }) => ({ host: svg.closest("[data-native-chart]") || svg, renderedRatio: roundRatio(renderedRatio), naturalRatio: roundRatio(naturalRatio) }))
       .filter((drawing, index, drawings) => drawings.findIndex((other) => other.host === drawing.host) === index)
       .map(({ host, renderedRatio, naturalRatio }) => ({ ...describe(host), renderedRatio, naturalRatio }));
@@ -122,10 +128,18 @@ export function measurePageGeometry(pages, thresholds) {
     return false;
   };
 
+  const hidesWhatIsUnder = (element) => {
+    if (coveringMedia.has(element.tagName.toUpperCase())) return true;
+    const style = getComputedStyle(element);
+    const opacity = style.opacity === "" ? 1 : Number(style.opacity);
+    if (style.backgroundImage !== "none") return opacity >= hidingOpacity;
+    return colorIsVisible(style.backgroundColor) && opacity * (colorChannels(style.backgroundColor)?.alpha ?? 1) >= hidingOpacity;
+  };
+
   const paintedBoxes = (page, elements) =>
     elements
       .map((element, order) => ({ element, order, rect: element.getBoundingClientRect() }))
-      .filter(({ element, rect }) => (paintsBox(getComputedStyle(element)) || coveringMedia.has(element.tagName.toUpperCase())) && area(rect) > 0 && !isBackground(rect, page))
+      .filter(({ element, rect }) => hidesWhatIsUnder(element) && area(rect) > 0 && !isBackground(rect, page))
       .map((box) => ({ ...box, key: stackingKey(box.element, page, box.order) }));
 
   const coveredText = (page) => {
@@ -185,6 +199,11 @@ export function measurePageGeometry(pages, thresholds) {
     return new Map(elements.map((element, order) => [element, stackingKey(element, page, order)]));
   };
 
+  const paintsAboveOn = (page) => {
+    const order = paintOrder(page);
+    return (upper, lower) => paintsAbove(order.get(upper), order.get(lower));
+  };
+
   const isMedia = (element) => mediaTags.has(element.tagName.toUpperCase());
 
   const fillsUnder = (page, element, order) => {
@@ -231,17 +250,31 @@ export function measurePageGeometry(pages, thresholds) {
     return size >= slideWidth * largeTextShareOfWidth || (parseInt(style.fontWeight, 10) >= 700 && size >= slideWidth * largeBoldTextShareOfWidth);
   };
 
-  const lowContrastText = (page) => {
+  const middleOf = (values) => [...values].sort((first, second) => first - second)[Math.floor(values.length / 2)];
+
+  const sampledContrast = (element, ink, sampleBackdrop) => {
+    if (ink.alpha === 0) return null;
+    const characters = Array.from(element.childNodes).filter((node) => node.nodeType === Node.TEXT_NODE).flatMap(placedCharacters).filter((placed) => placed.rect);
+    const ratios = characters.map(({ rect }) => middleOf(sampleBackdrop(rect).map((backdrop) => contrastRatio(blend(ink, backdrop), backdrop))));
+    return ratios.length ? Math.min(...ratios) : null;
+  };
+
+  const styledContrast = (page, element, ink, order) => {
+    const backdrop = backdropOf(page, element, order);
+    return backdrop && contrastRatio(blend(ink, backdrop), backdrop);
+  };
+
+  const lowContrastText = (page, sampleBackdrop) => {
     const slideWidth = page.getBoundingClientRect().width;
     const order = paintOrder(page);
     return elementsOf(page)
       .filter((element) => ownTextRects(element).length > 0)
       .flatMap((element) => {
         const style = getComputedStyle(element);
-        const ink = colorChannels(style.color);
-        const backdrop = backdropOf(page, element, order);
-        if (!ink || !backdrop) return [];
-        const ratio = contrastRatio(blend({ ...ink, alpha: ink.alpha * opacityOf(element) }, backdrop), backdrop);
+        const color = colorChannels(style.color);
+        const ink = color && { ...color, alpha: color.alpha * opacityOf(element) };
+        const ratio = ink && (sampleBackdrop ? sampledContrast(element, ink, sampleBackdrop) : styledContrast(page, element, ink, order));
+        if (ratio === null) return [];
         const minimum = isLargeText(style, slideWidth) ? largeTextContrastMinimum : textContrastMinimum;
         if (ratio >= minimum) return [];
         return [{ ...describe(element), ratio: Math.round(ratio * 100) / 100, minimum }];
@@ -256,8 +289,8 @@ export function measurePageGeometry(pages, thresholds) {
     softImages: softImages(page),
     distortedDrawings: distortedDrawings(page),
     coveredText: coveredText(page),
-    lowContrastText: lowContrastText(page),
-    designFindings: measureDesignRules(page, designRules, { describe, isMeasurable, elementsOf, ownTextRects, descendantTextRects, unionRect, slideSize, backgroundShareOfSlide }),
+    lowContrastText: lowContrastText(page, backdropSamplers?.[index]),
+    designFindings: measureDesignRules(page, designRules, { describe, isMeasurable, elementsOf, ownTextRects, descendantTextRects, unionRect, slideSize, backgroundShareOfSlide, paintsAbove: paintsAboveOn(page) }),
     ...(composition ? { composition: measureComposition(page, composition, { describe, elementsOf, descendantTextRects }) } : {}),
   }));
 }

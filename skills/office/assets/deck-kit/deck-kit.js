@@ -32,10 +32,8 @@
   const edgeTickClasses = { 0: "kit-from-start", 100: "kit-from-end" };
   const tickIntervals = 4;
   const roundStepMultiples = [1, 2, 5, 10];
-  const iconAttribute = "data-icon";
   const iconHostClasses = ["card", "kpi", "step"];
   const iconListLayouts = ["agenda", "closing"];
-  const nativeIconAttribute = "data-native-icon";
   const logoContrastMinimum = 3;
   function slides() {
     return Array.from(document.querySelectorAll("section"));
@@ -781,16 +779,6 @@
     if (layOut) await layOut(slide);
   }
 
-  function drawIcons() {
-    document.querySelectorAll(`[${iconAttribute}]`).forEach((host) => {
-      const markup = (window.deckKitIcons || {})[(host.getAttribute(iconAttribute) || "").trim()];
-      if (!markup || host.querySelector("svg")) return;
-      host.classList.add("kit-icon");
-      host.innerHTML = markup;
-      host.setAttribute(nativeIconAttribute, host.getAttribute(iconAttribute).trim());
-    });
-  }
-
   function backdropChannels(image) {
     for (let parent = image.parentElement; parent; parent = parent.parentElement) {
       const parts = (getComputedStyle(parent).backgroundColor.match(/[\d.]+/g) || []).map(Number);
@@ -884,7 +872,7 @@
   function prepare() {
     if (document.body.getAttribute("data-kit-prepared")) return;
     document.body.setAttribute("data-kit-prepared", "true");
-    drawIcons();
+    window.drawKitIcons();
     drawLogos();
     separateUnits();
     document.querySelectorAll("section figure[data-chart]").forEach(renderChart);

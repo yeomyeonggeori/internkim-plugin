@@ -79,11 +79,12 @@ function blocksOf(text) {
   while (index < text.length) {
     const open = text.indexOf("{", index);
     const semicolon = text.indexOf(";", index);
-    if (open < 0) break;
-    if (semicolon >= 0 && semicolon < open && text.slice(index, semicolon).trim().startsWith("@")) {
+    if (semicolon >= 0 && (open < 0 || semicolon < open) && text.slice(index, semicolon).trim().startsWith("@")) {
+      blocks.push({ prelude: text.slice(index, semicolon).trim(), body: null });
       index = semicolon + 1;
       continue;
     }
+    if (open < 0) break;
     const close = matchingBrace(text, open);
     blocks.push({ prelude: text.slice(index, open).trim(), body: text.slice(open + 1, close) });
     index = close + 1;
@@ -93,24 +94,50 @@ function blocksOf(text) {
 
 const nestedAtRules = new Set(["@supports", "@layer", "@document", "@container"]);
 
-export function parseStylesheet(text, mediaMatches) {
+function ownAndNested(body) {
+  let own = "";
+  let nested = "";
+  let index = 0;
+  for (let open = body.indexOf("{"); open >= 0; open = body.indexOf("{", index)) {
+    const start = Math.max(index, body.lastIndexOf(";", open) + 1);
+    const close = matchingBrace(body, open);
+    own += body.slice(index, start);
+    nested += body.slice(start, close + 1);
+    index = close + 1;
+  }
+  return { own: own + body.slice(index), nested };
+}
+
+function nestedSelectors(selectors, parents) {
+  if (!parents) return selectors;
+  const parent = parents.length === 1 ? parents[0] : `:is(${parents.join(", ")})`;
+  return selectors.map((selector) => (selector.includes("&") ? selector.replaceAll("&", parent) : `${parent} ${selector}`));
+}
+
+export function parseStylesheet(text, mediaMatches, onSkippedRule = () => {}) {
   const rules = [];
-  const visit = (body) => {
+  const visit = (body, parents) => {
     for (const { prelude, body: blockBody } of blocksOf(body)) {
       const atName = prelude.startsWith("@") ? prelude.split(/[\s(]/)[0].toLowerCase() : "";
       if (atName === "@media") {
-        if (mediaMatches(prelude.slice(6).trim())) visit(blockBody);
+        if (mediaMatches(prelude.slice(6).trim())) visit(blockBody, parents);
         continue;
       }
       if (nestedAtRules.has(atName)) {
-        visit(blockBody);
+        if (blockBody !== null) visit(blockBody, parents);
         continue;
       }
-      if (atName) continue;
-      rules.push({ selectors: splitTopLevel(prelude, ",").map((selector) => selector.trim()).filter(Boolean), declarations: parseDeclarations(blockBody) });
+      if (atName) {
+        onSkippedRule(atName, prelude);
+        continue;
+      }
+      const selectors = nestedSelectors(splitTopLevel(prelude, ",").map((selector) => selector.trim()).filter(Boolean), parents);
+      const { own, nested } = ownAndNested(blockBody);
+      rules.push({ selectors, declarations: parseDeclarations(own) });
+      if (nested) visit(nested, selectors);
     }
   };
-  visit(text.replace(/\/\*[\s\S]*?\*\//g, ""));
+  visit(text.replace(/\/\*[\s\S]*?\*\//g, ""), null);
   return rules;
 }
 

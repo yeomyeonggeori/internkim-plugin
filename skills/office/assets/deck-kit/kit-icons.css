@@ -1,0 +1,2 @@
+.kit-icon { display: flex; flex: none; width: 1em; height: 1em; }
+.kit-icon > svg { display: block; width: 100%; height: 100%; }

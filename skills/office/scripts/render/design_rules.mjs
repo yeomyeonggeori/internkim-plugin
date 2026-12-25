@@ -21,7 +21,7 @@ const sides = ["Top", "Right", "Bottom", "Left"];
 const tableParts = new Set(["TABLE", "THEAD", "TBODY", "TFOOT", "TR", "TD", "TH", "CAPTION", "COLGROUP", "COL"]);
 
 import { measureInkBoxes } from "./ink_boxes.mjs";
-import { measureBrokenWords, measureLineRunts } from "./inline_text.mjs";
+import { measureBrokenWords, measureLineRunts, notesSelector } from "./inline_text.mjs";
 import { nativeChartOf } from "./native_charts.mjs";
 
 const sameColor = (first, second) => ["red", "green", "blue"].every((channel) => Math.abs(first[channel] - second[channel]) < 2);
@@ -70,13 +70,13 @@ function boxReader(page, tools) {
     return isFilled(element) || hasFullBorder(style);
   };
 
-  const shownParts = () => tools.elementsOf(page).slice(1).filter((element) => !element.closest("aside"));
+  const shownParts = () => tools.elementsOf(page).slice(1).filter((element) => !element.closest(notesSelector));
 
   return { styleOf, rectOf, backgroundOf, isPainted, readsAsBox, isCard, shownParts };
 }
 
 export function measureDesignRules(page, rules, tools) {
-  const { describe, elementsOf, ownTextRects, descendantTextRects, slideSize, backgroundShareOfSlide } = tools;
+  const { describe, elementsOf, ownTextRects, descendantTextRects, slideSize, backgroundShareOfSlide, paintsAbove } = tools;
   const { styleOf, rectOf, backgroundOf, isPainted, readsAsBox, isCard, shownParts } = boxReader(page, tools);
   const finding = (element, detail) => ({ ...describe(element), detail });
   const fontSize = (element) => pixels(styleOf(element).fontSize);
@@ -206,7 +206,7 @@ export function measureDesignRules(page, rules, tools) {
     lowerBand: ({ maximumImbalance, pageTypes }) => {
       if (!pageTypes.includes(page.dataset.type || "")) return [];
       const pageRect = rectOf(page);
-      const shown = elementsOf(page).slice(1).filter((element) => !element.closest("aside"));
+      const shown = shownParts();
       const textRects = shown.flatMap((element) => ownTextRects(element));
       const mediaRects = shown.filter((element) => element.matches("img, canvas, video, figure, table")).map(rectOf);
       const drawn = [...textRects, ...mediaRects].filter((rect) => rect.width > 0 && rect.height > 0);
@@ -243,18 +243,36 @@ export function measureDesignRules(page, rules, tools) {
         });
     },
 
-    inkBoxes: (threshold) => measureInkBoxes(page, { describe, elementsOf, ownTextRects, isPainted }, threshold),
+    inkBoxes: (threshold) => measureInkBoxes(page, { describe, elementsOf, ownTextRects, isPainted, paintsAbove }, threshold),
 
     lineRunt: (threshold) => measureLineRunts(page, { describe, elementsOf }, threshold),
 
+    lowerPart: ({ maximumImbalance, maximumEmptyShare, footerMaximum, ruleMaximum }) => {
+      const frame = rectOf(page);
+      if (styleOf(page).backgroundImage.includes("url(")) return [];
+      const textRects = shownParts().flatMap((element) => ownTextRects(element));
+      const holdsNoWords = (element) => descendantTextRects(element).length === 0 || styleOf(element).backgroundImage.includes("url(");
+      const shapeRects = drawnBoxes((element) => readsAsBox(element) && holdsNoWords(element)).filter((rect) => !isRule(rect, ruleMaximum));
+      const spans = spansWithin([...textRects, ...shapeRects], frame);
+      if (spans.length === 0) return [];
+      const above = spans[0].top;
+      const below = frame.height - Math.max(...spans.map((span) => span.bottom));
+      const shareOf = (height) => `${Math.round((height / frame.height) * 100)}%`;
+      if (below - above > frame.height * maximumImbalance) return [finding(page, `the lowest ${shareOf(below)} of the page holds nothing, against ${shareOf(above)} above the first part`)];
+      const band = widestEmptyBand([...textRects, ...shapeRects], frame);
+      const footer = frame.height - below - band.bottom;
+      const isOverAFooter = footer > 0 && footer <= frame.height * footerMaximum;
+      return isOverAFooter && band.bottom - band.top > frame.height * maximumEmptyShare ? [finding(page, `${shareOf(band.bottom - band.top)} of the page is empty between its content and the last lines at its foot`)] : [];
+    },
+
     textSize: ({ bodyMinimum, captionMinimum, bodyCharacters, bodyWords }) => {
-      const isChartText = (element) => element.closest("svg, figure[data-chart], [data-native-chart]");
+      const isSetByItsHost = (element) => element.closest("svg, figure[data-chart], [data-native-chart], sup, sub");
       const ownText = (element) => Array.from(element.childNodes).filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => node.textContent.trim()).join(" ").trim();
       const isBody = (element) => {
         const text = ownText(element);
         return ["LI", "TD", "DD", "BLOCKQUOTE"].includes(element.tagName.toUpperCase()) || text.length >= bodyCharacters || text.split(/\s+/).length >= bodyWords;
       };
-      return textElements().filter((element) => !isChartText(element)).flatMap((element) => {
+      return textElements().filter((element) => !isSetByItsHost(element)).flatMap((element) => {
         const minimum = isBody(element) ? bodyMinimum : captionMinimum;
         return fontSize(element) < minimum - 0.01 ? [finding(element, `${Math.round(fontSize(element) * 10) / 10}px, under ${minimum}px for ${isBody(element) ? "body text" : "a caption or label"}`)] : [];
       });
