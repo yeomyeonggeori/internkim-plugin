@@ -31,7 +31,7 @@ CALCULATED = "calculated from the attached tables and right"
 SOURCE_KIND = ("says what the request, attachments or runtimeFacts say, in other words, shortened or merged, with the same values, owners and status; a figure credited to an origin the sources name as its origin is source; "
                "an addressing line, saying who sends or receives the document (from, to, cc, attention), is source when it names the requester, the company or anyone runtimeFacts name, "
                "or the audience the request addresses, in any wording, broader or narrower")
-DERIVED_KIND = "follows correctly from the sources by arithmetic or the calendar (a total, a share, a multiple, a duration, a weekday), is a heading or label naming what the sources hold, or summarizes them adding nothing"
+DERIVED_KIND = "follows correctly from the sources by arithmetic or the calendar (a total, a share, a multiple, a duration, a weekday), is a heading or label naming what the sources hold, summarizes them adding nothing, or notes how this document itself calculated, rounded, grouped or scoped its figures"
 EXPRESSION_KIND = ("a unit with a relational role: a greeting, thanks, an apology, sympathy, an invitation to get in touch, a closing wish; a formulaic line that does a social or legal job "
                    "(a business-letter greeting or closing, a contract recital, an agreement preamble, an offer-letter welcome, a proposal closing); or emphasis on, or an interpretation of, "
                    "this document's own facts that adds no fact of its own (growth called fast when the sources give the figures, demand called proven when the sources show it). "

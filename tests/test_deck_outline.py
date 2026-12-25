@@ -65,6 +65,7 @@ class OutlineContentTest(unittest.TestCase):
         self.assertTrue(any('"Farms" twice' in message for message in messages), messages)
 
     def test_figures_are_judged_as_shown_with_their_unit(self):
+        self.assertEqual(OutlineFigure("Planning time", "10", "minutes", qualifier="under").shown(), "Planning time under 10 minutes")
         entry = OutlinePage("Results", "data", ("Pilot results",), (), figures=(OutlineFigure("도입 농가", "64", "곳"), OutlineFigure("Q1 2026", "3,100", "paying cafés")))
         sent = [claim for claim in outline_claims(outline(entry)) if claim["at"].endswith("figure")]
         self.assertEqual([claim["text"] for claim in sent], ["도입 농가 64곳", "Q1 2026 3,100 paying cafés"])
