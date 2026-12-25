@@ -168,6 +168,10 @@ def rule_off(cell) -> None:
     cell.border = ruled(rule("ink"))
 
 
+def set_apart(cell) -> None:
+    cell.border = Border(left=Side(style="thick", color=painted("paper")))
+
+
 def highlight_color(look: Look) -> str:
     return "ink" if reads_as_warning(look.print["accent-text"], look.print["negative"]) else "accent-text"
 

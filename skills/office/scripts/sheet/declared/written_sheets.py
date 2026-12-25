@@ -24,6 +24,7 @@ HEADER_GAP_POINTS = 3
 NOTE_GAP_POINTS = 5
 SENTENCE_LINE_POINTS = 18
 SENTENCE_GAP_POINTS = 4
+NARROWEST_TEXT_TO_WRITE, NARROWEST_FIGURE_TO_WRITE = 18, 12
 OPEN_CELL_NOTES = {
     "ko": "색이 든 칸은 입력값이고, 비어 있는 칸은 아직 값이 없습니다. 채우면 이 칸을 읽는 계산이 따라 바뀝니다.",
     "en": "Tinted cells are inputs, and an empty one has no value yet. Fill it in, and the figures that read it follow.",
@@ -55,11 +56,14 @@ def write_source_table(workbook: Workbook, table: SourceTable, compiler) -> None
     for index, column in enumerate(table.columns, start=1):
         indent = int(index > 1 and not column.holds_numbers and table.columns[index - 2].holds_numbers)
         dress(sheet.cell(HEADER_ROW, index, table.header(column)), styles.HEADER, "right" if column.holds_numbers else "left", indent=indent, wraps=True)
-        for position in range(len(table.rows)):
+        for position in range(table.row_count):
             write_source_cell(sheet.cell(FIRST_ROW + position, index, within_sheet(table.content(position, column), sheet.title)), table, position, column, indent, is_input=column.name in inputs or (position, column.name) in open_cells)
     sheet.freeze_panes = f"A{FIRST_ROW}"
     sheet.auto_filter.ref = f"A{HEADER_ROW}:{get_column_letter(len(table.columns))}{table.last_row}"
     fit_table_columns(sheet, table.computed_values)
+    if table.blank_rows:
+        leave_room_to_write(sheet, table)
+    offer_members(sheet, table, compiler)
     fit_source_rows(sheet, table.last_row)
     table.notes = [*([OPEN_CELL_NOTES[table.language]] if open_cells else []), *(compiler.notes_under_the_table if compiler.is_one_table else [])]
     for row, note in zip(table.note_rows, table.notes):
@@ -73,7 +77,23 @@ def write_source_cell(cell, table: SourceTable, position: int, column, indent: i
         shown_as = shown_as if table.has_mixed_units(column) else shown_as.bare
         dress(cell, style, "right", (marked_partial(shown_as) if (position, column.name) in table.partial else shown_as).code)
     else:
-        dress(cell, style, number_format=DAY_FORMAT.code if column.type == "date" and column.is_computed else None, indent=indent, wraps=isinstance(cell.value, str) and not column.is_computed)
+        dress(cell, style, number_format=DAY_FORMAT.code if column.type == "date" or table.holds_days(column) else None, indent=indent, wraps=isinstance(cell.value, str) and not column.is_computed)
+
+
+def leave_room_to_write(sheet, table: SourceTable) -> None:
+    for index, column in enumerate(table.columns, start=1):
+        needed = NARROWEST_FIGURE_TO_WRITE if column.holds_numbers or column.is_computed or table.holds_days(column) else NARROWEST_TEXT_TO_WRITE
+        dimension = sheet.column_dimensions[get_column_letter(index)]
+        dimension.width = max(dimension.width, needed)
+
+
+def offer_members(sheet, table: SourceTable, compiler) -> None:
+    for column in () if table.is_attached else table.typed_columns:
+        listing = compiler.listing_of(table, column.name)
+        if listing is not None:
+            offered = DataValidation(type="list", formula1=f"={listing.range(column.name)}", allow_blank=True, showErrorMessage=True, errorStyle="warning")
+            offered.add(f"{table.cell(column.name, 0)}:{table.cell(column.name, table.row_count - 1)}")
+            sheet.add_data_validation(offered)
 
 
 def fit_table_columns(sheet, computed: dict[tuple[int, int], object] | None = None) -> None:

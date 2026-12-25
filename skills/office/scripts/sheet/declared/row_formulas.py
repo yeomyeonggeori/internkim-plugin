@@ -2,8 +2,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 
-from schemas.expression import Binary, Call, Negate, Path
+from openpyxl.utils import column_index_from_string
+
+from schemas.expression import Binary, Call, Negate, Path, referenced_paths
 from schemas.typed_values import NUMBER_TYPES
+from sheet.declared.column_behavior import nodes_in
 from sheet.declared.declared_names import DeclaredNames, lookup_keys, matching_keys
 from sheet.declared.source_tables import Column, SourceTable, invalid
 from sheet.declared.view_formulas import combined_text, criteria_text, criterion, denominators, excel_text, guarded
@@ -48,7 +51,15 @@ class RowWriter:
         zero_cells = [self.written(denominator) for denominator in denominators(without_fallbacks(expression)) if not self.is_given_number(denominator)] if tests_zero else []
         cells, conditions = self.needs(per_row_parts(expression))
         cells = list(dict.fromkeys(cells))
-        return guarded(self.written(expression), zero_cells, [*([f"COUNT({','.join(cells)})<{len(cells)}"] if cells else []), *dict.fromkeys(conditions)])
+        return guarded(self.written(expression), zero_cells, [*self.untouched(cells), *([f"COUNT({','.join(cells)})<{len(cells)}"] if cells else []), *dict.fromkeys(conditions)])
+
+    @property
+    def is_to_fill(self) -> bool:
+        return self.position >= len(self.table.rows)
+
+    def untouched(self, needed: list[str]) -> list[str]:
+        typed = self.table.typed_cells(self.position) if self.is_to_fill else []
+        return [f"COUNTA({joined_ranges(typed)})=0"] if typed and not set(typed) & set(needed) else []
 
     def written(self, expression) -> str:
         return excel_text(expression, self.call_text, self.cell_of)
@@ -85,8 +96,8 @@ class RowWriter:
         return combined_text(other, column, self.criteria(other, keys), SUMMED)
 
     def criteria(self, other: SourceTable, keys: tuple[str, ...]) -> list[tuple[str, str]]:
-        row = self.table.rows[self.position]
-        return [(other.range(key), criterion(row[self.table.index(key)], self.table.cell(key, self.position)) if row[self.table.index(key)] is not None else self.table.cell(key, self.position)) for key in keys]
+        members = {key: self.table.value(self.position, key) for key in keys}
+        return [(other.range(key), self.table.cell(key, self.position) if member is None else criterion(member, self.table.cell(key, self.position))) for key, member in members.items()]
 
     def call_text(self, call: Call) -> str | None:
         if call.function == "previous":
@@ -95,9 +106,17 @@ class RowWriter:
             return self.aggregate(call)
         if call.function not in RANGE_ARGUMENTS:
             return None
+        if call.function == "SUMPRODUCT":
+            self.refuse_products_to_come(call)
         whole = replace(self, reads_whole_columns=True)
         arguments = [(whole if place in RANGE_ARGUMENTS[call.function] else self).written(argument) for place, argument in enumerate(call.arguments)]
         return f"{stored_function_name(call.function)}({','.join(arguments)})"
+
+    def refuse_products_to_come(self, call: Call) -> None:
+        read = [self.column(name) for name in referenced_paths(call) if not self.is_single(name)]
+        computed = next((column.name for other, column in read if other.blank_rows and column.is_computed), None)
+        if computed is not None:
+            raise invalid(f"{self.location}: SUMPRODUCT cannot read {computed!r}, which is empty in the rows still to fill", self.location, "give the product a column of its own and take sum() of it")
 
     def previous(self, call: Call) -> str:
         earlier, first_value, *same = call.arguments
@@ -110,7 +129,9 @@ class RowWriter:
 
     def earlier_position(self, call: Call) -> int | None:
         same = tuple(part.name for part in call.arguments[2:])
-        alike = self.table.rows_by(same)[self.table.members_at(self.position, same)] if same else range(len(self.table.rows))
+        if same and self.is_to_fill:
+            raise invalid(f"{self.location}: previous() by {same[0]!r} cannot be written in rows whose {same[0]!r} is still to fill", self.location, "leave blankRows out, or keep one running figure for all rows")
+        alike = self.table.rows_by(same)[self.table.members_at(self.position, same)] if same else range(self.position)
         return max((position for position in alike if position < self.position), default=None)
 
     def aggregate(self, call: Call) -> str:
@@ -132,9 +153,13 @@ class RowWriter:
         if isinstance(expression, Call) and expression.function == "previous" and self.earlier_position(expression) is not None:
             earlier = expression.arguments[0].name
             return ([self.table.cell(earlier, self.earlier_position(expression))] if (self.table.name, earlier) in self.gaps.open_columns else []), []
-        parts = parts_of(expression)
+        parts = tuple(part for part in parts_of(expression) if not self.carries_on_without(part, expression))
         found = [self.needs(part) for part in (parts[1:] if isinstance(expression, Call) and expression.function == "previous" else parts)]
         return [cell for cells, _ in found for cell in cells], [condition for _, conditions in found for condition in conditions]
+
+    def carries_on_without(self, part, expression) -> bool:
+        is_running = self.is_to_fill and isinstance(expression, Binary) and expression.operator in ("+", "-") and any(isinstance(node, Call) and node.function == "previous" for node in nodes_in(expression))
+        return is_running and isinstance(part, Path) and self.table.named(part.name) is not None and not self.table.named(part.name).is_computed
 
     def needs_of_name(self, name: str) -> tuple[list[str], list[str]]:
         if self.is_single(name):
@@ -156,6 +181,12 @@ class RowWriter:
         if (self.table.name, other.name) not in self.gaps.unmatched_aggregates:
             return [], []
         return [], [f"COUNTIFS({criteria_text(self.criteria(other, keys))})=0"]
+
+
+def joined_ranges(cells: list[str]) -> str:
+    columns = [column_index_from_string(cell.rstrip("0123456789")) for cell in cells]
+    stands_together = columns == list(range(columns[0], columns[0] + len(columns))) and len(columns) > 1
+    return f"{cells[0]}:{cells[-1]}" if stands_together else ",".join(cells)
 
 
 def parts_of(expression) -> tuple:

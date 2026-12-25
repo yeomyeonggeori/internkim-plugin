@@ -59,15 +59,19 @@ class ViewContext:
         self.table: SourceTable = compiler.table_for(entry, location)
         self.inputs = compiler.input_columns(self.table)
         self.computed_from = compiler.computed_from
+        self.members_to_come = compiler.members_to_come(self.table)
         self.rows = [self.dimension(name, f"{location}.rows") for name in entry.get("rows") or []]
         self.across = self.dimension(entry["columns"], f"{location}.columns") if entry.get("columns") else None if self.rows else self.dimension_across()
         self.comparisons = [parse_expression(added["expression"], f"{location}.add[{index}].expression", self.column_names) for index, added in enumerate(entry.get("add") or [])]
         self.measures = self.declared_measures()
-        self.members_across = self.ordered_members(self.across, self.source_order) if self.across else []
-        self.combinations = self.ordered_below((), self.table.combinations(tuple(column.name for column in self.rows)))
+        self.members_across = self.ordered_members(self.across, self.source_order, members=self.expected_members(self.across)) if self.across else []
+        self.combinations = self.ordered_below((), [(member,) for member in self.expected_members(self.rows[0])] if len(self.rows) == 1 else self.table.combinations(tuple(column.name for column in self.rows)))
         self.shared_unit = shared_unit(measure.unit for measure in self.measures if not measure.has_mixed_units)
         self.placed = self.placement(has_group_row)
         self.shown = self.shown_cells()
+
+    def expected_members(self, dimension: Column) -> list:
+        return distinct([*self.table.members(dimension.name), *self.members_to_come.get(dimension.name, [])])
 
     @property
     def is_stepped(self) -> bool:

@@ -58,7 +58,7 @@ def open_on_first_sheet(workbook: Workbook) -> None:
 
 
 def compiled_ranges(compiler: Compiler) -> list[dict]:
-    ranges = [{"sheet": table.sheet, "range": f"A1:{get_column_letter(len(table.columns))}{table.last_row}"} for table in compiler.listed_tables]
+    ranges = [{"sheet": table.sheet, "range": f"A1:{get_column_letter(len(table.columns))}{table.last_record_row}"} for table in compiler.listed_tables]
     ranges += [{"sheet": page.sheet, "range": f"A1:{get_column_letter(page.last_column)}{page.last_row}"} for page in compiler.pages]
     if compiler.assumptions.listed:
         last_letter = get_column_letter(compiler.inputs_page.last_column) if compiler.inputs_page else "C" if compiler.assumptions.has_notes else "B"
@@ -114,7 +114,7 @@ def shown_source_cell(cell, table: SourceTable, position: int, column: Column) -
 
 
 def shown_table(sheet, table: SourceTable) -> dict:
-    rows = [[shown_source_cell(cell, table, position, column) for cell, column in zip(row, table.columns)] for position, row in enumerate(sheet.iter_rows(min_row=FIRST_ROW, max_row=table.last_row, max_col=len(table.columns)))] if table.rows else []
+    rows = [[shown_source_cell(cell, table, position, column) for cell, column in zip(row, table.columns)] for position, row in enumerate(sheet.iter_rows(min_row=FIRST_ROW, max_row=table.last_record_row, max_col=len(table.columns)))] if table.rows else []
     return {"name": table.name, "columns": [column.name for column in table.columns], "rowCount": len(table.rows), "rows": shortened_rows(rows)}
 
 

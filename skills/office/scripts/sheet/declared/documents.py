@@ -42,6 +42,8 @@ def grouped_together(entry: dict, location: str) -> dict:
     index = next((index for index, column in enumerate(typed) if column["name"] == group), None)
     if index is None or typed[index].get("type") in NUMBER_TYPES or items.get("csvPath"):
         raise invalid(f"{location}.groupBy: {group!r} is no text column typed in the rows of {items['name']}", f"{location}.groupBy", "name the column whose values head the groups, or leave groupBy out")
+    if items.get("blankRows"):
+        raise invalid(f"{location}.items.blankRows: a row still to fill belongs to no group", f"{location}.items.blankRows", "leave blankRows or groupBy out")
     rows = items.get("rows") or []
     groups = distinct(row[index] for row in rows if len(row) > index)
     return {**items, "rows": sorted(rows, key=lambda row: groups.index(row[index]) if len(row) > index else 0)}

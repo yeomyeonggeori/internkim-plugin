@@ -16,7 +16,7 @@ from core.office_inputs import read_text_input
 from core.office_result import OfficeFailure
 from schemas.typed_values import NUMBER_TYPES, parse_number
 from sheet.declared.places import FIRST_ROW, ListPlace, Place
-from sheet.declared.units import NumberFormat, Unit, computed_decimals, declared_unit, given_decimals, header_with_unit, labelled_format, number_format, shows_own_decimals, written_number
+from sheet.declared.units import NumberFormat, Unit, computed_decimals, declared_unit, given_decimals, header_with_unit, labelled_format, minor_unit_digits, number_format, shows_own_decimals, written_number
 from sheet.declared.vocabulary import ADDS_UP, COUNTED, RATIO
 from sheet.workbook.cell_values import ISO_DATE, MAXIMUM_SIGNIFICANT_DIGITS, count_significant_digits, typed_date
 from sheet.workbook_declaration import DECLARATION_INVALID
@@ -96,6 +96,7 @@ class SourceTable:
     heading_column: str | None = None
     document: str | None = None
     is_attached: bool = False
+    blank_rows: int = 0
     formulas: dict[tuple[int, str], str] = field(default_factory=dict)
     partial: set[tuple[int, str]] = field(default_factory=set)
     left_empty: set[tuple[int, str]] = field(default_factory=set)
@@ -105,13 +106,25 @@ class SourceTable:
         return self.place.sheet
 
     @property
+    def row_count(self) -> int:
+        return len(self.rows) + self.blank_rows
+
+    @property
     def last_row(self) -> int:
-        return max(FIRST_ROW, FIRST_ROW + len(self.rows) - 1)
+        return max(FIRST_ROW, FIRST_ROW + self.row_count - 1)
+
+    @property
+    def last_record_row(self) -> int:
+        return FIRST_ROW + len(self.rows) - 1
+
+    @property
+    def has_one_row(self) -> bool:
+        return self.row_count == 1 and bool(self.rows)
 
     @property
     def holds_single_figures(self) -> bool:
         typed = self.typed_columns
-        return len(self.rows) == 1 and not (any(column.holds_numbers for column in typed) and any(column.type == "text" for column in typed))
+        return self.has_one_row and not (any(column.holds_numbers for column in typed) and any(column.type == "text" for column in typed))
 
     def location_of(self, name: str) -> str:
         declared_at = self.named(name).at
@@ -130,7 +143,16 @@ class SourceTable:
         return f"{quoted(self.sheet)}!${letter}${row}"
 
     def content(self, position: int, column: Column) -> object:
-        return self.formulas.get((position, column.name)) if column.is_computed else self.rows[position][self.index(column.name)]
+        return self.formulas.get((position, column.name)) if column.is_computed else self.value(position, column.name)
+
+    def value(self, position: int, name: str) -> object:
+        return self.rows[position][self.index(name)] if position < len(self.rows) else None
+
+    def holds_days(self, column: Column) -> bool:
+        return any(isinstance(row[self.index(column.name)], datetime.date) for row in self.rows)
+
+    def typed_cells(self, position: int) -> list[str]:
+        return [self.cell(column.name, position) for column in self.typed_columns if column.name != self.heading_column]
 
     @property
     def computed_values(self) -> dict[tuple[int, int], object]:
@@ -160,7 +182,7 @@ class SourceTable:
     def range(self, name: str) -> str:
         if name == self.heading_column and self.place.has_subtotals:
             raise invalid(f"{self.location}: {name!r} heads the groups of {self.name}, so it has no cell beside each line to be read by", self.location, "read the lines by another column, or leave groupBy out")
-        (letter, first), (_, last) = (self.place.address(name, position) for position in (0, max(len(self.rows) - 1, 0)))
+        (letter, first), (_, last) = (self.place.address(name, position) for position in (0, max(self.row_count - 1, 0)))
         return f"{quoted(self.sheet)}!${letter}${first}:${letter}${last}"
 
     @property
@@ -243,6 +265,7 @@ class SourceTable:
             return 0
         sharing = [other for other in self.columns if other.holds_numbers] if unit.currency else [column]
         given = given_decimals(unit, [value for other in sharing if not other.is_computed for value in self.numbers_in(other, unit)])
+        given = max(given, minor_unit_digits(unit.currency)) if self.blank_rows and unit.currency else given
         return max((computed_decimals(unit, self.numbers_in(other, unit), given) for other in sharing if other.is_computed), default=given)
 
     def numbers_in(self, column: Column, unit: Unit) -> list[Decimal]:
@@ -256,11 +279,12 @@ class SourceTable:
 
     @cached_property
     def uneven_counts(self) -> set[tuple[str, Unit]]:
-        return {(column.name, unit) for column in self.typed_columns if column.holds_numbers for unit in self.units(column) if shows_own_decimals(unit, self.numbers_in(column, unit))}
+        to_come = {(column.name, column.unit) for column in self.columns if self.blank_rows and column.type == "quantity" and column.behavior == ADDS_UP and "/" not in (column.formula or "")}
+        return to_come | {(column.name, unit) for column in self.typed_columns if column.holds_numbers for unit in self.units(column) if shows_own_decimals(unit, self.numbers_in(column, unit))}
 
     @cached_property
     def decimals_by_unit(self) -> dict[tuple[str, Unit], int]:
-        return {(column.name, unit): self.decimals(column, unit) for column in self.columns if column.holds_numbers for unit in self.units(column)}
+        return {(column.name, unit): self.decimals(column, unit) for column in self.columns if column.holds_numbers for unit in {*self.units(column), column.unit}}
 
     def format(self, column: Column, unit: Unit, decimals: int) -> NumberFormat:
         return labelled_format(unit, decimals, self.language) if self.has_mixed_units(column) else number_format(unit, decimals)
@@ -331,7 +355,7 @@ def source_table(entry: dict, location: str, language: str, **placing) -> Source
         rows.append([cells[column.name][0] if column.name in cells else None for column in columns])
         cell_units.update({(position, name): unit for name, (_, unit) in cells.items() if unit is not None})
         left_empty |= {(position, column.name) for column, value in zip(typed, record) if value == "" and column.type == "text" and not entry.get("csvPath")}
-    return with_settled_units(SourceTable(entry["name"], columns, rows, language, ListPlace(fitting_sheet_name(entry["name"]), letters), cell_units, location=location, is_attached=bool(entry.get("csvPath")), left_empty=left_empty, **placing))
+    return with_settled_units(SourceTable(entry["name"], columns, rows, language, ListPlace(fitting_sheet_name(entry["name"]), letters), cell_units, location=location, is_attached=bool(entry.get("csvPath")), blank_rows=entry.get("blankRows") or 0, left_empty=left_empty, **placing))
 
 
 def with_settled_units(table: SourceTable) -> SourceTable:

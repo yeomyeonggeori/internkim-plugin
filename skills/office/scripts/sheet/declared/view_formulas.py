@@ -42,6 +42,8 @@ def criteria_text(criteria: list[tuple[str, str]]) -> str:
 def records_count(table: SourceTable, criteria: list) -> str:
     if criteria:
         return f"COUNTIFS({criteria_text(criteria)})"
+    if table.blank_rows:
+        return f"COUNTA({table.range(table.identifying_dimensions[0])})"
     return str(len(table.rows)) if table.place.has_subtotals else f"ROWS({table.range(table.columns[0].name)})"
 
 

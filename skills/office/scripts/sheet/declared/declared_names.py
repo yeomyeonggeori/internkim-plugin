@@ -69,7 +69,7 @@ class DeclaredNames:
 def lookup_keys(other: SourceTable, own: SourceTable, location: str) -> tuple[str, ...]:
     keys = other.identifying_dimensions
     missing = [key for key in keys if own.named(key) is None]
-    if missing and len(other.rows) == 1:
+    if missing and other.has_one_row:
         return ()
     if missing:
         raise invalid(f"{location}: {other.name} is read by {' and '.join(map(repr, keys))}, and {own.name} has no column {missing[0]!r}", location, f"give both tables the column they share under one name, or write sum(), count(), average(), min() or max() of a column of {other.name}")
@@ -81,6 +81,6 @@ def lookup_keys(other: SourceTable, own: SourceTable, location: str) -> tuple[st
 
 def matching_keys(other: SourceTable, own: SourceTable, location: str) -> tuple[str, ...]:
     keys = tuple(key for key in own.identifying_dimensions if other.named(key))
-    if not keys and len(own.rows) != 1:
+    if not keys and not own.has_one_row:
         raise invalid(f"{location}: {own.name} and {other.name} share no column to match rows by: {own.identifying_dimensions[0]!r}, which names the rows of {own.name}, must also be a column of {other.name}", location)
     return keys

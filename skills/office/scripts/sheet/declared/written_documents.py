@@ -11,7 +11,7 @@ from sheet.declared import styles
 from sheet.declared.document_page import Block, DocumentPage
 from sheet.declared.pages import set_page
 from sheet.declared.source_tables import SourceTable
-from sheet.declared.written_sheets import merge_across, new_sheet, offer_periods, within_sheet
+from sheet.declared.written_sheets import merge_across, new_sheet, offer_members, offer_periods, within_sheet
 
 
 def write_document(workbook: Workbook, page: DocumentPage, compiler) -> None:
@@ -26,12 +26,17 @@ def write_document(workbook: Workbook, page: DocumentPage, compiler) -> None:
     if page.breaks_its_lines(plan):
         sheet.print_title_rows = f"{page.header_row}:{page.header_row}"
     write_under_the_page(sheet, page, compiler)
+    for table in page.document.every_table:
+        if table.blank_rows:
+            offer_members(sheet, table, compiler)
 
 
 def write_blocks(sheet: Worksheet, blocks: Iterable[Block]) -> None:
     for block in blocks:
         for column in range(block.first, block.last + 1):
             styles.dress(sheet.cell(block.row, column), block.style, block.horizontal, block.number_format, block.indent, block.wraps, block.vertical)
+        if block.stands_apart:
+            styles.set_apart(sheet.cell(block.row, block.first))
         sheet.cell(block.row, block.first).value = within_sheet(block.content, sheet.title)
         merge_across(sheet, block.row, block.first, block.last)
 

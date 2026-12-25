@@ -27,6 +27,7 @@ DECLARED_TABLE = Record("declared table", "one row per record as the request or 
     Field("columns", ListOf(DECLARED_COLUMN, non_empty=True), "the columns, in order", required=True),
     Field("rows", ListOf(ListOf(CellValue())), "the records the request's text gives, names and codes spelled and capitalized as it spells them, one cell per column without a formula; null for a value the source leaves unknown, 0 for none; a number in another unit than its column's is written with it, such as \"4%\" in a column of dollars"),
     Field("csvPath", Text(non_empty=True), "an attached CSV or TSV, read as it is and never typed out, not even its counts or sums; formula columns stand beside its own, such as TEXT(Sent, \"yyyy-mm\") to group by month"),
+    Field("blankRows", Number(minimum=1, maximum=200, integer=True), "empty rows after the records for a person to fill in, as in a log, a tracker or a form"),
 ))
 
 VIEW_COLUMN = Record("added column", "a column computed from the view's own cells", (

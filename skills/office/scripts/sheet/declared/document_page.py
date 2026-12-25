@@ -33,6 +33,7 @@ NUMBER_COLUMN_CHARACTERS = 6
 FACTS_ACROSS, FACTS_ACROSS_A_NARROW_TABLE, NARROW_TABLE_COLUMNS = 3, 2, 5
 BOLD_SHARE = 1.18
 SPACE_AROUND_NUMBERS = 3
+NARROWEST_FIGURE_TO_WRITE = 9
 ROW_HEIGHTS = {styles.DOCUMENT_TITLE: 40, styles.FACT_NAME: 15, styles.FACT: 27, styles.LEADING_FACT: 27, styles.DOCUMENT_HEADER: 24, styles.HEADER: 22, styles.GRAND_TOTAL: 28}
 FONTS = {styles.DOCUMENT_HEADER: (styles.HEADER_POINTS, True), styles.HEADER: (styles.HEADER_POINTS, True), styles.LEADING_FACT: (styles.LEADING_FACT_POINTS, True), styles.NOTE: (styles.NOTE_POINTS, False)}
 VERTICAL = {styles.FACT_NAME: "bottom", styles.FACT: "top", styles.LEADING_FACT: "top"}
@@ -57,6 +58,7 @@ class Block:
     shown: str = ""
     wraps: bool = False
     indent: int = 0
+    stands_apart: bool = False
 
     @property
     def vertical(self) -> str:
@@ -100,7 +102,7 @@ class DocumentPage:
         self.items = document.items
         self.columns = [column for column in self.items.columns if column.name != self.items.heading_column]
         leads_with_text = not self.columns[0].holds_numbers and self.columns[0].type != "date"
-        self.first_item_column = 1 + int(leads_with_text and len(self.items.rows) >= FEWEST_NUMBERED_LINES)
+        self.first_item_column = 1 + int(leads_with_text and self.items.row_count >= FEWEST_NUMBERED_LINES)
         self.shape = PORTRAIT if len(self.natural_widths) <= MOST_COLUMNS_UPRIGHT else LANDSCAPE
         self.width_pixels = self.shape.content[0] * SURE_FIT / scale
         self.height_pixels = self.shape.content[1] * SURE_FIT / scale
@@ -126,7 +128,7 @@ class DocumentPage:
 
     def natural_width(self, column: Column) -> float:
         header = HeaderFit(styles.HEADER_POINTS / styles.BODY_POINTS, is_tight=True).width(self.items.header(column))
-        shown = [text_characters(self.shown_cell(self.items, position, column)) + self.indent_of(self.items, column) * INDENT_WIDTH for position in range(len(self.items.rows))]
+        shown = [text_characters(self.shown_cell(self.items, position, column)) + self.indent_of(self.items, column) * INDENT_WIDTH for position in range(len(self.items.rows))] + [NARROWEST_FIGURE_TO_WRITE if self.items.blank_rows else 0]
         if column.name == self.amount_column.name:
             shown += [text_characters(self.shown_total(step)) * BOLD_SHARE * styles.GRAND_TOTAL_POINTS / styles.BODY_POINTS for step in self.steps]
         return max([header, *shown]) + padding(0) + (0 if column.type == "text" else SPACE_AROUND_NUMBERS)
@@ -179,14 +181,14 @@ class DocumentPage:
         self.table_rows = {}
         for table in self.document.tables:
             self.table_rows[table.name] = row + 1 + ROWS_BETWEEN_PARTS
-            row = self.table_rows[table.name] + 1 + len(table.rows)
+            row = self.table_rows[table.name] + 1 + table.row_count
         self.note_rows = [row + 1 + ROWS_BETWEEN_PARTS + index for index in range(len(self.notes))]
         self.last_row = max([row, *self.note_rows])
 
     @cached_property
     def groups(self) -> list[tuple[object, list[int]]]:
         if self.items.heading_column is None:
-            return [(None, list(range(len(self.items.rows))))]
+            return [(None, list(range(self.items.row_count)))]
         index = self.items.index(self.items.heading_column)
         return [(member, list(positions)) for member, positions in groupby(range(len(self.items.rows)), key=lambda position: self.items.rows[position][index])]
 
@@ -291,7 +293,7 @@ class DocumentPage:
         return replace(labelled_format(step.unit, decimals, self.language).bare, suffix="" if step.unit == self.amount_column.unit else labelled_format(step.unit, decimals, self.language).suffix, nothing=NOTHING_IN_WORDS)
 
     def shown_cell(self, table: SourceTable, position: int, column: Column) -> str:
-        value = table.rows[position][table.index(column.name)]
+        value = table.value(position, column.name)
         if value is None:
             return ""
         return displayed(value, self.number_format(table, position, column).code if column.holds_numbers else DAY_FORMAT.code if hasattr(value, "isoformat") else "General").text
@@ -312,7 +314,7 @@ class DocumentPage:
             first, last = self.fact_spans[column]
             style = styles.INPUT if fact.content is None else styles.LEADING_FACT if fact.is_computed else styles.FACT
             yield Block(FIRST_FACT_ROW + 2 * line, first + 1, last + 1, fact.name, styles.FACT_NAME, shown=fact.name)
-            yield Block(FIRST_FACT_ROW + 2 * line + 1, first + 1, last + 1, fact.content, style, number_format=fact.number_format, shown=fact.shown, wraps=True)
+            yield Block(FIRST_FACT_ROW + 2 * line + 1, first + 1, last + 1, fact.content, style, number_format=fact.number_format, shown=fact.shown, wraps=True, stands_apart=fact.content is None and column > 0)
 
     def header_blocks(self) -> Iterator[Block]:
         if self.is_numbered:
@@ -340,7 +342,7 @@ class DocumentPage:
         if not column.holds_numbers:
             number_format = DAY_FORMAT.code if column.type == "date" or hasattr(content, "isoformat") else None
             return Block(row, first, last, content, styles.LINE, number_format=number_format, shown=shown, wraps=True, indent=self.indent_of(table, column))
-        is_input = not column.is_computed and (column.name in self.inputs.get(table.name, ()) or content is None)
+        is_input = position < len(table.rows) and not column.is_computed and (column.name in self.inputs.get(table.name, ()) or content is None)
         return Block(row, first, last, content, input_style(content) if is_input else styles.LINE, "right", self.number_format(table, position, column).code, shown)
 
     def group_blocks(self) -> Iterator[Block]:
@@ -386,7 +388,7 @@ class DocumentPage:
             yield Block(row, 1, self.last_column, table.name, styles.HEADING, shown=table.name)
             for column, (first, last) in zip(table.columns, spans):
                 yield self.head_block(row + 1, first, last, table, column, styles.HEADER)
-                yield from (self.cell_block(table, position, column, row + 2 + position, first, last) for position in range(len(table.rows)))
+                yield from (self.cell_block(table, position, column, row + 2 + position, first, last) for position in range(table.row_count))
 
     def note_blocks(self) -> Iterator[Block]:
         return (Block(row, 1, self.last_column, note, styles.NOTE, shown=note, wraps=True) for row, note in zip(self.note_rows, self.notes))
@@ -416,7 +418,7 @@ class DocumentPage:
     @property
     def unbroken_rows(self) -> list[tuple[int, int]]:
         last_of_groups = [self.subtotal_rows.get(member, self.line_rows[positions[-1]]) for member, positions in self.groups if positions]
-        ends = [*last_of_groups, *list(self.step_rows.values())[-1:], *(row + 1 + len(table.rows) for row, table in zip(self.table_rows.values(), self.document.tables)), *self.note_rows[-1:]]
+        ends = [*last_of_groups, *list(self.step_rows.values())[-1:], *(row + 1 + table.row_count for row, table in zip(self.table_rows.values(), self.document.tables)), *self.note_rows[-1:]]
         return [(first + 1, last) for first, last in zip([0, *ends], ends)]
 
     def heights(self) -> dict[int, float]:

@@ -113,7 +113,7 @@ def write_table_cell(view: ViewContext, place: tuple[int, int], position: int, m
 
 def shows_each_record(table: SourceTable, entry: dict) -> bool:
     rows = tuple(entry.get("rows") or ())
-    if not rows or entry.get("columns") or any(table.named(name) is None for name in rows) or not table.rows or len(table.rows_by(rows)) < len(table.rows):
+    if not rows or table.blank_rows or entry.get("columns") or any(table.named(name) is None for name in rows) or not table.rows or len(table.rows_by(rows)) < len(table.rows):
         return False
     shown = {*rows, *([entry["measure"]] if entry.get("measure") else []), *(entry.get("measures") or [])}
     if any(table.named(name) is not None and table.named(name).combine == COUNTED for name in shown):

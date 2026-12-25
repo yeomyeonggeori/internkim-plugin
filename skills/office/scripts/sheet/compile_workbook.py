@@ -127,6 +127,7 @@ class Compiler:
         held: set[str] = set()
         for entry in views:
             table = self.table_for(entry.declared, entry.location)
+            refuse_list_of_rows_to_fill(table, entry)
             if table.document is None and table.name not in held and (table.holds_single_figures or shows_each_record(table, entry.declared)):
                 entry.holds = table
                 held.add(table.name)
@@ -191,9 +192,17 @@ class Compiler:
         return distinct([*self.input_sheets, *(table.sheet for table in self.tables if self.input_columns(table) and (table.document is not None or table.sheet != self.opening.sheet))])
 
     def input_columns(self, table: SourceTable) -> set[str]:
-        if table.is_attached or len(table.rows) > MOST_TINTED_ROWS:
+        if table.is_attached or table.row_count > MOST_TINTED_ROWS:
             return set()
         return {column.name for column in table.typed_columns if column.holds_numbers and (table.name, column.name) in self.computed_from}
+
+    def listing_of(self, table: SourceTable, name: str) -> SourceTable | None:
+        listing = self.calculation.listings.get((table.name, name))
+        return next((other for other in self.tables if other.name == listing), None)
+
+    def members_to_come(self, table: SourceTable) -> dict[str, list]:
+        listings = {column.name: self.listing_of(table, column.name) for column in table.typed_columns} if table.blank_rows else {}
+        return {name: [member for member in listing.members(name) if member is not None] for name, listing in listings.items() if listing is not None}
 
     def titles_reading(self, name: str) -> list[str]:
         columns = {key for key, singles in self.singles_behind.items() if name in singles}
@@ -251,6 +260,11 @@ class Compiler:
             return found
         shown = table_shown_by(entry, {table.name: {column.name for column in table.columns} for table in self.tables})
         return next(table for table in self.tables if table.name == shown)
+
+
+def refuse_list_of_rows_to_fill(table: SourceTable, entry: Entry) -> None:
+    if table.blank_rows and table.identifying_dimensions[0] in (entry.declared.get("rows") or []):
+        raise invalid(f"{entry.location}: it lists the rows of {table.name}, which grow as the person fills them in", f"{entry.location}.rows", f"leave the view out, for {table.name} shows its rows itself, or group them by another column")
 
 
 def with_notes_of_the_whole(declaration: dict) -> list[dict]:

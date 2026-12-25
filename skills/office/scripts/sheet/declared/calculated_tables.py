@@ -69,6 +69,32 @@ class Calculation:
     def write_placed_formulas(self) -> None:
         actual = self.actual_gaps()
         self.write_formulas(actual, tests_zero=lambda column: column.key in actual.open_columns)
+        self.write_rows_to_fill(actual)
+
+    def write_rows_to_fill(self, actual: Gaps) -> None:
+        names = self.names
+        for column in self.computed:
+            table = self.tables[column.table]
+            if not table.blank_rows:
+                continue
+            own = {(table.name, other.name) for other in table.columns}
+            others = frozenset((table.name, other) for other in self.tables)
+            gaps = Gaps(actual.open_columns | own, others, others)
+            table.formulas.update({(position, column.name): RowWriter(names, table, position, column.location, gaps).formula(column.expression, True) for position in range(len(table.rows), table.row_count)})
+
+    @cached_property
+    def listings(self) -> dict[tuple[str, str], str]:
+        found = {}
+        for column in self.computed:
+            own = self.tables[column.table]
+            read = [((own.name, keys), other) for other, _ in self.lookups_in(column) if len(keys := lookup_keys(self.tables[other], own, column.location)) == 1]
+            added = [((other, keys), own.name) for other in self.tables_added_by(column) if len(keys := matching_keys(self.tables[other], own, column.location)) == 1]
+            found |= {(table, keys[0]): listing for (table, keys), listing in [*added, *read]}
+        return found
+
+    def tables_added_by(self, column: ComputedColumn) -> set[str]:
+        named = [node.arguments[0].name for node in nodes_in(column.expression) if is_aggregate(node) and isinstance(node.arguments[0], Path) and not self.names.is_single(node.arguments[0].name)]
+        return {self.names.column(name, self.tables[column.table], column.location)[0].name for name in named} - {column.table}
 
     def singles_behind(self) -> dict[tuple[str, str], frozenset[str]]:
         behind: dict[tuple[str, str], frozenset[str]] = {}
@@ -160,7 +186,7 @@ class Calculation:
         table = self.tables[column.table]
         own = table.named(name)
         if own is None:
-            is_fixed = self.names.is_single(name) or len(self.names.column(name, table, column.location)[0].rows) == 1
+            is_fixed = self.names.is_single(name) or self.names.column(name, table, column.location)[0].has_one_row
             return FIXED if is_fixed else STANDS_ALONE
         return own.behavior if own.type in ("amount", "quantity") or own.behavior == RATIO else STANDS_ALONE
 
@@ -179,8 +205,7 @@ class Calculation:
         return {(column.table, other) for column in self.computed for other, _ in self.lookups_in(column) if self.missed_by(column, other)}
 
     def unmatched_aggregates(self) -> set[tuple[str, str]]:
-        aggregated = {(column, self.names.column(node.arguments[0].name, self.tables[column.table], column.location)[0].name) for column in self.computed for node in nodes_in(column.expression) if is_aggregate(node) and isinstance(node.arguments[0], Path) and not self.names.is_single(node.arguments[0].name)}
-        return {(column.table, other) for column, other in aggregated if other != column.table and missed_rows(self.tables[column.table], self.tables[other], matching_keys(self.tables[other], self.tables[column.table], column.location))}
+        return {(column.table, other) for column in self.computed for other in self.tables_added_by(column) if missed_rows(self.tables[column.table], self.tables[other], matching_keys(self.tables[other], self.tables[column.table], column.location))}
 
     @property
     def gathering_tables(self) -> set[str]:
