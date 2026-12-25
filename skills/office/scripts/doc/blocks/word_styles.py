@@ -82,7 +82,7 @@ def run_xml(design: Design, voice: Voice) -> str:
         "<w:b/><w:bCs/>" if voice_typeface(design, voice).is_bold else "",
         "<w:caps/>" if design.is_set_in_capitals(voice) else "",
         f"<w:color {color_attributes(design, voice.color)}/>",
-        f'<w:spacing w:val="{round(tracking * size * 20)}"/>' if tracking else "",
+        f'<w:spacing w:val="{round(tracking * size * 20)}"/>',
         f'<w:sz w:val="{round(size * 2)}"/><w:szCs w:val="{round(size * 2)}"/>',
     ]
     return f"<w:rPr>{''.join(parts)}</w:rPr>"

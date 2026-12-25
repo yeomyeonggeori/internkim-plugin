@@ -88,7 +88,7 @@ class DocumentRouteTest(ConversionFixture):
         self.assertIn(("table", [["구분", "2분기", "3분기"], ["매출", "3,820", "4,230"], ["영업이익", "290", "343"]]), blocks)
         self.assertIn(("listItem", "대형 고객 3곳 다년 계약 전환"), blocks)
         convert("웹.docx", "웹.html", self.directory)
-        self.assertIn("<ol><li>수도권 영업 인력 2명 충원</li>", (self.directory / "웹.html").read_text(encoding="utf-8"))
+        self.assertRegex((self.directory / "웹.html").read_text(encoding="utf-8"), r'<ol><li><span class="marker" aria-hidden="true">1\.</span>수도권 영업 인력 2명 충원</li>')
 
 
 class PdfSourceRouteTest(unittest.TestCase):

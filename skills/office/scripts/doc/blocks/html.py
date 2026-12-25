@@ -13,7 +13,7 @@ from doc.blocks.composition import Caption, FieldStrip, FigureRow, Kind, Lead, S
 from doc.blocks.design import BULLETS, POINTS_PER_MILLIMETRE, SECTION_VOICES, Design
 from doc.blocks.grids import field_grid, figure_grid, number_width, table_grid
 from doc.blocks.latex_math import LatexNotReadable, latex_html
-from doc.blocks.markdown import CodeBlock, Equation, Image, ListItem, PageBreak, Quote, Table, ThematicBreak, inline_segments, link_parts, math_latex
+from doc.blocks.markdown import CodeBlock, Equation, Image, ListItem, PageBreak, Paragraph, Quote, Table, ThematicBreak, inline_segments, link_parts, math_latex
 from doc.blocks.spacing import space_above
 from doc.blocks.stationery import LetterheadBlock, SignatureBlock
 from doc.model.charts import specification
@@ -25,6 +25,7 @@ from render.office_preview import data_uri
 CSS_PATH = ASSETS_PATH / "document-pdf" / "document-pdf.css"
 KEPT_TOGETHER_ROWS_MAXIMUM = 12
 FULL_WIDTH = (Kind, Title, Lead, FieldStrip, FigureRow, LetterheadBlock, SignatureBlock)
+FLOWING = (Kind, Title, Lead, Paragraph, Caption, Equation, LetterheadBlock, SignatureBlock)
 
 
 @dataclass(frozen=True)
@@ -83,7 +84,10 @@ def group_html(blocks: list, design: Design, space: float, starts_page: bool) ->
 
 
 def is_kept_together(blocks: list) -> bool:
-    return all(not isinstance(block, Table) or len(block.rows) <= KEPT_TOGETHER_ROWS_MAXIMUM for block in blocks) and not isinstance(blocks[0], (ListItem, CodeBlock)) and (len(blocks) > 1 or not hasattr(blocks[0], "text") or isinstance(blocks[0], (Section, FieldStrip, FigureRow, Quote)))
+    first = blocks[0]
+    if isinstance(first, (ListItem, CodeBlock)) or any(isinstance(block, Table) and len(block.rows) > KEPT_TOGETHER_ROWS_MAXIMUM for block in blocks):
+        return False
+    return len(blocks) > 1 or not isinstance(first, FLOWING)
 
 
 def block_indent(blocks: list, design: Design) -> float:

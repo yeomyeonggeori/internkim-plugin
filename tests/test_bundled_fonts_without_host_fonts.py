@@ -74,7 +74,7 @@ class HostWithoutFontsTest(unittest.TestCase):
         names = embedded_font_names(pdf_path)
         self.assertTrue(names)
         self.assertEqual({name for name in names if resolved_face(name).is_substitute}, set())
-        self.assertIn(text, pdf_text(pdf_path).replace("\n", " "))
+        self.assertIn(text, " ".join(pdf_text(pdf_path).split()))
 
     def assert_bundled_preview(self, envelope: dict) -> None:
         paths = {Path(font["path"]) for font in envelope["details"]["previewFonts"]}

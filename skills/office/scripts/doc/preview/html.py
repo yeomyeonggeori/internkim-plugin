@@ -10,6 +10,7 @@ from fonts.preview import draws_scripts_apart, script_font_family, script_runs
 
 
 FLEX_ALIGNMENT = {"center": "center", "right": "flex-end"}
+TAB_SLACK_PIXELS = 0.5
 VERTICAL_JUSTIFY = {"top": "flex-start", "center": "center", "bottom": "flex-end"}
 
 
@@ -115,7 +116,7 @@ class PageWriter:
 
     def object_html(self, fragment: Fragment) -> str:
         if fragment.kind == "tab":
-            return f'<span{style_attribute({"display": "inline-block", "width": pixels(fragment.width)})}></span>'
+            return f'<span{style_attribute({"display": "inline-block", "width": pixels(max(0.0, fragment.width - TAB_SLACK_PIXELS))})}></span>'
         if fragment.kind == "image":
             return f'<img src="{fragment.item.source}"{style_attribute({"width": pixels(fragment.width), "height": pixels(fragment.height), "vertical-align": "bottom"})}>'
         if fragment.kind == "chart":
