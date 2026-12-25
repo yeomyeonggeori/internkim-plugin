@@ -11,7 +11,7 @@ from charts.kinds import office_chart_type
 
 
 CHART_NAMESPACE = "http://schemas.openxmlformats.org/drawingml/2006/chart"
-SECONDARY_AXIS_RATIO = 0.1
+SECONDARY_AXIS_RATIO = 0.25
 SECONDARY_AXIS_IDENTIFIERS = ("50010", "50020")
 AXIS_INTERVALS = 4
 ROUND_STEP_MULTIPLES = (1, 2, 5, 10)

@@ -96,7 +96,7 @@ class DocumentPreviewAxesTest(unittest.TestCase):
         self.assertEqual((look.value_limits, look.secondary_limits), ((None, None), (None, None)))
 
 
-ONE_UNIT = '<figure data-chart="combo" data-labels="2023, 2024, 2025, 2026" data-series="Revenue: 8.2, 19.5, 36.8, 61; Operating profit: -12.4, -7.1, -1.9, 4.3" data-unit="M"><figcaption>Revenue and operating profit, USD M</figcaption></figure>'
+ONE_UNIT = '<figure data-chart="combo" data-labels="2023, 2024, 2025, 2026" data-series="Revenue: 8.2, 19.5, 36.8, 48; Operating profit: -12.4, -7.1, -1.9, 4.3" data-unit="M"><figcaption>Revenue and operating profit, USD M</figcaption></figure>'
 TWO_UNITS = '<figure data-chart="combo" data-labels="FY24, FY25, FY26, FY27" data-series="Revenue: 850, 920, 1010, 1100; Operating margin: -4.2, -1.1, 2.5, 6.8" data-unit="M, %"><figcaption>Revenue USD M, margin %</figcaption></figure>'
 NEGATIVE_COLUMNS = '<figure data-chart="combo" data-labels="1분기, 2분기, 3분기, 4분기" data-series="순현금흐름: -40, -15, 10, 35; 누적 고객: 1.2, 2.8, 4.5, 7.1" data-unit="억, 천명"><figcaption>분기별 순현금흐름과 누적 고객</figcaption></figure>'
 ONE_UNIT_APART = '<figure data-chart="combo" data-labels="Q1, Q2, Q3" data-series="Bookings: 1200, 1500, 1900; Refunds: -14, -9, -6" data-unit="K"><figcaption>Bookings and refunds, USD K</figcaption></figure>'

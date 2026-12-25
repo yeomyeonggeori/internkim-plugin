@@ -19,7 +19,7 @@
   const backdropSelector = ".kit-scrim, .kit-cover-bleed > img:not(.kit-logo), .kit-logo";
   const groupedNumberPattern = /^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$/;
   const twoAxisTypes = new Set(["combo", "scatter"]);
-  const separateAxisRatio = 10;
+  const separateAxisRatio = 4;
   const belowLabelShare = 0.12;
   const insideLabelSeries = 3;
   const insideLabelInks = ["var(--on-accent)", "var(--text)", "var(--ground)"];

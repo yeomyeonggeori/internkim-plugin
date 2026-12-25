@@ -19,7 +19,7 @@ When the person sends a missing value or a correction, change only those fields 
 
 ## Reports and letters
 
-`intl/report` and `intl/letter` hold sections of blocks you choose from: `paragraph`, `items`, `table`, `fields` and `chart`. Write a section, item, row or paragraph only for content the request gives. A table's cells follow its columns' types, and `totals` adds the sum row.
+`intl/report` and `intl/letter` hold sections of blocks you choose from: `paragraph`, `items`, `table`, `fields` and `chart`. Write a section, item, row or paragraph only for content the request gives. A table's cells follow its columns' types. A total row appears when a column is `summed` (counts, amounts) or gives its `overall` figure (an average or a rate, which never adds up).
 
 ## Workbooks
 

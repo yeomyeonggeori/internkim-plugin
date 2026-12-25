@@ -21,7 +21,7 @@ STYLE_SHEET_LINES = (
 PAGE_LINES = (
     "Stage 3, pages: for page N re-read DESIGN.md and outline entry N, write pages/NN.html in the layout the entry names, run office check pages/NN.html, fix it until it passes, then go to page N+1. Never write two pages in one step.",
     "  The layout names the composition; you decide its proportions, which parts appear and how many, sizes within the scale, emphasis, background treatment and photo crop.",
-    "  Every word and figure comes from the entry's brief and figures. The title is one empty element, such as <h1 data-title></h1>: the build writes the entry's title into it. A chart plots the entry's figures: their labels, values and unit, one unit per axis.",
+    "  Every word and figure comes from the entry's brief and figures. Parts stand in the brief's order, and a page says each thing once: a line beside a number adds what the number does not say. The title is one empty element, such as <h1 data-title></h1>: the build writes the entry's title into it. A chart plots the entry's figures: their labels, values and unit, one unit per axis.",
     "  Type scale: titles 56 to 80px, subtitles 30 to 40px, body 28 to 36px, captions 20px or more, hero numbers up to 160px.",
     "  Spacing: 64px or more from the page edge, 24px or more between text and a card edge, 24px or more between a title and its subtitle, 12px or more between stacked text blocks.",
     "  Fill the page: spread the content over the whole 1600x900 page and make text, charts and photos as large as the layout allows, so the lowest part ends near the bottom margin, about 100px from the edge. A box is as tall as what it holds: an empty card, panel or divider stretched over the space is a defect like the blank band it hides. A page with few words gets fewer, larger parts, or joins the page beside it.",
@@ -63,7 +63,8 @@ def outline_lines() -> list[str]:
         "Stage 2, the outline: outline.json, the content of every page before any page exists:",
         '  {"core_hook": "one sentence with tension, a number or a counter-intuitive contrast", "pages": [{"title": "...", "type": "cover", "brief": ["what goes on the page, one fact per line, with the real figures"], "figures": [{"label": "what it measures", "value": "64", "unit": "곳"}], "photos": ["<listed path>"]}]}',
         '  figures holds every number the page shows large or charts, each with its unit as the request states it ("" only for a bare count); a figure of a chart with several series adds "series": "<series name>". A source line under a figure is written only when the request names that source.',
-        f"  type is {', '.join(PAGE_TYPES)}; the first page is the cover and the last the closing page. photos lists the photos the page shows, [] for none. Every figure and name comes from the request or its attachments; leave out what they do not state.",
+        f"  type is {', '.join(PAGE_TYPES)}; the first page is the cover and the last the closing page. photos lists the photos the page shows, [] for none. Every figure and name comes from the request or its attachments, or is calculated from their figures; leave out what they do not state.",
+        "  A brief says what the figures mean, not only what they are: where a page compares figures, one line gives the change, difference, share or ratio the reader would otherwise work out (80 to 100 is +25%), and the title says what the page proves.",
         "  office check outline.json checks it, and InternKim judges its statements and chooses each page's layout from the library below in the same command; the result lists every page's layout.",
     ]
 

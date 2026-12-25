@@ -158,6 +158,18 @@
                   "type": "text",
                   "optional": true,
                   "description": "currency code for amount, counted unit for quantity"
+                },
+                {
+                  "name": "summed",
+                  "type": "boolean",
+                  "optional": true,
+                  "description": "true when the cells add up to a total worth showing, such as counts and amounts; never for an average, a rate, a score or a unit price; the table then ends in a total row"
+                },
+                {
+                  "name": "overall",
+                  "type": "cell",
+                  "optional": true,
+                  "description": "what the total row shows under a column whose cells do not add up, such as the average or rate over everything"
                 }
               ]
             },
@@ -167,12 +179,6 @@
               "item": "row",
               "optional": true,
               "description": "table: one list of cells per row, numbers as numbers, dates as YYYY-MM-DD, null for a value not given"
-            },
-            {
-              "name": "totals",
-              "type": "boolean",
-              "optional": true,
-              "description": "table: add a total row that sums the amount and quantity columns"
             },
             {
               "name": "fields",

@@ -249,7 +249,7 @@ INSERT_OPERATIONS = (
         Field("dataLabels", Choice(tuple(LABEL_FLAGS)), "label each point with its value or category, or each slice of a pie or doughnut with its percent of the whole"),
         Field("xTitle", Text(), "category axis title, the x axis of a scatter"),
         Field("yTitle", Text(), "value axis title"),
-        Field("secondaryAxis", Boolean(), "combo only: draw the lines against their own axis on the right; default when lines and columns differ more than tenfold"),
+        Field("secondaryAxis", Boolean(), "combo only: draw the lines against their own axis on the right; default when lines and columns differ more than fourfold"),
     ),
 )
 TABLE_AND_CHART_OPERATIONS = (

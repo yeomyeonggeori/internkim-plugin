@@ -140,7 +140,7 @@ class MarkdownDocument:
         for row_index, row in enumerate(rows):
             cells = [self.cell(columns[index], row[index] if index < len(row) else None, f"{location}.rows[{row_index}][{index}]", row) for index in range(len(columns))]
             self.add("| " + " | ".join(cells) + " |")
-        if block.get("totals"):
+        if any(column.get("summed") or column.get("overall") is not None for column in columns):
             self.add("| " + " | ".join(self.total_cell(index, column, rows, location) for index, column in enumerate(columns)) + " |")
         self.add("")
 
@@ -155,7 +155,9 @@ class MarkdownDocument:
     def total_cell(self, index: int, column: dict, rows: list, location: str) -> str:
         if index == 0:
             return f"**{self.words['total']}**"
-        if column.get("type") not in ("amount", "quantity"):
+        if column.get("overall") is not None:
+            return f"**{self.cell(column, column['overall'], f'{location}.columns[{index}].overall', [])}**"
+        if not column.get("summed") or column.get("type") not in ("amount", "quantity"):
             return " "
         values = [numeric_value(row[index] if index < len(row) else None, location) for row in rows]
         if any(value is None for value in values):

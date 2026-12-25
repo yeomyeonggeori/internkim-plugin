@@ -170,6 +170,13 @@ class PageCheckTest(unittest.TestCase):
         self.assertEqual([issue.kind.severity for issue in result.issues if issue.kind.code == "PAGE_DIFFERS_FROM_OUTLINE"], ["warning"])
         self.assertEqual([issue.kind.code for issue in result.issues if issue.kind.severity == "error"], [])
 
+    def test_a_page_that_says_one_thing_twice_is_warned_and_parallel_lines_are_not(self):
+        twice = "<section><h1 data-title></h1><h3>Couriers scan every parcel at the gate</h3><p>Every parcel is scanned at the gate by couriers.</p></section>"
+        parallel = "<section><h1 data-title></h1><p>Paid orders at the end of 3월</p><p>Paid orders at the end of 6월</p></section>"
+        for page, expected in ((twice, 1), (parallel, 0)):
+            result = self.check_page([COVER, STATEMENT, CLOSING], 2, page=page)
+            self.assertEqual([issue.kind.code for issue in result.issues].count("TEXT_REPEATED"), expected, result.issues)
+
     def with_figures(self, sections: list, number: int, figures: list[dict], page: str):
         with tempfile.TemporaryDirectory() as directory:
             deck_path = write_staged_deck(Path(directory), sections)
