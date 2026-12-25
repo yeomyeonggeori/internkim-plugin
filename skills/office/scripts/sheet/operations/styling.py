@@ -36,11 +36,13 @@ def non_blank_count(values) -> int:
 
 def header_row_index(worksheet, bounds: tuple[int, int, int, int] | None = None) -> int:
     min_row, min_column, max_row, max_column = bounds or (1, 1, worksheet.max_row, worksheet.max_column)
-    last_candidate = min(max_row, min_row + TITLE_ROWS_ABOVE_HEADER)
-    rows = worksheet.iter_rows(min_row=min_row, max_row=last_candidate, min_col=min_column, max_col=max_column)
-    for row_number, cells in enumerate(rows, start=min_row):
+    candidates = TITLE_ROWS_ABOVE_HEADER + 1
+    for row_number, cells in enumerate(worksheet.iter_rows(min_row=min_row, max_row=max_row, min_col=min_column, max_col=max_column), start=min_row):
         if non_blank_count(cell.value for cell in cells if cell.style not in STYLES_ABOVE_A_TABLE) >= MINIMUM_TABLE_COLUMNS:
             return row_number
+        candidates -= int(cells[0].style not in STYLES_ABOVE_A_TABLE)
+        if not candidates:
+            break
     return min_row
 
 

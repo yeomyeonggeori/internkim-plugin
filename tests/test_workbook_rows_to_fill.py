@@ -85,11 +85,11 @@ class LogTest(CompiledOnce):
     def test_a_log_opens_its_workbook_and_the_sums_follow(self):
         self.assertEqual(self.workbook.sheetnames, ["Visits", "By bench", "By member"])
         self.assertEqual((self.workbook["Visits"]["A1"].value, self.workbook["By member"]["A1"].value), ("Workshop visits", "By member"))
-        self.assertEqual(self.workbook["Visits"]["A8"].value, "One line for each visit.")
-        self.assertEqual({str(offered.sqref): offered.formula1 for offered in self.workbook["Visits"].data_validations.dataValidation}, {"A3:A6": "='By member'!$A$3:$A$5", "B3:B6": "='By bench'!$A$3:$A$4"})
+        self.assertEqual([self.workbook["Visits"].cell(row, 1).value for row in (2, 3, 4)], ["One line for each visit.", "Member", "이샘플"])
+        self.assertEqual({str(offered.sqref): offered.formula1 for offered in self.workbook["Visits"].data_validations.dataValidation}, {"A4:A7": "='By member'!$A$3:$A$5", "B4:B7": "='By bench'!$A$3:$A$4"})
 
     def test_a_name_added_to_the_list_is_added_up(self):
-        write_json(self.directory / "ops.json", [{"op": "set_range", "sheet": "Visits", "cell": "A4", "values": [["박예시", "Metal", 4]]}, {"op": "set_cell", "sheet": "By member", "cell": "A4", "value": "박예시"}])
+        write_json(self.directory / "ops.json", [{"op": "set_range", "sheet": "Visits", "cell": "A5", "values": [["박예시", "Metal", 4]]}, {"op": "set_cell", "sheet": "By member", "cell": "A4", "value": "박예시"}])
         self.assertNotEqual(run_office(["apply", "book.xlsx", "ops.json", "--output", "filled.xlsx"], self.directory)["status"], "error")
         members = load_workbook(self.directory / "filled.xlsx", data_only=True)["By member"]
         self.assertEqual([members.cell(row, 2).value for row in (3, 4, 5)], [2.5, 4, None])

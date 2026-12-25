@@ -55,17 +55,20 @@ def write_source_table(workbook: Workbook, table: SourceTable, compiler) -> None
     inputs = compiler.input_columns(table)
     for index, column in enumerate(table.columns, start=1):
         indent = int(index > 1 and not column.holds_numbers and table.columns[index - 2].holds_numbers)
-        dress(sheet.cell(HEADER_ROW, index, table.header(column)), styles.HEADER, "right" if column.holds_numbers else "left", indent=indent, wraps=True)
+        dress(sheet.cell(table.header_row, index, table.header(column)), styles.HEADER, "right" if column.holds_numbers else "left", indent=indent, wraps=True)
         for position in range(table.row_count):
-            write_source_cell(sheet.cell(FIRST_ROW + position, index, within_sheet(table.content(position, column), sheet.title)), table, position, column, indent, is_input=column.name in inputs or (position, column.name) in open_cells)
-    sheet.freeze_panes = f"A{FIRST_ROW}"
-    sheet.auto_filter.ref = f"A{HEADER_ROW}:{get_column_letter(len(table.columns))}{table.last_row}"
-    fit_table_columns(sheet, table.computed_values)
+            write_source_cell(sheet.cell(table.first_row + position, index, within_sheet(table.content(position, column), sheet.title)), table, position, column, indent, is_input=column.name in inputs or (position, column.name) in open_cells)
+    for row in range(HEADER_ROW, table.header_row):
+        dress(sheet.cell(row, 1, compiler.notes_of_the_whole[row - HEADER_ROW]), styles.NOTE, wraps=True)
+        merge_across(sheet, row, 1, len(table.columns))
+    sheet.freeze_panes = f"A{table.first_row}"
+    sheet.auto_filter.ref = f"A{table.header_row}:{get_column_letter(len(table.columns))}{table.last_row}"
+    fit_table_columns(sheet, table.header_row, table.computed_values)
     if table.blank_rows:
         leave_room_to_write(sheet, table)
     offer_members(sheet, table, compiler)
-    fit_source_rows(sheet, table.last_row)
-    table.notes = [*([OPEN_CELL_NOTES[table.language]] if open_cells else []), *(compiler.notes_of_the_whole if table is compiler.opening_table else [])]
+    fit_source_rows(sheet, table.last_row, table.header_row)
+    table.notes = [OPEN_CELL_NOTES[table.language]] if open_cells else []
     for row, note in zip(table.note_rows, table.notes):
         dress(sheet.cell(row, 1, note), styles.NOTE)
 
@@ -96,8 +99,8 @@ def offer_members(sheet, table: SourceTable, compiler) -> None:
             sheet.add_data_validation(offered)
 
 
-def fit_table_columns(sheet, computed: dict[tuple[int, int], object] | None = None) -> None:
-    fit_columns(sheet, {1}, frozenset({HEADER_ROW}), HeaderFit(styles.HEADER_POINTS / styles.BODY_POINTS, is_tight=True), computed)
+def fit_table_columns(sheet, header_row: int = HEADER_ROW, computed: dict[tuple[int, int], object] | None = None) -> None:
+    fit_columns(sheet, set(range(1, header_row)), frozenset({header_row}), HeaderFit(styles.HEADER_POINTS / styles.BODY_POINTS, is_tight=True), computed)
     shortfall = title_width(sheet.cell(1, 1)) - sum(column_width(sheet, column) for column in range(1, sheet.max_column + 1))
     if shortfall > 0:
         sheet.column_dimensions["A"].width += shortfall
@@ -228,11 +231,13 @@ def fit_sentence_rows(sheet, placed: Placed, last_column: int) -> None:
         sheet.row_dimensions[row].height = None if lines == 1 else LINE_POINTS * lines + NOTE_GAP_POINTS
 
 
-def fit_source_rows(sheet, last_row: int) -> None:
+def fit_source_rows(sheet, last_row: int, header_row: int = HEADER_ROW) -> None:
     for row in range(HEADER_ROW, last_row + 1):
         sheet.row_dimensions[row].height = None
-    fit_table_rows(sheet, HEADER_ROW, last_row)
-    seat_header(sheet, HEADER_ROW)
+    for row in range(HEADER_ROW, header_row):
+        fit_row_height(sheet, sheet[row], {1: sheet.max_column})
+    fit_table_rows(sheet, header_row, last_row)
+    seat_header(sheet, header_row)
 
 
 def seat_header(sheet, row: int) -> None:

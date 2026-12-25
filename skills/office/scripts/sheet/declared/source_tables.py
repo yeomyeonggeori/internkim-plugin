@@ -15,7 +15,7 @@ from core.excel_limits import fitting_sheet_name
 from core.office_inputs import read_text_input
 from core.office_result import OfficeFailure
 from schemas.typed_values import NUMBER_TYPES, parse_number
-from sheet.declared.places import FIRST_ROW, ListPlace, Place
+from sheet.declared.places import ListPlace, Place
 from sheet.declared.units import NumberFormat, Unit, computed_decimals, declared_unit, given_decimals, header_with_unit, labelled_format, minor_unit_digits, number_format, shows_own_decimals, written_number
 from sheet.declared.vocabulary import ADDS_UP, COUNTED, RATIO
 from sheet.workbook.cell_values import ISO_DATE, MAXIMUM_SIGNIFICANT_DIGITS, count_significant_digits, typed_date
@@ -111,11 +111,19 @@ class SourceTable:
 
     @property
     def last_row(self) -> int:
-        return max(FIRST_ROW, FIRST_ROW + self.row_count - 1)
+        return self.first_row + max(self.row_count - 1, 0)
+
+    @property
+    def first_row(self) -> int:
+        return self.place.first_row
+
+    @property
+    def header_row(self) -> int:
+        return self.first_row - 1
 
     @property
     def last_record_row(self) -> int:
-        return FIRST_ROW + len(self.rows) - 1
+        return self.header_row + len(self.rows)
 
     @property
     def has_one_row(self) -> bool:
@@ -160,7 +168,7 @@ class SourceTable:
     @property
     def computed_values(self) -> dict[tuple[int, int], object]:
         computed = [(index, column) for index, column in enumerate(self.columns, start=1) if column.is_computed]
-        return {(FIRST_ROW + position, index): row[index - 1] for index, _ in computed for position, row in enumerate(self.rows)}
+        return {(self.first_row + position, index): row[index - 1] for index, _ in computed for position, row in enumerate(self.rows)}
 
     def is_partial_at(self, name: str, positions: list[int]) -> bool:
         given = [self.rows[position][self.index(name)] is not None for position in positions]
@@ -282,7 +290,7 @@ class SourceTable:
 
     @cached_property
     def uneven_counts(self) -> set[tuple[str, Unit]]:
-        to_come = {(column.name, column.unit) for column in self.columns if self.blank_rows and column.type == "quantity" and column.behavior == ADDS_UP and "/" not in (column.formula or "")}
+        to_come = {(column.name, column.unit) for column in self.columns if self.blank_rows and column.type == "quantity" and (not column.is_computed or column.behavior == ADDS_UP and self.decimals(column, column.unit) == 0 and "/" not in column.formula)}
         return to_come | {(column.name, unit) for column in self.typed_columns if column.holds_numbers for unit in self.units(column) if shows_own_decimals(unit, self.numbers_in(column, unit))}
 
     @cached_property

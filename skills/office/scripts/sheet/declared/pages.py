@@ -17,7 +17,7 @@ from sheet.declared.layout import ViewSheet
 from sheet.declared.page_plan import SURE_FIT, WIDEST_SHEET, ColumnPages, PagePlan, column_pages, page_plan
 from sheet.declared.placed import Placed
 from sheet.declared.plots import NARROWEST_CHART_CENTIMETRES, PlacedChart
-from sheet.declared.places import FIRST_ROW, HEADER_ROW
+from sheet.declared.places import HEADER_ROW
 from sheet.declared.styles import ROW_POINTS, TITLE
 from sheet.declared.written_sheets import fit_source_rows, fit_view_rows, merge_across
 from sheet.operations.objects import apply_page_setup
@@ -203,8 +203,8 @@ def set_page(sheet, plan: PagePlan, last_column: int, last_row: int, columns: Co
 def set_up_pages(workbook, compiler: Compiler, look: Look) -> None:
     for table in compiler.listed_tables:
         sheet = workbook[table.sheet]
-        narrow_text_columns(sheet, [index for index, column in enumerate(table.columns, start=1) if column.role == "dimension"], len(table.columns), table.last_row)
-        set_up_table_page(sheet, len(table.columns), table.last_row, table.last_printed_row)
+        narrow_text_columns(sheet, [index for index, column in enumerate(table.columns, start=1) if column.role == "dimension"], len(table.columns), table.last_row, table.header_row)
+        set_up_table_page(sheet, len(table.columns), table.last_row, table.last_printed_row, table.header_row)
     for sheet in (workbook[name] for name in compiler.input_sheets):
         set_up_table_page(sheet, sheet.max_column, sheet.max_row, sheet.max_row)
     for sheet in workbook.worksheets:
@@ -213,20 +213,21 @@ def set_up_pages(workbook, compiler: Compiler, look: Look) -> None:
             dimension.reindex()
 
 
-def set_up_table_page(sheet, last_column: int, last_row: int, printed_row: int) -> None:
+def set_up_table_page(sheet, last_column: int, last_row: int, printed_row: int, header_row: int = HEADER_ROW) -> None:
     heights = {row: sheet_row_pixels(sheet, row) for row in range(1, printed_row + 1)}
     columns = columns_on_pages(sheet, last_column, KEY_COLUMNS)
-    plan = page_plan(columns.width, [(1, printed_row)], heights, sum(heights[row] for row in range(1, HEADER_ROW + 1)), pages_wide=columns.count)
-    give_long_text_the_rest(sheet, last_column, last_row, columns.sheet_width(plan))
-    spread_columns(sheet, last_column, columns.sheet_width(plan), [HEADER_ROW])
-    fit_source_rows(sheet, last_row)
+    repeated = range(1 if header_row == HEADER_ROW else header_row, header_row + 1)
+    plan = page_plan(columns.width, [(1, printed_row)], heights, sum(heights[row] for row in repeated), pages_wide=columns.count)
+    give_long_text_the_rest(sheet, last_column, header_row + 1, last_row, columns.sheet_width(plan))
+    spread_columns(sheet, last_column, columns.sheet_width(plan), [header_row])
+    fit_source_rows(sheet, last_row, header_row)
     set_page(sheet, plan, last_column, printed_row, columns_on_pages(sheet, last_column, KEY_COLUMNS))
-    sheet.print_title_rows = f"1:{HEADER_ROW}"
+    sheet.print_title_rows = f"{repeated[0]}:{repeated[-1]}"
 
 
-def give_long_text_the_rest(sheet, last_column: int, last_row: int, page_pixels: float) -> None:
+def give_long_text_the_rest(sheet, last_column: int, first_row: int, last_row: int, page_pixels: float) -> None:
     widths = widths_of(sheet, 1, last_column)
-    unwrapped = unwrapped_widths(sheet.iter_rows(min_row=FIRST_ROW, max_row=last_row, max_col=last_column))
+    unwrapped = unwrapped_widths(sheet.iter_rows(min_row=first_row, max_row=last_row, max_col=last_column))
     missing = {column: unwrapped[column] - width for column, width in widths.items() if unwrapped.get(column, 0) > width}
     rest = max(page_pixels - pixels_across(widths), 0) / MAXIMUM_DIGIT_PIXELS
     share = min(rest / sum(missing.values()), 1) if missing else 0
@@ -240,7 +241,7 @@ def break_columns(sheet, columns: ColumnPages) -> None:
         sheet.col_breaks.append(Break(id=start - 1))
 
 
-def narrow_text_columns(sheet, text_columns: list[int], last_column: int, last_row: int) -> None:
+def narrow_text_columns(sheet, text_columns: list[int], last_column: int, last_row: int, header_row: int) -> None:
     widths = widths_of(sheet, 1, last_column)
     narrowable = [column for column in text_columns if widths[column] > NARROWEST_TEXT_COLUMN]
     while narrowable and pixels_across(widths) > WIDEST_SHEET:
@@ -248,7 +249,7 @@ def narrow_text_columns(sheet, text_columns: list[int], last_column: int, last_r
         widths[widest] = max(widths[widest] - NARROWING_STEP, NARROWEST_TEXT_COLUMN)
         narrowable = [column for column in narrowable if widths[column] > NARROWEST_TEXT_COLUMN]
     set_widths(sheet, widths)
-    fit_source_rows(sheet, last_row)
+    fit_source_rows(sheet, last_row, header_row)
 
 
 def is_cut_title(sheet) -> bool:

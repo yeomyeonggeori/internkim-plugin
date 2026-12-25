@@ -231,7 +231,7 @@ class SourceTableTest(LayoutFixture):
         write_json(Path(self.directory.name, "list.json"), {"kind": "workbook", "language": "en", "title": "Stores we count", "tables": [data], "notes": ["Counted by hand."]})
         self.assertEqual(run_office(["create", "list.xlsx", "list.json"], self.directory.name)["status"], "ok")
         sheet = load_workbook(Path(self.directory.name, "list.xlsx"))["Data"]
-        self.assertEqual((sheet["A1"].value, sheet["A6"].value), ("Stores we count", "Counted by hand."))
+        self.assertEqual([sheet.cell(row, 1).value for row in (1, 2, 3)], ["Stores we count", "Counted by hand.", "Store"])
         write_json(Path(self.directory.name, "two.json"), {"kind": "workbook", "tables": [data, {**data, "name": "More"}]})
         self.assertIn("nothing answers", run_office(["create", "two.xlsx", "two.json"], self.directory.name)["issues"][0]["message"])
 

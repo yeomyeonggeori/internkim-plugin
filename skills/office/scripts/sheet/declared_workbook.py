@@ -12,7 +12,6 @@ from sheet.declared.chart_blocks import COLUMNS_BEFORE_BLOCKS, block_width, labe
 from sheet.declared.chart_look import dress_chart
 from sheet.declared.pages import fit_view_pages
 from sheet.declared.placed import Placed
-from sheet.declared.places import FIRST_ROW
 from sheet.declared.source_tables import Column, SourceTable
 from sheet.declared.styles import mark_colors, title_family, workbook_styles
 from sheet.declared.written_documents import shown_document, write_document
@@ -116,7 +115,7 @@ def shown_source_cell(cell, table: SourceTable, position: int, column: Column) -
 
 
 def shown_table(sheet, table: SourceTable) -> dict:
-    rows = [[shown_source_cell(cell, table, position, column) for cell, column in zip(row, table.columns)] for position, row in enumerate(sheet.iter_rows(min_row=FIRST_ROW, max_row=table.last_record_row, max_col=len(table.columns)))] if table.rows else []
+    rows = [[shown_source_cell(cell, table, position, column) for cell, column in zip(row, table.columns)] for position, row in enumerate(sheet.iter_rows(min_row=table.first_row, max_row=table.last_record_row, max_col=len(table.columns)))] if table.rows else []
     return {"name": table.name, "columns": [column.name for column in table.columns], "rowCount": len(table.rows), "rows": shortened_rows(rows)}
 
 
