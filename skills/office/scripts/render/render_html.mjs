@@ -30,7 +30,6 @@ import { analyzePagePixels } from "./page_pixels.mjs";
 import { exportedListAttribute, exportedTextAttribute, extractTextLayout, hideExportedText, insertMarkerProbes, markerProbeAttribute, markerProbeHostId } from "./text_layout.mjs";
 
 const pageAttribute = "data-render-page";
-const pdfPageStyle = `[${pageAttribute}] { break-after: page; overflow: hidden; margin: 0 !important; } [${pageAttribute}="last"] { break-after: auto; }`;
 const resetStyle = "html, body { margin: 0 !important; padding: 0 !important; }";
 const textAttributes = { exportedTextAttribute, exportedListAttribute, markerProbeAttribute, markerProbeHostId, nativeCellAttribute };
 const boxAttributes = { exportedShapeAttribute, exportedBeforeShapeAttribute, exportedAfterShapeAttribute, nativeTableAttribute };
@@ -224,19 +223,29 @@ async function backdropSamplers(renderer, layout, inlineStyles, pages, css, imag
   return samplers;
 }
 
+function sheetHolding(sizes) {
+  return { width: Math.max(...sizes.map((size) => size.width)), height: Math.max(...sizes.map((size) => size.height)) };
+}
+
+function pdfPageStyle(sizes, sheet) {
+  const pageStyles = sizes.map((size, index) => `[${pageAttribute}="${index}"] { margin: ${sheet.height - size.height}px 0 0 !important; break-after: ${index === sizes.length - 1 ? "auto" : "page"}; }`);
+  return [`[${pageAttribute}] { overflow: hidden; }`, ...pageStyles].join(" ");
+}
+
 async function writePdf(pdfPath, layout, inlineStyles, pages, css, fonts, images, options) {
   const restoreOpacity = foldOpacityIntoPaint(pages, layout.styles);
   await inlineStyles.prepare(pages);
-  pages.forEach((page, index) => page.setAttribute(pageAttribute, index === pages.length - 1 ? "last" : "page"));
-  const size = layout.sizeOf(pages[0]);
+  pages.forEach((page, index) => page.setAttribute(pageAttribute, String(index)));
+  const sizes = pages.map(layout.sizeOf);
+  const sheet = sheetHolding(sizes);
   const html = inlineStyles.filterHtml(documentFragmentHtml(pages));
   pages.forEach((page) => page.removeAttribute(pageAttribute));
   restoreOpacity();
   const pdf = await renderPdf(html, {
-    size: { width: size.width, height: size.height },
+    size: sheet,
     margin: 0,
     fonts: everyWeight(fonts).map(registeredFont),
-    css: [...css, resetStyle, pdfPageStyle],
+    css: [...css, resetStyle, pdfPageStyle(sizes, sheet)],
     images,
     ...options,
   });

@@ -10,7 +10,7 @@ from doc.blocks.charts import Chart
 from doc.blocks.figures import Figures
 from doc.blocks.markdown import CodeBlock, Equation, Heading, Image, ListItem, Paragraph, Quote, Table, ThematicBreak, emphasized_whole, strip_inline_markers
 from doc.blocks.stationery import LetterheadBlock, SignatureBlock
-from doc.model.table_columns import cell_figure, ready_to_write_in, with_figures_aligned, write_in_columns
+from doc.model.table_columns import cell_figure, columns_with_words, ready_to_write_in, with_figures_aligned, write_in_columns
 from schemas.text_blanks import display_width
 
 
@@ -137,7 +137,8 @@ def aligned(table: Table) -> Table:
     rows = [[strip_inline_markers(cell) if index == 0 or (has_total and index == len(rows) - 1) else cell for cell in row] for index, row in enumerate(rows)]
     to_write_in = write_in_columns(rows)
     rows = [rows[0], *([(ready_to_write_in(cell) if index in to_write_in else cell) for index, cell in enumerate(row)] for row in rows[1:])]
-    return replace(table, rows=rows, write_in_columns=to_write_in, alignments=with_figures_aligned(rows, (*table.alignments, *[""] * (width - len(table.alignments)))), has_total=has_total)
+    given = (*table.alignments, *[""] * (width - len(table.alignments)))
+    return replace(table, rows=rows, write_in_columns=to_write_in, alignments=with_figures_aligned(rows, given), columns_with_words=columns_with_words(rows, given), has_total=has_total)
 
 
 def is_bold_row(row: list[str]) -> bool:

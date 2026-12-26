@@ -274,6 +274,8 @@ class DocxModelBuilder:
             return [TextItem(child.text or "", style)]
         if tag == qn("w:tab"):
             return [TabItem(style)]
+        if tag == qn("w:ptab"):
+            return [TabItem(style, child.get(qn("w:alignment"), "left"))]
         if tag == qn("w:br"):
             return [PageBreakItem()] if child.get(qn("w:type")) == "page" else [LineBreakItem(style)]
         if tag == qn("w:cr"):

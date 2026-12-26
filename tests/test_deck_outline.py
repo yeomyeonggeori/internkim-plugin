@@ -127,8 +127,8 @@ class AnsweringHost:
         self.flagged = flagged
 
     def decide(self, body: dict) -> dict:
-        claims = body["state"].get("claims")
-        answers = {name: self.claim_answer(claims[name]) for name in body["questions"]}
+        claims = body["state"].get("claims") or {}
+        answers = {name: self.claim_answer(claim) for name, claim in claims.items()}
         return {"answers": answers, "modelName": "jev", "usage": {"costUSD": 0.001}}
 
     def claim_answer(self, claim: dict) -> dict:
@@ -158,7 +158,7 @@ class OutlineStageTest(unittest.TestCase):
     def check(self, host: AnsweringHost):
         with FakeHost(decide=host.decide) as fake:
             result = check_outline(self.directory / "outline.json", None)
-        return result, fake.requests_to("decide")
+        return result, [request for request in fake.requests_to("decide") if "claims" in request["state"]]
 
     def test_an_outline_that_passes_is_left_as_it_was_written_and_opens_the_first_page(self):
         ready, asked = self.check(AnsweringHost())

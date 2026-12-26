@@ -30,6 +30,10 @@ def points_to_pixels(points: float) -> float:
     return points * PIXELS_PER_POINT
 
 
+def pixels_to_points(pixels: float) -> float:
+    return pixels / PIXELS_PER_POINT
+
+
 def inches_to_pixels(inches: float) -> float:
     return inches * CSS_PIXELS_PER_INCH
 

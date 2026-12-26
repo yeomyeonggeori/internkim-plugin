@@ -9,14 +9,18 @@ import pypdfium2
 
 from doc_fixture import run_office, write_json
 from render_fixture import can_render
-from doc.blocks.composition import Caption, FieldStrip, FigureRow, Kind, Lead, Section, Title, composed
+from doc.blocks.composition import Caption, FieldStrip, FigureRow, KeyFigure, Kind, Lead, Section, Title, composed
+from doc.blocks.design import Design
 from doc.blocks.fences import fence_issues
+from doc.blocks.grids import MEASURING_SLACK, figure_grid, one_line_width, text_width_points
 from doc.blocks.markdown import Paragraph, Table, ThematicBreak, parse_markdown
 from doc.blocks.pagination import page_foot_start
 from core.css_color import contrast_ratio
+from core.figure_phrase import figure_phrase
 from core.office_routing import LOOK_SUFFIX
 from doc.model.charts import specification
 from look.derive import Look
+from look.plain import plain_look
 from look.seeds import seeds_of
 
 
@@ -24,6 +28,7 @@ SEEDS = {
     "subject": "slate roof, copper gutter, lichen", "paper": "#FFFFFF", "ink": "#1D2329", "accent": "#A4502A", "support": "#6B7F4E",
     "display": "NanumMyeongjo", "text": "Pretendard", "contrast": "firm", "corner": "square", "grouping": "rule", "density": "regular",
 }
+FIGURE_DESIGN = Design(plain_look())
 REPORT = """지붕 점검 보고
 
 # 견본관 지붕 점검 결과
@@ -167,6 +172,33 @@ class CompositionTest(unittest.TestCase):
     def test_a_rule_is_kept_only_where_nothing_else_draws_one(self):
         self.assertEqual(of_type(composition_of(REPORT), ThematicBreak), [])
         self.assertEqual(len(of_type(composition_of("# A\n\none\n\n---\n\ntwo\n"), ThematicBreak)), 1)
+
+
+class KeyFigureTest(unittest.TestCase):
+    def grid(self, *figures: str):
+        row = FigureRow(tuple(KeyFigure("Caption", figure_phrase(figure)) for figure in figures))
+        return row, figure_grid(FIGURE_DESIGN, row)
+
+    def test_a_phrase_takes_a_wider_cell_or_a_smaller_size_before_it_breaks(self):
+        full, whole = FIGURE_DESIGN.sizes.figure, text_width_points(FIGURE_DESIGN)
+        for figures, is_full_size in (
+            (("$18,400", "$23,900", "$5,500", "about 6,300 kWh"), True),
+            (("약 1,240,000 킬로와트시", "12.5%", "42건", "3,754만원"), True),
+            (("3,180만원", "$1,413,900", "월 1,248만원", "2027년 1월 29일까지"), False),
+            (("약 1,240,000 킬로와트시", "3,250 킬로볼트암페어", "2027년 1월 29일", "3,754만원"), False),
+        ):
+            with self.subTest(figures=figures):
+                row, grid = self.grid(*figures)
+                self.assertFalse(grid.is_wrapped)
+                self.assertEqual(grid.size == full, is_full_size)
+                self.assertAlmostEqual(sum(grid.widths), whole, places=3)
+                for figure, width in zip(row.figures, grid.widths):
+                    self.assertGreaterEqual(width + MEASURING_SLACK, one_line_width(FIGURE_DESIGN, figure, grid.size / full))
+
+    def test_cells_stay_even_while_every_phrase_fits_and_only_a_row_too_long_for_the_page_breaks(self):
+        _, even = self.grid("96건", "10.4시간", "12.5%")
+        self.assertEqual(len(set(even.widths)), 1)
+        self.assertTrue(self.grid(*["약 1,240,000 킬로와트시"] * 4)[1].is_wrapped)
 
 
 class WrittenLookTest(unittest.TestCase):

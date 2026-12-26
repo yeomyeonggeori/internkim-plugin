@@ -123,7 +123,7 @@ class FigureCheckTest(unittest.TestCase):
 
         def judge_answer(body: dict) -> dict:
             answers = {}
-            for name, unit in body["state"]["claims"].items():
+            for name, unit in body["state"].get("claims", {}).items():
                 is_claim = "figures" not in unit or "merger" in unit["text"]
                 answers[name] = {"choice": "claim" if is_claim else "source", "probabilities": {"claim": 0.9} if is_claim else {"source": 1.0}}
             return {"answers": answers}

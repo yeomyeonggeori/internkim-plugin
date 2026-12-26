@@ -87,6 +87,8 @@ class PageWriter:
             declarations["word-spacing"] = justify_spacing(fragments, line.available)
         if any(fragment.kind in ("image", "box", "chart") for fragment in fragments):
             declarations.update({"display": "flex", "align-items": "flex-end", "justify-content": FLEX_ALIGNMENT.get(align, "flex-start")})
+        if any(fragment.fills_line for fragment in fragments):
+            declarations.update({"display": "flex", "align-items": "baseline"})
         return f"<div{style_attribute(declarations)}>{self.fragments_html(fragments)}</div>"
 
     def fragments_html(self, fragments: list[Fragment]) -> str:
@@ -115,6 +117,8 @@ class PageWriter:
         return str(self.shown_number if isinstance(item, FieldItem) and item.kind == "page" else self.page_count)
 
     def object_html(self, fragment: Fragment) -> str:
+        if fragment.fills_line:
+            return f'<span{style_attribute({"flex": "1 1 0px"})}></span>'
         if fragment.kind == "tab":
             return f'<span{style_attribute({"display": "inline-block", "width": pixels(max(0.0, fragment.width - TAB_SLACK_PIXELS))})}></span>'
         if fragment.kind == "image":
