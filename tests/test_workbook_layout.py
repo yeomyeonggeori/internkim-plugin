@@ -220,10 +220,21 @@ class SheetOfItsOwnTest(LayoutFixture):
         shown = self.create({"kind": "workbook", "language": "en", "tables": [self.DATA, gathered], "views": [{"rows": ["Shift"], "measures": self.MEASURES[:2], "title": "By shift"}]})["details"]["views"]
         self.assertEqual([(view["title"], view["sheet"]) for view in shown], [("By shift", "By shift"), ("Shift totals", "By shift")])
 
-    def test_one_table_is_never_shown_twice(self):
-        again = {"rows": ["Shift"], "measures": self.MEASURES[1::-1], "title": "By shift again"}
-        issue = self.create(declaration(self.DATA, [{"rows": ["Shift"], "measures": self.MEASURES[:2], "title": "By shift"}, again]))["issues"][0]
-        self.assertEqual((issue["code"], issue["location"]), ("DECLARATION_INVALID", "declaration.views[1]"))
+    def test_two_views_that_ask_the_same_are_one_with_the_sentences_and_charts_of_both(self):
+        first = {"rows": ["Shift"], "measures": self.MEASURES[:2], "title": "By shift", "says": ["{total(Count A)} were counted."]}
+        again = {"rows": ["Shift"], "measures": self.MEASURES[1::-1], "title": "By shift again", "says": ["{highest(Count B)} is the most."]}
+        result = self.create(declaration(self.DATA, [first, again], [{"view": "By shift again", "type": "column", "series": ["Count A"]}]))
+        view, = result["details"]["views"]
+        self.assertEqual((view["title"], view["says"]), ("By shift", ["40 were counted.", "40 is the most."]))
+        self.assertEqual(len(load_workbook(Path(self.directory.name) / "book.xlsx").worksheets[0]._charts), 1)
+
+    def test_a_view_of_what_a_table_already_adds_up_is_that_table(self):
+        gathered = {"name": "Shift totals", "columns": [{"name": "Shift"}, {"name": "Records", "formula": "count(Data.Site)"}, {"name": "Count A", "formula": "sum(Data.Count A)"}], "rows": [["Day"], ["Night"]]}
+        content = {"kind": "workbook", "language": "en", "tables": [self.DATA, gathered], "views": [{"table": "Data", "rows": ["Shift"], "measures": ["Count A"], "title": "Counted by shift"}]}
+        view, = self.create(content)["details"]["views"]
+        self.assertEqual((view["title"], view["rows"]), ("Counted by shift", [["Shift", "Records", "Count A"], ["Day", "20", "20"], ["Night", "20", "20"]]))
+        fewer = content | {"tables": [self.DATA, gathered | {"rows": [["Day"]]}]}
+        self.assertEqual(len(self.create(fewer)["details"]["views"]), 2)
 
 
 class ChartUnitTest(LayoutFixture):

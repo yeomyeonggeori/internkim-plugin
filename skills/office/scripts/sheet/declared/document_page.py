@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
+from decimal import Decimal
 from functools import cached_property
 from itertools import groupby
 
@@ -15,13 +16,14 @@ from sheet.declared import styles
 from sheet.declared.assumptions import Assumptions
 from sheet.declared.declared_names import DeclaredNames
 from sheet.declared.documents import Document
+from sheet.declared.formula_language import SENTENCE_FUNCTIONS, SheetParser
 from sheet.declared.page_plan import SURE_FIT, PagePlan, PageShape, page_plan
 from sheet.declared.placed import ROWS_BETWEEN_PARTS, marked_partial
 from sheet.declared.places import FiguresPlace, GroupedPlace, ListPlace
 from sheet.declared.sentences import SLOT, Operand, SentenceReader, day_operand
-from sheet.declared.source_tables import Column, SourceTable, invalid, plain_number, typed_label
+from sheet.declared.source_tables import Column, SourceTable, exact_number, invalid, plain_number, typed_label
 from sheet.declared.spans import leading_spans, spans_fitting, widths_filling
-from sheet.declared.units import DATE, DAY_FORMAT, NOTHING_DUE, NumberFormat, labelled_format, written_number
+from sheet.declared.units import DATE, DAY_FORMAT, NOTHING_DUE, NumberFormat, Unit, figures_in, labelled_format, written_number
 from sheet.declared.view_formulas import SUBTOTAL_CODES
 
 
@@ -41,6 +43,7 @@ VERTICAL = {styles.FACT_NAME: "bottom", styles.FACT: "top", styles.LEADING_FACT:
 SPACE_POINTS = 10
 NOTHING_IN_WORDS = f'"{NOTHING_DUE}"'
 FIRST_FACT_ROW = 3
+ROWS_OFF_THE_PAGE = 2
 PORTRAIT, LANDSCAPE = PageShape("portrait", 15), PageShape("landscape", 15)
 MOST_COLUMNS_UPRIGHT = 9
 PIXELS_PER_POINT = 96 / 72
@@ -100,6 +103,14 @@ def labelled_code(label: str, code: str) -> str:
 class DocumentReads:
     columns: dict[str, set[str]]
     assumptions: set[str]
+    read_nowhere: frozenset[str] = frozenset()
+
+
+def names_in_facts(document: Document, names: DeclaredNames) -> set[str]:
+    facts = document.entry.get("facts") or []
+    known = (*names.every, *(entry["name"] for entry in facts))
+    slots = [slot for entry in facts if isinstance(entry.get("value"), str) for slot in SLOT.findall(entry["value"])]
+    return {name for slot in slots for name in referenced_paths(SheetParser(slot, document.location, known, SENTENCE_FUNCTIONS).parse())}
 
 
 class DocumentPage:
@@ -187,13 +198,39 @@ class DocumentPage:
         return rates
 
     @cached_property
-    def further_rates(self) -> list[str]:
+    def rates_without_a_step(self) -> list[str]:
         beside_a_step = {*self.rates.values(), *self.given_steps.values()}
-        return [name for name in self.assumptions.names if name in self.reads.assumptions and name not in beside_a_step and self.assumptions.value(name) is not None]
+        return [name for name in self.assumptions.names if name in self.reads.assumptions | self.reads.read_nowhere and name not in beside_a_step and self.assumptions.value(name) is not None]
+
+    @cached_property
+    def printed_rates(self) -> list[str]:
+        return [name for name in self.rates_without_a_step if not self.gives_already(name)]
+
+    @cached_property
+    def rates_off_the_page(self) -> list[str]:
+        return [name for name in self.rates_without_a_step if name in self.reads.assumptions and name not in self.printed_rates]
+
+    @cached_property
+    def rates_left_out(self) -> list[str]:
+        return [name for name in self.rates_without_a_step if name not in self.printed_rates and name not in self.rates_off_the_page]
+
+    @cached_property
+    def values_given(self) -> set[tuple[Decimal, Unit | None]]:
+        steps = {(abs(exact_number(value)), step.unit) for step, value in zip(self.steps, self.document.totals.rows[0]) if step.holds_numbers and value is not None} if self.steps else set()
+        texts = [*self.notes, *(entry["value"] for entry in self.document.entry.get("facts") or [] if isinstance(entry.get("value"), str))]
+        return steps.union(*map(figures_in, texts))
+
+    def gives_already(self, name: str) -> bool:
+        unit = self.assumptions.unit(name).without_rate
+        return name in names_in_facts(self.document, self.names) or (abs(self.assumptions.value(name)), unit if unit.currency or unit.type == "percent" else None) in self.values_given
+
+    @property
+    def last_written_row(self) -> int:
+        return max([self.last_row, *self.rows_off_the_page])
 
     @cached_property
     def rate_spans(self) -> list[tuple[int, int]]:
-        needed = [text_characters(f"{name} {self.assumptions.shown(name)}") + padding(0) for name in self.further_rates]
+        needed = [text_characters(f"{name} {self.assumptions.shown(name)}") + padding(0) for name in (*self.printed_rates, *self.rates_off_the_page)]
 
         def spans(across: int) -> list[tuple[int, int]]:
             widest = [max(needed[column::across]) for column in range(across)]
@@ -203,8 +240,12 @@ class DocumentPage:
         return next((found for across in range(min(len(needed), len(self.widths)), 1, -1) if (found := spans(across))), [(0, len(self.widths) - 1)])
 
     def rate_place(self, name: str) -> tuple[int, tuple[int, int]]:
-        line, column = divmod(self.further_rates.index(name), len(self.rate_spans))
-        return self.rate_rows[line], self.rate_spans[column]
+        names, rows = (self.printed_rates, self.rate_rows) if name in self.printed_rates else (self.rates_off_the_page, self.rows_off_the_page)
+        line, column = divmod(names.index(name), len(self.rate_spans))
+        return rows[line], self.rate_spans[column]
+
+    def lines_of_rates(self, names: list[str]) -> int:
+        return -(-len(names) // len(self.rate_spans)) if names else 0
 
     def lay_out(self) -> None:
         self.header_row = self.facts_end + 1
@@ -225,10 +266,11 @@ class DocumentPage:
         for table in self.document.tables:
             self.table_rows[table.name] = row + 1 + ROWS_BETWEEN_PARTS
             row = self.table_rows[table.name] + 1 + table.row_count
-        rate_lines = -(-len(self.further_rates) // len(self.rate_spans)) if self.further_rates else 0
+        rate_lines = self.lines_of_rates(self.printed_rates)
         terms = [row + 1 + ROWS_BETWEEN_PARTS + index for index in range(rate_lines + len(self.notes))]
         self.rate_rows, self.note_rows = terms[:rate_lines], terms[rate_lines:]
         self.last_row = max([row, *terms])
+        self.rows_off_the_page = [self.last_row + 1 + ROWS_OFF_THE_PAGE + index for index in range(self.lines_of_rates(self.rates_off_the_page))]
 
     @cached_property
     def groups(self) -> list[tuple[object, list[int]]]:
@@ -279,19 +321,20 @@ class DocumentPage:
             self.assumptions.stand_on_a_page(name, self.sheet, get_column_letter(self.amount_index - 1), self.step_rows[step])
         for step, name in self.given_steps.items():
             self.assumptions.stand_on_a_page(name, self.sheet, get_column_letter(self.amount_index), self.step_rows[step])
-        for name in self.further_rates:
+        self.assumptions.leave_out(self.rates_left_out)
+        for name in (*self.printed_rates, *self.rates_off_the_page):
             row, (first, _) = self.rate_place(name)
             self.assumptions.stand_on_a_page(name, self.sheet, get_column_letter(first + 1), row)
 
     def content_of(self, name: str) -> object:
         entry = self.assumptions.entries[name]
-        return entry.cell_value if entry.sheet == self.sheet else f"={entry.address}"
+        return self.assumptions.content(name) if entry.sheet == self.sheet else f"={entry.address}"
 
     @property
     def typed_cells(self) -> list[dict]:
         tables = [(table, {column.name: self.index_of(column) for column in self.columns} if table is self.items else {column.name: first for column, (first, _) in zip(table.columns, self.table_spans(table))}) for table in (self.items, *self.document.tables)]
         columns = [{"name": column.name, "cells": self.typed_ranges(table, get_column_letter(letters[column.name]))} for table, letters in tables for column in table.typed_columns if column.name in letters and column.name in self.reads.columns.get(table.name, ())]
-        own = [self.assumptions.entries[name] for name in (*self.rates.values(), *self.given_steps.values(), *self.further_rates)]
+        own = [self.assumptions.entries[name] for name in (*self.rates.values(), *self.given_steps.values(), *self.printed_rates, *self.rates_off_the_page) if name not in self.reads.read_nowhere]
         return columns + [{"name": entry.name, "cells": [f"{entry.letter}{entry.row}"]} for entry in own if entry.sheet == self.sheet]
 
     def typed_ranges(self, table: SourceTable, letter: str) -> list[str]:
@@ -444,7 +487,7 @@ class DocumentPage:
                 yield from (self.cell_block(table, position, column, row + 2 + position, first, last) for position in range(table.row_count))
 
     def rate_blocks(self) -> Iterator[Block]:
-        for name in self.further_rates:
+        for name in (*self.printed_rates, *self.rates_off_the_page):
             row, (first, last) = self.rate_place(name)
             yield Block(row, first + 1, last + 1, self.content_of(name), styles.NOTE, number_format=labelled_code(name, self.assumptions.number_format(name)), shown=f"{name} {self.assumptions.shown(name)}")
 
@@ -481,6 +524,7 @@ class DocumentPage:
 
     def heights(self) -> dict[int, float]:
         heights = dict.fromkeys(range(1, self.last_row + 1), SPACE_POINTS)
-        for row, blocks in groupby(sorted(self.blocks(), key=lambda block: block.row), key=lambda block: block.row):
+        printed = sorted((block for block in self.blocks() if block.row <= self.last_row), key=lambda block: block.row)
+        for row, blocks in groupby(printed, key=lambda block: block.row):
             heights[row] = max(block.height(self.widths) for block in blocks)
         return heights

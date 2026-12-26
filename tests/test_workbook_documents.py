@@ -106,6 +106,17 @@ class DocumentTest(CompiledOnce):
         self.assertLessEqual(rate.row, int(self.sheet.print_area.split("$")[-1]))
         self.assertEqual((displayed(rate.value, rate.number_format).text, rate.style), ("Deposit rate 25%", "Explanatory Text"))
 
+    def test_a_rate_the_page_gives_already_is_not_printed_again_and_leaves_no_sheet_behind(self):
+        assumptions = [*QUOTE["assumptions"], {"name": "Retention", "value": "5%", "type": "percent"}, {"name": "Call-out", "value": 60, "type": "amount", "unit": "EUR"}]
+        notes = ["25% is due on signing.", "5% is kept back for a year."]
+        result = self.create(QUOTE | {"assumptions": assumptions, "documents": [QUOTE["documents"][0] | {"notes": notes}]}, "given")
+        workbook = load_workbook(self.directory / "given.xlsx")
+        sheet, = workbook.worksheets
+        printed = int(sheet.print_area.split("$")[-1])
+        shown = {displayed(cell.value, cell.number_format).text: cell.row <= printed for row in sheet.iter_rows() for cell in row if cell.style == "Explanatory Text" and isinstance(cell.value, (int, float))}
+        self.assertEqual(shown, {"Call-out €60": True, "Deposit rate 25%": False})
+        self.assertEqual(result["details"]["views"][0]["tables"][0]["rows"][1], ["On signing", "518.73"])
+
     def test_the_page_marks_no_input_and_the_result_names_the_typed_cells(self):
         self.assertNotIn("Input", {cell.style for row in self.sheet.iter_rows() for cell in row})
         typed = {entry["name"]: entry["cells"] for entry in self.shown("Roof repair quotation")["typed"]}

@@ -60,7 +60,7 @@ def open_on_first_sheet(workbook: Workbook) -> None:
 
 def compiled_ranges(compiler: Compiler) -> list[dict]:
     ranges = [{"sheet": table.sheet, "range": f"A1:{get_column_letter(len(table.columns))}{table.last_record_row}"} for table in compiler.listed_tables]
-    ranges += [{"sheet": page.sheet, "range": f"A1:{get_column_letter(page.last_column)}{page.last_row}"} for page in compiler.pages]
+    ranges += [{"sheet": page.sheet, "range": f"A1:{get_column_letter(page.last_column)}{page.last_written_row}"} for page in compiler.pages]
     if compiler.assumptions.listed:
         last_letter = "C" if compiler.assumptions.has_notes else "B"
         ranges.append({"sheet": compiler.assumptions.sheet, "range": f"A1:{last_letter}{max(entry.row for entry in compiler.assumptions.listed)}"})
@@ -138,7 +138,7 @@ def shown_assumptions(workbook: Workbook, compiler: Compiler) -> list[dict]:
     return [{
         "name": entry.name, "value": shown_cell(workbook[entry.sheet][f"{entry.letter}{entry.row}"]),
         "changesWhenEdited": compiler.titles_reading(entry.name),
-    } for entry in assumptions.entries.values()]
+    } for entry in assumptions.entries.values() if entry.name not in assumptions.left_out]
 
 
 def shown_view(sheet, placed: Placed) -> dict:

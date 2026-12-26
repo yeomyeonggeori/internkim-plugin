@@ -18,7 +18,7 @@ from sheet.declared.cases import with_cases
 from sheet.declared.declared_names import DeclaredNames
 from sheet.declared.labels import refuse_code_names
 from sheet.declared.layout import Part, ViewSheet, view_sheets
-from sheet.declared.document_page import DocumentPage, DocumentReads
+from sheet.declared.document_page import DocumentPage, DocumentReads, names_in_facts
 from sheet.declared.documents import Document, declared_document
 from sheet.declared.opening import INPUT_SHEETS, free_name, inputs_place, legend, opening_of, views_elsewhere
 from sheet.declared.placed import ROWS_BETWEEN_PARTS, Mark, Placed, Spot
@@ -30,6 +30,7 @@ from sheet.declared.sentences import SentenceReader, sentences_of
 from sheet.declared.source_tables import SourceTable, distinct, invalid, source_table, table_shown_by
 from sheet.declared.typed_twice import input_raised_by, refuse_retyped_records, typed_sums
 from sheet.declared.view_marks import RateMark, rate_mark, table_marks
+from sheet.declared.view_questions import question_of, read_from_its_sums, told_together
 from sheet.declared.views import ViewContext
 from sheet.workbook_declaration import HOLDS_NOTHING, WORKBOOK_DECLARATION
 
@@ -41,6 +42,7 @@ DOCUMENT_SCALES = (0.92, 0.86, 0.8, 0.75)
 MOST_ROWS_ABOVE_A_CHART = 32
 MOST_TINTED_ROWS = 40
 FEW_COMPARED = (2, 3)
+MOST_INPUTS_LEFT_ON_A_PAGE = 2
 
 
 @dataclass(eq=False)
@@ -49,10 +51,15 @@ class Entry:
     location: str
     is_schedule: bool = False
     holds: SourceTable | None = None
+    other_titles: tuple[str, ...] = ()
 
     @property
     def title(self) -> str:
         return self.declared["title"]
+
+    @property
+    def titles(self) -> tuple[str, ...]:
+        return (self.title, *self.other_titles)
 
 
 class Compiler:
@@ -86,8 +93,7 @@ class Compiler:
         self.issues: list[Issue] = []
 
     def compile(self) -> None:
-        self.require_known_charts([entry.title for entry in self.entries])
-        self.require_distinct_views()
+        self.require_known_charts([title for entry in self.entries for title in entry.titles])
         taken = {INPUT_SHEETS[self.language].casefold()}
         self.set_documents(taken)
         self.opening = opening_of(self.entries, self.declaration.get("title"), len(self.assumptions.listed), bool(self.pages) or self.opening_table is not None, taken)
@@ -130,7 +136,12 @@ class Compiler:
 
     def reads_of(self, document: Document) -> DocumentReads:
         behind = [self.singles_behind.get((table.name, column.name), frozenset()) for table in document.every_table for column in table.columns]
-        return DocumentReads({table.name: self.input_columns(table) for table in document.every_table}, set().union(*behind))
+        return DocumentReads({table.name: self.input_columns(table) for table in document.every_table}, set().union(*behind) | names_in_facts(document, self.names) & {*self.assumptions.names}, self.read_nowhere if document is self.documents[0] and not self.entries else frozenset())
+
+    @cached_property
+    def read_nowhere(self) -> frozenset[str]:
+        unread = {entry.name for entry in self.unread_inputs}
+        return frozenset(unread) if len(unread) <= MOST_INPUTS_LEFT_ON_A_PAGE else frozenset()
 
     def place_views(self) -> None:
         for sheet in self.sheets:
@@ -151,7 +162,7 @@ class Compiler:
         return [table for table in self.tables if table.document is None and table.name not in held]
 
     def declared_entries(self) -> list[Entry]:
-        views = [Entry(self.on_its_side(entry, f"declaration.views[{index}]"), f"declaration.views[{index}]") for index, entry in enumerate(self.declaration.get("views") or [])]
+        views = self.declared_views()
         schedules = [Entry(entry, f"declaration.schedules[{index}]", is_schedule=True) for index, entry in enumerate(self.declaration.get("schedules") or [])]
         held: set[str] = set()
         for entry in views:
@@ -162,10 +173,23 @@ class Compiler:
                 held.add(table.name)
         named = {self.table_for(entry.declared, entry.location).name for entry in views}
         unnamed = [table for table in self.tables if table.document is None and table.name not in named]
-        figures = [Entry({"title": table.name, "table": table.name}, table.location, holds=table) for table in unnamed if table.holds_single_figures]
         entries = [*views, *schedules]
         summaries = [Entry(declared, table.location, holds=table) for table in unnamed if table.name in self.calculation.gathering_tables and (declared := summary_of(table)) is not None]
+        summed = [entry.holds.name for entry in summaries]
+        figures = [Entry({"title": table.name, "table": table.name}, table.location, holds=table) for table in unnamed if table.holds_single_figures and table.name not in summed]
         return [*entries[:1], *figures, *entries[1:], *summaries] if entries or self.documents or len(self.tables) > 1 else []
+
+    def declared_views(self) -> list[Entry]:
+        gathering, asked = [table for table in self.tables if table.name in self.calculation.gathering_tables], {}
+        for index, declared in enumerate(self.declaration.get("views") or []):
+            location = f"declaration.views[{index}]"
+            view = read_from_its_sums(declared, self.table_for(declared, location), gathering)
+            question = question_of(view, self.table_for(view, location), gathering)
+            if question in asked:
+                asked[question] = replace(asked[question], declared=told_together(asked[question].declared, view), other_titles=(*asked[question].other_titles, view["title"]))
+            else:
+                asked[question] = Entry(view, location)
+        return [replace(entry, declared=self.on_its_side(entry.declared, entry.location)) for entry in asked.values()]
 
     def on_its_side(self, view: dict, location: str) -> dict:
         table, rows = self.table_for(view, location), view.get("rows") or []
@@ -177,22 +201,25 @@ class Compiler:
     def parts(self) -> list[Part]:
         drawn, parts = set(), []
         for entry in self.entries:
-            charts = () if entry.title in drawn else self.charts_of(entry.title)
-            drawn.add(entry.title)
+            charts = self.charts_of([title for title in entry.titles if title not in drawn])
+            drawn |= set(entry.titles)
             parts.append(measured_part(entry, partial(self.compile_schedule if entry.is_schedule else self.compile_view, entry), charts))
         return parts
 
-    def charts_of(self, title: str) -> tuple[tuple[str, dict], ...]:
-        return tuple((f"declaration.charts[{index}]", chart) for index, chart in enumerate(self.declaration.get("charts") or []) if chart["view"] == title)
+    def charts_of(self, titles: list[str]) -> tuple[tuple[str, dict], ...]:
+        return tuple((f"declaration.charts[{index}]", chart) for index, chart in enumerate(self.declaration.get("charts") or []) if chart["view"] in titles)
 
     def compile_view(self, entry: Entry, spot: Spot) -> Placed:
-        kind = ViewContext if entry.holds is None else FiguresView if entry.holds.holds_single_figures else RecordView
+        kind = ViewContext if entry.holds is None else FiguresView if entry.holds.holds_single_figures and not self.is_matched_by_row(entry) else RecordView
         context = kind(self, entry.declared, entry.location, spot, has_group_row=False)
         if context.write().groups:
             context = kind(self, entry.declared, entry.location, spot, has_group_row=True)
             context.write()
         context.finish()
         return self.explained(context, entry)
+
+    def is_matched_by_row(self, entry: Entry) -> bool:
+        return entry.holds.name in self.calculation.gathering_tables and shows_each_record(entry.holds, entry.declared)
 
     def compile_schedule(self, entry: Entry, spot: Spot) -> Placed:
         return self.explained(ScheduleContext(self, entry.declared, entry.location, spot), entry)
@@ -263,10 +290,12 @@ class Compiler:
         for entry in self.unread_inputs:
             changed = input_raised_by(entry, self.assumptions, [case["name"] for case in self.declaration.get("scenarios") or []])
             advice = f'in scenarios write "set": {{"{changed}": "{changed} * (1 + {entry.name})"}}' if changed else f"read {entry.name} in the formula it belongs to, or leave it out of assumptions"
-            self.issues.append(HOLDS_NOTHING.issue(f"{entry.location}: nothing reads {entry.name!r}, so it stands as a plain figure and no input", entry.location, advice))
+            place = "is left out, since the page gives its value" if entry.name in self.assumptions.left_out else "stands as a plain figure and no input"
+            self.issues.append(HOLDS_NOTHING.issue(f"{entry.location}: nothing reads {entry.name!r}, so it {place}", entry.location, advice))
 
     def is_read(self, name: str) -> bool:
-        return any(singles & self.assumptions.names_following(name) for singles in self.singles_behind.values()) or bool(self.titles_reading(name))
+        following = self.assumptions.names_following(name)
+        return any(singles & following for singles in self.singles_behind.values()) or any(following & names_in_facts(document, self.names) for document in self.documents) or bool(self.titles_reading(name))
 
     def titles_reading(self, name: str) -> list[str]:
         read_as = self.assumptions.names_following(name)
@@ -300,16 +329,6 @@ class Compiler:
             if chart["view"] not in titles:
                 location = f"declaration.charts[{index}].view"
                 raise invalid(f"{location}: no view titled {chart['view']!r}; the views are {', '.join(titles)}", location)
-
-    def require_distinct_views(self) -> None:
-        seen: dict[tuple, str] = {}
-        for entry in (entry for entry in self.entries if not entry.is_schedule):
-            declared, table = entry.declared, self.table_for(entry.declared, entry.location)
-            shown = [declared["measure"]] if declared.get("measure") else declared.get("measures") or []
-            key = (table.name,) if table.holds_single_figures else (table.name, tuple(declared.get("rows") or []), declared.get("columns"), frozenset(shown))
-            if key in seen:
-                raise invalid(f"{entry.location}: it shows the same rows and measures as {seen[key]!r}", entry.location, "leave one of the two out; one view says it once")
-            seen[key] = entry.title
 
     def table_for(self, entry: dict, location: str) -> SourceTable:
         if not self.tables:

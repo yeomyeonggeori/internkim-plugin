@@ -54,6 +54,7 @@ class Assumptions:
     sheet: str
     entries: dict[str, Assumption] = field(default_factory=dict)
     on_a_page: set[str] = field(default_factory=set)
+    left_out: set[str] = field(default_factory=set)
 
     @property
     def words(self) -> dict[str, str]:
@@ -97,7 +98,10 @@ class Assumptions:
 
     @property
     def listed(self) -> list[Assumption]:
-        return [entry for entry in self.entries.values() if entry.name not in self.on_a_page]
+        return [entry for entry in self.entries.values() if entry.name not in self.on_a_page | self.left_out]
+
+    def leave_out(self, names: list[str]) -> None:
+        self.left_out |= {*names}
 
     def stand_on_a_page(self, name: str, sheet: str, letter: str, row: int) -> None:
         if name not in self.on_a_page:
