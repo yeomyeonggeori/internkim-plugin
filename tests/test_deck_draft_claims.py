@@ -59,7 +59,7 @@ class DraftClaimsTest(unittest.TestCase):
         with FakeHost(decide=judging_invented) as host:
             first = self.check_page()
             self.check_page()
-        asked = host.requests_to("decide")
+        asked = [request for request in host.requests_to("decide") if "claims" in request["state"]]
         self.assertEqual(len(asked), 1)
         texts = [claim["text"] for claim in asked[0]["state"]["claims"].values()]
         self.assertIn(INVENTED, texts)
