@@ -620,6 +620,15 @@ class DeliveredFileTextTest(unittest.TestCase):
         places = {unit["text"]: unit["at"] for body in host.requests_to("decide") for unit in body["state"].get("claims", {}).values()}
         self.assertEqual([places[text] for text in ("건수", "배송", "29건")], ["유형별 현황", "유형별 현황 > 유형", "유형별 현황 > 배송 > 건수"])
 
+    def test_a_value_taken_out_of_a_table_of_facts_leaves_an_empty_cell_and_a_line_in_the_reply(self):
+        (self.directory / "memo.md").write_text("# 거래처 비교\n\n## 조건\n\n| 구분 | 지금 | 후보 |\n| --- | --- | --- |\n| 최소 주문 | 25포 | 40포 |\n| 납품 | 월요일 | 화요일 |\n", encoding="utf-8")
+        self.office("create", "memo.docx", "memo.md")
+        with FakeHost(decide=kind_answers({"25포": "claim"})):
+            result = deliver(self.directory, "memo.docx", self.context_path)
+        table = next(block for block in self.office("read", "memo.docx")["details"]["blocks"] if block["kind"] == "table")
+        self.assertEqual(table["cells"][1], ["최소 주문", "", "40포"])
+        self.assertEqual(result["details"]["claimCheck"][0]["blanked"], ["조건 > 최소 주문 > 지금"])
+
     def test_an_invented_header_is_judged_and_blanked(self):
         self.write_memo_with_invented_sections()
         with FakeHost(decide=kind_answers({"주식회사 예시 대외비 등급 A": "claim"})) as host:
