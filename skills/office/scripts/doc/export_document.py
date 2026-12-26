@@ -21,6 +21,7 @@ from core.office_arguments import route_arguments
 from core.office_inputs import read_text_input
 from core.office_result import Issue, Result, run_command
 from look.choose import look_details
+from look.families import embedding_issues
 
 
 KEPT_FREE_FOR_OTHER_VIEWERS = 0.04
@@ -70,7 +71,7 @@ def write_docx(blocks: list, output_path: Path, source_directory: Path, design: 
     rhythm, fit_issues = fitted_rhythm(blocks, design, draw_at, KEPT_FREE_FOR_OTHER_VIEWERS)
     document, issues = word_document(blocks, design.at(rhythm), source_directory)
     save_document(document, output_path)
-    return [*issues, *fit_issues]
+    return [*issues, *fit_issues, *embedding_issues(design.look, output_path)]
 
 
 if __name__ == "__main__":

@@ -7,9 +7,13 @@ from unittest import mock
 
 import doc_fixture  # noqa: F401
 from core.css_color import contrast_ratio, hex_oklch
+from fonts.docx_embedding import named_faces
+from fonts.pptx_embedding import run_font
+from fonts.registry import BUNDLED_FAMILIES, shipped_family, typeface
 from look import choose
 from look.charts import SERIES_TONES, series_color
 from look.derive import Look
+from look.families import embedding_issues
 from look.palette import can_fill_a_page, filled_palette, inverse_palette, print_palette, screen_palette
 from look.plain import PLAIN, plain_look
 from look.seeds import contrast_problems, read_seeds, seeds_of
@@ -125,6 +129,20 @@ class ChosenLookTest(unittest.TestCase):
             for family in properties[field]["enum"]:
                 self.assertEqual(seeds_of({**HARBOR, field: family}, "look.json")[1], [])
             self.assertNotIn("D2Coding", properties[field]["enum"])
+
+    def test_every_family_a_look_call_offers_travels_in_a_word_file_and_in_a_deck(self):
+        properties = choose.schema()["properties"]
+        for family in map(shipped_family, {*properties["display"]["enum"], *properties["text"]["enum"]}):
+            for face in family.faces:
+                with self.subTest(face=face.file_name):
+                    self.assertTrue(named_faces(typeface(family, face)))
+                    self.assertTrue(run_font(family.name, face.weight).embedded_face.allows_embedding)
+
+    def test_a_family_the_person_names_is_kept_and_the_file_that_cannot_carry_it_says_so(self):
+        left_out = next(family.name for family in BUNDLED_FAMILIES if not family.is_carried_by_office)
+        looks = {name: Look(seeds_of({**HARBOR, "display": name}, "look.json")[0]) for name in (left_out, HARBOR["display"])}
+        codes = {name: [issue.kind.code for issue in embedding_issues(look, Path("report.docx"))] for name, look in looks.items()}
+        self.assertEqual((looks[left_out].seeds.display, codes), (left_out, {left_out: ["FONT_NOT_EMBEDDED"], HARBOR["display"]: []}))
 
 
 class SeedsTest(unittest.TestCase):

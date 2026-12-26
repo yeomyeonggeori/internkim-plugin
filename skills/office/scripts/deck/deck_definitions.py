@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 
-from fonts.registry import DECK, default_family
 from deck.deck_guide import DESIGN_TOPIC, design_text, guide_preamble  # noqa: F401
 from deck.layout_thresholds import LARGE_TEXT_CONTRAST_MINIMUM, TEXT_CONTRAST_MINIMUM
 from core.office_commands import EVERY_KIND
@@ -14,6 +13,7 @@ from deck.company_template.template import TEMPLATE_SIDE_EMPTY, TEMPLATE_WITHOUT
 from deck.compose.composer import COMPOSER_ISSUE_KINDS
 from deck.compose.outline import OUTLINE_ISSUE_KINDS
 from deck.check_deck import NOT_A_DECK_FILE
+from look.families import FONT_NOT_EMBEDDED
 from look.seeds import LOOK_ISSUE_KINDS
 from look.requested_look import REQUESTED_FONT_UNAVAILABLE
 from render.renderer import RENDER_ISSUE_KINDS
@@ -31,7 +31,6 @@ EMOJI_ICON = review_check("EMOJI_ICON", "a slide uses emoji glyphs", "write a wo
 SLIDE_RENDER_CHECKS = (SLIDE_BLANK, TEXT_COVERED, IMAGE_DISTORTED, IMAGE_LOW_RESOLUTION, DRAWING_DISTORTED, TEXT_LOW_CONTRAST, EMOJI_ICON)
 REVIEW_ISSUE_KINDS = tuple(check.kind for check in SLIDE_RENDER_CHECKS)
 
-FONT_NOT_EMBEDDED = IssueKind("FONT_NOT_EMBEDDED", WARNING, "the PPTX names a font it could not embed, so the recipient sees a substitute unless that font is installed", f"use {default_family(DECK).name}, or tell the recipient which font to install")
 TEXT_KEPT_AS_PICTURE = IssueKind("TEXT_KEPT_AS_PICTURE", WARNING, "some slide text is drawn into the slide picture, so the recipient cannot edit it", "name that text when delivering; rotated, skewed, filtered, gradient-clipped and SVG text stays a picture")
 SOURCE_NOT_HTML = IssueKind("SOURCE_NOT_HTML", ERROR, "the deck source is not an .html file", "build the deck from its folder: office create build/<deck>.pptx .")
 NO_SLIDE_SECTIONS = IssueKind("NO_SLIDE_SECTIONS", ERROR, "the HTML has no <section> slides", "build the deck from outline.json")

@@ -116,15 +116,17 @@ Text in Latin script hangs from a side column that the section headings start in
 
 Not every program lays a page out as Word does, so two things are settled in the file. GenOffice moves a table that is kept whole and leaves its title behind, whatever the title says about keeping with the next paragraph, so where `office apply` adds a title with its table and our own layout moves both, `doc/preview/page_starts.py` starts a page at the title. The break is a fixed one, as a person would set it. A new document gets none: a program that sets the text above longer would push two lines over the break and leave the rest of that page empty. GenOffice also puts a quarter of an em between a digit and Hangul although the file turns that off, so columns and key figures are measured with that room, and 원 stays on its number's line.
 
-### What an edit adds
-
-A paragraph `office apply` puts into a file that has no look of ours takes the form of its own kind there: the nearest paragraph with the same mark in front (제3조, ②, 1.), or, over a table, the nearest one that stands over a table, or else the nearest plain one. It takes the paragraph's spacing and indents, and its runs, so an article's bold name ends at the same bracket (`doc/operations/neighbour_form.py`). An operation that names a style keeps that style.
-
 A document's look is chosen once and kept in `<title>.look.json`. A letter asks no model for one: it takes the look file beside it, or the plain look in the company's brand color. Company forms and contracts keep their stationery.
+
+A look is offered only families that both a .docx and a .pptx can carry, for every format alike: one look file draws a document as Word and PDF and can be handed to a deck. A computer without the family would open the file in another face than the pages that were checked. `fonts/registry.py` states which families Office carries, a test holds that to the font files, and the guide's mark and the offer both read it. MaruBuri is the one it leaves out, because its shipped files hold PostScript outlines and Office embeds only TrueType ones. When the person names it, it is used, and `FONT_NOT_EMBEDDED` says what the recipient needs. A workbook carries no font, so its cells keep Office's own.
 
 The look also carries the reading size. `reading` is regular or large, and large sets body text at 14 pt. It follows from who reads a page, which a kind of document does not say, and the step that chooses a look has the request in front of it, so the writing model states nothing.
 
 A paragraph is still free prose. It is the one place on this path where a fact the request does not state can still enter a document, as the failure modes below record.
+
+### What an edit adds
+
+A paragraph `office apply` puts into a file that has no look of ours takes the form of its own kind there: the nearest paragraph with the same mark in front (제3조, ②, 1.), or, over a table, the nearest one that stands over a table, or else the nearest plain one. It takes the paragraph's spacing and indents, and its runs, so an article's bold name ends at the same bracket (`doc/operations/neighbour_form.py`). An operation that names a style keeps that style.
 
 ## Letters
 

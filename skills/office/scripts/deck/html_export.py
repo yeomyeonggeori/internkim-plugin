@@ -10,7 +10,7 @@ from deck.check_deck import DeckCheck, DeckRequest, check_staged_deck
 from deck.company_template.written_slides import write_on_template
 from deck.compose.composer import ComposedDeck
 from deck.compose.forms import Page
-from deck.deck_definitions import FONT_NOT_EMBEDDED, TEXT_KEPT_AS_PICTURE
+from deck.deck_definitions import TEXT_KEPT_AS_PICTURE
 from deck.deck_html import EXCLUDED_STYLES, SPEAKER_NOTES_HIDDEN_STYLE, deck_html_text
 from deck.deck_kit import KIT_MARKER
 from deck.layout_thresholds import renderer_thresholds
@@ -24,6 +24,7 @@ from deck.review.geometry_checks import GEOMETRY_FILE_NAME
 from deck.review.visual_review import write_visual_review
 from deck.source_preflight import read_checked_source
 from host import script_host
+from look.families import FONT_NOT_EMBEDDED
 from pdf.drawn_text import text_not_drawn_issues
 from powerpoint.chart_audit import presentation_chart_issues
 from render.renderer import PIXELS_FILE_NAME, RENDER_FAILED, RENDERER_UNAVAILABLE, RenderFailed, RendererUnavailable, RenderRequest, render_html, render_issues
