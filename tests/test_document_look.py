@@ -361,6 +361,9 @@ class WrittenLookTest(unittest.TestCase):
         write_json(self.directory / f"sheet{LOOK_SUFFIX}", SEEDS)
         run_office(["create", "sheet.docx", "sheet.md"], self.directory)
         self.assertEqual(len(measure_docx(self.directory / "sheet.docx")), 1)
+        (self.directory / "long.md").write_text((self.directory / "sheet.md").read_text(encoding="utf-8") + steps * 3, encoding="utf-8")
+        told = run_office(["create", "long.docx", "long.md", "--look", f"sheet{LOOK_SUFFIX}"], self.directory)
+        self.assertEqual([issue["code"] for issue in told["issues"]], ["SHEET_RUNS_OVER"])
         self.assertGreaterEqual(min(row.height.mm for row in Document(self.directory / "sheet.docx").tables[0].rows[1:]), 6.9)
 
     @unittest.skipUnless(can_render(), "needs bun, or node 18 or newer")
