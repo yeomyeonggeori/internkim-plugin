@@ -1,7 +1,6 @@
 # Word Documents
 
-A report, status update, memo, postmortem or letter is not written here: `merge intl/report` or `merge intl/letter` lays it out from the values you give, as `references/schemas.md` says. This page is for every other new document, written as Markdown, and for changing an existing `.docx`. The output's extension picks the format: `office create ~/documents/<title>.pdf ~/documents/<title>.md` writes the PDF from the same Markdown. SKILL.md's rules for source truth, earlier files, naming, and verification apply here.
-
+A report, status update, memo, postmortem or letter is not written here: `merge intl/report` or `merge intl/letter` lays it out from the values you give, as `references/schemas.md` says. This page is for every other new document, written as Markdown, and for changing an existing `.docx`. The output's extension picks the format: `office create ~/documents/<title>.pdf ~/documents/<title>.md` writes the PDF from the same Markdown.
 ## Workflow
 
 1. Clarify only when a missing source, recipient, or approval makes safe work impossible. For a new guide, proposal, plan or template, choose a useful title, audience framing, sections, and structure from intent.
@@ -33,10 +32,10 @@ label | about €4,500
 - The `**Label:** value` lines hold what frames the document: period, sources, owner, place, date.
 - `figures` sets the one to four numbers the document turns on large. It repeats them; the sections still state them.
 - This block is the summary: a number the paragraph says is not a labeled line or a figure again, and no section below repeats its lines. When the request names the headings, write those, in its order and words, and no other.
+- Events or acts that each have a time, a date or a period go in a ```steps fence, one `when | what` to a line.
 - Tables hold structured data under concise headers, one value to a cell; a second value gets its own column. A cell to be written in by hand holds `___` alone, and the header says what goes there; a column no row fills is left out. `create` sets widths, alignment, sizes and spacing.
 
-Make a checklist of the source's names, dates, totals, percentages, owners and missing values, and confirm each appears in the document. Fix every warning `office check` reports.
-
+Make a checklist of the source's names, dates, totals, percentages, owners and missing values, and confirm each appears in the document.
 ## Editing
 
 `office apply` edits the file in place, and `office guide apply docx` lists every operation. Parts no operation touches keep their XML. Where a row or column has a label, such as a form's total row or a column header, name it with `rowLabel` or `columnLabel` as `office read` shows it instead of counting to its index: how many rows come before a total row differs from form to form. When the reader should see what changed, as in a contract under negotiation, pass `--track`: edits are written as tracked changes under `--author`. `office read` shows comment threads and `--revisions` lists tracked changes; settle those with `accept_revisions` or `reject_revisions`. Work no operation covers goes in a task-local script run through `office python`.
