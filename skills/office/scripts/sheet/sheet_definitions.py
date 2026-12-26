@@ -10,7 +10,7 @@ from render.office_preview import PREVIEW_ISSUE_KINDS
 from core.office_operations import OPERATION_ISSUE_KINDS
 from core.template_merge import MERGE_VALUES, PACKAGE_MERGE_ISSUE_KINDS
 from sheet.declared import style_names
-from sheet.workbook_declaration import COMPILED_CELLS, TYPED_SUM, WORKBOOK_DECLARATION, formula_lines, sentence_lines
+from sheet.workbook_declaration import COMPILED_CELLS, HOLDS_NOTHING, TYPED_SUM, WORKBOOK_DECLARATION, formula_lines, sentence_lines
 from core.office_result import ERROR, INVALID_VALUE, WARNING, WRONG_TYPE, Issue, IssueKind
 from core.excel_limits import CHART_TITLE_LIMIT, HEADER_FOOTER_LIMIT, MAXIMUM_SHEET_NAME_LENGTH
 from core.page_sizes import PAPER_NAMES
@@ -511,7 +511,7 @@ GUIDE_SECTIONS = (
 WRITE_ISSUE_KINDS = (FORMULA_SYNTAX, UNKNOWN_FUNCTION, MISSING_SHEET_REFERENCE, CIRCULAR_REFERENCE, FORMULA_NOT_EVALUATED, CHART_COLUMN_LEFT_OUT)
 EDIT_ISSUE_KINDS = (CONTENT_WOULD_BE_LOST, CONTENT_DROPPED)
 GUIDE_ISSUES = (
-    ("create", "xlsx", (COMPARISON_LEFT_BLANK, MARK_HOLDS_FOR_MOST, TYPED_SUM)),
+    ("create", "xlsx", (COMPARISON_LEFT_BLANK, HOLDS_NOTHING, MARK_HOLDS_FOR_MOST, TYPED_SUM)),
     ("create", "csv", WRITE_ISSUE_KINDS + PRINT_LAYOUT_ISSUE_KINDS),
     ("apply", "xlsx", (COMPILED_CELLS, LOOK_FIXED) + WRITE_ISSUE_KINDS + EDIT_ISSUE_KINDS + OPERATION_ISSUE_KINDS),
     ("check", "xlsx", CHECK_ISSUE_KINDS + TABLE_CHECK_ISSUE_KINDS + TEXT_CHECK_ISSUE_KINDS),

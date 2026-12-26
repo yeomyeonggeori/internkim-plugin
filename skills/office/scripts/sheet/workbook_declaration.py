@@ -10,7 +10,6 @@ COLUMN_TYPES = ("text", "date", *NUMBER_TYPES)
 MOST_PERIODS = 600
 LONGEST_SENTENCE = 240
 MOST_SENTENCES = 3
-WHOLE_SENTENCE = '{if(count(Margin < 0) = 0, "No boat loses money.", "First to lose money is " & whereFirst(Margin < 0) & ".")}'
 UNIT_DESCRIPTION = "amount: a currency code such as USD, or the source's unit such as 백만원; quantity: what is counted"
 
 DECLARED_COLUMN = Record("column", "one column of a table", (
@@ -148,12 +147,12 @@ def sentence_lines() -> list[str]:
         "  every figure stands in braces and is computed; a typed figure is refused, and a sentence without one belongs in notes",
         "  {Target margin}: an assumption; {total(Fare)}, {lowest(Margin)}, {highest(Margin)}, {last(Closing cash)}, {sum(Table.Column)}: a figure; {whereLowest(Margin)}, {whereHighest(Margin)}, {whereFirst(Closing cash < 0)}: the row or period it stands in",
         "  {count(Margin < Target margin)} of {count()}, {which(Margin < Target margin)}: how many rows meet a comparison, and their names; when none may, name the row nearest the limit first",
-        "  a verdict is computed too, {if(Yield >= Target yield, \"meets\", \"misses\")}, so that the sentence stays right when an input changes",
-        f"  where there may be nothing to name, word both cases whole: {WHOLE_SENTENCE}",
+        "  a verdict or a direction is computed too, {if(Yield >= Target yield, \"meets\", \"misses\")} or {if(Change < 0, \"down\", \"up\")}, so that the sentence stays right when an input changes",
     ]
 
 
 DECLARATION_INVALID = IssueKind("DECLARATION_INVALID", ERROR, "a view, schedule, chart or expression names a table, column, dimension, measure or assumption the declaration does not have, or uses one in the wrong role", "use the names the declaration gives, a dimension where a dimension belongs and a measure where a measure belongs")
 DECLARATION_REQUIRED = IssueKind("DECLARATION_REQUIRED", ERROR, "office create makes a new workbook only from a declaration of kind workbook; formulas, formats and charts are compiled from it, never written by hand", "write <title>.workbook.json with office guide create xlsx, reading an attached CSV or TSV through csvPath, and run office create <title>.xlsx <title>.workbook.json")
 TYPED_SUM = IssueKind("TYPED_SUM", WARNING, "a typed figure is what a column adds up to, so it goes stale when a row changes", "write sum(Table.Column) in a formula, or keep a figure the request itself gives")
+HOLDS_NOTHING = IssueKind("HOLDS_NOTHING", WARNING, "a sentence names a row there is none of now, or an input changes no figure", "write the text the message gives")
 COMPILED_CELLS = IssueKind("COMPILED_CELLS", ERROR, "the edit changes cells compiled from a declaration", "change the declaration and run office create again")

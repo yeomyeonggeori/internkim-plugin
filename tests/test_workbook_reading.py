@@ -11,7 +11,6 @@ from doc_fixture import run_office, write_json
 from render_fixture import can_render
 from core.css_color import tinted
 from core.number_format import displayed
-from core.office_result import OfficeFailure
 from look.plain import plain_look
 from schemas.expression import parse_expression
 from sheet.compile_workbook import compile_declaration
@@ -287,16 +286,22 @@ class FirstPeriodTest(CompiledOnce):
     def test_the_first_period_that_holds_is_named_and_one_that_never_comes_is_said(self):
         self.assertEqual(self.shown("Payback")["says"], ["It pays back in 2027-03 and passes $450 in 2027-05.", "It ends at $500, $50 over the target.", "Three times the profit is never passed."])
 
-    def test_a_name_there_is_none_of_and_words_around_two_wordings_are_refused(self):
-        def refused(sentence):
-            with self.assertRaises(OfficeFailure) as failure:
-                compile_declaration(self.with_schedule(says=[sentence]))
-            return failure.exception.issues[0]
+    def compiled(self, sentence):
+        compiler = compile_declaration(self.with_schedule(says=[sentence, "The target is {Target}."]))
+        return compiler.views[0].sentences[0].shown, compiler.issues
 
-        never = refused("Three times the profit is passed in {whereFirst(Position > Profit * 3)}.")
-        self.assertIn("nothing meets Position>Profit*3, so whereFirst() would put 'none'", never.message)
-        self.assertIn("a sentence of its own, such as {if(count(", never.suggestion)
-        self.assertIn("fits only one of them", refused('It is said: {if(count(Position > 0) = 0, "never", "in " & whereFirst(Position > 0))}, at the latest').message)
+    def test_a_sentence_with_nothing_to_name_says_so_and_brings_the_text_for_both_cases(self):
+        shown, (issue,) = self.compiled("A thousand is passed in {whereFirst(Position > 1000)}, not before.")
+        self.assertEqual((shown, issue.kind.code), ("Position > $1,000: none.", "HOLDS_NOTHING"))
+        _, _, worded = issue.suggestion.partition(": ")
+        self.assertEqual(self.compiled(worded), ("There is none.", []))
+        self.assertEqual(self.compiled("Even is {whereFirst(Position > 0)}, triple {whereFirst(Position > Profit * 3)}.")[0], "Position > $0: 2027-03. Position > Profit*3: none.")
+
+    def test_two_whole_sentences_and_an_ending_written_twice_read_as_one_text(self):
+        cases = 'if(count(Position > 0) = 0, "It never pays back.", "It pays back in " & whereFirst(Position > 0) & ".")'
+        self.assertEqual(self.compiled("{" + cases + "} It ends at {last(Position)}."), ("It pays back in 2027-03. It ends at $500.", []))
+        self.assertEqual(self.compiled("{" + cases + "}.")[0], "It pays back in 2027-03.")
+        self.assertEqual(self.compiled('In all, {if(last(Position) > 0, "it has paid back", "it has not paid back")} paid back.')[0], "In all, it has paid back.")
 
     def test_the_sentences_follow_the_inputs(self):
         edited = load_workbook(self.directory / "book.xlsx")
@@ -306,7 +311,7 @@ class FirstPeriodTest(CompiledOnce):
         write_json(self.directory / "note.json", [{"op": "set_cell", "sheet": "Payback", "cell": "J1", "value": "larger"}])
         self.assertNotEqual(run_office(["apply", "larger.xlsx", "note.json"], self.directory)["status"], "error")
         plan = load_workbook(self.directory / "larger.xlsx", data_only=True)["Payback"]
-        self.assertEqual([plan["A2"].value, plan["A3"].value], ["It pays back in 2027-04 and passes $450 in none.", "It ends at $300, −$150 over the target."])
+        self.assertEqual([plan["A2"].value, plan["A3"].value], ["Position > $0: 2027-04. Position >= Target: none.", "It ends at $300, −$150 over the target."])
 
     def test_a_figure_that_cannot_be_known_is_said_as_a_dash(self):
         assumptions = [{**entry, "value": None} if entry["name"] == "Outlay" else entry for entry in self.declaration["assumptions"]]

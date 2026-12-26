@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from decimal import Decimal
 import re
 
@@ -73,8 +74,12 @@ def assumption_claims(assumption: dict, location: str) -> list[dict]:
 def scenario_claims(scenario: dict, location: str, assumptions: list[dict]) -> list[dict]:
     kinds = {assumption.get("name"): assumption.get("type") or "quantity" for assumption in assumptions}
     name = str(scenario.get("name") or "")
-    given = [claim for key, value in (scenario.get("set") or {}).items() if value != 0 for claim in text_claims(kinds.get(key, "quantity"), as_displayed(kinds.get(key, "quantity"), value), f"{location}.set.{key}", (name, key))]
+    given = [claim for key, value in (scenario.get("set") or {}).items() if value != 0 and not names_an_input(value, kinds) for claim in text_claims(kinds.get(key, "quantity"), as_displayed(kinds.get(key, "quantity"), value), f"{location}.set.{key}", (name, key))]
     return [*text_claims("text", name, f"{location}.name", ("case",)), *given]
+
+
+def names_an_input(value: object, names: Iterable[str]) -> bool:
+    return isinstance(value, str) and any(name in value for name in names if name)
 
 
 def table_cell_claims(table: dict, location: str) -> list[dict]:

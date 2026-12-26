@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from functools import cached_property
 
+from sheet.declaration_claims import names_an_input
 from sheet.declared.formula_language import SheetParser
 from sheet.declared.sentences import SLOT
 from sheet.declared.source_tables import invalid, table_shown_by
@@ -116,13 +117,10 @@ class CaseWriter:
         label, given = {"name": case_label(entry["name"], case["name"])}, (case.get("set") or {}).get(entry["name"])
         if entry["name"] not in (case.get("set") or {}):
             return label
-        if self.names_an_assumption(given) and entry.get("type") != PERIOD:
+        if names_an_input(given, [name for kind, _, name in self.figures if kind == ASSUMPTION]) and entry.get("type") != PERIOD:
             location = f"declaration.scenarios[{self.cases.index(case)}].set.{entry['name']}"
             return label | {"formula": self.formula_set(entry["name"], given, case["name"], location), "formulaAt": location, "note": None}
         return label | {"value": given, "note": None}
-
-    def names_an_assumption(self, value: object) -> bool:
-        return isinstance(value, str) and any(name in value for kind, _, name in self.figures if kind == ASSUMPTION)
 
     def formula_set(self, own: str, text: str, case: str, location: str) -> str:
         kept = next((other["name"] for other in self.cases if own not in (other.get("set") or {})), None)

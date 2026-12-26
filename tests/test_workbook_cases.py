@@ -3,6 +3,8 @@ import json
 from pathlib import Path
 import unittest
 
+from openpyxl import load_workbook
+
 from test_workbook_reading import CompiledOnce
 from core.office_result import OfficeFailure
 from sheet.compile_workbook import compile_declaration
@@ -65,10 +67,13 @@ class CaseByFormulaTest(CompiledOnce):
         recorded = {entry["name"]: entry for entry in json.loads(Path(self.directory, "book.xlsx.source.json").read_text(encoding="utf-8"))["assumptions"]}
         self.assertEqual((recorded["Fuel price (Next season)"]["value"], recorded["Fuel rise"]["changesWhenEdited"]), ("€1.80", ["Margin by route"]))
 
-    def test_an_input_nothing_reads_is_refused(self):
-        with self.assertRaises(OfficeFailure) as refused:
-            compile_declaration(FARES | {"assumptions": [*FARES["assumptions"], {"name": "Crew", "value": 6}]})
-        self.assertIn("nothing in the workbook reads 'Crew'", str(refused.exception))
+    def test_an_input_nothing_reads_is_a_plain_figure_and_comes_back_with_what_to_write(self):
+        result = self.create(FARES | {"assumptions": [*FARES["assumptions"], {"name": "Crew", "value": 6}, {"name": "Rise since", "value": "25%", "type": "percent"}]}, "unread")
+        crew, rise = result["issues"]
+        self.assertEqual((crew["code"], crew["severity"]), ("HOLDS_NOTHING", "warning"))
+        self.assertIn('write "set": {"Fuel price": "Fuel price * (1 + Rise since)"}', rise["suggestion"])
+        styles = {row[0].value: row[1].style for row in load_workbook(self.directory / "unread.xlsx").worksheets[0].iter_rows(max_col=2)}
+        self.assertEqual((styles["Crew"], styles["Target margin"]), ("Row", "Input"))
 
 
 class ScheduleCaseTest(unittest.TestCase):

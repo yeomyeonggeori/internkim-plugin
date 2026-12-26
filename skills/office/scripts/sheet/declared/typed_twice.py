@@ -4,7 +4,8 @@ from collections.abc import Iterator
 from decimal import Decimal
 
 from core.office_result import Issue
-from sheet.declared.assumptions import Assumptions
+from sheet.declared.assumptions import Assumption, Assumptions
+from sheet.declared.cases import case_label
 from sheet.declared.source_tables import Column, SourceTable, exact_number, invalid, matched_key
 from sheet.workbook_declaration import TYPED_SUM
 
@@ -44,6 +45,13 @@ def typed_sums(tables: list[SourceTable], assumptions: Assumptions) -> list[Issu
         return []
     listed = "; ".join(f"{label} is sum({table}.{column})" for label, (table, column) in list(dict(found).items())[:SHOWN_SUMS])
     return [TYPED_SUM.issue(f"typed, and what a column adds up to: {listed}", found[0][0])]
+
+
+def input_raised_by(rate: Assumption, assumptions: Assumptions, cases: list[str]) -> str | None:
+    values = {entry.name: entry.value for entry in assumptions.entries.values() if isinstance(entry.value, Decimal)}
+    names = [name.removesuffix(case_label("", case)) for case in cases for name in values if name.endswith(case_label("", case))]
+    pairs = ((name, values.get(case_label(name, before)), values.get(case_label(name, after))) for name in names for before in cases for after in cases if before != after)
+    return next((name for name, before, after in pairs if None not in (before, after) and after == before * (1 + rate.value)), None)
 
 
 def sums_of_columns(tables: list[SourceTable]) -> Iterator[tuple[tuple, tuple[str, str]]]:

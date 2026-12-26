@@ -12,7 +12,7 @@ from core.excel_limits import fitting_sheet_name
 from core.office_result import Issue
 from core.office_schema import require_valid
 from core.text_script import has_hangul
-from sheet.declared.assumptions import Assumptions, compiled_assumptions
+from sheet.declared.assumptions import Assumption, Assumptions, compiled_assumptions
 from sheet.declared.calculated_tables import Calculation
 from sheet.declared.cases import with_cases
 from sheet.declared.declared_names import DeclaredNames
@@ -28,10 +28,10 @@ from sheet.declared.record_views import FiguresView, RecordView, shows_each_reco
 from sheet.declared.schedules import ScheduleContext
 from sheet.declared.sentences import SentenceReader, sentences_of
 from sheet.declared.source_tables import SourceTable, distinct, invalid, source_table, table_shown_by
-from sheet.declared.typed_twice import refuse_retyped_records, typed_sums
+from sheet.declared.typed_twice import input_raised_by, refuse_retyped_records, typed_sums
 from sheet.declared.view_marks import RateMark, rate_mark, table_marks
 from sheet.declared.views import ViewContext
-from sheet.workbook_declaration import WORKBOOK_DECLARATION
+from sheet.workbook_declaration import HOLDS_NOTHING, WORKBOOK_DECLARATION
 
 
 TABLE_EXTENSIONS = (".csv", ".tsv")
@@ -99,7 +99,7 @@ class Compiler:
         self.place_views()
         self.views = [placed for sheet in self.sheets for placed in sheet.placed]
         self.table_marks = {table.name: table_marks(table, self.rate_marks, self.names) for table in self.listed_tables}
-        self.require_read_inputs()
+        self.report_unread_inputs()
         self.issues += typed_sums(self.tables, self.assumptions)
         self.charts = [chart for sheet in self.sheets for part, placed in zip(sheet.parts, sheet.placed) for chart in charts_of_view(placed, part.charts, sheet.last_column)]
         self.blanks = [*self.assumptions.blanks, *(blank for page in self.pages for blank in page.blanks), *(blank for table in self.tables for blank in table.cells_without_a_value), *self.calculation.missed_values()]
@@ -191,7 +191,7 @@ class Compiler:
 
     def explained(self, context, entry: Entry) -> Placed:
         placed = context.placed
-        placed.sentences = sentences_of(entry.declared.get("says") or [], SentenceReader(self.names, self.language, f"{entry.location}.says", context.spoken()))
+        placed.sentences = sentences_of(entry.declared.get("says") or [], SentenceReader(self.names, self.language, f"{entry.location}.says", context.spoken(), issues=self.issues))
         placed.closing_rows = [placed.spot.closing_row + index for index in range(len(self.first_notes))] if placed.spot.closing_row else []
         placed.note_rows += placed.closing_rows
         for row, note in zip(placed.closing_rows, self.first_notes):
@@ -246,10 +246,15 @@ class Compiler:
         listings = {column.name: self.listing_of(table, column.name) for column in table.columns} if table.blank_rows else {}
         return {name: [member for member in listing.members(name) if member is not None] for name, listing in listings.items() if listing is not None}
 
-    def require_read_inputs(self) -> None:
-        unread = next((entry for entry in self.assumptions.entries.values() if entry.expression is None and not self.is_read(entry.name)), None)
-        if unread is not None:
-            raise invalid(f"{unread.location}: nothing in the workbook reads {unread.name!r}, though a person is told that every figure follows an input", unread.location, "leave it out, or read it in the formula it belongs to; a case that changes a value by it says so in set, such as {\"Rent\": \"Rent * (1 + Rent rise)\"}")
+    @property
+    def unread_inputs(self) -> list[Assumption]:
+        return [entry for entry in self.assumptions.entries.values() if entry.expression is None and entry.value is not None and not self.is_read(entry.name)]
+
+    def report_unread_inputs(self) -> None:
+        for entry in self.unread_inputs:
+            changed = input_raised_by(entry, self.assumptions, [case["name"] for case in self.declaration.get("scenarios") or []])
+            advice = f'in scenarios write "set": {{"{changed}": "{changed} * (1 + {entry.name})"}}' if changed else f"read {entry.name} in the formula it belongs to, or leave it out of assumptions"
+            self.issues.append(HOLDS_NOTHING.issue(f"{entry.location}: nothing reads {entry.name!r}, so it stands as a plain figure and no input", entry.location, advice))
 
     def is_read(self, name: str) -> bool:
         return any(singles & self.assumptions.names_following(name) for singles in self.singles_behind.values()) or bool(self.titles_reading(name))

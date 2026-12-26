@@ -122,10 +122,11 @@ def write_assumptions(workbook: Workbook, compiler) -> None:
 
 
 def write_inputs(sheet, compiler) -> None:
-    assumptions = compiler.assumptions
+    assumptions, unread = compiler.assumptions, compiler.unread_inputs
+    plain = [entry for entry in assumptions.listed if entry.expression is not None or entry in unread]
     for entry in assumptions.listed:
         dress(sheet.cell(entry.row, 1, entry.name), styles.LINE, wraps=True)
-        dress(sheet.cell(entry.row, 2, within_sheet(assumptions.content(entry.name), sheet.title)), styles.INPUT if entry.expression is None else styles.LINE, "right", assumptions.number_format(entry.name))
+        dress(sheet.cell(entry.row, 2, within_sheet(assumptions.content(entry.name), sheet.title)), styles.LINE if entry in plain else styles.INPUT, "right", assumptions.number_format(entry.name))
         if assumptions.has_notes:
             dress(sheet.cell(entry.row, 3, entry.note), styles.DETAIL, indent=1, wraps=True)
     offer_periods(sheet, compiler)

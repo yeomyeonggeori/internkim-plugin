@@ -10,8 +10,8 @@ from openpyxl.utils.datetime import to_excel
 
 from core.currencies import CURRENCY_SYMBOLS, WRITTEN_CURRENCIES
 from core.number_format import displayed
-from schemas.expression import Binary, Call, Path, Scope, Text, evaluate, referenced_paths
-from sheet.declared.column_behavior import nodes_in
+from core.office_result import Issue
+from schemas.expression import Binary, Call, Negate, Number, Path, Scope, Text, evaluate, referenced_paths
 from sheet.declared.declared_names import DeclaredNames
 from sheet.declared.formula_language import SENTENCE_FUNCTIONS, SheetParser
 from sheet.declared.measures import Measure
@@ -20,16 +20,21 @@ from sheet.declared.source_tables import Column, SourceTable, exact_number, inva
 from sheet.declared.units import DATE, DAY_FORMAT, WON_SUFFIX, NumberFormat, Unit, computed_decimals, given_decimals, labelled_format, names_unit
 from sheet.declared.view_formulas import combined_text, excel_text, result_unit
 from sheet.declared.vocabulary import EXTREMES
-from sheet.workbook_declaration import MOST_SENTENCES, WHOLE_SENTENCE
+from sheet.workbook_declaration import HOLDS_NOTHING, MOST_SENTENCES
 
 
 SLOT = re.compile(r"\{([^{}]*)\}")
 CLAUSE_END = re.compile(r"[.,:;]")
 TYPED_NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
 CURRENCY_WORDS = (WON_SUFFIX, *WRITTEN_CURRENCIES)
+SENTENCE_ENDS = (".", "!", "?")
+QUOTE = '"'
+SPACE_BETWEEN = '&" "&'
+NAMING_FUNCTIONS = ("whereFirst", "which")
 MOST_LISTED = 30
 NOT_KNOWN = "–"
 NONE_WORDS = {"ko": "없음", "en": "none"}
+NONE_SENTENCES = {"ko": "해당하는 것이 없습니다.", "en": "There is none."}
 SMALLEST_TELLING_NUMBER = 10
 COUNT_FORMAT = NumberFormat("0", is_signed=False)
 
@@ -88,27 +93,50 @@ class SentenceReader:
     view: SpokenView | None = None
     document: str | None = None
     facts: dict[str, Operand] = field(default_factory=dict)
+    issues: list[Issue] = field(default_factory=list)
     operands: dict[str, Operand] = field(default_factory=dict)
 
     def sentence(self, template: str) -> Sentence:
-        pieces, shown = [], ""
-        texts = SLOT.split(template)
+        texts, pieces, shown = SLOT.split(template), [], ""
         for index, piece in enumerate(texts):
             if index % 2:
-                said = self.slot(piece, texts[index + 1], is_whole=not any(character.isalnum() for character in "".join(texts[:index] + texts[index + 1:])))
+                texts[index + 1] = without_repeated_ending(texts[index + 1], endings(self.parsed(piece)))
+                said = self.slot(piece, texts[index + 1])
                 pieces.append(said.text)
                 shown += said.value
             elif piece:
                 self.refuse_typed_figures(piece)
-                pieces.append('"' + piece.replace('"', '""') + '"')
+                pieces.append(f'"{piece.replace('"', '""')}"')
                 shown += piece
-        return Sentence("=" + "&".join(pieces), shown)
+        return self.with_the_empty_case(Sentence("=" + "&".join(pieces), shown), texts)
 
-    def slot(self, text: str, followed_by: str, is_whole: bool) -> Operand:
-        expression = self.parsed(text)
-        if not is_whole and words_a_name(expression):
-            raise invalid(f"{self.location}: this if() words two sentences, and what stands around it fits only one of them", self.location, f"let it hold the whole sentence, to the full stop, such as {WHOLE_SENTENCE}")
-        figure = self.read(expression)
+    def with_the_empty_case(self, sentence: Sentence, texts: list[str]) -> Sentence:
+        named = [call for slot in texts[1::2] for call in calls_outside_a_case(self.parsed(slot)) if call.function in NAMING_FUNCTIONS]
+        if not named:
+            return sentence
+        conditions = [self.condition_words(call.arguments[0]) for call in named]
+        found = [self.operand(call) for call in named]
+        empty = [f'"{words.replace(QUOTE, QUOTE * 2)}: "&{operand.text}&"."' for words, operand in zip(conditions, found)]
+        counted = ",".join(f"SUMPRODUCT({self.condition_over(call.arguments[0])})" for call in named)
+        formula = f'=IF(MIN({counted})=0,{SPACE_BETWEEN.join(empty)},{sentence.formula[1:]})'
+        if all(self.holding(call.arguments[0]) for call in named):
+            return Sentence(formula, sentence.shown)
+        shown = " ".join(f"{words}: {operand.value}." for words, operand in zip(conditions, found))
+        self.issues.append(HOLDS_NOTHING.issue(f"{self.location}: there is no row to name now, so it reads {shown!r}", self.location, f"word the empty case yourself: {both_cases(texts, [call_text(call.arguments[0]) for call in named], NONE_SENTENCES[self.language])}"))
+        return Sentence(formula, shown)
+
+    def condition_words(self, comparison: Binary) -> str:
+        figure = next(self.view.figures[name] for name in referenced_paths(comparison) if name in self.view.figures)
+
+        def words(part) -> str:
+            if isinstance(part, Number) and figure.unit.is_number:
+                return displayed(float(part.value), labelled_format(figure.unit, given_decimals(figure.unit, [part.value]), self.language).spoken).text
+            return call_text(part)
+
+        return f"{words(comparison.left)} {comparison.operator} {words(comparison.right)}"
+
+    def slot(self, text: str, followed_by: str) -> Operand:
+        figure = self.read(self.parsed(text))
         unit_word = figure.number_format.suffix.strip('"/ ') if figure.number_format is not None else ""
         if unit_word and (followed_by.lstrip().startswith(unit_word) or names_unit(CLAUSE_END.split(followed_by)[0], unit_word)):
             figure = replace(figure, number_format=replace(figure.number_format, suffix=""))
@@ -118,33 +146,26 @@ class SentenceReader:
         return SheetParser(text, self.location, (*self.names.every, *(self.view.figures if self.view else ()), *self.facts), SENTENCE_FUNCTIONS).parse()
 
     def read(self, expression) -> Operand:
-        return self.worded(expression, is_said=True) if is_worded(expression) else self.figure(expression, is_said=True)
+        return self.worded(expression) if is_worded(expression) else self.figure(expression)
 
-    def worded(self, part, is_said: bool) -> Operand:
+    def worded(self, part) -> Operand:
         if isinstance(part, Text):
             self.refuse_typed_figures(part.value)
             return Operand(excel_text(part, lambda call: None, str), part.value, None, None)
         if isinstance(part, Binary) and part.operator == "&":
-            left, right = self.worded(part.left, is_said), self.worded(part.right, is_said)
+            left, right = self.worded(part.left), self.worded(part.right)
             return Operand(f"{left.text}&{right.text}", left.value + right.value, None, None)
         if not is_worded(part):
-            return self.written_out(self.figure(part, is_said))
+            return self.written_out(self.figure(part))
         tested, *branches = part.arguments
         read = rewritten(tested, self.operand_path)
         is_met = bool(evaluate(read, Scope(value_of=lambda name: self.operands[name].value)))
-        met, unmet = self.worded(branches[0], is_said and is_met), self.worded(branches[1], is_said and not is_met)
+        met, unmet = (self.worded(branch) for branch in branches)
         condition = excel_text(read, lambda call: None, lambda name: self.operands[name].text)
         return Operand(f"IF({condition},{met.text},{unmet.text})", met.value if is_met else unmet.value, None, None)
 
-    def refuse_nothing_found(self, expression) -> None:
-        named = next((call for call in nodes_in(expression) if isinstance(call, Call) and call.function in ("whereFirst", "which") and not self.holding(self.comparison(call))), None)
-        if named is not None:
-            raise invalid(f"{self.location}: nothing meets {call_text(named.arguments[0])}, so {named.function}() would put {NONE_WORDS[self.language]!r} where a name belongs", self.location, f"word that case as a sentence of its own, such as {WHOLE_SENTENCE}")
-
-    def figure(self, expression, is_said: bool) -> Operand:
+    def figure(self, expression) -> Operand:
         read = rewritten(expression, self.operand_path)
-        if is_said:
-            self.refuse_nothing_found(expression)
         if isinstance(read, Path):
             return self.operands[read.name]
         value = evaluate(read, Scope(value_of=lambda name: self.operands[name].value))
@@ -345,9 +366,35 @@ def is_worded(expression) -> bool:
     return isinstance(expression, Text) or isinstance(expression, Binary) and expression.operator == "&"
 
 
-def words_a_name(expression) -> bool:
-    branches = [branch for node in nodes_in(expression) if isinstance(node, Call) and is_worded(node) for branch in node.arguments[1:]]
-    return any(not isinstance(branch, Text) for branch in branches)
+def endings(expression) -> list[str]:
+    if isinstance(expression, Text):
+        return [expression.value]
+    if isinstance(expression, Binary) and expression.operator == "&":
+        return endings(expression.right)
+    return [ending for branch in expression.arguments[1:] for ending in endings(branch)] if is_worded(expression) else []
+
+
+def without_repeated_ending(after: str, endings: list[str]) -> str:
+    ending = CLAUSE_END.split(after)[0]
+    if ending.strip() and any(end.rstrip(" .!?").endswith(ending.strip()) for end in endings):
+        after = after[len(ending):]
+    is_closed = bool(endings) and all(end.rstrip().endswith(SENTENCE_ENDS) for end in endings)
+    return after[1:] if is_closed and after.startswith(SENTENCE_ENDS) else after
+
+
+def calls_outside_a_case(expression) -> list[Call]:
+    if is_worded(expression) and isinstance(expression, Call):
+        return []
+    parts = expression.arguments if isinstance(expression, Call) else (expression.left, expression.right) if isinstance(expression, Binary) else (expression.operand,) if isinstance(expression, Negate) else ()
+    own = [expression] if isinstance(expression, Call) else []
+    return own + [call for part in parts for call in calls_outside_a_case(part)]
+
+
+def both_cases(texts: list[str], conditions: list[str], empty: str) -> str:
+    counted = [f"count({condition})" for condition in conditions]
+    fewest = counted[0] if len(counted) == 1 else f"min({', '.join(counted)})"
+    pieces = [piece if index % 2 else f'"{piece.replace(QUOTE, "")}"' for index, piece in enumerate(texts) if piece]
+    return f'{{if({fewest} = 0, "{empty}", {" & ".join(pieces)})}}'
 
 
 def call_text(comparison: Binary) -> str:
