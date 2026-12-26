@@ -146,10 +146,12 @@ class CompositionTest(unittest.TestCase):
         self.assertEqual([row[:2] for row in composition_of(written_log(3))[0].rows[1:5]], [["1", "a"], ["", "b"], ["", "c"], ["2", "a"]])
 
     def test_a_blank_in_a_line_is_long_enough_to_write_on_and_one_already_long_stays(self):
-        self.assertEqual([block.text for block in composition_of(f"Name: ___ Date: {'_' * 12}\n\n- Signed ___ on ___/___\n")], [f"Name: {'_' * 14} Date: {'_' * 12}", f"Signed {'_' * 14} on {'_' * 7}/{'_' * 7}"])
+        self.assertEqual([block.text for block in composition_of(f"Name: ___ Date: {'_' * 12}\n\n- Signed ___, on ___/___ or ___월 ___일\n")], [f"Name: {'_' * 14} Date: {'_' * 12}", "Signed {0}{0}, on {0}/{0} or {0}월 {0}일".format("_" * 7)])
 
     def test_a_day_with_a_date_to_write_beside_it_still_names_its_rows(self):
         dated = re.sub(r"^\| (\d) \|", r"| Day \1 ___/___ |", written_log(3), flags=re.MULTILINE)
+        between = re.sub(r"^\| (\w+) \|", r"| \1 | ___ |", written_log(3), flags=re.MULTILINE).replace("|---|", "|---|---|", 1)
+        self.assertEqual([row[:3] for row in composition_of(between)[0].rows[1:4]], [["1", "", "a"], ["", "", "b"], ["", "", "c"]])
         self.assertEqual([row[0] for row in composition_of(dated)[0].rows[1:5]], [f"Day 1 {'_' * 7}/{'_' * 7}", "", "", f"Day 2 {'_' * 7}/{'_' * 7}"])
 
     def test_a_step_does_not_say_again_when_it_happens(self):
@@ -359,7 +361,7 @@ class WrittenLookTest(unittest.TestCase):
         write_json(self.directory / f"sheet{LOOK_SUFFIX}", SEEDS)
         run_office(["create", "sheet.docx", "sheet.md"], self.directory)
         self.assertEqual(len(measure_docx(self.directory / "sheet.docx")), 1)
-        self.assertGreaterEqual(min(row.height.mm for row in Document(self.directory / "sheet.docx").tables[0].rows[1:]), 7.4)
+        self.assertGreaterEqual(min(row.height.mm for row in Document(self.directory / "sheet.docx").tables[0].rows[1:]), 6.9)
 
     @unittest.skipUnless(can_render(), "needs bun, or node 18 or newer")
     def test_the_pdf_says_the_same_in_the_same_order(self):

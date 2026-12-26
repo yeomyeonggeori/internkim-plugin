@@ -23,7 +23,7 @@
       "label": "기간",
       "type": "moment",
       "optional": true,
-      "description": "the period the report covers"
+      "description": "the time the report looks back on; none when it looks back on none"
     },
     {
       "name": "recipient",
@@ -111,7 +111,7 @@
                   "name": "when",
                   "type": "moment",
                   "optional": true,
-                  "description": "when it happened or happens: a date, a time or a period; stands in a column of its own"
+                  "description": "when it happened or happens: a date, a time or a period, never how long something lasts; stands in a column of its own"
                 },
                 {
                   "name": "owner",

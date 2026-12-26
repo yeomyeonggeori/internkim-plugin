@@ -52,11 +52,12 @@ def ready_to_write_in(cell: str) -> str:
 
 
 def with_room_to_write(line: str) -> str:
-    return SHORT_MARK.sub(lambda mark: BLANK_IN_A_PHRASE if is_part_of_a_date(mark) else BLANK_IN_A_LINE, line)
+    return SHORT_MARK.sub(lambda mark: BLANK_IN_A_PHRASE if is_joined_to_words(mark) else BLANK_IN_A_LINE, line)
 
 
-def is_part_of_a_date(mark: re.Match) -> bool:
-    return "/" in (mark.string[: mark.start()][-1:], mark.string[mark.end() :][:1])
+def is_joined_to_words(mark: re.Match) -> bool:
+    following = mark.string[mark.end() :][:1]
+    return following == "/" or following.isalnum() or mark.string[: mark.start()].endswith("/")
 
 
 def write_in_columns(rows: list[list[str]]) -> tuple[int, ...]:

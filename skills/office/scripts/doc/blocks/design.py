@@ -24,7 +24,7 @@ DENSITY_LEADINGS = {AIRY: 1.04, "regular": 1.0, COMPACT: 0.94}
 EAST_ASIAN_LEADING = 1.68
 LATIN_LEADING = 1.5
 WRITING_ROW = 11.0
-WRITING_ROW_MINIMUM = 7.5
+WRITING_ROW_MINIMUM = 7.0
 SHEET_MARGIN, SHEET_FOOT = 16.0, 20.0
 ROWS_LEFT_FOR_A_HEADING = 3
 WRITING_WIDTH = 34.0
@@ -166,6 +166,10 @@ class Page:
 
     def with_margins(self, millimetres: float) -> Page:
         return replace(self, top=millimetres, right=millimetres, bottom=millimetres, left=millimetres)
+
+    @property
+    def bands(self) -> dict[str, float]:
+        return {"top": min(WIDTHS.band, self.top / 2), "bottom": min(WIDTHS.band, self.bottom / 2)}
 
     def of_a_sheet(self) -> Page:
         return replace(self.with_margins(SHEET_MARGIN), bottom=SHEET_FOOT)

@@ -84,7 +84,7 @@
                   "name": "when",
                   "type": "moment",
                   "optional": true,
-                  "description": "when it happened or happens: a date, a time or a period; stands in a column of its own"
+                  "description": "when it happened or happens: a date, a time or a period, never how long something lasts; stands in a column of its own"
                 },
                 {
                   "name": "owner",

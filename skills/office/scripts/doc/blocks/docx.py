@@ -87,7 +87,7 @@ def set_page(section, page: Page) -> None:
     section.page_width, section.page_height = Mm(page.width), Mm(page.height)
     section.orientation = WD_ORIENT.LANDSCAPE if page.is_landscape else WD_ORIENT.PORTRAIT
     section.top_margin, section.right_margin, section.bottom_margin, section.left_margin = (Mm(margin) for margin in (page.top, page.right, page.bottom, page.left))
-    section.header_distance = section.footer_distance = Mm(min(WIDTHS.band, page.top, page.bottom))
+    section.header_distance, section.footer_distance = Mm(page.bands["top"]), Mm(page.bands["bottom"])
 
 
 def add_running_lines(section, kind: str, title: str) -> None:

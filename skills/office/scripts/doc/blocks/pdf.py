@@ -8,7 +8,7 @@ from typing import Callable
 from PIL import Image as PillowImage, UnidentifiedImageError
 
 from doc.blocks.composition import running_kind, running_title
-from doc.blocks.design import WIDTHS, Design
+from doc.blocks.design import Design
 from doc.blocks.html import SizedImage, document_css, document_html
 from doc.doc_definitions import GLYPH_NOT_COVERED, IMAGE_UNAVAILABLE
 from doc.blocks.pagination import MAXIMUM_PAGINATION_PASSES, stranded_block
@@ -30,6 +30,7 @@ from balance.rhythm import Rhythm
 CHOSEN_FAMILY = "Document"
 PAGE_COUNT = '<span class="pageNumber"></span> / <span class="totalPages"></span>'
 DEFAULT_DOTS_PER_INCH = 96
+TAKUMI_BAND_INSET_PIXELS = 20
 
 
 @dataclass(frozen=True)
@@ -117,7 +118,8 @@ def render_request(blocks: list, output_path: Path, title: str, fonts: list[Font
 
 def running_line(design: Design, start: str, end: str, edge: str) -> str:
     page = design.page
-    band = f"padding: {WIDTHS.band if edge == 'top' else 0}mm {page.right}mm {WIDTHS.band if edge == 'bottom' else 0}mm {page.left}mm"
+    inset = max(0.0, millimetres_to_pixels(page.bands[edge]) - TAKUMI_BAND_INSET_PIXELS)
+    band = f"padding: 0 {page.right}mm 0 {page.left}mm; padding-{edge}: {inset:.2f}px"
     ends = "".join(f"<span>{text if text == PAGE_COUNT else html.escape(text)}</span>" for text in (start, end))
     return f'<div class="running running-line" style="{band}">{ends}</div>'
 
