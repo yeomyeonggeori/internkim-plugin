@@ -77,7 +77,7 @@ INSTRUCTIONS = (
     "Each unit below stands in a business document written from the attached tables. For every unit, say how each of its figures and rankings would be calculated from a table, so that a program can calculate it and compare. "
     "Do not calculate anything yourself and do not say whether a figure is right. "
     "Leave out a number that is not calculated from table rows, such as a date, a target, a limit, a name or a figure the request or a note gives, and leave out a figure these fields cannot express, such as an average weighted by another column or a cost worked out with a price that stands in no column, or a multiple said to be only nearly, more than or less than reached. "
-    "Read at, the place the unit stands in, to know what a bare number measures. Never invent a column or a value the table does not list."
+    "Read at, the place the unit stands in, to know what a bare number measures, and the units beside it, such as the line over a chart or a table, to know how it was worked out. Never invent a column or a value the table does not list."
 )
 
 
@@ -119,14 +119,15 @@ class FigureResult:
         return Contradiction("; ".join(calculation.given_for(text) for calculation in self.wrong), ", ".join(dict.fromkeys(calculation.table for calculation in self.wrong)))
 
 
-def check_figures(sources: Sources, claims: list[Claim]) -> dict[str, FigureResult]:
+def check_figures(sources: Sources, claims: list[Claim], document: str = "") -> dict[str, FigureResult]:
     tables = {table.name: table for table in sources.tables}
     units = {f"unit{index}": claim for index, claim in enumerate(claims) if can_be_calculated(claim.text)}
     if not tables or not units:
         return {}
-    first = calculated_units(sources, tables, units, "")
+    prompt = INSTRUCTIONS + "\nRequest: " + "\n\n".join(sources.request) + "\nTables: " + json.dumps([table.described() for table in tables.values()], ensure_ascii=False) + "\nDocument: " + document
+    first = calculated_units(prompt, tables, units, "")
     doubted = {key: units[key] for key, result in first.items() if result.status == CONTRADICTED}
-    second = calculated_units(sources, tables, doubted, second_look(first, doubted)) if doubted else {}
+    second = calculated_units(prompt, tables, doubted, second_look(first, doubted)) if doubted else {}
     results = {key: agreed_result(result, second.get(key)) if key in doubted else result for key, result in first.items()}
     given = given_numbers(sources)
     return {units[key].path: whole_result(result, units[key], given) for key, result in results.items()}
@@ -161,19 +162,17 @@ def second_look(first: dict[str, FigureResult], doubted: dict[str, Claim]) -> st
             + json.dumps(differences, ensure_ascii=False))
 
 
-def calculated_units(sources: Sources, tables: dict[str, DataTable], units: dict[str, Claim], addition: str) -> dict[str, FigureResult]:
+def calculated_units(prompt: str, tables: dict[str, DataTable], units: dict[str, Claim], addition: str) -> dict[str, FigureResult]:
     keys = list(units)
     batches = [{key: units[key] for key in keys[start:start + UNITS_PER_CALL]} for start in range(0, len(keys), UNITS_PER_CALL)]
     with ThreadPoolExecutor(max_workers=CALLS_AT_ONCE) as pool:
-        results = list(pool.map(lambda batch: described_units(sources, tables, batch, addition), batches))
+        results = list(pool.map(lambda batch: described_units(prompt, tables, batch, addition), batches))
     return {key: result for batch in results for key, result in batch.items()}
 
 
-def described_units(sources: Sources, tables: dict[str, DataTable], units: dict[str, Claim], addition: str) -> dict[str, FigureResult]:
+def described_units(prompt: str, tables: dict[str, DataTable], units: dict[str, Claim], addition: str) -> dict[str, FigureResult]:
     shown = {key: ({"at": claim.at} if claim.at else {}) | {"text": claim.text} for key, claim in units.items()}
-    prompt = (INSTRUCTIONS + "\nRequest: " + "\n\n".join(sources.request) + "\nTables: " + json.dumps([table.described() for table in tables.values()], ensure_ascii=False)
-              + "\nUnits: " + json.dumps(shown, ensure_ascii=False) + addition)
-    answer = script_host.generate(prompt, FIGURE_SCHEMA).get("answer")
+    answer = script_host.generate(prompt + "\nUnits: " + json.dumps(shown, ensure_ascii=False) + addition, FIGURE_SCHEMA).get("answer")
     described = answer.get("units") if isinstance(answer, dict) else None
     if not isinstance(described, list):
         raise script_host.HostFailure(f"figures: the answer {answer!r} does not fit the schema")

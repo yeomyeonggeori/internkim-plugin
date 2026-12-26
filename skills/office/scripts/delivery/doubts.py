@@ -88,7 +88,7 @@ def doubts_about(context: TaskContext, units: Units, carried: Units, snapshot: d
     sources = claim_sources(context, snapshot.get("known") or {}, edited) if fresh.claims else None
     if sources is None:
         return Doubts(standing=earlier)
-    judgment = settled(sources, fresh, kinds)
+    judgment = settled(sources, fresh, kinds, units.prose)
     found = sorted(judgment.doubted(), key=urgency)
     chosen = found[:max(0, DOUBTS_MAXIMUM - len(earlier))]
     named = lines_differing_from(sources, [verdict.claim for verdict in chosen if verdict.defect == MISTAKE and not verdict.contradiction])

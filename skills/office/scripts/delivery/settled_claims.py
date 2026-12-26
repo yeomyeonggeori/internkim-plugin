@@ -14,7 +14,7 @@ CLAIMS_MAXIMUM = 120
 TABLES_MAXIMUM = 12
 
 
-def settled(sources: Sources, units: Units, known_kinds: dict[str, str]) -> Judgment:
+def settled(sources: Sources, units: Units, known_kinds: dict[str, str], document: str = "") -> Judgment:
     copies = copy_sources(sources)
     copied, outside = parted(units.cells_of(""), copies, CLAIMS_MAXIMUM)
     unknown = [table for path, table in units.tables.items() if path not in known_kinds and parted(units.cells_of(path), copies, 1)[1]]
@@ -22,7 +22,7 @@ def settled(sources: Sources, units: Units, known_kinds: dict[str, str]) -> Judg
     records = [path for path, kind in (known_kinds | first.table_kinds).items() if kind == RECORD]
     copied_cells, cells = parted([cell for path in records for cell in units.cells_of(path)], copies, CLAIMS_MAXIMUM - len(outside))
     second = judge(sources, [*outside[CLAIMS_PER_CALL:], *cells])
-    verdicts = settled_by_calculation(sources, looked_at_again(sources, first.verdicts + second.verdicts))
+    verdicts = settled_by_calculation(sources, looked_at_again(sources, first.verdicts + second.verdicts), document)
     return Judgment((*(Verdict(claim, SOURCE) for claim in (*copied, *copied_cells)), *verdicts), first.table_kinds)
 
 
@@ -35,9 +35,9 @@ def parted(claims: list[Claim], copies: list[str], own_maximum: int) -> tuple[li
     return copied, own
 
 
-def settled_by_calculation(sources: Sources, verdicts: tuple[Verdict, ...]) -> tuple[Verdict, ...]:
+def settled_by_calculation(sources: Sources, verdicts: tuple[Verdict, ...], document: str) -> tuple[Verdict, ...]:
     try:
-        figures = check_figures(sources, [verdict.claim for verdict in verdicts])
+        figures = check_figures(sources, [verdict.claim for verdict in verdicts], document)
     except (script_host.HostFailure, script_host.HostUnavailable):
         return verdicts
     verdicts = tuple(verdict_with_figures(figures.get(verdict.claim.path), verdict) for verdict in verdicts)

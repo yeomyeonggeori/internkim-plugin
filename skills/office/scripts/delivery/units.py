@@ -36,6 +36,10 @@ class Units:
         return [claim for claim in self.claims if claim.table == table]
 
     @property
+    def prose(self) -> str:
+        return "\n".join(f"{claim.at}: {claim.text}" for claim in self.cells_of(""))
+
+    @property
     def texts(self) -> list[str]:
         return [claim.text for claim in self.claims]
 
