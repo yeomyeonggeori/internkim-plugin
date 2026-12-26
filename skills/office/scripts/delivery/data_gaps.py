@@ -1,10 +1,9 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 
-from delivery.attachment_text import attachment_tables
 from delivery.data_tables import DataTable, is_number
-from host.task_context import Attachment
 
 
 NAMED_ROWS, NAMING_CELLS = 3, 3
@@ -22,8 +21,12 @@ class DataGap:
         return f"{self.table} has no {self.column} in {len(self.rows)} of its {self.row_count} rows: {'; '.join(self.rows[:NAMED_ROWS])}{more}"
 
 
-def gaps_in(attachment: Attachment) -> list[DataGap]:
-    return [gap for table in attachment_tables(attachment) for gap in table_gaps(table)]
+def gaps_in(tables: Iterable[DataTable]) -> list[DataGap]:
+    return [gap for table in tables for gap in table_gaps(table)]
+
+
+def without_gaps(table: DataTable) -> DataTable:
+    return table.with_numbers_in(*(gap.column for gap in table_gaps(table)))
 
 
 def table_gaps(table: DataTable) -> list[DataGap]:

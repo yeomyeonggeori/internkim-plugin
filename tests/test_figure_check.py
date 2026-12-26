@@ -17,6 +17,10 @@ VISITS = "clinic,day,visits,missed\nNorth,2026-03-02,40,4\nNorth,2026-03-09,60,2
 SOURCES = Sources(attachments=(AttachmentText("visits.csv", VISITS, (parsed_table("visits.csv", VISITS),)),))
 VISITS_SUM = {"aggregate": "sum", "column": "visits", "dividedByAggregate": "none", "dividedByColumn": ""}
 MISSED_RATE = {"aggregate": "sum", "column": "missed", "dividedByAggregate": "sum", "dividedByColumn": "visits"}
+FALLS_TEXT = "ward,days,falls\nA,1000,3\nB,,5\nC,1000,1\n"
+FALLS_SOURCES = Sources(attachments=(AttachmentText("falls.csv", FALLS_TEXT, (parsed_table("falls.csv", FALLS_TEXT),)),))
+FALLS = {"aggregate": "sum", "column": "falls", "dividedByAggregate": "none", "dividedByColumn": ""}
+FALLS_RATE = {"aggregate": "sum", "column": "falls", "dividedByAggregate": "sum", "dividedByColumn": "days"}
 
 
 def test_on(column: str, comparison: str, value: str) -> dict:
@@ -81,14 +85,41 @@ class FigureCheckTest(unittest.TestCase):
         self.assertEqual(status_of({"figures": [figure("31.0", MISSED_RATE, rate_per=1000)]}), CONTRADICTED)
         self.assertEqual(status_of({"figures": [figure("0.0", MISSED_RATE, rate_per=1000)]}), CONTRADICTED)
 
+    def test_a_change_in_percent_or_in_points_is_right_whatever_base_is_described(self):
+        april, march = (test_on("day", "atLeast", "2026-04-01"),), (test_on("day", "atMost", "2026-03-31"),)
+        cases = (
+            ("4월 방문은 3월보다 54.5% 줄었습니다", "54.5", VISITS_SUM, "changeFromBase", VERIFIED),
+            ("Visits changed by -54.5% in April", "-54.5", VISITS_SUM, "changeFromBase", VERIFIED),
+            ("4월 방문은 3월보다 31.0% 줄었습니다", "31.0", VISITS_SUM, "changeFromBase", CONTRADICTED),
+            ("놓친 비율은 3.5%p 올랐습니다", "3.5", MISSED_RATE, "differenceFromBase", VERIFIED),
+            ("The missed share rose by 3.5 percentage points", "3.5", MISSED_RATE, "differenceFromBase", VERIFIED),
+            ("The missed share rose by 2.1 percentage points", "2.1", MISSED_RATE, "differenceFromBase", CONTRADICTED),
+        )
+        for text, stated, measure, relation, status in cases:
+            for rate_per in (1, 100):
+                with self.subTest(text, rate_per=rate_per):
+                    self.assertEqual(status_of({"figures": [figure(stated, measure, april, relation, march, rate_per=rate_per)]}, text), status)
+
     def test_a_rate_leaves_out_the_rows_that_lack_what_it_is_divided_by(self):
-        text = "ward,days,falls\nA,1000,3\nB,,5\nC,1000,1\n"
-        sources = Sources(attachments=(AttachmentText("falls.csv", text, (parsed_table("falls.csv", text),)),))
-        rate = {"aggregate": "sum", "column": "falls", "dividedByAggregate": "sum", "dividedByColumn": "days"}
         for stated, status in (("2.0", VERIFIED), ("4.5", CONTRADICTED)):
-            claim = Claim(path="a", text=f"{stated} falls per 1,000 days")
-            with self.subTest(stated), FakeHost(generate=described({"unit0": {"figures": [figure(stated, rate, rate_per=1000) | {"table": "falls.csv"}]}})):
-                self.assertEqual(status_in(sources, claim), status)
+            with self.subTest(stated):
+                self.assertEqual(self.status_with_a_gap(figure(stated, FALLS_RATE, rate_per=1000), f"{stated} falls per 1,000 days"), status)
+
+    def test_a_figure_without_the_rows_that_lack_a_value_is_not_contradicted_by_the_figure_with_them(self):
+        highest = {"table": "falls.csv", "groupColumn": "ward", "member": "A", "place": "highest", "measure": FALLS, "filters": []}
+        self.assertEqual(self.status_with_a_gap(figure("9", FALLS), "9 falls"), VERIFIED)
+        self.assertEqual(self.status_with_a_gap(figure("4", FALLS), "4 falls"), UNSETTLED)
+        self.assertEqual(self.status_with_a_gap(figure("4", FALLS, (test_on("days", "notEquals", ""),)), "4 falls, without ward B"), VERIFIED)
+        self.assertEqual(self.status_with_a_gap(figure("6", FALLS), "6 falls"), CONTRADICTED)
+        self.assertEqual(self.status_with_a_gap(highest, "Ward A had the most falls"), UNSETTLED)
+        self.assertEqual(self.status_with_a_gap(highest | {"member": "C"}, "Ward C had the most falls"), CONTRADICTED)
+
+    def status_with_a_gap(self, unit: dict, text: str) -> str:
+        described_as = {"rankings" if "member" in unit else "figures": [unit | {"table": "falls.csv"}]}
+        with FakeHost(generate=described({"unit0": described_as})) as host:
+            status = status_in(FALLS_SOURCES, Claim(path="a", text=text))
+            self.assertIn("falls.csv has no days in 1 of its 3 rows: B", host.requests_to("generate")[0]["prompt"])
+        return status
 
     def test_a_calculation_ten_times_off_or_off_by_its_sign_alone_contradicts_nothing(self):
         described_wrongly = (

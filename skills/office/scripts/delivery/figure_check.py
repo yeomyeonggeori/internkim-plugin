@@ -2,12 +2,14 @@ from __future__ import annotations
 
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 import math
+from typing import Callable
 
 from core.figure_phrase import MINUS_SIGNS, numbers_in
 from delivery.claim_kinds import Claim, Contradiction, Sources
+from delivery.data_gaps import gaps_in, without_gaps
 from delivery.data_tables import AGGREGATES, COMPARISONS, COUNT, NO_DIVISOR, DataTable, NotCalculable, divided, measured
 from host import script_host
 
@@ -77,6 +79,7 @@ INSTRUCTIONS = (
     "Each unit below stands in a business document written from the attached tables. For every unit, say how each of its figures and rankings would be calculated from a table, so that a program can calculate it and compare. "
     "Do not calculate anything yourself and do not say whether a figure is right. "
     "Leave out a number that is not calculated from table rows, such as a date, a target, a limit, a name or a figure the request or a note gives, and leave out a figure these fields cannot express, such as an average weighted by another column or a cost worked out with a price that stands in no column, or a multiple said to be only nearly, more than or less than reached. "
+    "missing names the values a table lacks; when the document says that such rows are left out, leave them out with a filter on that column. "
     "Read at, the place the unit stands in, to know what a bare number measures, and the units beside it, such as the line over a chart or a table, to know how it was worked out. Never invent a column or a value the table does not list."
 )
 
@@ -124,13 +127,18 @@ def check_figures(sources: Sources, claims: list[Claim], document: str = "") -> 
     units = {f"unit{index}": claim for index, claim in enumerate(claims) if can_be_calculated(claim.text)}
     if not tables or not units:
         return {}
-    prompt = INSTRUCTIONS + "\nRequest: " + "\n\n".join(sources.request) + "\nTables: " + json.dumps([table.described() for table in tables.values()], ensure_ascii=False) + "\nDocument: " + document
+    prompt = INSTRUCTIONS + "\nRequest: " + "\n\n".join(sources.request) + "\nTables: " + json.dumps(list(map(described_table, tables.values())), ensure_ascii=False) + "\nDocument: " + document
     first = calculated_units(prompt, tables, units, "")
     doubted = {key: units[key] for key, result in first.items() if result.status == CONTRADICTED}
     second = calculated_units(prompt, tables, doubted, second_look(first, doubted)) if doubted else {}
     results = {key: agreed_result(result, second.get(key)) if key in doubted else result for key, result in first.items()}
     given = given_numbers(sources)
     return {units[key].path: whole_result(result, units[key], given) for key, result in results.items()}
+
+
+def described_table(table: DataTable) -> dict:
+    missing = list(map(str, gaps_in([table])))
+    return table.described() | ({"missing": missing} if missing else {})
 
 
 def whole_result(result: FigureResult, claim: Claim, given: set[str]) -> FigureResult:
@@ -180,13 +188,22 @@ def described_units(prompt: str, tables: dict[str, DataTable], units: dict[str, 
 
 
 def unit_result(tables: dict[str, DataTable], unit: dict) -> FigureResult:
-    calculations = tuple(calculation for calculation in [*(figure_calculation(tables, figure) for figure in unit.get("figures") or ()), *(ranking_calculation(tables, ranking) for ranking in unit.get("rankings") or ())])
+    calculations = (*(calculated(figure_calculation, tables, figure) for figure in unit.get("figures") or ()), *(calculated(ranking_calculation, tables, ranking) for ranking in unit.get("rankings") or ()))
     settled = [calculation for calculation in calculations if calculation.is_settled]
     if any(not calculation.is_right for calculation in settled):
         return FigureResult(CONTRADICTED, calculations)
     if settled and len(settled) == len(calculations):
         return FigureResult(VERIFIED, calculations)
     return FigureResult(UNSETTLED, calculations)
+
+
+def calculated(calculate: Callable[[dict[str, DataTable], dict], Calculation], tables: dict[str, DataTable], described: dict) -> Calculation:
+    calculation = calculate(tables, described)
+    if not calculation.is_settled or calculation.is_right:
+        return calculation
+    complete = without_gaps(tables[calculation.table])
+    is_right_without_gaps = calculate(tables | {calculation.table: complete}, described).is_right
+    return replace(calculation, found="") if is_right_without_gaps else calculation
 
 
 def figure_calculation(tables: dict[str, DataTable], figure: dict) -> Calculation:

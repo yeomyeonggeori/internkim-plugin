@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from delivery.data_gaps import gaps_in
 from delivery.table_kinds import answered_kinds, table_questions, table_state
 from host import script_host
 from schemas.claims import table_of
@@ -22,6 +23,7 @@ DEFECTS = (CLAIM, MISTAKE)
 
 ABOUT = ("The sources are request (the requester's own words), attachments (the text of the files they attached) "
          "and runtimeFacts (what the system knew when it made the document: today, the requester, the document number and the company profile). "
+         "missing, when an attachment has it, lists the values its tables lack, as a program found them; a claim that says so, or that says those rows are left out, agrees with the sources. "
          "Each claim is one value the writer put into a delivered document; at says where it sits. All claims belong to one document, so a claim can be checked against the others. "
          "figures, when a claim has it, says that a program calculated the claim's numbers and rankings from the attached tables and found them right; judge only what else that claim says.")
 CALCULATED = "calculated from the attached tables and right"
@@ -108,7 +110,8 @@ class AttachmentText:
     is_edited: bool = False
 
     def to_json(self) -> dict:
-        return {"name": self.name, "text": self.text} | ({"edited": EDITED} if self.is_edited else {})
+        missing = list(map(str, gaps_in(self.tables)))
+        return {"name": self.name, "text": self.text} | ({"missing": missing} if missing else {}) | ({"edited": EDITED} if self.is_edited else {})
 
 
 @dataclass(frozen=True)

@@ -241,6 +241,12 @@ class SourcesTest(OfficeTask):
             self.notes("memo.docx")
         self.assertEqual(host.requests, [])
 
+    def test_the_judge_is_told_which_values_an_attached_table_lacks(self):
+        self.work_with(attachments=[{"name": "falls.csv", "text": "병동,재원일수\n3병동,812\n5병동,\n6병동,640\n"}])
+        with FakeHost(decide=judging({})) as host:
+            self.merge(notice(GIVEN, "5병동은 재원일수가 없어 뺐습니다."))
+        self.assertEqual(host.requests_to("decide")[0]["state"]["attachments"][0]["missing"], ["falls.csv has no 재원일수 in 1 of its 3 rows: 5병동"])
+
     def test_an_attached_deck_is_read_as_a_source(self):
         from pptx import Presentation
 
