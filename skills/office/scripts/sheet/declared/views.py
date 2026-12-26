@@ -66,7 +66,7 @@ class ViewContext:
         self.measures = self.declared_measures()
         self.members_across = self.ordered_members(self.across, self.source_order, members=self.expected_members(self.across)) if self.across else []
         self.combinations = self.ordered_below((), [(member,) for member in self.expected_members(self.rows[0])] if len(self.rows) == 1 else self.table.combinations(tuple(column.name for column in self.rows)))
-        self.shared_unit = shared_unit(measure.unit for measure in self.measures if not measure.has_mixed_units)
+        self.shared_unit = shared_unit([measure.unit for measure in self.measures if not measure.has_mixed_units], runs_down=self.is_stepped)
         self.placed = self.placement(has_group_row)
         self.shown = self.shown_cells()
 

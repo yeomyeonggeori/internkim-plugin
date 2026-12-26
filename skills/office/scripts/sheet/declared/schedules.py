@@ -80,7 +80,7 @@ class ScheduleContext:
         self.values = self.computed_values()
         self.spot = spot
         self.runs_across = len(self.periods) <= MOST_PERIODS_ACROSS
-        self.shared_unit = shared_unit(self.units.values())
+        self.shared_unit = shared_unit(self.units.values(), runs_down=True)
         self.levels = line_levels({name: line.expression_at(1) for name, line in self.lines.items()}, self.units, {name: {other for other in same_period_names(line.expression_at(1)) if other in self.lines} for name, line in self.lines.items()})
         self.marked = [(mark, *self.row_comparison(mark["when"], f"{location}.marks[{index}].when")) for index, mark in enumerate(entry.get("marks") or [])]
         self.placed = self.placement()

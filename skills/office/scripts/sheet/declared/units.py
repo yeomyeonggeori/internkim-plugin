@@ -204,9 +204,12 @@ def unit_label(unit: Unit, language: str) -> str:
     return f"{WON_SUFFIX}/{unit.each}" if unit.each else WON_SUFFIX
 
 
-def shared_unit(units: Iterable[Unit]) -> Unit | None:
-    named = Counter(unit for unit in units if unit.name and unit.type != "percent")
-    return max(named, key=lambda unit: (named[unit], unit.type == "amount"), default=None)
+def shared_unit(units: Iterable[Unit], runs_down: bool) -> Unit | None:
+    counted = [unit for unit in units if unit.is_number and unit.type != "percent"]
+    named = Counter(unit for unit in counted if unit.name)
+    leading = max(named, key=lambda unit: (named[unit], unit.type == "amount"), default=None)
+    is_true_of_the_rest = all(unit.name for unit in counted) if runs_down else len(set(counted)) == 1
+    return leading if leading is None or leading.currency in CURRENCY_SYMBOLS or is_true_of_the_rest else None
 
 
 def caption_unit(unit: Unit | None, units: Iterable[tuple[str, Unit]], language: str) -> str:
