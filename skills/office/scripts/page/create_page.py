@@ -25,9 +25,11 @@ from look.derive import Look
 from look.palette import WHITE, filled_palette, inverse_palette
 from look.requested_look import read_requested_look
 from look.variables import color_declarations, font_declarations, rule
+from page.page_charts import FULL_HEIGHT_ATTRIBUTE
 from page.page_definitions import CSS_NOT_DRAWN, UNREADABLE_KINDS
 from page.page_source import WRITE_IN_ATTRIBUTE, PageSource, read_page_source, source_issues
 from page.sheet import Sheet
+from page.source_tree import find_all
 from pdf.drawn_text import text_not_drawn_issues
 from pdf.render_pdf import DEFAULT_SCALE, render_pages
 from render.renderer import PrintStyles, RenderedPages, RenderRequest, render_html, render_issues
@@ -83,26 +85,34 @@ def read_at(request: dict, look: Look | None) -> dict:
     return request | {"threshold": request["threshold"] | sizes}
 
 
-def render_request(source: PageSource, look: Look | None, html_path: Path, pdf_path: Path, geometry_path: Path) -> RenderRequest:
+def render_request(source: PageSource, look: Look | None, html_path: Path, **written: object) -> RenderRequest:
+    html_path.write_text(source.html, encoding="utf-8")
     return RenderRequest(
         html_path=html_path,
         base_path=source.path,
         page_selector=PAGE_SELECTOR,
         viewport=source.sheet.viewport,
-        pdf_path=pdf_path,
-        geometry_path=geometry_path,
-        geometry_thresholds=page_thresholds(source.sheet, look),
+        **written,
         script_selector=f"script[{KIT_MARKER}]",
         print_styles=PrintStyles(source.path.stem, base_styles(source.sheet, look), drawn_family_names(), default_family(SANS_BODY).name),
     )
 
 
+def source_using_its_room(path: Path, look: Look | None) -> PageSource:
+    source = read_page_source(path, look)
+    if not any(FULL_HEIGHT_ATTRIBUTE in figure.attributes for figure in find_all(source.root, "figure")):
+        return source
+    with tempfile.TemporaryDirectory(prefix="office-page-") as scratch:
+        heights_path = Path(scratch) / "heights.json"
+        render_html(render_request(source, look, Path(scratch) / "page.html", chart_heights_path=heights_path))
+        return read_page_source(path, look, json.loads(heights_path.read_text(encoding="utf-8")))
+
+
 def draw_pages(source: PageSource, look: Look | None, output_path: Path) -> tuple[RenderedPages, list[dict]]:
     with tempfile.TemporaryDirectory(prefix="office-page-") as scratch:
         html_path, geometry_path = Path(scratch) / "page.html", Path(scratch) / "geometry.json"
-        html_path.write_text(source.html, encoding="utf-8")
         rendered: list[RenderedPages] = []
-        draw(output_path, lambda pdf_path: rendered.append(render_html(render_request(source, look, html_path, pdf_path, geometry_path))))
+        draw(output_path, lambda pdf_path: rendered.append(render_html(render_request(source, look, html_path, pdf_path=pdf_path, geometry_path=geometry_path, geometry_thresholds=page_thresholds(source.sheet, look)))))
         return rendered[0], json.loads(geometry_path.read_text(encoding="utf-8"))["slides"]
 
 
@@ -141,7 +151,7 @@ def main() -> Result:
     arguments = route_arguments("create", "page")
     output_path = Path(arguments.output).expanduser().resolve()
     look, look_issues = page_look(output_path)
-    source = read_page_source(Path(arguments.source).expanduser(), look)
+    source = source_using_its_room(Path(arguments.source).expanduser(), look)
     rendered, geometry = draw_pages(source, look, output_path)
     issues = look_issues + source_issues(source) + css_issues(source, rendered) + list(render_issues(rendered, str(source.path)))
     issues += [issue for number, measured in enumerate(geometry, start=1) for issue in measured_issues(measured, f"page {number}")]

@@ -10,6 +10,7 @@ import { render as renderPdf } from "takumi-pdf";
 import { createBackdropSampler, hiddenTextStyle } from "./backdrop_pixels.mjs";
 import { familyNames, withUnshrinkingFlex } from "./css_parse.mjs";
 import { snapBorderWidths } from "./border_widths.mjs";
+import { chartHeights } from "./chart_room.mjs";
 import { exportedAfterShapeAttribute, exportedBeforeShapeAttribute, exportedShapeAttribute, extractBoxLayout, hideExportedBoxes } from "./box_layout.mjs";
 import { writeContactSheets } from "./contact_sheets.mjs";
 import { readFontMetrics } from "./font_metrics.mjs";
@@ -31,6 +32,7 @@ import { analyzePagePixels } from "./page_pixels.mjs";
 import { exportedListAttribute, exportedTextAttribute, extractTextLayout, hideExportedText, insertMarkerProbes, markerProbeAttribute, markerProbeHostId } from "./text_layout.mjs";
 
 const pageAttribute = "data-render-page";
+const chartRoomKeptFree = 16;
 const resetStyle = "html, body { margin: 0 !important; padding: 0 !important; }";
 const textAttributes = { exportedTextAttribute, exportedListAttribute, markerProbeAttribute, markerProbeHostId, nativeCellAttribute };
 const boxAttributes = { exportedShapeAttribute, exportedBeforeShapeAttribute, exportedAfterShapeAttribute, nativeTableAttribute };
@@ -311,6 +313,10 @@ async function main() {
   const unmapped = [];
   for (const page of pages) unmapped.push(...(await layout.layOut(page)).unmapped);
   timer.mark("laidOut");
+  if (request.chartHeights) {
+    await fs.writeFile(request.chartHeights, JSON.stringify(await chartHeights(pages, layout, chartRoomKeptFree)));
+    return report({ pages: [], unmapped }, inlineStyles, timer);
+  }
   const picturesOn = (elements) => [...imagesOf(elements, bytesOf), ...(print ? print.images() : [])];
   const result = { pages: pages.map((page, index) => ({ index: index + 1, ...layout.sizeOf(page) })), unmapped };
   if (request.geometry) {
