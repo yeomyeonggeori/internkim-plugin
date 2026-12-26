@@ -174,7 +174,7 @@ A drawing holds an order or a measure, and code places it: links between names, 
 
 ### What the check refuses
 
-The check reads machine values: counts, lengths, whether a chart's values match its labels, whether a sentence or a number stands twice on a page. Each refusal names the page, the field and what to do. Meaning is judged by the decision model alone: each statement against the request and its attachments (`UNSUPPORTED_CLAIM`), a chart's title and reading against the chart's own values (`CHART_CONTRADICTED`), a text or a bare head against the title over it (`SAID_TWICE`), whether a title that announces a number of things stands over that many (`COUNT_DIFFERS`), and whether a page of words sends the reader to a picture it does not hold (`PICTURE_MISSING`). Each doubt is raised once; the model may keep its sentence.
+The check reads machine values: counts, lengths, whether a chart's values match its labels, whether a sentence or a number stands twice on a page. Each refusal names the page, the field and what to do. Meaning is judged by the decision model alone: each statement against the request and its attachments (`UNSUPPORTED_CLAIM`), a chart's title and reading against the chart's own values (`CHART_CONTRADICTED`), a text or a bare head against the title over it (`SAID_TWICE`), whether a title or a lead that announces a number of things stands over that many (`COUNT_DIFFERS`), and whether a page of words sends the reader to a picture it does not hold (`PICTURE_MISSING`). Each doubt is raised once; the model may keep its sentence.
 
 ### An ornament cannot be written
 

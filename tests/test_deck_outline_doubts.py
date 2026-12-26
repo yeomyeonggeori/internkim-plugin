@@ -45,10 +45,10 @@ class PageDoubtTest(unittest.TestCase):
         shown = [[doubt.shown["head"] for doubt in page_doubts(page, 2) if doubt.question is IN_THE_TITLE] for page in pages]
         self.assertEqual(shown, [["한 학기 회비입니다.", "필름 두 롤"], ["3만 원 회비"]])
 
-    def test_the_parts_of_a_page_are_counted_beside_its_title(self):
+    def test_the_parts_of_a_page_are_counted_beside_its_title_and_lead(self):
         page = outline_of({"pages": [POINTS]}).pages[0]
         shown = [doubt.shown for doubt in page_doubts(page, 2) if doubt.question is ANNOUNCED]
-        self.assertEqual(shown, [{"title": POINTS["title"], "parts": [point["head"] for point in POINTS["points"]], "shown": 3}])
+        self.assertEqual(shown, [{"title": POINTS["title"], "lead": "", "parts": [point["head"] for point in POINTS["points"]], "shown": 3}])
 
     def test_only_a_page_of_words_alone_is_asked_whether_it_points_at_a_picture(self):
         pages = outline_of({"pages": [CHART, POINTS, {**POINTS, "photo": "/photos/listed.jpg"}]}).pages
