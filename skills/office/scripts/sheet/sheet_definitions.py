@@ -9,7 +9,7 @@ from fonts.registry import OFFICE_KOREAN_FAMILY
 from render.office_preview import PREVIEW_ISSUE_KINDS
 from core.office_operations import OPERATION_ISSUE_KINDS
 from core.template_merge import MERGE_VALUES, PACKAGE_MERGE_ISSUE_KINDS
-from sheet.declared import styles
+from sheet.declared import style_names
 from sheet.workbook_declaration import COMPILED_CELLS, TYPED_SUM, WORKBOOK_DECLARATION, formula_lines, sentence_lines
 from core.office_result import ERROR, INVALID_VALUE, WARNING, WRONG_TYPE, Issue, IssueKind
 from core.excel_limits import CHART_TITLE_LIMIT, HEADER_FOOTER_LIMIT, MAXIMUM_SHEET_NAME_LENGTH
@@ -113,7 +113,7 @@ PIVOT_TOP = Record("top items", "a top or bottom filter on a row or column heade
     Field("bottom", Boolean(), "keep the smallest totals instead, default false"),
 ))
 
-CELL_STYLES = {"heading": styles.HEADING, "header": styles.HEADER, "row": styles.LINE, "subtotal": styles.SUBTOTAL, "total": styles.TOTAL, "note": styles.NOTE, "input": styles.INPUT}
+CELL_STYLES = {"heading": style_names.HEADING, "header": style_names.HEADER, "row": style_names.LINE, "subtotal": style_names.SUBTOTAL, "total": style_names.TOTAL, "note": style_names.NOTE, "input": style_names.INPUT}
 OPERATIONS = Variant(
     "operation",
     "one edit of office apply; operations run in order and each sees the workbook the ones before it left, and the batch applies whole or not at all unless --mode says otherwise",
