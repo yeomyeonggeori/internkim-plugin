@@ -8,6 +8,7 @@ import re
 from openpyxl.formula.tokenizer import Token
 
 from sheet.formulas.functions import DYNAMIC_ARRAY_FUNCTIONS, EXCEL_FUNCTIONS, FUTURE_FUNCTIONS, SPILL_REFERENCE_FUNCTION, WORKSHEET_ONLY_FUNCTIONS, stored_function_name
+from sheet.formulas.parameters import REFERENCE, parameter_class
 from sheet.formulas.tree import Call, Group, NotComputable, calls_in, meaningful, parse_formula, render, sibling_nodes, text_literal, tokens_in
 from sheet.formulas.written_names import has_unknown_name
 
@@ -53,6 +54,8 @@ ERRORS_NOT_TRUSTED = {
 OPERATORS_BINDING_A_PRODUCT = ("/", "^")
 SINGLE_CRITERIA_FUNCTIONS = frozenset(("COUNTIF", "SUMIF", "AVERAGEIF"))
 FIRST_CRITERIA_RANGE = {"COUNTIF": 0, "SUMIF": 0, "AVERAGEIF": 0, "COUNTIFS": 0, "SUMIFS": 1, "AVERAGEIFS": 1, "MAXIFS": 1, "MINIFS": 1}
+NEEDS_A_RANGE = frozenset((*FIRST_CRITERIA_RANGE, "RANK", "RANK.EQ", "RANK.AVG"))
+ONE_CELL = re.compile(r"(?:^|!)\$?[A-Za-z]{1,3}\$?\d+$")
 UNSUPPORTED_ERRORS = frozenset(("#NAME?", "#N/IMPL!"))
 # IronCalc 0.8.3 answers #VALUE! for ROWS and COLUMNS of an array that is not a reference; counting one
 # column or one row of it gives the same size
@@ -60,6 +63,8 @@ ARRAY_SIZE_FUNCTIONS = {"ROWS": "CHOOSECOLS", "COLUMNS": "CHOOSEROWS"}
 ARRAY_RESULT_FUNCTIONS = DYNAMIC_ARRAY_FUNCTIONS - {SPILL_REFERENCE_FUNCTION}
 # IronCalc 0.8.3 does not know HYPERLINK; its value is the text it shows
 REWRITTEN_FUNCTIONS = frozenset(("HYPERLINK",))
+# IronCalc 0.8.3 cuts a time a hair before the minute down to the minute before it, where Excel rounds it to the millisecond
+TO_THE_MILLISECOND = "_xlfn.LET(_xlpm.internkimmoment,{value},{function}(IF(ISNUMBER(_xlpm.internkimmoment),_xlpm.internkimmoment+0.0000000058,_xlpm.internkimmoment),{format}))"
 NAME_ERROR_FORMULA = "=INTERNKIMNAMEERROR()"
 QUOTED = re.compile(r'"[^"]*"|\\.|\[[^\]]*\]')
 DATE_TOKENS = re.compile(r"[yYmMdDhHsS]|AM/PM|A/P", re.IGNORECASE)
@@ -177,7 +182,25 @@ def evaluation_call(call: Call) -> str | None:
         return array_size_call(call)
     if call.function == "HYPERLINK" and call.arguments:
         return f"({render(call.arguments[-1], evaluation_call)})"
+    if call.function in NEEDS_A_RANGE and any(is_one_cell(argument) for argument in call.arguments):
+        return with_ranges_of_one_cell(call)
     return None
+
+
+def with_ranges_of_one_cell(call: Call) -> str:
+    # IronCalc 0.8.3 answers #VALUE! for COUNTIF(B1,4), where Excel takes one cell for a range
+    arguments = [render(argument, evaluation_call) for argument in call.arguments]
+    ranged = [as_a_range(text) if parameter_class(call, position) == REFERENCE else text for position, text in enumerate(arguments)]
+    return f"{call.name}({','.join(ranged)})"
+
+
+def as_a_range(reference: str) -> str:
+    return f"{reference}:{reference.rpartition('!')[2]}" if ONE_CELL.search(reference) else reference
+
+
+def is_one_cell(argument: list) -> bool:
+    significant = meaningful(argument)
+    return len(significant) == 1 and isinstance(significant[0], Token) and significant[0].subtype == Token.RANGE and ONE_CELL.search(significant[0].value) is not None
 
 
 def with_numeric_counts(call: Call) -> str:
@@ -236,10 +259,12 @@ def scaled_rounding(function: str, value: str, digits: str) -> str:
 def rounded_text_call(call: Call) -> str | None:
     number_format = text_literal(call.arguments[1])
     decimals = text_format_decimals(number_format)
-    if decimals is None:
-        return None
     value = render(call.arguments[0], evaluation_call)
     format_argument = render(call.arguments[1], evaluation_call)
+    if number_format is not None and DATE_TOKENS.search(QUOTED.sub("", format_sections(number_format)[0])):
+        return TO_THE_MILLISECOND.format(function=call.name, value=value, format=format_argument)
+    if decimals is None:
+        return None
     if len(format_sections(number_format)) > 1:
         return f"{call.name}({scaled_rounding('ROUND', value, str(decimals))},{format_argument})"
     # IronCalc 0.8.3 TEXT drops the minus sign of -1 under a format without decimals
@@ -329,7 +354,7 @@ def needs_criteria_probe(pair: CriteriaPair) -> bool:
 
 # claimed functions whose errors have not been compared with Excel's; the conformance test holds this list to its cases
 NOT_COMPARED = frozenset((
-    "ANCHORARRAY AREAS ARRAYTOTEXT ASC BINOM.INV BYCOL BYROW CELL CHOOSECOLS CHOOSEROWS CRITBINOM DROP EXPAND FINDB FORMULATEXT FREQUENCY GROWTH HSTACK "
+    "ANCHORARRAY AREAS ARRAYTOTEXT ASC BINOM.INV BYCOL BYROW CELL CHOOSECOLS CHOOSEROWS CRITBINOM DROP EXPAND FINDB FORMULATEXT GROWTH HSTACK "
     "IMCOSH IMCOT IMCSC IMCSCH IMLOG10 IMLOG2 IMSEC IMSECH IMSINH IMTAN INFO ISOMITTED LAMBDA LEFTB LENB LINEST LOGEST MAKEARRAY MAP "
     "DAVERAGE DCOUNT DCOUNTA DGET DMAX DMIN DPRODUCT DSTDEV DSTDEVP DSUM DVAR DVARP FILTER MDETERM MIDB MINVERSE MMULT MODE.MULT MUNIT ODDFYIELD ODDLYIELD PERCENTOF RANDARRAY REDUCE REGEXEXTRACT REGEXREPLACE REGEXTEST "
     "REPLACEB RIGHTB SCAN SEARCHB SINGLE SORT SORTBY TAKE TEXTAFTER TEXTBEFORE TEXTSPLIT TOCOL TOROW TRANSPOSE TREND TRIMRANGE "

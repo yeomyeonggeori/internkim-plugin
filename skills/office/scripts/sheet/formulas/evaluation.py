@@ -11,10 +11,10 @@ from openpyxl.utils.cell import range_boundaries
 from openpyxl.worksheet.formula import ArrayFormula
 
 from sheet.formulas.array_context import SPREAD_SHEET, ArrayContexts, FormulaContext, element_formulas
-from sheet.formulas.functions import is_dynamic_array_formula
+from sheet.formulas.functions import spills
 from sheet.formulas.dependencies import DependencyReader, cell_position, propagate
 from sheet.formulas.references import is_bare_name, join_parts, quote_sheet_name, reference_parts, rewrite_formula
-from sheet.formulas.ironcalc_compatibility import engine_formula, is_divergent_criteria, needs_criteria_probe, prepare, trusts_error
+from sheet.formulas.ironcalc_compatibility import as_a_range, engine_formula, is_divergent_criteria, needs_criteria_probe, prepare, trusts_error
 from core.excel_limits import MAXIMUM_ROW
 from core.office_inputs import holds_macros
 from sheet.workbook.access import open_workbook
@@ -165,7 +165,7 @@ def plan_evaluation(workbook, cells: list[FormulaCell], marked: set, writes_dyna
     plan = EvaluationPlan()
     contexts = ArrayContexts(workbook, engine_formula)
     for cell in cells:
-        is_dynamic = is_dynamic_array_formula(cell.formula)
+        is_dynamic = spills(cell.formula, is_array_formula=cell.array_reference is not None)
         is_array = is_dynamic or cell.array_reference is not None
         preparation = prepare(cell.formula, allows_user_functions, FormulaContext(contexts, cell.key, *cell_position(cell.coordinate), is_array))
         plan.preparations[cell.key] = preparation
@@ -366,7 +366,7 @@ def criteria_roots(model, cells: list[FormulaCell], plan: EvaluationPlan) -> set
     model.add_sheet(PROBE_SHEET)
     probe_index = len(model.get_worksheets_properties()) - 1
     for position, (key, pair) in enumerate(probes):
-        criteria_range = qualified(pair.range_text, key[0])
+        criteria_range = as_a_range(qualified(pair.range_text, key[0]))
         criteria = qualified(pair.criteria_text, key[0])
         model.set_user_input(probe_index, position + 1, 1, f'=ROWS({criteria_range})*COLUMNS({criteria_range})-COUNTIF({criteria_range},"*")')
         model.set_user_input(probe_index, position + 1, 2, f"={criteria}")

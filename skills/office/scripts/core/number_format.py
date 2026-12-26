@@ -25,6 +25,7 @@ GENERAL_SIGNIFICANT_DIGITS = 10
 EXCEL_SIGNIFICANT_DIGITS = 15
 WEEKDAYS = ("월요일", "화요일", "수요일", "목요일", "금요일", "토요일", "일요일")
 EXCEL_EPOCH = datetime.datetime(1899, 12, 30)
+MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000
 
 
 @dataclass(frozen=True)
@@ -89,7 +90,7 @@ def formatted_number(value: float, number_format: str) -> Displayed:
     section, signed = section_for(value, parts)
     section, color = section_color(section)
     if is_date_section(section):
-        return Displayed(formatted_date(EXCEL_EPOCH + datetime.timedelta(days=value), section), color, True)
+        return Displayed(formatted_date(EXCEL_EPOCH + datetime.timedelta(milliseconds=round(value * MILLISECONDS_PER_DAY)), section), color, True)
     magnitude = abs(value) if len(parts) > 1 and not signed else value
     text = general_number(magnitude) if section.strip().lower() in ("general", "") else number_text(abs(magnitude), section)
     return Displayed(("-" if signed and section.strip().lower() not in ("general", "") else "") + text, color, True)

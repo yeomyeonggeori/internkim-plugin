@@ -6,7 +6,7 @@ from openpyxl.formula.tokenizer import Token
 from openpyxl.utils.formulas import FORMULAE
 
 from sheet.workbook.cell_values import ISO_DATE, typed_date
-from sheet.formulas.tree import Call, calls_in, parse_formula, render, tokens_in
+from sheet.formulas.tree import Call, calls_in, meaningful, parse_formula, render, tokens_in
 
 
 # [MS-XLSX] 2.2.2 Formulas, future-function-list, plus the functions Excel added after it under the same prefix
@@ -42,6 +42,7 @@ DYNAMIC_ARRAY_FUNCTIONS = frozenset((
     "TAKE", "TEXTSPLIT", "TOCOL", "TOROW", "TRANSPOSE", "UNIQUE", "VSTACK", "WRAPCOLS", "WRAPROWS",
     SPILL_REFERENCE_FUNCTION,
 ))
+GIVE_ONE_VALUE = frozenset(("SUM", "MAX", "MIN", "COUNT", "COUNTA", "AVERAGE", "PRODUCT", "SUMPRODUCT", "MEDIAN", "TEXTJOIN", "CONCAT", "ROWS", "COLUMNS"))
 PARAMETER_FUNCTIONS = frozenset(("LET", "LAMBDA"))
 EXCEL_FUNCTIONS = frozenset(FORMULAE) | FUTURE_FUNCTIONS | WORKSHEET_ONLY_FUNCTIONS | {SPILL_REFERENCE_FUNCTION, IMPLICIT_INTERSECTION_FUNCTION}
 PARAMETER_PREFIX = "_xlpm."
@@ -59,6 +60,15 @@ def stored_function_name(function: str) -> str:
 def is_dynamic_array_formula(formula: str) -> bool:
     nodes = parse_formula(formula)
     return nodes is not None and any(call.function in DYNAMIC_ARRAY_FUNCTIONS for call in calls_in(nodes))
+
+
+def spills(formula: str, is_array_formula: bool) -> bool:
+    return is_dynamic_array_formula(formula) and not (is_array_formula and gives_one_value(formula))
+
+
+def gives_one_value(formula: str) -> bool:
+    nodes = meaningful(parse_formula(formula) or [])
+    return len(nodes) == 1 and isinstance(nodes[0], Call) and nodes[0].function in GIVE_ONE_VALUE
 
 
 def stored_formula(formula: str) -> str:

@@ -45,6 +45,15 @@ class Area:
     def is_one_cell(self) -> bool:
         return self.shape == (1, 1)
 
+    @property
+    def reference(self) -> str:
+        return self.range.partition(":")[0] if self.is_one_cell else self.range
+
+    @property
+    def range(self) -> str:
+        first, last = (f"${get_column_letter(column)}${row}" for column, row in ((self.min_column, self.min_row), (self.max_column, self.max_row)))
+        return f"{quote_sheet_name(self.sheet)}!{first}:{last}"
+
     def cell(self, row: int, column: int) -> str:
         return f"{quote_sheet_name(self.sheet)}!{get_column_letter(column)}{row}"
 
@@ -89,6 +98,21 @@ class RowNumbers:
 
 
 @dataclass(frozen=True)
+class Frequencies:
+    data: Area
+    bins: Area
+    count: int
+
+    def element(self, down: int, across: int) -> str:
+        data, bins = self.data.range, self.bins.range
+        if down == self.count:
+            return f'COUNT({data})-IF(COUNT({bins})=0,0,COUNTIF({data},"<="&MAX({bins})))'
+        bound = self.bins.cell(self.bins.min_row + down // self.bins.shape[1], self.bins.min_column + down % self.bins.shape[1])
+        above = f'IF(COUNTIF({bins},"<"&{bound})=0,0,COUNTIF({data},"<="&MAXIFS({bins},{bins},"<"&{bound})))'
+        return f'IF(ISNUMBER({bound}),COUNTIF({data},"<="&{bound})-{above},0)'
+
+
+@dataclass(frozen=True)
 class Spread:
     owner: tuple[str, str]
     reference: str
@@ -126,13 +150,16 @@ class ArrayContexts:
         return Area(sheet, min_row + (table.headerRowCount or 0), min_column + column, max_row - (table.totalsRowCount or 0), min_column + column)
 
     def spread(self, owner: tuple[str, str], nodes: list[Node], shape: tuple[int, int], leaves: list) -> str:
+        return self.lay_out(owner, self.write(nodes), shape, tuple(leaves))
+
+    def lay_out(self, owner: tuple[str, str], written: str, shape: tuple[int, int], leaves: tuple) -> str:
         rows, columns = shape
         if sum(spread.shape[0] * spread.shape[1] for spread in self.spreads) + rows * columns > MOST_SPREAD_ELEMENTS:
             raise NotComputable
         first_row = self.rows_used + 1
         self.rows_used += rows
         reference = f"{SPREAD_SHEET}!$A${first_row}:${get_column_letter(columns)}${self.rows_used}"
-        self.spreads.append(Spread(owner, reference, first_row, shape, self.write(nodes), tuple(leaves)))
+        self.spreads.append(Spread(owner, reference, first_row, shape, written, leaves))
         return reference
 
 
@@ -194,11 +221,28 @@ class FormulaContext:
         return [self.gathered_node(node) for node in nodes]
 
     def gathered_node(self, node: Node) -> Node:
+        if isinstance(node, Call) and node.function in ("MAX", "SUM") and any(map(is_frequency, node.arguments)):
+            return Call(node.name, [[self.frequencies(meaningful(argument)[0])] if is_frequency(argument) else self.gathered(argument, is_root=False) for argument in node.arguments])
         if isinstance(node, Call):
             return Call(node.name, [self.gathered(argument, is_root=False) for argument in node.arguments])
         if isinstance(node, Group) and node.opening != "{":
             return Group(node.opening, self.gathered(node.nodes, is_root=False), node.closing)
         return node
+
+    def frequencies(self, call: Call) -> Node:
+        data, bins = (self.laid_out(argument) for argument in call.arguments)
+        count = bins.shape[0] * bins.shape[1]
+        written = f"={PLACEHOLDER}0{PLACEHOLDER}"
+        return reference_token(self.contexts.lay_out(self.cell, written, (count + 1, 1), (Frequencies(data, bins, count),)))
+
+    def laid_out(self, argument: list[Node]) -> Area:
+        inner = meaningful(argument)
+        area = self.area_of(inner[0]) if len(inner) == 1 else None
+        if area is not None:
+            return area
+        leaves: list = []
+        template = self.template(deepcopy(argument), leaves)
+        return written_area(self.contexts.spread(self.cell, template, self.shape(argument), leaves), self.sheet)
 
     def is_spread(self, nodes: list[Node]) -> bool:
         return any(self.node_is_spread(node) for node in nodes)
@@ -288,10 +332,12 @@ class FormulaContext:
         if isinstance(node, Group):
             return Group(node.opening, [self.with_sheet(inner) for inner in node.nodes], node.closing)
         area = self.area_of(node)
-        if area is None:
-            return node
-        first, last = (f"${get_column_letter(column)}${row}" for column, row in ((area.min_column, area.min_row), (area.max_column, area.max_row)))
-        return reference_token(f"{quote_sheet_name(area.sheet)}!{first}" + ("" if first == last else f":{last}"))
+        return node if area is None else reference_token(area.reference)
+
+
+def is_frequency(nodes: list[Node]) -> bool:
+    inner = meaningful(nodes)
+    return len(inner) == 1 and isinstance(inner[0], Call) and inner[0].function == "FREQUENCY" and len(inner[0].arguments) == 2
 
 
 def placed_leaf(leaf, leaves: list) -> Token:

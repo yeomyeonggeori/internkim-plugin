@@ -6,7 +6,7 @@ from openpyxl.worksheet.formula import ArrayFormula
 
 from sheet.formulas.chart_values import store_chart_values
 from sheet.formulas.dynamic_arrays import cell_element, dynamic_array_cell_metadata, mark_array_formula
-from sheet.formulas.functions import is_dynamic_array_formula
+from sheet.formulas.functions import spills
 from core.office_result import Issue
 from sheet.sheet_definitions import CIRCULAR_REFERENCE, FORMULA_NOT_EVALUATED
 from sheet.workbook.package import Package, main_tag, read_package, worksheet_parts, write_package
@@ -25,7 +25,7 @@ def save_workbook_with_values(workbook, path: str, kept_values: Callable[[Evalua
 def restore_dynamic_arrays(workbook) -> None:
     for worksheet in workbook.worksheets:
         for cell in list(worksheet._cells.values()):
-            if isinstance(cell.value, ArrayFormula) and is_dynamic_array_formula(cell.value.text or ""):
+            if isinstance(cell.value, ArrayFormula) and spills(cell.value.text or "", is_array_formula=True):
                 clear_previous_spill(worksheet, cell)
 
 
