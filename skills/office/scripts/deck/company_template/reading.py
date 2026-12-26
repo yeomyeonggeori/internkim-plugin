@@ -94,7 +94,7 @@ def template_seeds(paper: str, colors: dict[str, str], title: TextPlace, body: s
     ink = ink_on(paper, colors)
     accent, *others = accents_on(paper, ink, colors)
     display, text = title.face.family.name, resolved_face(body).family.name
-    return Seeds(subject="", paper=paper, ink=ink, accent=accent, support=others[0] if others else "", display=display, text=text, figures=display, contrast="quiet", corner="square", grouping="rule", density="regular")
+    return Seeds(subject="the company's own template", paper=paper, ink=ink, accent=accent, support=others[0] if others else "", display=display, text=text, figures=display, contrast="quiet", corner="square", grouping="rule", density="regular")
 
 
 def widening(pages: dict[str, TemplatePage], sample: str) -> float:

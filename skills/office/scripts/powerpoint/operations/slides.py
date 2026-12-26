@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter
 import copy
 
 from lxml import etree
@@ -79,13 +80,14 @@ def new_slide_part(editing: PptxEditing, layout, element=None):
 def plan_add_slide(editing: PptxEditing, operation: dict, location: str) -> Change:
     layout = resolve_layout(editing, operation["layout"], f"{location}.layout")
     after = resolve_anchor(editing, operation.get("after"), f"{location}.after")
+    neighbors = nearest_slides_of(editing, layout, after)
 
     def change() -> str:
         slide_part = new_slide_part(editing, layout)
         slide = slide_part.slide
         slide.shapes.clone_layout_placeholders(layout)
         insert_slide_identifier(editing, slide_part, after)
-        fill_placeholders(slide, operation)
+        fill_placeholders(slide, operation, neighbors)
         editing.mark_edited(slide)
         return f"added a {layout.name!r} slide {placement(after)}"
     return change
@@ -97,13 +99,48 @@ def placement(after: int | None) -> str:
     return "at the start" if after == 0 else f"after slide {after}"
 
 
-def fill_placeholders(slide, operation: dict) -> None:
+def nearest_slides_of(editing: PptxEditing, layout, after: int | None) -> list:
+    place = len(editing.slides) if after is None else after
+    numbered = [(number, slide) for number, slide in enumerate(editing.slides, start=1) if slide.slide_layout.part is layout.part]
+    return [slide for _, slide in sorted(numbered, key=lambda held: abs(held[0] - place))]
+
+
+def fill_placeholders(slide, operation: dict, neighbors: list) -> None:
     placeholders = list(slide.placeholders)
     title = next((shape for shape in placeholders if placeholder_kind(shape) in TITLE_PLACEHOLDER_TYPES), None)
     body = next((shape for shape in placeholders if placeholder_kind(shape) in BODY_PLACEHOLDER_TYPES), None)
     for shape, text in ((title, operation.get("title")), (body, operation.get("body"))):
         if shape is not None and text:
+            set_as_on(neighbors, shape)
             replace_text(shape.text_frame, None, text)
+
+
+def set_as_on(neighbors: list, shape) -> None:
+    index = shape.placeholder_format.idx
+    written = (other for slide in neighbors for other in slide.placeholders if other.placeholder_format.idx == index and other.has_text_frame and any(paragraph.runs for paragraph in other.text_frame.paragraphs))
+    example = next(written, None)
+    if example is None:
+        return
+    for tag in (qn("p:spPr"), qn("p:txBody")):
+        shape._element.replace(shape._element.find(tag), copy.deepcopy(example._element.find(tag)))
+    keep_the_usual_paragraph(shape._element.find(qn("p:txBody")))
+
+
+def keep_the_usual_paragraph(text_body) -> None:
+    paragraphs = text_body.findall(qn("a:p"))
+    written = [paragraph for paragraph in paragraphs if paragraph.find(qn("a:r")) is not None]
+    for link in list(text_body.iter(qn("a:hlinkClick"), qn("a:hlinkMouseOver"))):
+        link.getparent().remove(link)
+    usual = Counter(map(paragraph_format, written)).most_common(1)[0][0]
+    kept = next(paragraph for paragraph in written if paragraph_format(paragraph) == usual)
+    for paragraph in paragraphs:
+        if paragraph is not kept:
+            text_body.remove(paragraph)
+
+
+def paragraph_format(paragraph) -> bytes:
+    held = (paragraph.find(qn("a:pPr")), paragraph.find(f"{qn('a:r')}/{qn('a:rPr')}"))
+    return b"".join(etree.tostring(properties, with_tail=False) for properties in held if properties is not None)
 
 
 def placeholder_kind(shape) -> str:

@@ -8,7 +8,7 @@ MaruBuri (마루 부리) 2.000, by NAVER and the NAVER Cultural Foundation, desi
 - `MaruBuri-Regular.woff2`: 400
 - `MaruBuri-Bold.woff2`: 700
 
-The release also has ExtraLight, Light and SemiBold. Its TrueType files are about 8 MB a face against 1 MB for the OpenType (CFF) ones, so the OpenType faces are shipped. Word and PowerPoint embed only TrueType outlines, so a file that names MaruBuri does not carry it.
+The release also has ExtraLight, Light and SemiBold. Its TrueType files are about 8 MB a face against 1 MB for the OpenType (CFF) ones, so the OpenType faces are shipped. Word and PowerPoint embed only TrueType outlines, so a file that names MaruBuri does not carry it, and no look is offered the family (`is_carried_by_office` in `scripts/fonts/registry.py`).
 
 Each file is the release's OTF stored as WOFF2 with fontTools 4.62 (`fontTools.ttLib.woff2.compress(source, target, transform_tables=set())`). Leaving the glyph tables untransformed makes the skill's first-use unpacking fast; unpacking restores every table of the release file except DSIG, which WOFF2 does not carry.
 

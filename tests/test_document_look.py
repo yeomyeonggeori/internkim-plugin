@@ -18,6 +18,7 @@ from doc.blocks.markdown import Paragraph, Table, ThematicBreak, parse_markdown
 from doc.blocks.pagination import page_foot_start
 from core.css_color import contrast_ratio
 from core.figure_phrase import figure_phrase
+from fonts.registry import BUNDLED_FAMILIES
 from core.office_routing import LOOK_SUFFIX
 from doc.model.charts import specification
 from look.derive import Look
@@ -350,6 +351,13 @@ class WrittenLookTest(unittest.TestCase):
         run_office(["create", "wide.docx", "wide.md"], self.directory)
         indents = {paragraph.text: paragraph.paragraph_format.left_indent for paragraph in Document(self.directory / "wide.docx").paragraphs}
         self.assertEqual((indents["Every joint"], indents["One joint"]), (0, None))
+
+    def test_a_word_file_whose_look_names_a_font_it_cannot_carry_says_so_and_a_pdf_has_nothing_to_say(self):
+        left_out = next(family.name for family in BUNDLED_FAMILIES if not family.is_carried_by_office)
+        (self.directory / "named.md").write_text(LATIN_NOTE, encoding="utf-8")
+        write_json(self.directory / f"named{LOOK_SUFFIX}", {**SEEDS, "display": left_out})
+        codes = {name: [issue["code"] for issue in run_office(["create", name, "named.md"], self.directory)["issues"]] for name in ("named.docx", "named.pdf")}
+        self.assertEqual({name: "FONT_NOT_EMBEDDED" in found for name, found in codes.items()}, {"named.docx": True, "named.pdf": False})
 
     def test_the_first_page_carries_only_its_number_and_later_pages_name_the_document(self):
         section = Document(self.directory / "roof.docx").sections[0]

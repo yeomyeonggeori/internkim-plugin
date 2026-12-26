@@ -34,6 +34,7 @@ AXIS_LINE_PIXELS = 2
 CATEGORY_AXIS_ID = 1001
 VALUE_AXIS_ID = 1002
 AXIS_IDS = f'<c:axId val="{CATEGORY_AXIS_ID}"/><c:axId val="{VALUE_AXIS_ID}"/>'
+LEVEL_TEXT = '<a:bodyPr rot="0" vert="horz"/>'
 NO_FILL = "<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>"
 
 
@@ -279,8 +280,8 @@ def category_axis_xml(layout: dict, context: TextContext) -> str:
         f'<c:catAx><c:axId val="{CATEGORY_AXIS_ID}"/><c:scaling><c:orientation val="{orientation}"/></c:scaling><c:delete val="0"/>'
         f'<c:axPos val="{"l" if horizontal else "b"}"/><c:numFmt formatCode="General" sourceLinked="1"/>'
         '<c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="low"/>'
-        f"<c:spPr>{line_xml(layout['colors']['axis'], AXIS_LINE_PIXELS, context.scale)}</c:spPr>{text_properties_xml(text_style(layout, 'category'), context)}"
-        f'<c:crossAx val="{VALUE_AXIS_ID}"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>'
+        f"<c:spPr>{line_xml(layout['colors']['axis'], AXIS_LINE_PIXELS, context.scale)}</c:spPr>{text_properties_xml(text_style(layout, 'category'), context, LEVEL_TEXT)}"
+        f'<c:crossAx val="{VALUE_AXIS_ID}"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:tickLblSkip val="1"/><c:noMultiLvlLbl val="0"/></c:catAx>'
     )
 
 
@@ -324,6 +325,6 @@ def styled_run(style: dict, text: str = "") -> dict:
     return {**style, "text": text, "italic": False, "underline": False, "strike": False, "letterSpacingPx": 0, "baseline": "", "opacity": 1, "href": None}
 
 
-def text_properties_xml(style: dict, context: TextContext) -> str:
+def text_properties_xml(style: dict, context: TextContext, body: str = "<a:bodyPr/>") -> str:
     properties = run_properties_xml(styled_run(style), context, "a:defRPr", with_link=False)
-    return f'<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr>{properties}</a:pPr><a:endParaRPr lang="{context.language}"/></a:p></c:txPr>'
+    return f'<c:txPr>{body}<a:lstStyle/><a:p><a:pPr>{properties}</a:pPr><a:endParaRPr lang="{context.language}"/></a:p></c:txPr>'

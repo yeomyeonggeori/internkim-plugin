@@ -21,7 +21,7 @@ CARRIED_IDENTIFIERS_START = 100
 LAYOUT_PARTS = (qn("p:nvGrpSpPr"), qn("p:grpSpPr"), qn("p:extLst"))
 
 
-def write_on_template(built_path: Path, template: Template, pages: list[tuple[str, Page]]) -> None:
+def write_on_template(built_path: Path, template: Template, pages: list[tuple[str, Page]], has_foot: bool) -> None:
     built, target = Presentation(str(built_path)), Presentation(str(template.path))
     remove_slides(target)
     layouts = {str(layout.part.partname): layout for master in target.slide_masters for layout in master.slide_layouts}
@@ -29,6 +29,8 @@ def write_on_template(built_path: Path, template: Template, pages: list[tuple[st
         held = template.pages[name]
         slide = target.slides.add_slide(layouts[held.layout_part])
         fill_places(slide, page, held, template)
+        if has_foot:
+            write_foot(slide, held)
         carry_drawn_shapes(drawn, slide)
         if page.notes:
             slide.notes_slide.notes_text_frame.text = page.notes
@@ -44,6 +46,9 @@ def fill_places(slide, page: Page, held: TemplatePage, template: Template) -> No
     for shape in list(slide.placeholders):
         if not shape.has_text_frame or not shape.text_frame.text:
             shape._element.getparent().remove(shape._element)
+
+
+def write_foot(slide, held: TemplatePage) -> None:
     if held.footer:
         slide.shapes._spTree.append(footer_shape(None, slide, "ftr", held.footer_text))
     if held.number:

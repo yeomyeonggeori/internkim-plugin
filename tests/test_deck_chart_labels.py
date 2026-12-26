@@ -5,11 +5,12 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from composed_deck_fixture import draw_pages
+from composed_deck_fixture import draw_pages, read_look, write_deck
 from native_chart_boxes import SHARE_LIMITS, Box, native_charts
 from render_fixture import can_render
 
 from deck.compose.forms import outline_of  # noqa: E402
+from deck.compose.measure import measured_pages  # noqa: E402
 from deck.compose.sections import DeckFrame, Setting, section_markup  # noqa: E402
 
 
@@ -30,6 +31,7 @@ CHARTS = {
     "a loss below zero": ("column", chart_fields("change", ["Q1", "Q2", "Q3"], [series([12, -7, 18])], "t")),
     "two halls beside each other": ("column", chart_fields("change", ["봄", "여름", "가을", "송년"], [series([960, 885, 1058, 1418], "대강당"), series([930, 885, 930, 1860], "아트홀")])),
     "a ranking": ("bar", chart_fields("ranking", ["Punctures", "Brakes", "Gears", "Wheels", "Rebuilds"], [series([1498, 341, 262, 133, 78])], "repairs")),
+    "a ranking of long names": ("bar", chart_fields("ranking", ["Biochar with green compost and bark mulch", "Compost", "Control"], [series([160, 154, 136])], "cm")),
     "two lines a year long": ("line", chart_fields("change", MONTHS, [series([70, 78, 98, 120, 131, 136, 134, 138, 130, 118, 101, 90], "Repaired"), series([60, 61, 72, 80, 84, 92, 96, 99, 97, 95, 93, 91], "Turned away")])),
     "shares of a whole": ("stacked100", chart_fields("share", ["2024", "2025", "2026"], [series([50, 46, 41], "Bus"), series([30, 33, 37], "Bike"), series([20, 21, 22], "Car")], "%")),
 }
@@ -68,6 +70,17 @@ class ChartLabelTest(unittest.TestCase):
             self.assertEqual([pair for pair in itertools.combinations(chart.labels, 2) if pair[0].overlaps(pair[1])], [], name)
             for label in chart.labels:
                 self.assertTrue(label.left >= -0.5 and label.top >= -0.5 and label.right <= chart.width + 0.5 and label.bottom <= chart.height + 0.5, (name, label, chart.width, chart.height))
+
+    def test_the_longest_name_of_a_ranking_stands_whole_on_one_line_beside_its_bar(self):
+        with tempfile.TemporaryDirectory() as directory:
+            look = read_look(write_deck(Path(directory), []))
+            measured = dict(zip(CHARTS, measured_pages(chart_sections(), look, Path(directory))))["a ranking of long names"]
+        name = next(box for box in measured.boxes if box.text.startswith("Biochar"))
+        first_bar = min(box.left for box in measured.boxes if box.kind == "mark")
+        chart = self.native["a ranking of long names"]
+        self.assertEqual((name.lines, name.spills), (1, False))
+        self.assertTrue(measured.frame.left <= name.left and name.right < first_bar, name)
+        self.assertAlmostEqual(chart.plot.left / chart.width, (first_bar - measured.frame.left) / (measured.frame.right - measured.frame.left), places=2)
 
     def test_a_line_names_only_its_last_value_beside_its_last_point(self):
         chart = self.native["two lines a year long"]

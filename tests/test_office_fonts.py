@@ -9,7 +9,7 @@ from bundle_fixture import SHIPPED_FAMILIES, bundled_files, shipped_faces
 OFFICE_SCRIPTS_PATH = Path(__file__).resolve().parents[1] / "skills" / "office" / "scripts"
 sys.path.insert(0, str(OFFICE_SCRIPTS_PATH))
 
-from fonts.registry import CSS_GENERIC_FAMILIES, DECK, FAMILIES, FONT_DIRECTORY, ROLE_GENERIC_FAMILIES, default_family, name_records, renderer_fonts, resolved_face  # noqa: E402
+from fonts.registry import BUNDLED_FAMILIES, CSS_GENERIC_FAMILIES, DECK, FAMILIES, FONT_DIRECTORY, ROLE_GENERIC_FAMILIES, default_family, face_facts, name_records, renderer_fonts, resolved_face  # noqa: E402
 
 LICENSE_NAME_ID = 13
 HANGUL_SYLLABLES = range(0xAC00, 0xD7A4)
@@ -40,6 +40,11 @@ class BundledFontRegistryTest(unittest.TestCase):
                 readme = (directory / "README.md").read_text(encoding="utf-8")
                 for path in {path for path in shipped_faces() if path.parent == directory}:
                     self.assertIn(f"`{path.name}`", readme)
+
+    def test_the_registry_says_which_families_office_carries_as_their_files_do(self):
+        for family in BUNDLED_FAMILIES:
+            with self.subTest(family=family.name):
+                self.assertEqual(family.is_carried_by_office, all(face_facts(family, face).can_embed_in_office for face in family.faces))
 
     def test_every_face_draws_every_hangul_syllable(self):
         from fontTools.ttLib import TTFont

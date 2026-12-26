@@ -22,6 +22,7 @@ DEFAULT_TITLE_SIZE = 19
 DEFAULT_GAP_WIDTH = 150
 DEFAULT_HOLE_PERCENT = 50
 NO_LIMITS = (None, None)
+Shares = tuple[float, float, float, float]
 OFFICE_SERIES_COLORS = tuple(f"#{color.lower()}" for color in OFFICE_ACCENTS)
 
 
@@ -92,6 +93,9 @@ class ChartLook:
     horizontal_limits: tuple[float | None, float | None] = NO_LIMITS
     axis_format: str | None = GENERAL_FORMAT
     secondary_format: str | None = None
+    plot_shares: Shares | None = None
+    legend_shares: Shares | None = None
+    every_category_shown: bool = False
 
     def color_of(self, series: int, point: int) -> str:
         own = self.point_colors[series] if series < len(self.point_colors) else {}
