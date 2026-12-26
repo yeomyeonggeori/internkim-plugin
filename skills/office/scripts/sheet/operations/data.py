@@ -4,12 +4,12 @@ from copy import copy
 import datetime
 import re
 
-from openpyxl.formula.translate import Translator
 from openpyxl.utils import get_column_letter
 from openpyxl.utils.datetime import to_excel
 
 from core.office_operations import OPERATION_NOT_APPLICABLE, Change
 from core.office_result import OfficeFailure
+from sheet.formulas.references import ROW_AXIS, parse_end, rebuild_reference, reference_parts, rewrite_formula, same_sheet, unquote_sheet_name
 from sheet.workbook.access import column_index, parse_range, resolve_sheet, sheet_of
 from sheet.workbook.snapshot import computed_values
 
@@ -63,7 +63,7 @@ def plan_sort_range(workbook, operation: dict, location: str) -> Change:
         for column, descending in reversed(keys):
             rows = ordered(rows, column - min_column, descending)
         for offset, row in enumerate(rows):
-            place_row(worksheet, row, first_row + offset, min_column)
+            place_row(worksheet, row, first_row + offset, min_column, range(first_row, max_row + 1))
         return f"sorted {len(rows)} rows of {worksheet.title}!{operation['range'].upper()} by {operation['by'].upper()}"
     return change
 
@@ -77,16 +77,26 @@ def snapshot_row(worksheet, row: int, min_column: int, max_column: int, values: 
     return snapshot
 
 
-def place_row(worksheet, snapshot: list, row: int, min_column: int) -> None:
+def place_row(worksheet, snapshot: list, row: int, min_column: int, sorted_rows: range) -> None:
     for offset, item in enumerate(snapshot):
         cell = worksheet.cell(row=row, column=min_column + offset)
         raw = item["raw"]
         if isinstance(raw, str) and raw.startswith("=") and row != item["row"]:
-            raw = Translator(raw, origin=item["coordinate"]).translate_formula(cell.coordinate)
+            raw = rewrite_formula(raw, lambda reference: moved_with_its_row(reference, worksheet.title, row - item["row"], sorted_rows))
         cell.value = raw
         cell._style = item["style"]
         cell.hyperlink = item["link"]
         cell.comment = copy(item["comment"]) if item["comment"] is not None else None
+
+
+def moved_with_its_row(reference: str, sheet: str, distance: int, sorted_rows: range) -> str:
+    parts = reference_parts(reference)
+    if parts is None or parts[0].prefix is not None and not same_sheet(unquote_sheet_name(parts[0].prefix), sheet):
+        return reference
+    ends = [parse_end(part.rest) for part in parts]
+    if any(end is None for end in ends):
+        return reference
+    return rebuild_reference(parts, [end.moved(ROW_AXIS, end.row + distance) if end.row in sorted_rows and not end.row_absolute else end for end in ends])
 
 
 def plan_find_replace(workbook, operation: dict, location: str) -> Change:

@@ -8,10 +8,15 @@ from openpyxl.utils import get_column_letter
 
 from sheet.formulas.evaluation import BOOLEAN, NUMBER, evaluate_workbook, qualified
 from sheet.workbook.access import open_workbook
+from sheet.workbook.moved_rules import origin_cell, parse_number, range_texts
 
 
 TRIAL_SHEET = "InternKimRules"
 MOST_TRIED_CELLS = 20000
+CELL_CONDITIONS = {
+    "greaterThan": "{cell}>({0})", "greaterThanOrEqual": "{cell}>=({0})", "lessThan": "{cell}<({0})", "lessThanOrEqual": "{cell}<=({0})",
+    "equal": "{cell}=({0})", "notEqual": "{cell}<>({0})", "between": "AND({cell}>=({0}),{cell}<=({1}))", "notBetween": "OR({cell}<({0}),{cell}>({1}))",
+}
 
 
 def cells_matching_formula_rules(workbook, source_path: Path) -> dict[int, set]:
@@ -35,15 +40,22 @@ def cells_matching_formula_rules(workbook, source_path: Path) -> dict[int, set]:
 
 def formula_rule_cells(worksheet):
     for formatting in worksheet.conditional_formatting:
-        row, column = min((cells.min_row, cells.min_col) for cells in formatting.sqref.ranges)
-        origin = f"{get_column_letter(column)}{row}"
-        for rule in formatting.rules:
-            if rule.type != "expression" or not rule.formula:
-                continue
+        origin = origin_cell(range_texts(formatting.sqref))
+        for rule in filter(is_tried, formatting.rules):
             for cells in formatting.sqref.ranges:
                 for row, column in cells.cells:
-                    formula = Translator(f"={rule.formula[0]}", origin=origin).translate_formula(f"{get_column_letter(column)}{row}")
+                    formula = Translator(f"={condition(rule, origin)}", origin=origin).translate_formula(f"{get_column_letter(column)}{row}")
                     yield rule, row, column, qualified(formula[1:], worksheet.title)
+
+
+def is_tried(rule) -> bool:
+    if not rule.formula:
+        return False
+    return rule.type == "expression" or rule.type == "cellIs" and any(parse_number(formula) is None for formula in rule.formula)
+
+
+def condition(rule, cell: str) -> str:
+    return rule.formula[0] if rule.type == "expression" else CELL_CONDITIONS[rule.operator].format(*rule.formula, cell=cell)
 
 
 def is_true(value) -> bool:

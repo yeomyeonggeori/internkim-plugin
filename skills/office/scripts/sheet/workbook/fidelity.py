@@ -6,7 +6,8 @@ import posixpath
 
 from lxml import etree
 
-from sheet.formulas.references import REFERENCE_ERROR, ROW_AXIS, Shift, deleted_sheet_reference, rename_sheet_reference, rewrite_formula, shift_reference, shift_single
+from sheet.formulas.references import REFERENCE_ERROR, ROW_AXIS, Shift, deleted_sheet_reference, rename_sheet_reference, rewrite_formula, same_sheet, shift_reference, shift_single
+from sheet.workbook.moved_rules import moved_with
 from sheet.workbook.package import (
     CONTENT_TYPES_NAMESPACE,
     CONTENT_TYPES_PART,
@@ -57,6 +58,7 @@ WORKBOOK_ORDER = (
     "smartTagTypes", "webPublishing", "fileRecoveryPr", "webPublishObjects", "extLst",
 )
 RANGE_ATTRIBUTES = ("sqref", "ref")
+RULE_EXTENSIONS = ("conditionalFormatting", "dataValidation")
 WORKSHEET_ORDER = (
     "sheetPr", "dimension", "sheetViews", "sheetFormatPr", "cols", "sheetData", "sheetCalcPr", "sheetProtection",
     "protectedRanges", "scenarios", "autoFilter", "sortState", "dataConsolidate", "customSheetViews", "mergeCells",
@@ -103,6 +105,20 @@ class EditRecord:
 
     def rewrite_formula_text(self, text: str, host: str) -> str:
         return rewrite_formula("=" + text, lambda reference: self.rewrite_reference(reference, host))[1:]
+
+    def rewrite_rule(self, ranges: list[str], formulas: list[str], host: str) -> tuple[list[str], list[str]]:
+        for step in self.steps:
+            if step[0] == "shift":
+                pieces = moved_with(ranges, formulas, host, step[1])
+                ranges, rewrite = pieces[0] if pieces else ([], str)
+            else:
+                alone = EditRecord([step])
+                rewrite = lambda formula, alone=alone, host=host: alone.rewrite_formula_text(formula, host)
+                host = step[2] if step[0] == "rename" and same_sheet(host, step[1]) else host
+            if not ranges:
+                return [], []
+            formulas = [rewrite(formula) for formula in formulas]
+        return ranges, formulas
 
     def shifts_for(self, title: str) -> list[Shift]:
         shifts = []
@@ -323,8 +339,26 @@ def remap_identifiers(element, identifiers: dict) -> None:
                 node.set(attribute, identifiers[node.get(attribute)])
 
 
+def rewrite_rule_extension(rule, original: str, record: EditRecord) -> None:
+    covered = rule.find(f"{{{EXCEL_MAIN_NAMESPACE}}}sqref")
+    formulas = list(rule.iter(f"{{{EXCEL_MAIN_NAMESPACE}}}f"))
+    if covered is None or not covered.text:
+        return
+    ranges, rewritten = record.rewrite_rule(covered.text.split(), [formula.text or "" for formula in formulas], original)
+    if not ranges:
+        rule.getparent().remove(rule)
+        return
+    covered.text = " ".join(ranges)
+    for formula, text in zip(formulas, rewritten):
+        formula.text = text
+
+
 def rewrite_extension_references(element, original: str, record: EditRecord) -> None:
     if not record.steps:
+        return
+    for rule in [node for node in element.iter() if local_name(node) in RULE_EXTENSIONS]:
+        rewrite_rule_extension(rule, original, record)
+    if any(local_name(node) in RULE_EXTENSIONS for node in element.iter()):
         return
     for node in list(element.iter(f"{{{EXCEL_MAIN_NAMESPACE}}}f")):
         node.text = record.rewrite_formula_text(node.text or "", original)

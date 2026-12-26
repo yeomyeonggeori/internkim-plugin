@@ -17,7 +17,7 @@ from sheet.operations.edited_cells import EditedCells, sheets_before_filling
 from sheet.operations.fitting import fit_saved_columns
 from sheet.operations.row_fitting import fit_saved_rows
 from sheet.operations.operation_set import SHEET_OPERATIONS, load_editing, save_editing
-from sheet.operations.structure import rewrite_chart_references, rewrite_defined_names, rewrite_formulas
+from sheet.operations.reference_holders import rewrite_references
 from core.template_merge import MERGE_VALUES, MISSING, PLACEHOLDER, MergeReport, fill_text_nodes, repeated_list_name, whole_placeholder, write_package
 from core.office_outputs import same_kind_output
 from sheet.workbook.access import open_workbook
@@ -95,9 +95,7 @@ def extend_ranges_over_copies(workbook, sheet_title: str, row_number: int, added
     if added_rows <= 0:
         return
     rewrite = lambda reference, host_sheet: extended_reference(reference, host_sheet, sheet_title, row_number, added_rows)
-    rewrite_formulas(workbook, rewrite)
-    rewrite_defined_names(workbook, rewrite)
-    rewrite_chart_references(workbook, rewrite)
+    rewrite_references(workbook, rewrite)
 
 
 def extended_reference(reference: str, host_sheet: str, sheet_title: str, row_number: int, added_rows: int) -> str:

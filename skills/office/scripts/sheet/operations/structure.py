@@ -1,95 +1,34 @@
 from __future__ import annotations
 
 from copy import copy
-from typing import Callable
 
-from openpyxl.formatting.formatting import ConditionalFormattingList
 from openpyxl.utils import get_column_letter
 from openpyxl.utils.cell import column_index_from_string, coordinate_from_string
 from openpyxl.worksheet.cell_range import CellRange, MultiCellRange
 from openpyxl.worksheet.dimensions import ColumnDimension
+from openpyxl.worksheet.filters import AutoFilter
+from openpyxl.worksheet.formula import ArrayFormula, DataTableFormula
 
 from sheet.cell_room import column_span, covering_dimensions
-from sheet.formulas.references import COLUMN_AXIS, REFERENCE_ERROR, ROW_AXIS, Shift, rename_sheet_reference, rewrite_formula, shift_reference, shift_single, shift_span
+from sheet.formulas.references import COLUMN_AXIS, REFERENCE_ERROR, ROW_AXIS, Shift, parse_end, rename_sheet_reference, same_sheet, shift_reference, shift_single, shift_span, split_outside_quotes, split_sheet_prefix
 from core.office_operations import OPERATION_NOT_APPLICABLE
 from core.office_result import OfficeFailure
-
-
-Rewrite = Callable[[str, str], str]
+from sheet.workbook.moved_rules import shift_rules, shift_validations
+from sheet.operations.reference_holders import rewrite_references
 
 
 def shift_workbook(workbook, worksheet, shift: Shift) -> int:
-    rewrite = lambda reference, host: shift_reference(reference, host, shift)
-    rewritten = rewrite_formulas(workbook, rewrite)
-    rewrite_defined_names(workbook, rewrite)
-    rewrite_chart_references(workbook, rewrite)
+    rewritten = rewrite_references(workbook, lambda reference, host: shift_reference(reference, host, shift), with_rules=False)
+    for other in workbook.worksheets:
+        shift_rules(other, shift)
+        shift_validations(other, shift)
+    shift_pivot_sources(workbook, shift)
     shift_sheet_structure(worksheet, shift)
     return rewritten
 
 
 def rename_sheet_references(workbook, old_name: str, new_name: str) -> int:
-    rewrite = lambda reference, host: rename_sheet_reference(reference, old_name, new_name)
-    rewritten = rewrite_formulas(workbook, rewrite)
-    rewrite_defined_names(workbook, rewrite)
-    rewrite_chart_references(workbook, rewrite)
-    return rewritten
-
-
-def rewrite_formulas(workbook, rewrite: Rewrite) -> int:
-    rewritten = 0
-    for worksheet in workbook.worksheets:
-        for cell in formula_cells(worksheet):
-            updated = rewrite_formula_value(cell.value, worksheet.title, rewrite)
-            if updated is not cell.value:
-                cell.value = updated
-                rewritten += 1
-    return rewritten
-
-
-def formula_cells(worksheet) -> list:
-    return [cell for cell in worksheet._cells.values() if cell.data_type == "f"]
-
-
-def rewrite_formula_value(value, host_sheet: str, rewrite: Rewrite):
-    if isinstance(value, str):
-        updated = rewrite_formula(value, lambda reference: rewrite(reference, host_sheet))
-        return value if updated == value else updated
-    updated_text = rewrite_formula(value.text, lambda reference: rewrite(reference, host_sheet))
-    if updated_text == value.text:
-        return value
-    return type(value)(ref=value.ref, text=updated_text)
-
-
-def rewrite_defined_names(workbook, rewrite: Rewrite) -> None:
-    for defined in workbook.defined_names.values():
-        defined.attr_text = rewrite_reference_text(defined.attr_text, "", rewrite)
-    for worksheet in workbook.worksheets:
-        for defined in worksheet.defined_names.values():
-            defined.attr_text = rewrite_reference_text(defined.attr_text, worksheet.title, rewrite)
-
-
-def rewrite_reference_text(text: str | None, host_sheet: str, rewrite: Rewrite) -> str | None:
-    if not text:
-        return text
-    return rewrite_formula("=" + text, lambda reference: rewrite(reference, host_sheet))[1:]
-
-
-def chart_series(chart) -> list:
-    return [series for sub_chart in chart._charts for series in sub_chart.series]
-
-
-def series_references(series) -> list:
-    sources = [getattr(series, name, None) for name in ("tx", "cat", "val", "xVal", "yVal", "bubbleSize")]
-    holders = [getattr(source, kind, None) for source in sources if source is not None for kind in ("numRef", "strRef", "multiLvlStrRef")]
-    return [holder for holder in holders if holder is not None]
-
-
-def rewrite_chart_references(workbook, rewrite: Rewrite) -> None:
-    for worksheet in workbook.worksheets:
-        for chart in worksheet._charts:
-            for series in chart_series(chart):
-                for holder in series_references(series):
-                    holder.f = rewrite_reference_text(holder.f, worksheet.title, rewrite)
+    return rewrite_references(workbook, lambda reference, host: rename_sheet_reference(reference, old_name, new_name))
 
 
 def shift_sheet_structure(worksheet, shift: Shift) -> None:
@@ -99,8 +38,9 @@ def shift_sheet_structure(worksheet, shift: Shift) -> None:
     shift_merged_ranges(worksheet, shift)
     shift_filter(worksheet, shift)
     shift_tables(worksheet, shift)
-    shift_validations(worksheet, shift)
-    shift_conditional_formats(worksheet, shift)
+    shift_array_ranges(worksheet, shift)
+    shift_print_settings(worksheet, shift)
+    shift_frozen_panes(worksheet, shift)
     shift_dimensions(worksheet, shift)
     shift_chart_anchors(worksheet, shift)
     refresh_hyperlinks(worksheet)
@@ -144,9 +84,23 @@ def shift_merged_ranges(worksheet, shift: Shift) -> None:
 
 
 def shift_filter(worksheet, shift: Shift) -> None:
-    if not worksheet.auto_filter.ref:
+    shift_auto_filter(worksheet.auto_filter, shift)
+    if worksheet.auto_filter.ref is None:
+        worksheet.auto_filter = AutoFilter()
+
+
+def shift_auto_filter(auto_filter, shift: Shift) -> None:
+    if auto_filter is None or not auto_filter.ref:
         return
-    worksheet.auto_filter.ref = shifted_range_text(worksheet.auto_filter.ref, shift, shift.sheet)
+    first_before = CellRange(auto_filter.ref).min_col
+    auto_filter.ref = shifted_range_text(auto_filter.ref, shift, shift.sheet)
+    if auto_filter.ref is None or shift.axis == ROW_AXIS:
+        return
+    first = CellRange(auto_filter.ref).min_col
+    moved = {column.colId: shift_single(first_before + column.colId, shift) for column in auto_filter.filterColumn}
+    auto_filter.filterColumn = [column for column in auto_filter.filterColumn if moved[column.colId] is not None]
+    for column in auto_filter.filterColumn:
+        column.colId = moved[column.colId] - first
 
 
 def guard_tables(worksheet, shift: Shift) -> None:
@@ -169,29 +123,45 @@ def table_is_broken_by(table, shift: Shift) -> bool:
 def shift_tables(worksheet, shift: Shift) -> None:
     for table in worksheet.tables.values():
         table.ref = shifted_range_text(table.ref, shift, shift.sheet)
-        if table.autoFilter is not None and table.autoFilter.ref:
-            table.autoFilter.ref = table.ref
+        shift_auto_filter(table.autoFilter, shift)
 
 
-def shift_validations(worksheet, shift: Shift) -> None:
-    kept = []
-    for validation in worksheet.data_validations.dataValidation:
-        shifted = [shifted_range_text(str(cell_range), shift, shift.sheet) for cell_range in validation.sqref.ranges]
-        texts = [text for text in shifted if text is not None]
-        if texts:
-            validation.sqref = MultiCellRange(" ".join(texts))
-            kept.append(validation)
-    worksheet.data_validations.dataValidation = kept
+def shift_array_ranges(worksheet, shift: Shift) -> None:
+    for cell in worksheet._cells.values():
+        if isinstance(cell.value, (ArrayFormula, DataTableFormula)):
+            cell.value.ref = shifted_range_text(cell.value.ref, shift, shift.sheet) or cell.coordinate
 
 
-def shift_conditional_formats(worksheet, shift: Shift) -> None:
-    rebuilt = ConditionalFormattingList()
-    for formatting in worksheet.conditional_formatting:
-        shifted = [shifted_range_text(str(cell_range), shift, shift.sheet) for cell_range in formatting.sqref.ranges]
-        texts = [text for text in shifted if text is not None]
-        for rule in formatting.rules if texts else ():
-            rebuilt.add(" ".join(texts), rule)
-    worksheet.conditional_formatting = rebuilt
+def shift_print_settings(worksheet, shift: Shift) -> None:
+    if worksheet.print_area:
+        areas = [shifted_range_text(split_sheet_prefix(area)[1], shift, shift.sheet) for area in split_outside_quotes(worksheet.print_area, ",")]
+        worksheet.print_area = ",".join(area for area in areas if area) or None
+    for name in ("print_title_rows", "print_title_cols"):
+        if getattr(worksheet, name):
+            setattr(worksheet, name, shifted_range_text(getattr(worksheet, name), shift, shift.sheet))
+    breaks = worksheet.row_breaks if shift.axis == ROW_AXIS else worksheet.col_breaks
+    breaks.brk = [line for line in breaks.brk if (moved := shift_single(line.id, shift)) is not None and (setattr(line, "id", moved) or True)]
+
+
+def shift_frozen_panes(worksheet, shift: Shift) -> None:
+    if not worksheet.freeze_panes:
+        return
+    end = parse_end(worksheet.freeze_panes)
+    held = end.index(shift.axis) - 1
+    if held < shift.at:
+        return
+    kept = held + shift.removed if shift.is_insert else held - (min(held, shift.last_removed) - shift.at + 1)
+    worksheet.freeze_panes = end.moved(shift.axis, kept + 1).text()
+
+
+def shift_pivot_sources(workbook, shift: Shift) -> None:
+    for worksheet in workbook.worksheets:
+        for pivot in getattr(worksheet, "_pivots", []):
+            source = getattr(getattr(pivot.cache, "cacheSource", None), "worksheetSource", None)
+            if source is not None and source.ref and same_sheet(source.sheet or "", shift.sheet):
+                source.ref = shifted_range_text(source.ref, shift, shift.sheet) or source.ref
+            if same_sheet(worksheet.title, shift.sheet):
+                pivot.location.ref = shifted_range_text(pivot.location.ref, shift, shift.sheet) or pivot.location.ref
 
 
 def shift_dimensions(worksheet, shift: Shift) -> None:

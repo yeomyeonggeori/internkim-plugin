@@ -4,6 +4,8 @@ from openpyxl.styles.colors import Color
 from openpyxl.utils import range_boundaries
 
 from sheet.preview.colors import css_color
+from sheet.preview.formula_rules import is_tried
+from sheet.workbook.moved_rules import parse_number
 
 
 COMPARISONS = {
@@ -49,7 +51,7 @@ class ConditionalStyles:
     def style_for(self, row: int, column: int, value) -> dict:
         style: dict = {}
         for cells, rule, numbers in sorted(self.entries, key=lambda entry: entry[1].priority or 0, reverse=True):
-            if (row, column) in cells and rule.type == "expression":
+            if (row, column) in cells and is_tried(rule):
                 style.update(differential_style(rule.dxf, self.palette) if (row, column) in self.formula_matches.get(id(rule), ()) else {})
             elif (row, column) in cells:
                 style.update(self.rule_style(rule, value, numbers))
@@ -78,26 +80,11 @@ class ConditionalStyles:
         return {}
 
     def cell_is_style(self, rule, value: float) -> dict:
-        operands = [self.operand(formula) for formula in rule.formula or []]
-        if not operands or any(operand is None for operand in operands):
-            return {}
-        test = COMPARISONS.get(rule.operator)
+        operands = [parse_number(formula) for formula in rule.formula or []]
+        test = COMPARISONS.get(rule.operator) if operands else None
         if test is None or not test(value, operands[0], operands[-1]):
             return {}
         return differential_style(rule.dxf, self.palette)
-
-    def operand(self, formula: str) -> float | None:
-        text = formula.strip().lstrip("=")
-        try:
-            return float(text)
-        except ValueError:
-            pass
-        try:
-            column, row, _, _ = range_boundaries(text.replace("$", ""))
-        except (ValueError, TypeError):
-            return None
-        value = self.values.cell(row=row, column=column).value
-        return float(value) if isinstance(value, (int, float)) else None
 
 
 def range_cells(text: str) -> list[tuple[int, int]]:
