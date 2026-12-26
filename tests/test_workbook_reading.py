@@ -297,14 +297,14 @@ class FirstPeriodTest(CompiledOnce):
     def test_a_figure_that_cannot_be_known_is_said_as_a_dash(self):
         assumptions = [{**entry, "value": None} if entry["name"] == "Outlay" else entry for entry in self.declaration["assumptions"]]
         self.assertEqual(self.said({**self.declaration, "assumptions": assumptions}, "unknown")[0], "It pays back in none and passes $450 in none.")
-        self.assertEqual(self.said({**self.with_schedule(says=["It ends at {last(Position)}."]), "assumptions": assumptions}, "dash"), ["It ends at –."])
+        self.assertEqual(self.said({**self.with_schedule(says=["It ends at {last(Position)}, against {Target}."]), "assumptions": assumptions}, "dash"), ["It ends at –, against $450."])
 
     def test_a_schedule_that_runs_down_the_sheet_names_it_too(self):
         self.assertEqual(self.said(self.with_schedule(periods=24), "long")[2], "Three times the profit is passed: 2027-06.")
 
     def test_a_row_that_starts_in_the_second_period_is_searched_from_there(self):
         rows = [*self.ROWS, {"name": "Change", "formula": "Position - previous(Position)"}]
-        self.assertEqual(self.said(self.with_schedule(rows=rows, says=["It first grows in {whereFirst(Change > 0)}."]), "changing"), ["It first grows in 2027-02."])
+        self.assertEqual(self.said(self.with_schedule(rows=rows, says=["It first grows in {whereFirst(Change > 0)}, towards {Target}."]), "changing"), ["It first grows in 2027-02, towards $450."])
 
     def test_a_sentence_that_types_a_figure_or_holds_none_is_refused(self):
         def refused(sentence):

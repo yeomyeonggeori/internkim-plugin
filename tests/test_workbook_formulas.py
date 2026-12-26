@@ -17,6 +17,7 @@ SHIFTS = {
     "columns": [
         {"name": "Day", "type": "date"}, {"name": "Worker"}, {"name": "Hours", "type": "quantity", "unit": "hours"}, {"name": "Billed", "type": "amount", "unit": "GBP"},
         {"name": "Pay", "formula": "Hours * Crew.Hourly rate"}, {"name": "Margin", "formula": "Billed - Pay"}, {"name": "Margin rate", "formula": "Margin / Billed"},
+        {"name": "Overtime", "formula": "max(Hours - Overtime from, 0)"},
     ],
     "rows": [["2027-04-05", "Dana Sample", 8, 300], ["2027-04-05", "Lee Example", 6, 100], ["2027-04-06", "Dana Sample", 2, 100]],
 }
@@ -52,7 +53,8 @@ ITEM, QUANTITY, PRICE = {"name": "Item"}, {"name": "Quantity", "type": "quantity
 class TotalledTest(unittest.TestCase):
     def total_of(self, formula, *others):
         shops = table_of({"name": "Shop"}, {"name": "Region"}, {"name": "Visits", "type": "quantity"}, {"name": "Orders", "type": "quantity"}, *others, {"name": "Result", "formula": formula}, rows=[["Alder", "North", 40, 10], ["Birch", "South", 60, 30], ["Cedar", "North", 0, 0]])
-        declaration = workbook_of(shops, assumptions=[{"name": "Rent", "value": 900, "type": "amount", "unit": "GBP"}], views=[{"title": "Shown", "rows": ["Shop"], "measures": ["Visits", "Result"], "totals": True}])
+        rent = [{"name": "Rent", "value": 900, "type": "amount", "unit": "GBP"}] if "Rent" in formula else []
+        declaration = workbook_of(shops, assumptions=rent, views=[{"title": "Shown", "rows": ["Shop"], "measures": ["Visits", "Result"], "totals": True}])
         placed = compile_declaration(declaration).views[0]
         return placed.values.get((placed.total_row, placed.last_column))
 
@@ -86,7 +88,7 @@ class TotalledTest(unittest.TestCase):
 
 class TypedSumTest(unittest.TestCase):
     def issues(self, value):
-        parts = table_of({"name": "Part"}, PRICE, rows=[["Frame", 210.4], ["Wheel", 88.25], ["Chain", 19.9]], name="Parts")
+        parts = table_of({"name": "Part"}, PRICE, {"name": "Share", "formula": "Unit price / Parts total"}, rows=[["Frame", 210.4], ["Wheel", 88.25], ["Chain", 19.9]], name="Parts")
         return compile_declaration(workbook_of(parts, assumptions=[{"name": "Parts total", "value": value, "type": "amount", "unit": "USD"}])).issues
 
     def test_a_typed_figure_that_a_column_adds_up_to_is_pointed_out(self):
@@ -149,7 +151,7 @@ class RefusedFormulaTest(unittest.TestCase):
             with self.subTest(formula=formula):
                 issue = self.refusal(formula)
                 self.assertIn(message, issue.message)
-                self.assertEqual((issue.kind.code, issue.location), ("DECLARATION_INVALID", "declaration.tables[1].columns[7].formula"))
+                self.assertEqual((issue.kind.code, issue.location), ("DECLARATION_INVALID", "declaration.tables[1].columns[8].formula"))
 
     def test_a_table_read_by_name_needs_the_shared_column_and_one_row_per_name(self):
         self.assertIn("'Worker'", self.refusal("Time sheet.Hours", "Crew").message)

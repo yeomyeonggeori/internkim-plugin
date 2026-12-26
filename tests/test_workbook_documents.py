@@ -121,7 +121,8 @@ class DocumentTest(CompiledOnce):
             {"name": "VAT", "formula": "Net * VAT rate"}, {"name": "Grand total", "formula": "Net + VAT"},
         ]
         tables = [{"name": "Payments", "columns": [{"name": "Due"}, {"name": "Share", "type": "percent"}, {"name": "Amount due", "type": "amount", "unit": "EUR", "formula": "Grand total * Share"}], "rows": [["On signing", "25%"], ["On completion", "75%"]]}]
-        self.create(QUOTE | {"documents": [QUOTE["documents"][0] | {"items": items, "totals": totals, "tables": tables, "facts": []}]}, "cents")
+        assumptions = [entry for entry in QUOTE["assumptions"] if entry["name"] != "Deposit rate"]
+        self.create(QUOTE | {"assumptions": assumptions, "documents": [QUOTE["documents"][0] | {"items": items, "totals": totals, "tables": tables, "facts": []}]}, "cents")
         sheet = load_workbook(self.directory / "cents.xlsx", data_only=True).worksheets[0]
         amounts = [cell.value for row in sheet.iter_rows() for cell in row if isinstance(cell.value, (int, float)) and "0.00" in cell.number_format]
         works, discount, net, tax, total = amounts[-7:-2]

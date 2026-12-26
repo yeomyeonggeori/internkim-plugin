@@ -21,7 +21,7 @@ from sheet.declared.source_tables import Column, SourceTable, invalid, plain_num
 from sheet.declared.units import DATE, TEXT, Unit, declared_unit
 from sheet.declared.view_formulas import denominators, result_unit
 from sheet.declared.vocabulary import FIXED, RATIO, STANDS_ALONE
-from sheet.formulas.evaluation import BOOLEAN, ERROR, NUMBER, CachedValue, evaluate_workbook
+from sheet.formulas.evaluation import BOOLEAN, ERROR, NUMBER, TEXT as TEXT_CELL, CachedValue, evaluate_workbook
 
 
 @dataclass(frozen=True)
@@ -57,7 +57,24 @@ class Calculation:
     def names(self) -> DeclaredNames:
         return DeclaredNames(tuple(self.tables.values()), self.assumptions)
 
+    def work_out_assumptions(self) -> None:
+        entries = self.assumptions.entries
+        if all(entry.expression is None for entry in entries.values()):
+            return
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.title = self.assumptions.sheet
+        for entry in entries.values():
+            sheet[f"{entry.letter}{entry.row}"] = self.assumptions.content(entry.name)
+        values = evaluated(workbook)
+        for entry in [entry for entry in entries.values() if entry.expression is not None]:
+            value = values.get((entry.sheet, f"{entry.letter}{entry.row}"))
+            if value is None or value.cell_type not in (NUMBER, TEXT_CELL):
+                raise invalid(f"{entry.location}: {entry.name!r} cannot be worked out from the other inputs{f', which gives {value.text}' if value else ''}", entry.location)
+            entries[entry.name] = replace(entry, value=Decimal(value.text) if value.cell_type == NUMBER else None)
+
     def calculated(self) -> CalculatedTables:
+        self.work_out_assumptions()
         if self.computed:
             self.computed = self.in_reading_order()
             self.settle_units()
@@ -266,10 +283,7 @@ class Calculation:
             sheet = workbook.create_sheet(self.assumptions.sheet)
             for entry in self.assumptions.entries.values():
                 sheet.cell(entry.row, 2, entry.cell_value)
-        with tempfile.TemporaryDirectory() as directory:
-            path = os.path.join(directory, "tables.xlsx")
-            workbook.save(path)
-            return evaluate_workbook(path).values
+        return evaluated(workbook)
 
     def fill_values(self, values: dict[tuple[str, str], CachedValue]) -> None:
         for column in self.computed:
@@ -337,6 +351,13 @@ class Calculation:
                     wanted = " ".join(map(str, own.members_at(position, keys)))
                     missed.setdefault((other, wanted), {"field": f"{own.sheet}!{own.cell(keys[0], position)}", "label": f"{other} has no row for {wanted!r}"})
         return list(missed.values())
+
+
+def evaluated(workbook: Workbook) -> dict[tuple[str, str], CachedValue]:
+    with tempfile.TemporaryDirectory() as directory:
+        path = os.path.join(directory, "tables.xlsx")
+        workbook.save(path)
+        return evaluate_workbook(path).values
 
 
 def tuple_of_paths(names: set[str]):

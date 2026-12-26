@@ -112,7 +112,7 @@ DECLARED_CHART = Record("chart", "a chart under its view; one series per measure
 
 SCENARIO = Record("scenario", "one case; every figure that depends on what it sets is written once per case, side by side", (
     Field("name", Text(non_empty=True), "such as After the rise", required=True),
-    Field("set", MapOf(CellValue(), "an assumption, or Table.Column of typed values,"), "what differs in this case; left out by the case that keeps the declared values"),
+    Field("set", MapOf(CellValue(), "an assumption, or Table.Column of typed values,"), "what differs in this case, a value or worked out from the inputs as in Rent * (1 + Rent rise); left out by the case that keeps the declared values"),
 ))
 
 WORKBOOK_DECLARATION = Record("workbook declaration", "the document, or else the first view or schedule, opens the workbook and answers the request; the rest follows", (

@@ -171,7 +171,7 @@ class LongNoteTest(LayoutFixture):
     def test_a_note_takes_the_width_the_page_leaves_before_it_wraps(self):
         notes = {**{f"Fee {letter}": "" for letter in "ABCDE"}, "One": "The rate the landlord wrote in the signed offer", "Two": "The landlord may raise this once a year, by no more than the published index, and has to say so in writing three months before"}
         assumptions = [{"name": name, "value": 5, "note": note} for name, note in notes.items()]
-        self.create({"kind": "workbook", "language": "en", "assumptions": assumptions, "schedules": [{"title": "Plan", "firstPeriod": "2027-01", "periods": 3, "rows": [{"name": "Sum", "formula": "One + Two"}]}]})
+        self.create({"kind": "workbook", "language": "en", "assumptions": assumptions, "schedules": [{"title": "Plan", "firstPeriod": "2027-01", "periods": 3, "rows": [{"name": "Sum", "formula": " + ".join(notes)}]}]})
         sheet = load_workbook(Path(self.directory.name) / "book.xlsx")["Inputs"]
         self.assertGreater(sheet.column_dimensions["C"].width, len(notes["One"]))
         self.assertIsNone(sheet.row_dimensions[8].height)

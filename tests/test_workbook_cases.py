@@ -1,4 +1,6 @@
 import copy
+import json
+from pathlib import Path
 import unittest
 
 from test_workbook_reading import CompiledOnce
@@ -47,6 +49,26 @@ class CaseTest(CompiledOnce):
 
     def test_a_case_is_checked_against_the_request(self):
         self.assertLessEqual({"Today", "Next season"}, {claim["text"] for claim in declaration_claims(FARES)})
+
+
+class CaseByFormulaTest(CompiledOnce):
+    declaration = FARES | {
+        "scenarios": [{"name": "Today"}, {"name": "Next season", "set": {"Fuel price": "Fuel price * (1 + Fuel rise)"}}],
+        "assumptions": [*FARES["assumptions"], {"name": "Fuel rise", "value": "20%", "type": "percent"}],
+    }
+
+    def test_a_value_a_case_works_out_is_a_formula_and_no_input(self):
+        opening = self.workbook.worksheets[0]
+        cells = {row[0].value: row[1] for row in opening.iter_rows(max_col=2)}
+        today, rise, next_season = (cells[name] for name in ("Fuel price (Today)", "Fuel rise", "Fuel price (Next season)"))
+        self.assertEqual((next_season.value, next_season.style, today.style, rise.style), (f"={today.coordinate.replace('B', '$B$')}*(1+{rise.coordinate.replace('B', '$B$')})", "Row", "Input", "Input"))
+        recorded = {entry["name"]: entry for entry in json.loads(Path(self.directory, "book.xlsx.source.json").read_text(encoding="utf-8"))["assumptions"]}
+        self.assertEqual((recorded["Fuel price (Next season)"]["value"], recorded["Fuel rise"]["changesWhenEdited"]), ("€1.80", ["Margin by route"]))
+
+    def test_an_input_nothing_reads_is_refused(self):
+        with self.assertRaises(OfficeFailure) as refused:
+            compile_declaration(FARES | {"assumptions": [*FARES["assumptions"], {"name": "Crew", "value": 6}]})
+        self.assertIn("nothing in the workbook reads 'Crew'", str(refused.exception))
 
 
 class ScheduleCaseTest(unittest.TestCase):

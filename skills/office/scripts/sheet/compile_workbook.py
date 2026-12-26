@@ -93,6 +93,7 @@ class Compiler:
         self.issues.clear()
         self.place_views()
         self.views = [placed for sheet in self.sheets for placed in sheet.placed]
+        self.require_read_inputs()
         self.issues += typed_sums(self.tables, self.assumptions)
         self.charts = [chart for sheet in self.sheets for part, placed in zip(sheet.parts, sheet.placed) for chart in charts_of_view(placed, part.charts, sheet.last_column)]
         self.blanks = [*self.assumptions.blanks, *(blank for page in self.pages for blank in page.blanks), *(blank for table in self.tables for blank in table.cells_without_a_value), *self.calculation.missed_values()]
@@ -224,10 +225,19 @@ class Compiler:
         listings = {column.name: self.listing_of(table, column.name) for column in table.columns} if table.blank_rows else {}
         return {name: [member for member in listing.members(name) if member is not None] for name, listing in listings.items() if listing is not None}
 
+    def require_read_inputs(self) -> None:
+        unread = next((entry for entry in self.assumptions.entries.values() if entry.expression is None and not self.is_read(entry.name)), None)
+        if unread is not None:
+            raise invalid(f"{unread.location}: nothing in the workbook reads {unread.name!r}, though a person is told that every figure follows an input", unread.location, "leave it out, or read it in the formula it belongs to; a case that changes a value by it says so in set, such as {\"Rent\": \"Rent * (1 + Rent rise)\"}")
+
+    def is_read(self, name: str) -> bool:
+        return any(singles & self.assumptions.names_following(name) for singles in self.singles_behind.values()) or bool(self.titles_reading(name))
+
     def titles_reading(self, name: str) -> list[str]:
-        columns = {key for key, singles in self.singles_behind.items() if name in singles}
+        read_as = self.assumptions.names_following(name)
+        columns = {key for key, singles in self.singles_behind.items() if singles & read_as}
         tables = [table for table in self.tables if table.name in {owner for owner, _ in columns}]
-        addresses = [self.assumptions.address(name), *(table.range(column) for table in tables for column in (column for owner, column in columns if owner == table.name))]
+        addresses = [*(self.assumptions.address(other) for other in read_as), *(table.range(column) for table in tables for column in (column for owner, column in columns if owner == table.name))]
         documents = [page.document.title for page in self.pages if any(table in tables for table in page.document.every_table)]
         held = [entry.title for entry in self.entries if entry.holds in tables]
         return documents + [placed.title for placed in self.views if placed.title in held or any(reads(placed, address) for address in addresses)]
@@ -287,7 +297,8 @@ def with_notes_of_the_whole(declaration: dict) -> list[dict]:
 
 def reads(placed: Placed, address: str) -> bool:
     reference = re.compile(re.escape(address) + r"(?!\d)")
-    return any(isinstance(content, str) and content.startswith("=") and reference.search(content) for content in placed.cells.values())
+    written = [*placed.cells.values(), *(mark.formula for mark in placed.marks), *(sentence.formula for sentence in placed.sentences)]
+    return any(isinstance(content, str) and content.startswith("=") and reference.search(content) for content in written)
 
 
 def table_sheet_name(name: str, language: str, taken: set[str]) -> str:

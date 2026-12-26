@@ -123,7 +123,7 @@ def write_inputs(sheet, compiler) -> None:
     assumptions = compiler.assumptions
     for entry in assumptions.listed:
         dress(sheet.cell(entry.row, 1, entry.name), styles.LINE, wraps=True)
-        dress(sheet.cell(entry.row, 2, entry.cell_value), styles.INPUT, "right", assumptions.number_format(entry.name))
+        dress(sheet.cell(entry.row, 2, within_sheet(assumptions.content(entry.name), sheet.title)), styles.INPUT if entry.expression is None else styles.LINE, "right", assumptions.number_format(entry.name))
         if assumptions.has_notes:
             dress(sheet.cell(entry.row, 3, entry.note), styles.DETAIL, indent=1, wraps=True)
     offer_periods(sheet, compiler)
