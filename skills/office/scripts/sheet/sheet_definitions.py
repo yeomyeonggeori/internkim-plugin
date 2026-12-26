@@ -12,7 +12,7 @@ from core.template_merge import MERGE_VALUES, PACKAGE_MERGE_ISSUE_KINDS
 from sheet.declared import style_names
 from sheet.workbook_declaration import COMPILED_CELLS, TYPED_SUM, WORKBOOK_DECLARATION, formula_lines, sentence_lines
 from core.office_result import ERROR, INVALID_VALUE, WARNING, WRONG_TYPE, Issue, IssueKind
-from core.excel_limits import CHART_TITLE_LIMIT, HEADER_FOOTER_LIMIT, MAXIMUM_SHEET_NAME_LENGTH
+from core.excel_limits import CHART_TITLE_LIMIT, HEADER_FOOTER_LIMIT, MAXIMUM_ROW_POINTS, MAXIMUM_SHEET_NAME_LENGTH
 from core.page_sizes import PAPER_NAMES
 from core.office_schema import HEX_COLOR_PATTERN, AnyOf, Boolean, CellValue, Choice, Field, HexColor, ListOf, MapOf, Number, Record, Shape, Text, Variant, closest_name, color_problem, guess_text, wrong_type
 from core.text_checks import PLACEHOLDER_LEFT, TEXT_CHECK_ISSUE_KINDS
@@ -168,7 +168,7 @@ OPERATIONS = Variant(
         Record("set_row_height", "set the height of rows in points", (
             SHEET_NAME,
             Field("row", Number(minimum=1, integer=True), "first row number", required=True),
-            Field("height", Number(minimum=3, maximum=409), "height in points, 15 is Excel's default", required=True),
+            Field("height", Number(minimum=3, maximum=MAXIMUM_ROW_POINTS), "height in points, 15 is Excel's default", required=True),
             COUNT,
         )),
         Record("hide_rows", "hide rows, or show them with hidden false", (

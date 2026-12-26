@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterable, Iterator
-from functools import partial
 from itertools import chain
 from math import ceil
 
@@ -10,9 +9,9 @@ from openpyxl.styles.fonts import DEFAULT_FONT
 from openpyxl.utils import get_column_letter
 
 from core.number_format import displayed
-from sheet.cell_room import CELL_PADDING_PIXELS, MAXIMUM_DIGIT_PIXELS, SPACE_BESIDE_A_VALUE, column_width, drawn_pixels, font_request, needed_width, on_one_line, raised_row_points, row_points
+from sheet.cell_lines import drawn_points
+from sheet.cell_room import MAXIMUM_DIGIT_PIXELS, SPACE_BESIDE_A_VALUE, column_width, needed_width, on_one_line, row_points
 from sheet.checks.number_display import Room, ValueOf, computed_values, narrow_numbers, rooms
-from sheet.column_fit import wrapped_lines
 from sheet.operations.edited_cells import EditedCells
 from sheet.operations.formatting import changed_alignment
 from sheet.operations.structure import set_column_width
@@ -94,13 +93,8 @@ def is_sized_by_excel(cell, room: Room) -> bool:
 def needed_points(worksheet, cell, room: Room) -> float:
     if room.rows > 1:
         return row_points(worksheet)
-    lines = drawn_lines(cell, room) if cell.alignment.wrap_text and isinstance(cell.value, str) else 1
-    return lines * raised_row_points(worksheet, cell.font.sz or DEFAULT_FONT.sz)
-
-
-def drawn_lines(cell, room: Room) -> int:
-    pixels = room.width * MAXIMUM_DIGIT_PIXELS - 2 * CELL_PADDING_PIXELS
-    return len(wrapped_lines(cell.value, pixels, partial(drawn_pixels, font_request(cell.font))))
+    wraps = cell.alignment.wrap_text and isinstance(cell.value, str)
+    return drawn_points(worksheet, cell, cell.value if wraps else None, room.width * MAXIMUM_DIGIT_PIXELS)
 
 
 def fit_before_saving(workbook, edited: EditedCells) -> dict:

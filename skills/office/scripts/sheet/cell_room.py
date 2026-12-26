@@ -7,6 +7,7 @@ import re
 from openpyxl.styles.fonts import DEFAULT_FONT
 from openpyxl.utils import column_index_from_string
 
+from core.excel_limits import MAXIMUM_ROW_POINTS
 from core.number_format import displayed
 from fonts.preview import FontRegistry, FontRequest
 from fonts.registry import OFFICE_KOREAN_FAMILY, shipped_family
@@ -14,6 +15,7 @@ from fonts.registry import OFFICE_KOREAN_FAMILY, shipped_family
 
 MAXIMUM_DIGIT_PIXELS = 7
 CELL_PADDING_PIXELS = 2
+INDENT_PIXELS = 9
 SPACE_BESIDE_A_VALUE = 1
 # ECMA-376 Part 1, 18.3.1.81 sheetFormatPr: a column without a width holds eight characters, and Excel rounds that up to 64 pixels
 DEFAULT_COLUMN_PIXELS = 64
@@ -35,8 +37,8 @@ def row_points(worksheet) -> float:
     return worksheet.sheet_format.defaultRowHeight or DEFAULT_ROW_POINTS
 
 
-def raised_row_points(worksheet, font_points: float) -> float:
-    return max(row_points(worksheet), DEFAULT_ROW_POINTS * font_points / DEFAULT_FONT.sz)
+def raised_row_points(worksheet, font_points: float, lines: int = 1) -> float:
+    return min(max(row_points(worksheet), DEFAULT_ROW_POINTS * font_points / DEFAULT_FONT.sz * lines), MAXIMUM_ROW_POINTS)
 
 
 def column_span(dimension) -> tuple[int, int]:
