@@ -14,6 +14,7 @@ from doc.blocks.html_page import html_page
 from doc.blocks.latex_math import math_issues
 from doc.blocks.markdown import parse_markdown
 from doc.blocks.pdf import render_document_pdf
+from doc.blocks.writing_grid import is_a_sheet_to_fill
 from doc.checks.authored import require_sound
 from doc.document_look import LookChoice, document_design
 from fonts.docx_embedding import save_document
@@ -64,7 +65,7 @@ def write_docx(blocks: list, output_path: Path, source_directory: Path, design: 
         word_document(blocks, design.at(rhythm), source_directory)[0].save(output_path)
         return measure_docx(output_path)
 
-    rhythm = fit_rhythm(draw_at) if design.page.is_balanced else Rhythm()
+    rhythm = fit_rhythm(draw_at, is_a_sheet_to_fill(blocks)) if design.page.is_balanced else Rhythm()
     document, issues = word_document(blocks, design.at(rhythm), source_directory)
     save_document(document, output_path)
     return issues

@@ -12,11 +12,12 @@ from core.units import millimetres_to_pixels
 from doc.blocks.charts import Chart
 from doc.blocks.composition import Caption, FieldStrip, FigureRow, Kind, Lead, Section, Title
 from doc.blocks.design import BULLETS, POINTS_PER_MILLIMETRE, SECTION_VOICES, Design
-from doc.blocks.grids import field_grid, figure_grid, number_width, table_grid, unit_gap
+from doc.blocks.grids import field_grid, figure_grid, number_width, rows_kept_together, table_grid, unit_gap, when_width, with_shared_edges
 from doc.blocks.latex_math import LatexNotReadable, latex_html
 from doc.blocks.markdown import CodeBlock, Equation, Image, ListItem, PageBreak, Paragraph, Quote, Table, ThematicBreak, inline_segments, link_parts, math_latex
 from doc.blocks.spacing import space_above
 from doc.blocks.stationery import LetterheadBlock, SignatureBlock
+from doc.blocks.steps import Steps
 from doc.blocks.unbroken import unbroken
 from doc.model.charts import specification
 from look.charts import CHART_HEIGHT_RATIO
@@ -25,7 +26,6 @@ from render.office_preview import data_uri
 
 
 CSS_PATH = ASSETS_PATH / "document-pdf" / "document-pdf.css"
-KEPT_TOGETHER_ROWS_MAXIMUM = 12
 WRITE_IN_CLASS = ' class="write-in"'
 FULL_WIDTH = (Kind, Title, Lead, FieldStrip, FigureRow, LetterheadBlock, SignatureBlock)
 FLOWING = (Kind, Title, Lead, Paragraph, Caption, Equation, LetterheadBlock, SignatureBlock)
@@ -49,6 +49,7 @@ def document_css(design: Design) -> str:
 
 
 def document_html(blocks: list, design: Design, blocks_on_new_page: frozenset[int] = frozenset()) -> str:
+    blocks = with_shared_edges(design, blocks)
     numbers = number_width(design, [block for block in blocks if isinstance(block, Section)])
     parts, previous, index = [], None, 0
     while index < len(blocks):
@@ -81,16 +82,20 @@ def group_html(blocks: list, design: Design, space: float, starts_page: bool) ->
         "margin-top": f"{space:.2f}mm",
         "margin-left": f"{block_indent(blocks, design):.2f}pt",
         "break-before": "page" if starts_page else "",
-        "break-inside": "avoid" if is_kept_together(blocks) else "",
+        "break-inside": "avoid" if is_kept_together(blocks, design) else "",
     }
     return f'<div class="group"{style(declarations)}>{inner}</div>'
 
 
-def is_kept_together(blocks: list) -> bool:
+def is_kept_together(blocks: list, design: Design) -> bool:
     first = blocks[0]
-    if isinstance(first, (ListItem, CodeBlock)) or any(isinstance(block, Table) and len(block.rows) > KEPT_TOGETHER_ROWS_MAXIMUM for block in blocks):
+    if isinstance(first, (ListItem, CodeBlock)) or any(row_count(block) > rows_kept_together(design, block) for block in blocks):
         return False
     return len(blocks) > 1 or not isinstance(first, FLOWING)
+
+
+def row_count(block) -> int:
+    return len(block.rows) if isinstance(block, Table) else len(block.entries) if isinstance(block, Steps) else 1
 
 
 def block_indent(blocks: list, design: Design) -> float:
@@ -117,6 +122,8 @@ def block_html(block, design: Design, space: float = 0.0) -> str:
         return fields_html(block, design)
     if isinstance(block, FigureRow):
         return figures_html(block, design)
+    if isinstance(block, Steps):
+        return steps_html(block, design)
     if isinstance(block, Section):
         return section_html(block)
     if isinstance(block, Caption):
@@ -167,6 +174,14 @@ def figures_html(row: FigureRow, design: Design) -> str:
     )
     classes = ["figures", *(["attached"] if row.is_under_fields else []), *(["over-section"] if row.is_over_section else [])]
     return f'<div class="{" ".join(classes)}">{cells}</div>'
+
+
+def steps_html(steps: Steps, design: Design) -> str:
+    width = style({"width": f"{when_width(design, steps):.2f}pt"})
+    return "".join(
+        f'<div class="step"{style({"margin-top": f"{design.spaces.item:.2f}mm" if index else ""})}><p class="step-when"{width}>{inline_html(step.when)}</p><p class="words">{inline_html(step.text)}</p></div>'
+        for index, step in enumerate(steps.entries)
+    )
 
 
 def phrase_html(phrase: FigurePhrase) -> str:

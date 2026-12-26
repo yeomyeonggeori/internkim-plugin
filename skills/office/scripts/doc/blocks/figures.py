@@ -24,7 +24,11 @@ class Figures:
 
 
 def figures_fence(entries) -> str:
-    return "\n".join([FIGURES_FENCE_OPENING, *(f"{label.replace(SEPARATOR, '/')} {SEPARATOR} {figure.replace(SEPARATOR, '/')}" for label, figure in entries), FENCE])
+    return "\n".join([FIGURES_FENCE_OPENING, *(fence_row(label, figure) for label, figure in entries), FENCE])
+
+
+def fence_row(*cells: str) -> str:
+    return f" {SEPARATOR} ".join(cell.replace(SEPARATOR, "/") for cell in cells)
 
 
 def parse_figures_fence(lines: list[str], line_number: int) -> Figures:

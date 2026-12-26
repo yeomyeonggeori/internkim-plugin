@@ -469,6 +469,7 @@ MERGE_ISSUE_KINDS = (UNRESOLVED_PLACEHOLDER, UNUSED_VALUE, LIST_NEEDS_A_ROW, TEM
 
 CHART_BLOCK_INVALID = IssueKind("CHART_BLOCK_INVALID", ERROR, "a chart's lines do not parse or its numbers do not line up, so nothing was written", "fix the line the message names: type:, labels: and values: (or series: name: 1, 2; other: 3, 4) with plain numbers")
 FIGURES_BLOCK_INVALID = IssueKind("FIGURES_BLOCK_INVALID", ERROR, "a ```figures block does not hold one to four lines of label | figure, so nothing was written", "change only the lines named: shorten that figure without altering its number, date or unit, or leave the line out and state it in the text")
+STEPS_BLOCK_INVALID = IssueKind("STEPS_BLOCK_INVALID", ERROR, "a ```steps block holds a line that is not when | what, so nothing was written", "write each line as when | what, with the time, date or period first; a line without one starts with |")
 TABLE_COLUMN_EMPTY = IssueKind("TABLE_COLUMN_EMPTY", ERROR, "a column of a table is empty in every row, so nothing was written", "leave the column out; when a person is to write in it by hand, put ___ in its cells")
 FIGURES_BELOW_A_HEADING = IssueKind("FIGURES_BELOW_A_HEADING", ERROR, "large figures stand under a heading, so nothing was written", "move them up under the title, before the first heading, and leave out the ones the document does not turn on")
 FACT_REPEATED = IssueKind("FACT_REPEATED", ERROR, "the title block and what follows it give the same labeled facts, so nothing was written", "keep each fact where it is and take the repeated lines out; a section that held only them goes too")
@@ -479,7 +480,7 @@ GLYPH_NOT_COVERED = IssueKind("GLYPH_NOT_COVERED", WARNING, "some characters hav
 
 MATH_NOT_CONVERTED = IssueKind("MATH_NOT_CONVERTED", WARNING, "a $...$ or $$...$$ formula is not LaTeX the converter reads, so its source text was written as it is", "fix the LaTeX with standard commands such as \\frac, \\sqrt, \\sum, ^ and _, or write the formula in words")
 AUTHORED_ISSUE_KINDS = (TABLE_COLUMN_EMPTY, FIGURES_BELOW_A_HEADING, FACT_REPEATED, VALUE_REPEATED, OPENING_WITHOUT_LEAD)
-EXPORT_ISSUE_KINDS = (CHART_BLOCK_INVALID, FIGURES_BLOCK_INVALID, *AUTHORED_ISSUE_KINDS, IMAGE_UNAVAILABLE, MATH_NOT_CONVERTED, RENDERER_UNAVAILABLE, RENDER_FAILED, GLYPH_NOT_COVERED)
+EXPORT_ISSUE_KINDS = (CHART_BLOCK_INVALID, FIGURES_BLOCK_INVALID, STEPS_BLOCK_INVALID, *AUTHORED_ISSUE_KINDS, IMAGE_UNAVAILABLE, MATH_NOT_CONVERTED, RENDERER_UNAVAILABLE, RENDER_FAILED, GLYPH_NOT_COVERED)
 
 CHART_FENCE_KEYS = {
     "type": f"one of {', '.join(DOCUMENT_CHART_KINDS)}; the deck's stacked and donut work too",
@@ -499,6 +500,7 @@ def markdown_lines() -> list[str]:
         "  three or more ## sections are numbered for you",
         "  *a line* directly above or below a table, chart or picture is its caption",
         "  a column's unit goes once in its header, as Cost ($); a last row in **bold** is the total",
+        "  a ```steps fence holds one when | what line per event or act, the time, date or period first, and sets it in a column of its own",
         "  a ```chart fence holds one key: value per line and becomes a native Word chart:",
         *(f"    {key}: {meaning}" for key, meaning in CHART_FENCE_KEYS.items()),
         "  LaTeX in $...$, or alone on a $$...$$ line, becomes a Word equation",

@@ -21,6 +21,7 @@ TWIPS_PER_MILLIMETRE = TWIPS_PER_INCH / MILLIMETRES_PER_INCH
 SINGLE_LINE = 240
 LOOK_TABLE, FIELD_TABLE, FIGURE_TABLE = "Look Table", "Look Fields", "Look Figures"
 BODY_STYLE = "Body Text"
+STEP_STYLE = "Step"
 CELL_STYLES = {"header": "Table Heading", "cell": "Table Text", "total": "Table Total"}
 SECTION_NUMBERS, BULLET_LIST, NUMBER_LIST = 1, 2, 3
 
@@ -132,6 +133,7 @@ def paragraph_styles(design: Design, number_width: float) -> tuple[ParagraphStyl
         ParagraphStyle("List Paragraph", "body", indent_xml(indent + design.item_width, 0, design.item_width), spaces.item),
         ParagraphStyle("List Bullet", "body", f'<w:numPr><w:numId w:val="{BULLET_LIST}"/></w:numPr>', spaces.item, "List Paragraph"),
         ParagraphStyle("List Number", "body", f'<w:numPr><w:numId w:val="{NUMBER_LIST}"/></w:numPr>', spaces.item, "List Paragraph"),
+        ParagraphStyle(STEP_STYLE, "body", f"<w:keepLines/>{indent_xml(indent)}", spaces.item),
         ParagraphStyle("Caption", "caption", f"<w:keepLines/>{indent_xml(indent)}", spaces.caption, following=BODY_STYLE),
         ParagraphStyle("Quote", "body", f"<w:keepLines/>{panel_xml(design)}{indent_xml(indent + side, side)}", spaces.callout, following=BODY_STYLE),
         ParagraphStyle("Code", "code", f"{panel_xml(design)}{indent_xml(indent + side, side)}", spaces.object, following=BODY_STYLE),

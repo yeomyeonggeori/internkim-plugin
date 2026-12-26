@@ -15,6 +15,7 @@ from doc.blocks.pagination import MAXIMUM_PAGINATION_PASSES, stranded_block
 
 from doc.blocks.latex_math import math_text, text_with_math_drawn
 from doc.blocks.markdown import CodeBlock, Equation, Image, Paragraph, Table, local_image_problem
+from doc.blocks.writing_grid import is_a_sheet_to_fill
 from fonts.registry import MONOSPACE, SANS_BODY, BundledFamily, default_family, resolved_face, shipped_family
 from core.office_operations import save_atomically
 from core.office_result import BOLD_FONT_UNAVAILABLE, Issue, OfficeFailure
@@ -83,7 +84,7 @@ def render_fitted(blocks: list, output_path: Path, title: str, fonts: list[FontF
     if not design.page.is_balanced:
         draw_at(Rhythm())
         return
-    chosen = fit_rhythm(draw_at)
+    chosen = fit_rhythm(draw_at, is_a_sheet_to_fill(blocks))
     if drawn[-1] != chosen:
         draw_at(chosen)
 

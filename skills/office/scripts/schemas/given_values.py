@@ -5,7 +5,7 @@ import json
 from core.office_result import INVALID_VALUE, UNKNOWN_FIELD, WRONG_TYPE, Issue, OfficeFailure
 from core.office_schema import closest_name
 from schemas.schema_document import DocumentSchema, SchemaField
-from schemas.typed_values import DATE_SHAPES, FIGURE_TYPE, NUMBER_TYPES, format_date, parse_number, stated_figure
+from schemas.typed_values import DATE_SHAPES, FIGURE_TYPE, MOMENT_TYPE, NUMBER_TYPES, format_date, parse_number, stated_figure
 
 
 TEXT_TYPES = ("text", "person", "organization")
@@ -33,6 +33,8 @@ def described(field: SchemaField, schema: dict) -> dict:
     words = [field.label] if field.label != field.name else []
     if field.type == "date":
         words.append("YYYY-MM-DD")
+    if field.type == MOMENT_TYPE:
+        words.append("YYYY-MM-DD, MM-DD without a year, HH:MM or start/end; otherwise the request's own words")
     if field.unit and field.type in NUMBER_TYPES:
         words.append(f"in {field.unit}")
     if field.description:

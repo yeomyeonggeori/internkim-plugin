@@ -14,8 +14,12 @@ from doc_fixture import OFFICE_ENTRY, write_json
 from task_context_fixture import environment_with_context, write_context_at
 
 from core.office_result import OfficeFailure
+from doc.blocks.markdown import parse_markdown
+from doc.blocks.steps import Steps
+from schemas.document_layout import MarkdownDocument, column_header
 from schemas.expression import Scope, evaluate, parse_expression
 from schemas.given_values import blank_fields, input_json_schema, normalized_values, validated_values
+from schemas.known_values import RuntimeContext
 from schemas.resolution import Instance, compute_derived, render_template
 from schemas.schema_document import load_schema, schema_from_document
 from schemas.typed_values import BLANK
@@ -350,24 +354,36 @@ class ReportMergeTest(unittest.TestCase):
             text = json.loads(completed.stdout)["details"]["pages"][0]["text"]
             self.assertIn("Period September 30, 2026\n", text)
 
-    def test_the_author_line_names_whoever_the_request_names_else_a_requester_whose_name_the_reader_can_read(self):
-        cases = (
-            ("en", "Jordan Example", None, "Prepared by Jordan Example"),
-            ("en", "이샘플", None, ""),
-            ("en", "jordan", None, ""),
-            ("en", "이샘플", "Riley Sample", "Prepared by Riley Sample"),
-            ("ko", "이샘플", None, "작성자 이샘플"),
-            ("ko", "sample_01", None, ""),
-        )
-        for language, requester, author, line in cases:
-            with self.subTest(language=language, requester=requester, author=author), tempfile.TemporaryDirectory() as directory:
+    def test_a_report_names_an_author_only_when_the_request_names_one(self):
+        for language, author, line in (("en", "Riley Sample", "Prepared by Riley Sample"), ("en", None, ""), ("ko", "박예시", "작성자 박예시"), ("ko", None, "")):
+            with self.subTest(language=language, author=author), tempfile.TemporaryDirectory() as directory:
                 write_json(Path(directory, "values.json"), {"language": language, "title": "Outage", "sections": []} | ({"author": author} if author else {}))
-                write_json(Path(directory, "context.json"), runtime_context() | {"requester": {"name": requester}})
+                write_json(Path(directory, "context.json"), runtime_context() | {"requester": {"name": "이샘플"}})
                 result = run_office_with_context(["merge", "intl/report", "values.json", "status.html"], directory, Path(directory, "context.json"))
                 shown = " ".join(re.sub(r"<[^>]+>", " ", Path(directory, "status.html").read_text(encoding="utf-8").split("<body")[1]).split())
                 self.assertIn(line, shown)
-                self.assertEqual(any(label in shown for label in ("Prepared by", "작성자")), bool(line))
-                self.assertEqual([blank["field"] for blank in result["details"]["blanks"]], [] if line else ["author"])
+                self.assertEqual(any(label in shown for label in ("Prepared by", "작성자", "이샘플")), bool(line))
+                self.assertEqual(result["details"]["blanks"], [])
+
+    def test_a_requester_is_written_only_in_a_script_the_reader_can_read(self):
+        for language, name, is_written in (("en", "Jordan Example", True), ("en", "이샘플", False), ("en", "jordan", False), ("ko", "이샘플", True), ("ko", "sample_01", False)):
+            with self.subTest(language=language, name=name):
+                self.assertEqual(RuntimeContext(requester_name=name).value("requester", language), name if is_written else "")
+
+    def test_an_item_that_says_when_stands_beside_its_time_as_the_request_writes_it(self):
+        items = [{"text": "Alert fired", "when": "14:02"}, {"text": "Traffic moved", "when": "2026-09-30 14:20", "owner": "Riley Sample"}, {"text": "Review", "when": "the first week of October", "due": "9 October"}, {"text": "Write it up", "due": "2026-10-16"}, {"text": "Read it out", "when": "11-14/11-15"}, {"text": "Report sent", "when": None}]
+        given = {"language": "en", "title": "Outage", "sections": [{"heading": "Log", "blocks": [{"type": "items", "items": items}]}]}
+        written = MarkdownDocument(Instance(load_schema("intl/report"), given, {"date": date(2026, 10, 4)}, "en")).render().text()
+        steps = next(block for block in parse_markdown(written) if isinstance(block, Steps))
+        self.assertEqual([(step.when, step.text) for step in steps.entries], [
+            ("14:02", "Alert fired"), ("September 30, 2026 14:20", "Traffic moved — Owner Riley Sample"), ("the first week of October", "Review — Due 9 October"), ("Due October 16, 2026", "Write it up"), ("November 14 – November 15", "Read it out"), ("", "Report sent"),
+        ])
+
+    def test_a_currency_heads_its_column_as_the_reader_writes_it(self):
+        for language, unit, head in (("ko", "KRW", "Cost (원)"), ("en", "KRW", "Cost (KRW)"), ("en", "USD", "Cost ($)"), ("en", "CHF", "Cost (CHF)")):
+            with self.subTest(language=language, unit=unit):
+                self.assertEqual(column_header({"name": "Cost", "type": "amount", "unit": unit}, language), head)
+        self.assertEqual(column_header({"name": "Cost (USD)", "type": "amount", "unit": "USD"}, "en"), "Cost (USD)")
 
     def test_a_table_cell_left_null_is_a_blank_and_its_total_stays_blank(self):
         values = {"language": "en", "title": "Status", "sections": [{"heading": "Spend", "blocks": [{"type": "table", "columns": [{"name": "Item", "type": "text"}, {"name": "Cost", "type": "amount", "unit": "USD", "summed": True}], "rows": [["A", 10], ["B", None]]}]}]}
@@ -376,7 +392,7 @@ class ReportMergeTest(unittest.TestCase):
             write_json(Path(directory, "context.json"), runtime_context())
             result = run_office_with_context(["merge", "intl/report", "values.json", "status.docx"], directory, Path(directory, "context.json"))
             self.assertEqual(result["status"], "ok", result)
-            self.assertEqual([blank["label"] for blank in result["details"]["blanks"]], ["B Cost", "author (requester)"])
+            self.assertEqual([blank["label"] for blank in result["details"]["blanks"]], ["B Cost"])
 
     def test_a_column_of_values_nobody_gave_is_drawn_with_room_to_write_them(self):
         table = {"type": "table", "columns": [{"name": "Item", "type": "text"}, {"name": "Agreed cost", "type": "amount", "unit": "USD"}], "rows": [["Awning", None], ["Sign", None]]}

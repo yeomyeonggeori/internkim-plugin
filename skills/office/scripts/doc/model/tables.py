@@ -57,11 +57,11 @@ def repeat_header_row(table) -> None:
     table.rows[0]._tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))
 
 
-def keep_rows_together(table) -> None:
+def keep_rows_together(table, maximum: int = KEPT_TOGETHER_ROWS_MAXIMUM) -> None:
     rows = list(table.rows)
     for row in rows:
         row._tr.get_or_add_trPr().insert(0, OxmlElement("w:cantSplit"))
-    for row in rows[:-1] if len(rows) <= KEPT_TOGETHER_ROWS_MAXIMUM else rows[:1]:
+    for row in rows[:-1] if len(rows) <= maximum else rows[:1]:
         for cell in row.cells:
             for paragraph in cell.paragraphs:
                 paragraph.paragraph_format.keep_with_next = True

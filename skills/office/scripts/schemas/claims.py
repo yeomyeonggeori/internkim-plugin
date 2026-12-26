@@ -3,10 +3,10 @@ from __future__ import annotations
 import re
 
 from schemas.schema_document import DocumentSchema, SchemaField
-from schemas.typed_values import FIGURE_TYPE, NUMBER_TYPES, format_number_value, numeric_value
+from schemas.typed_values import FIGURE_TYPE, MOMENT_TYPE, NUMBER_TYPES, format_number_value, numeric_value
 
 WHOLE_TYPES = (*NUMBER_TYPES, FIGURE_TYPE)
-CLAIMED_TYPES = ("text", "person", "organization", "date", "cell", *WHOLE_TYPES)
+CLAIMED_TYPES = ("text", "person", "organization", "date", MOMENT_TYPE, "cell", *WHOLE_TYPES)
 LABEL_SEPARATOR = ": "
 LONGEST_NAME = 60
 PLACE_SEPARATOR = " > "

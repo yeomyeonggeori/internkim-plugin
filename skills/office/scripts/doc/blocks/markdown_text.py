@@ -4,6 +4,7 @@ from doc.blocks.charts import FENCE, Chart
 from doc.blocks.figures import Figures
 from doc.blocks.markdown import CodeBlock, Equation, Heading, Image, ListItem, Quote, Table, ThematicBreak
 from doc.blocks.stationery import LetterheadBlock, SignatureBlock
+from doc.blocks.steps import Steps
 
 
 LIST_INDENT = "   "
@@ -33,7 +34,7 @@ def markdown_lines(block) -> list[str]:
         return [f"> {line}" for line in block.text.split("\n")]
     if isinstance(block, Image):
         return [f"![{block.alt}]({block.source})"]
-    if isinstance(block, (Chart, Figures)):
+    if isinstance(block, (Chart, Figures, Steps)):
         return block.source().split("\n")
     if isinstance(block, ThematicBreak):
         return ["---"]
