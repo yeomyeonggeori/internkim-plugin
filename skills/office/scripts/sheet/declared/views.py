@@ -59,6 +59,7 @@ class ViewContext:
         self.table: SourceTable = compiler.table_for(entry, location)
         self.inputs = compiler.input_columns(self.table)
         self.computed_from = compiler.computed_from
+        self.rate_marks = compiler.rate_marks
         self.members_to_come = compiler.members_to_come(self.table)
         self.rows = [self.dimension(name, f"{location}.rows") for name in entry.get("rows") or []]
         self.across = self.dimension(entry["columns"], f"{location}.columns") if entry.get("columns") else None if self.rows else self.dimension_across()
@@ -332,7 +333,7 @@ class ViewContext:
 
     def finish(self) -> None:
         self.placed.table_place = self.table_place()
-        self.placed.marks = marks_of(self)
+        self.placed.marks = marks_of(self, self.rate_marks)
         if self.placed.partial:
             row = self.placed.last_row + 1
             self.placed.note_rows.append(row)

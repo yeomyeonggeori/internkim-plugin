@@ -21,7 +21,7 @@ from sheet.declared.layout import Part, ViewSheet, view_sheets
 from sheet.declared.document_page import DocumentPage, DocumentReads
 from sheet.declared.documents import Document, declared_document
 from sheet.declared.opening import INPUT_SHEETS, free_name, inputs_place, legend, opening_of
-from sheet.declared.placed import ROWS_BETWEEN_PARTS, Placed, Spot
+from sheet.declared.placed import ROWS_BETWEEN_PARTS, Mark, Placed, Spot
 from sheet.declared.places import FIRST_ROW
 from sheet.declared.plots import ChartSpot, PlacedChart, charts_beside, placed_chart
 from sheet.declared.record_views import FiguresView, RecordView, shows_each_record, summary_of
@@ -29,6 +29,7 @@ from sheet.declared.schedules import ScheduleContext
 from sheet.declared.sentences import SentenceReader, sentences_of
 from sheet.declared.source_tables import SourceTable, distinct, invalid, source_table, table_shown_by
 from sheet.declared.typed_twice import refuse_retyped_records, typed_sums
+from sheet.declared.view_marks import RateMark, rate_mark, table_marks
 from sheet.declared.views import ViewContext
 from sheet.workbook_declaration import WORKBOOK_DECLARATION
 
@@ -71,6 +72,8 @@ class Compiler:
         self.names = DeclaredNames(tuple(self.tables), self.assumptions)
         self.documents = [document.with_calculated({table.name: table for table in self.tables}) for document in documents]
         self.entries = self.declared_entries()
+        self.rate_marks = self.carried_marks()
+        self.table_marks: dict[str, list[Mark]] = {}
         self.pages: list[DocumentPage] = []
         self.sheets: list[ViewSheet] = []
         self.views: list[Placed] = []
@@ -93,10 +96,21 @@ class Compiler:
         self.issues.clear()
         self.place_views()
         self.views = [placed for sheet in self.sheets for placed in sheet.placed]
+        self.table_marks = {table.name: table_marks(table, self.rate_marks, self.names) for table in self.listed_tables}
         self.require_read_inputs()
         self.issues += typed_sums(self.tables, self.assumptions)
         self.charts = [chart for sheet in self.sheets for part, placed in zip(sheet.parts, sheet.placed) for chart in charts_of_view(placed, part.charts, sheet.last_column)]
         self.blanks = [*self.assumptions.blanks, *(blank for page in self.pages for blank in page.blanks), *(blank for table in self.tables for blank in table.cells_without_a_value), *self.calculation.missed_values()]
+
+    def carried_marks(self) -> list[RateMark]:
+        found = {}
+        for entry in (entry for entry in self.entries if not entry.is_schedule):
+            table, added = self.table_for(entry.declared, entry.location), [added["name"] for added in entry.declared.get("add") or []]
+            for index, declared in enumerate(entry.declared.get("marks") or []):
+                rate = rate_mark(declared, f"{entry.location}.marks[{index}].when", table, added, self.names)
+                if rate is not None:
+                    found.setdefault((rate.column.name, declared["when"]), rate)
+        return list(found.values())
 
     def set_documents(self, taken: set[str]) -> None:
         for document in self.documents:

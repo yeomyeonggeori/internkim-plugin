@@ -202,6 +202,17 @@ class NameTest(unittest.TestCase):
         self.assertEqual(mark.marked, ["Two"])
         self.assertRegex(mark.formula, r"MIN\(\$B\$\d+:\$B\$\d+\)")
 
+    def test_a_mark_on_a_rate_holds_wherever_the_rate_stands(self):
+        rate = {"name": "Reject rate", "formula": "Rejects / Made"}
+        shifts = table_of({"name": "Line"}, {"name": "Shift"}, {"name": "Made", "type": "quantity"}, {"name": "Rejects", "type": "quantity"}, rate, rows=[["A", "Early", 100, 9], ["A", "Late", 900, 11], ["B", "Early", 500, 5]], name="Shifts")
+        lines = table_of({"name": "Line"}, {"name": "Made", "formula": "sum(Shifts.Made)"}, {"name": "Rejects", "formula": "sum(Shifts.Rejects)"}, rate, rows=[["A"], ["B"]], name="By line")
+        view = {"title": "By line", "table": "By line", "rows": ["Line"], "measures": ["Made", "Reject rate"], "marks": [{"when": "Reject rate > Limit"}, {"when": "Made < 600"}]}
+        compiler = compile_declaration(workbook_of(shifts, lines, assumptions=[{"name": "Limit", "value": "5%", "type": "percent"}], views=[view]))
+        self.assertEqual([mark.marked for mark in compiler.views[0].marks], [[], ["B"]])
+        mark, = compiler.table_marks["Shifts"]
+        self.assertEqual((mark.marked, mark.range), (["A Early"], "E3:E5"))
+        self.assertRegex(mark.formula, r"^=AND\(ISNUMBER\(E3\),E3>'By line'!\$B\$\d+\)$")
+
     def test_a_total_reaches_every_row_it_adds_up(self):
         rows = [{"name": "Sales", "formula": "Price"}, {"name": "Rent", "formula": "Lease"}, {"name": "Profit", "formula": "Sales - Rent", "total": True}, {"name": "Cash", "formula": "previous(Cash, 0) + Profit"}]
         declaration = {"kind": "workbook", "assumptions": [{"name": name, "value": value, "type": "amount", "unit": "EUR"} for name, value in (("Price", 900), ("Lease", 400))], "schedules": [{"title": "Plan", "firstPeriod": "2027-01", "periods": 3, "rows": rows}]}

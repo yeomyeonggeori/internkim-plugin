@@ -39,7 +39,12 @@ def create_declared(arguments, written, declaration_path):
     contents = shown_contents(str(output_path), compiler)
     snapshot = {"declaration": declaration_path, "compiled": compiled_ranges(compiler), "blanks": blanks, "claims": declaration_claims(declaration), **contents, "charts": declaration.get("charts") or []}
     write_source(output_path, snapshot)
-    return Result(summary=created_summary(output_path, blanks, [f"{typed['name']} {' '.join(typed['cells'])}" for page in compiler.pages for typed in page.typed_cells]), output_path=str(output_path), issues=(*compiler.issues, *issues), details={"blanks": blanks, "views": contents["views"], "look": look_details(look, output_path, given_look)})
+    return Result(summary=created_summary(output_path, blanks, [f"{typed['name']} {' '.join(typed['cells'])}" for page in compiler.pages for typed in page.typed_cells]), output_path=str(output_path), issues=(*compiler.issues, *issues), details={"blanks": blanks, "views": contents["views"], **marked_in_tables(contents["tables"]), "look": look_details(look, output_path, given_look)})
+
+
+def marked_in_tables(tables: list[dict]) -> dict[str, list[dict]]:
+    marked = [{"table": table["name"], **mark} for table in tables for mark in table.get("marked", [])]
+    return {"markedInTables": marked} if marked else {}
 
 
 def created_summary(output_path: Path, blanks: list[dict], typed_cells: list[str]) -> str:
