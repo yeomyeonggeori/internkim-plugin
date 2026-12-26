@@ -15,6 +15,7 @@ from doc.blocks.docx import WordWriter, add_blocks
 from doc.blocks.word_styles import LOOK_TABLE, body_style, has_look
 from doc.checks.authored import require_filled_columns
 from doc.document_look import open_document_design
+from doc.operations.neighbour_form import take_neighbours_form
 from doc.operations.tracking import mark_block_deleted, mark_block_inserted, record_paragraph_property_change, snapshot_paragraph_properties
 from doc.blocks.markdown import Image, ListItem, Table, local_image_problem, parse_markdown
 from doc.blocks.fences import require_valid_fences
@@ -122,6 +123,7 @@ def plan_insert_markdown(editing: DocxEditing, operation: dict, location: str) -
     def change() -> str:
         for element in written_elements(editing, blocks):
             place(element)
+            editing.written.append(element)
             if editing.tracking is not None:
                 mark_block_inserted(element, editing.tracking)
         return f"inserted {len(blocks)} Markdown blocks"
@@ -134,9 +136,14 @@ def plan_replace_blocks(editing: DocxEditing, operation: dict, location: str) ->
     editing.deleted.update(id(element) for element in replaced)
 
     def change() -> str:
-        for element in written_elements(editing, blocks):
+        written = written_elements(editing, blocks)
+        for element in written:
             replaced[0].addprevious(element)
-            if editing.tracking is not None:
+        take_neighbours_form(editing, written)
+        editing.written.extend(written)
+        editing.styled.update(map(id, written))
+        if editing.tracking is not None:
+            for element in written:
                 mark_block_inserted(element, editing.tracking)
         for element in replaced:
             if editing.tracking is not None:

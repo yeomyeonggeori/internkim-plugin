@@ -5,15 +5,14 @@ import re
 
 from docx.oxml.ns import qn
 
+from core.numerals import GANADA, roman
 from doc.preview.styles import attribute, paragraph_properties, run_properties
 
 
 LEVEL_REFERENCE = re.compile(r"%(\d)")
-GANADA = "가나다라마바사아자차카타파하"
 CHOSUNG = "ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊㅋㅌㅍㅎ"
 KOREAN_DIGITS = "영일이삼사오육칠팔구"
 ENCLOSED_CIRCLE_START = 0x2460
-ROMAN_NUMERALS = ((1000, "M"), (900, "CM"), (500, "D"), (400, "CD"), (100, "C"), (90, "XC"), (50, "L"), (40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I"))
 SYMBOL_GLYPHS = {"": "•", "": "▪", "": "➢", "": "✓", "": "❖", "": "■", "": "□", "": "●", "": "→", "o": "◦", "§": "▪"}
 
 
@@ -26,15 +25,6 @@ class Label:
 
 def readable_symbol(text: str) -> str:
     return "".join(SYMBOL_GLYPHS.get(character, character) for character in text)
-
-
-def roman(value: int) -> str:
-    result = ""
-    for amount, numeral in ROMAN_NUMERALS:
-        while value >= amount:
-            result += numeral
-            value -= amount
-    return result
 
 
 def letters(value: int) -> str:

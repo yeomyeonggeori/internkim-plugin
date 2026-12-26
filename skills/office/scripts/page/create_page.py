@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 import json
 from pathlib import Path
 import tempfile
@@ -13,10 +13,11 @@ from core.office_result import ERROR, Issue, OfficeFailure, Result, run_command
 from core.skill_paths import ASSETS_PATH
 from core.source_snapshot import write_source
 from core.text_checks import text_presence_issues
+from core.units import PIXELS_PER_POINT
 from deck.deck_kit import KIT_MARKER
 from deck.layout_thresholds import large_text_thresholds, renderer_thresholds
 from deck.review.geometry_checks import geometry_warnings
-from doc.blocks.design import WRITING_ROW, WRITING_WIDTH
+from doc.blocks.design import WRITING_ROW, WRITING_WIDTH, WRITING_WIDTH_MINIMUM
 from doc.blocks.pdf import draw
 from fonts.registry import CSS_GENERIC_FAMILIES, SANS_BODY, default_family, drawn_family_names
 from look.charts import SERIES_TONES, series_color
@@ -24,10 +25,11 @@ from look.choose import look_path_for
 from look.derive import Look
 from look.palette import WHITE, filled_palette, inverse_palette
 from look.requested_look import read_requested_look
+from look.seeds import LARGE_READING
 from look.variables import color_declarations, font_declarations, rule
 from page.page_charts import FULL_HEIGHT_ATTRIBUTE
-from page.page_definitions import CSS_NOT_DRAWN, UNREADABLE_KINDS
-from page.page_source import WRITE_IN_ATTRIBUTE, PageSource, read_page_source, source_issues
+from page.page_definitions import CSS_NOT_DRAWN, TEXT_COULD_BE_LARGER, UNREADABLE_KINDS
+from page.page_source import WITHIN_WORDS, WRITE_IN_ATTRIBUTE, WRITE_ON_ATTRIBUTE, PageSource, read_page_source, source_issues
 from page.sheet import Sheet
 from page.source_tree import find_all
 from pdf.drawn_text import text_not_drawn_issues
@@ -39,12 +41,17 @@ PAGE_SELECTOR = "body > section"
 BASE_STYLESHEET_PATH = ASSETS_PATH / "page" / "page.css"
 IMAGE_UPSCALE_MAXIMUM = 1
 TEXT_SIZE_MEASURE = "textSize"
-TEXT_SIZE_LIMITS = ("bodyMinimum", "captionMinimum")
+SCALE_WORTH_A_BUILD = 1.1
+SCALE_WORTH_A_BUILD_FOR_POOR_SIGHT = 1.05
 
 
 def base_styles(sheet: Sheet, look: Look | None) -> tuple[str, ...]:
     default = f'html {{ font-family: "{default_family(SANS_BODY).name}"; }}'
-    writing = f"td[{WRITE_IN_ATTRIBUTE}] {{ height: {WRITING_ROW:g}mm; min-width: {WRITING_WIDTH:g}mm; }}"
+    writing = " ".join((
+        f"td[{WRITE_IN_ATTRIBUTE}] {{ height: {WRITING_ROW:g}mm; min-width: {WRITING_WIDTH:g}mm; }}",
+        f"[{WRITE_ON_ATTRIBUTE}] {{ display: inline-block; min-width: {WRITING_WIDTH:g}mm; height: 1.2em; border-bottom: 1px solid; }}",
+        f"[{WRITE_ON_ATTRIBUTE}={WITHIN_WORDS}] {{ min-width: {WRITING_WIDTH_MINIMUM:g}mm; }}",
+    ))
     page_box = f"{PAGE_SELECTOR} {{ width: {sheet.width}px !important; height: {sheet.height}px !important; }}"
     return BASE_STYLESHEET_PATH.read_text(encoding="utf-8"), default, *look_styles(look), writing, page_box
 
@@ -78,10 +85,14 @@ def page_thresholds(sheet: Sheet, look: Look | None) -> dict[str, object]:
     return renderer_thresholds() | large_text_thresholds(sheet.width) | {"imageUpscaleMaximum": IMAGE_UPSCALE_MAXIMUM, "designRules": [read_at(request, look) for request in render_rule_requests(limits)]}
 
 
+def is_read_large(look: Look | None) -> bool:
+    return look is not None and look.seeds.reading == LARGE_READING
+
+
 def read_at(request: dict, look: Look | None) -> dict:
-    if look is None or request["measure"] != TEXT_SIZE_MEASURE:
+    if not is_read_large(look) or request["measure"] != TEXT_SIZE_MEASURE:
         return request
-    sizes = {name: value * look.reading_scale for name, value in request["threshold"].items() if name in TEXT_SIZE_LIMITS}
+    sizes = {"bodyMinimum": look.print_sizes.body * PIXELS_PER_POINT, "captionMinimum": look.print_sizes.caption * PIXELS_PER_POINT}
     return request | {"threshold": request["threshold"] | sizes}
 
 
@@ -108,12 +119,28 @@ def source_using_its_room(path: Path, look: Look | None) -> PageSource:
         return read_page_source(path, look, json.loads(heights_path.read_text(encoding="utf-8")))
 
 
-def draw_pages(source: PageSource, look: Look | None, output_path: Path) -> tuple[RenderedPages, list[dict]]:
+@dataclass(frozen=True)
+class DrawnPages:
+    rendered: RenderedPages
+    geometry: list[dict]
+    text_room: dict
+
+
+def draw_pages(source: PageSource, look: Look | None, output_path: Path) -> DrawnPages:
     with tempfile.TemporaryDirectory(prefix="office-page-") as scratch:
-        html_path, geometry_path = Path(scratch) / "page.html", Path(scratch) / "geometry.json"
+        html_path, geometry_path, room_path = (Path(scratch) / name for name in ("page.html", "geometry.json", "room.json"))
         rendered: list[RenderedPages] = []
-        draw(output_path, lambda pdf_path: rendered.append(render_html(render_request(source, look, html_path, pdf_path=pdf_path, geometry_path=geometry_path, geometry_thresholds=page_thresholds(source.sheet, look)))))
-        return rendered[0], json.loads(geometry_path.read_text(encoding="utf-8"))["slides"]
+        draw(output_path, lambda pdf_path: rendered.append(render_html(render_request(source, look, html_path, pdf_path=pdf_path, geometry_path=geometry_path, text_room_path=room_path, geometry_thresholds=page_thresholds(source.sheet, look)))))
+        return DrawnPages(rendered[0], json.loads(geometry_path.read_text(encoding="utf-8"))["slides"], json.loads(room_path.read_text(encoding="utf-8")))
+
+
+def text_room_issues(room: dict, look: Look | None) -> list[Issue]:
+    scale = int(room["scale"] * 100) / 100
+    if scale < (SCALE_WORTH_A_BUILD_FOR_POOR_SIGHT if is_read_large(look) else SCALE_WORTH_A_BUILD):
+        return []
+    now, larger = (f"{size:.3g}px ({size / PIXELS_PER_POINT:.3g}pt)" for size in (room["mainSize"], room["mainSize"] * scale))
+    held = f"; {', '.join(repr(text) for text in room['held'])} then need a wider place" if room["held"] else ""
+    return [TEXT_COULD_BE_LARGER.issue(f"the pages hold text {scale:.3g} times as large, the main text {larger} instead of {now}{held}")]
 
 
 def css_issues(source: PageSource, rendered: RenderedPages) -> list[Issue]:
@@ -152,10 +179,11 @@ def main() -> Result:
     output_path = Path(arguments.output).expanduser().resolve()
     look, look_issues = page_look(output_path)
     source = source_using_its_room(Path(arguments.source).expanduser(), look)
-    rendered, geometry = draw_pages(source, look, output_path)
+    drawn = draw_pages(source, look, output_path)
+    rendered = drawn.rendered
     issues = look_issues + source_issues(source) + css_issues(source, rendered) + list(render_issues(rendered, str(source.path)))
-    issues += [issue for number, measured in enumerate(geometry, start=1) for issue in measured_issues(measured, f"page {number}")]
-    issues += text_not_drawn_issues(output_path) + text_presence_issues(source.text(), arguments.required_text, arguments.forbidden_text)
+    issues += [issue for number, measured in enumerate(drawn.geometry, start=1) for issue in measured_issues(measured, f"page {number}")]
+    issues += text_room_issues(drawn.text_room, look) + text_not_drawn_issues(output_path) + text_presence_issues(source.text(), arguments.required_text, arguments.forbidden_text)
     images = page_images(output_path, len(source.sections))
     write_source(output_path, {"command": "office create", "arguments": [str(output_path), str(source.path.resolve())], "page": str(source.path.resolve())})
     return Result(

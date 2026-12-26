@@ -29,6 +29,7 @@ import { settlePrintLayout } from "./print_layout.mjs";
 import { slantedFaces } from "./slanted_faces.mjs";
 import { createPrintStyles } from "./print_styles.mjs";
 import { analyzePagePixels } from "./page_pixels.mjs";
+import { textRoom } from "./text_room.mjs";
 import { exportedListAttribute, exportedTextAttribute, extractTextLayout, hideExportedText, insertMarkerProbes, markerProbeAttribute, markerProbeHostId } from "./text_layout.mjs";
 
 const pageAttribute = "data-render-page";
@@ -325,6 +326,10 @@ async function main() {
     await fs.writeFile(request.geometry, `${JSON.stringify({ viewport, renderer: "takumi", slides: measurePageGeometry(pages, request.geometryThresholds, samplers) }, null, 2)}\n`);
     result.geometry = request.geometry;
     timer.mark("geometry");
+  }
+  if (request.textRoom) {
+    await fs.writeFile(request.textRoom, JSON.stringify(await textRoom(pages, layout, request.geometryThresholds)));
+    timer.mark("textRoom");
   }
   if (request.boxes) {
     await fs.writeFile(request.boxes, JSON.stringify(measurePageBoxes(pages)));

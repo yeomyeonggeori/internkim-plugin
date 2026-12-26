@@ -27,6 +27,10 @@ def is_east_asian_text(text: str) -> bool:
     return not letters or sum(map(is_east_asian, letters)) >= len(letters) * EAST_ASIAN_SHARE
 
 
+def spaces_beside_figures(text: str) -> int:
+    return sum(1 for one, other in zip(text, text[1:]) if is_east_asian(one) and other.isascii() and other.isalnum() or is_east_asian(other) and one.isascii() and one.isalnum())
+
+
 def is_ideograph(character: str) -> bool:
     return is_east_asian(character) and not is_hangul(character)
 
