@@ -24,8 +24,8 @@ def test_on(column: str, comparison: str, value: str) -> dict:
     return {"column": column, "comparison": comparison, "value": value}
 
 
-def figure(stated: str, measure: dict = VISITS_SUM, filters: tuple = (), relation: str = "asMeasured", base: tuple = (), multiplier: float = 1) -> dict:
-    return {"stated": stated, "multiplier": multiplier, "table": "visits.csv", "measure": measure, "filters": list(filters), "relation": relation, "baseFilters": list(base)}
+def figure(stated: str, measure: dict = VISITS_SUM, filters: tuple = (), relation: str = "asMeasured", base: tuple = (), multiplier: float = 1, rate_per: float = 1) -> dict:
+    return {"stated": stated, "multiplier": multiplier, "ratePer": rate_per, "table": "visits.csv", "measure": measure, "filters": list(filters), "relation": relation, "baseFilters": list(base)}
 
 
 def described(*answers: dict):
@@ -57,6 +57,36 @@ class FigureCheckTest(unittest.TestCase):
         ):
             with self.subTest(stated=unit["stated"]):
                 self.assertEqual(status_of({"figures": [unit]}), VERIFIED)
+
+    def test_a_rate_is_right_at_the_base_it_is_stated_per(self):
+        north, march = (test_on("clinic", "equals", "North"),), (test_on("day", "atMost", "2026-03-31"),)
+        april = (test_on("day", "above", "2026-03-31"),)
+        for text, unit in (
+            ("41 of 1,600 visits: 25.6 per mille", figure("25.6", MISSED_RATE, rate_per=1000)),
+            ("25.63 missed per 1,000 visits", figure("25.63", MISSED_RATE, rate_per=1000)),
+            ("만 명당 256.3건을 놓쳤습니다", figure("256.3", MISSED_RATE, rate_per=10_000)),
+            ("2,563 missed per 100,000 visits", figure("2,563", MISSED_RATE, rate_per=100_000)),
+            ("0.6 thousand missed per 10,000 visits at North", figure("0.6", MISSED_RATE, north, multiplier=1000, rate_per=10_000)),
+            ("April ran 35.5 per 1,000 above March", figure("35.5", MISSED_RATE, april, "differenceFromBase", march, rate_per=1000)),
+            ("6.0% missed", figure("6.0", MISSED_RATE, north, rate_per=100)),
+            ("up 3.5%p on March", figure("3.5", MISSED_RATE, april, "differenceFromBase", march, rate_per=100)),
+        ):
+            with self.subTest(text):
+                self.assertEqual(status_of({"figures": [unit]}), VERIFIED)
+        self.assertEqual(status_of({"figures": [figure("25.6", MISSED_RATE, rate_per=1000)]}, "25.6 missed per 1,000 visits"), VERIFIED)
+        self.assertEqual(status_of({"figures": [figure("31.0", MISSED_RATE, rate_per=1000)]}), CONTRADICTED)
+
+    def test_a_calculation_ten_times_off_or_off_by_its_sign_alone_contradicts_nothing(self):
+        described_wrongly = (
+            figure("25.6", MISSED_RATE, multiplier=1000),
+            figure("6.0", MISSED_RATE, (test_on("clinic", "equals", "North"),), multiplier=100),
+            figure("1", VISITS_SUM),
+            figure("40", filters=(test_on("clinic", "equals", "Nroth"),), relation="shareOfBase"),
+        )
+        for unit in described_wrongly:
+            with self.subTest(stated=unit["stated"], multiplier=unit["multiplier"]):
+                self.assertEqual(status_of({"figures": [unit]}), UNSETTLED)
+        self.assertEqual(status_of({"figures": [figure("-1,600", multiplier=-1)]}), VERIFIED)
 
     def test_a_figure_the_rows_do_not_give_is_contradicted_only_after_a_second_look(self):
         claim = Claim(path="a", text="North had 1,500 visits")

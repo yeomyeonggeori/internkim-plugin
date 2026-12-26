@@ -22,6 +22,8 @@ DIFFERENCE_FROM_BASE = "differenceFromBase"
 TIMES_BASE = "timesBase"
 MULTIPLE_TOLERANCE = 0.1
 MULTIPLE_DECIMALS = 1
+PERCENT = 100
+WRONG_SCALE = 10
 HIGHEST = "highest"
 LOWEST = "lowest"
 
@@ -49,7 +51,8 @@ FIGURE_SCHEMA = closed({"units": {"type": "array", "items": closed({
     "key": text_field("the unit's key"),
     "figures": {"type": "array", "description": "every number of the unit that is a count, total, average, rate or change over the rows of a table", "items": closed({
         "stated": text_field("the number as the unit writes it, digits and separators only, such as 1,204.5; for a multiple written as a word, its number: 2 for doubled or 두 배, 3 for tripled, 0.5 for halved or 절반"),
-        "multiplier": {"type": "number", "description": "what one stated unit is worth: 1, or 1000 for a figure in thousands, 10000 for 만, 1000000 for millions"},
+        "multiplier": {"type": "number", "description": "what one stated unit of an amount or a count is worth: 1, or 1000 for an amount in thousands, 10000 for 만, 1000000 for millions; never negative, and never what a rate is stated per"},
+        "ratePer": {"type": "number", "description": "for a rate, how many units of its divisor it is stated per: 100 for a percent, 1000 for falls per 1,000 bed days or per mille, 10000 for 만 명당, 100000 for cases per 100,000 people; 1 for a plain average and for every figure that is no rate"},
         "table": text_field("the table's name exactly as listed"),
         "measure": MEASURE,
         "filters": FILTERS,
@@ -80,7 +83,7 @@ class Calculation:
     result: str = ""
     is_right: bool = False
     stated: str = ""
-    selected_by: tuple[str, ...] = ()
+    named: tuple[str, ...] = ()
 
     @property
     def is_settled(self) -> bool:
@@ -131,7 +134,7 @@ def check_figures(sources: Sources, claims: list[Claim]) -> FigureCheck:
 
 
 def whole_result(result: FigureResult, claim: Claim, given: set[str]) -> FigureResult:
-    accounted = given | {number for calculation in result.calculations for text in (calculation.stated, *calculation.selected_by) for number in numbers_in(text)}
+    accounted = given | {number for calculation in result.calculations for text in (calculation.stated, *calculation.named) for number in numbers_in(text)}
     if result.status == VERIFIED and not numbers_in(claim.text) <= accounted:
         return FigureResult(UNSETTLED, result.calculations)
     return result
@@ -186,20 +189,21 @@ def figure_calculation(tables: dict[str, DataTable], figure: dict) -> Calculatio
     stated = str(figure.get("stated") or "")
     statement = f"{stated} is stated"
     try:
-        multiplier = float(figure["multiplier"])
         number, decimals = stated_number(stated)
         result = related(tables[str(figure["table"])], figure)
         is_multiple = figure["relation"] == TIMES_BASE
-        value = result if is_multiple else min((reading / multiplier for reading in readings(result)), key=lambda reading: abs(reading - number))
+        value = result if is_multiple else min(readings(result, figure), key=lambda reading: abs(reading - number))
     except (NotCalculable, KeyError, TypeError, ValueError, ZeroDivisionError):
         return Calculation(statement, stated=stated)
     tolerance = min(rounding_of(decimals), number * MULTIPLE_TOLERANCE) if is_multiple else rounding_of(decimals)
+    if is_wrong_scale(number, value, tolerance):
+        return Calculation(statement, stated=stated)
     shown = f"{value:,.{max(decimals, MULTIPLE_DECIMALS) if is_multiple else decimals}f}"
-    return Calculation(statement, f"the calculation gives {shown}{' times' if is_multiple else ''}", math.isclose(number, value, abs_tol=tolerance), stated, selected_values(figure))
+    return Calculation(statement, f"the calculation gives {shown}{' times' if is_multiple else ''}", math.isclose(number, value, abs_tol=tolerance), stated, named_values(figure))
 
 
-def selected_values(figure: dict) -> tuple[str, ...]:
-    return tuple(str(test["value"]) for test in [*figure["filters"], *figure["baseFilters"]])
+def named_values(figure: dict) -> tuple[str, ...]:
+    return (*(str(test["value"]) for test in [*figure["filters"], *figure["baseFilters"]]), f"{abs(float(figure['ratePer'])):.0f}")
 
 
 def rounding_of(decimals: int) -> float:
@@ -211,8 +215,13 @@ def stated_number(stated: str) -> tuple[float, int]:
     return abs(float(digits)), len(digits.partition(".")[2])
 
 
-def readings(value: float) -> tuple[float, float]:
-    return abs(value), abs(value) * 100
+def readings(value: float, figure: dict) -> tuple[float, ...]:
+    unit = abs(float(figure["multiplier"]))
+    return tuple(abs(value) * scale / unit for scale in (1, PERCENT, abs(float(figure["ratePer"]))))
+
+
+def is_wrong_scale(number: float, value: float, tolerance: float) -> bool:
+    return number != 0 and (value >= WRONG_SCALE * (number - tolerance) or number + tolerance >= WRONG_SCALE * value)
 
 
 def related(table: DataTable, figure: dict) -> float:
