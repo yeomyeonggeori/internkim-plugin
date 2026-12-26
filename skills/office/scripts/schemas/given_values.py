@@ -156,7 +156,7 @@ def blank_fields(schema_fields: tuple, values: dict, location: str = "") -> list
 
 def empty_optional_fields(schema_fields: tuple, values: dict, location: str = "") -> list[dict]:
     empty = []
-    for field in schema_fields:
+    for field in (field for field in schema_fields if not field.has_fallback):
         value = values.get(field.name)
         path = f"{location}.{field.name}" if location else field.name
         if value in (None, "", []) and field.optional:

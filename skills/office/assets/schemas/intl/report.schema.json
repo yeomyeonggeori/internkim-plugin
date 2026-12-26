@@ -12,7 +12,8 @@
         "ko",
         "en"
       ],
-      "optional": true
+      "optional": true,
+      "hasFallback": true
     },
     {
       "name": "title",

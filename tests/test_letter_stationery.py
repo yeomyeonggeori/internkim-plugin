@@ -92,6 +92,7 @@ class LetterTest(unittest.TestCase):
     def test_a_letterhead_leaves_out_what_the_profile_lacks_instead_of_drawing_a_blank(self):
         result = self.merged("ko", KOREAN_PROFILE, KOREAN_LETTER, "letter.pdf")
         self.assertEqual(result["details"]["blanks"], [])
+        self.assertEqual([empty["field"] for empty in result["details"]["emptyOptional"]], ["reference", "salutation"])
         self.assertNotIn("전화", self.pdf_text("letter.pdf"))
 
     def test_word_letters_carry_the_same_stationery(self):

@@ -27,6 +27,7 @@ class SchemaField:
     type: str
     label: str
     optional: bool = False
+    has_fallback: bool = False
     unit: str = ""
     description: str = ""
     item: str = ""
@@ -87,6 +88,7 @@ def schema_field(document: dict, location: str) -> SchemaField:
         type=field_type,
         label=document.get("label", document["name"]),
         optional=bool(document.get("optional")),
+        has_fallback=bool(document.get("hasFallback")),
         unit=document.get("unit", ""),
         description=document.get("description", ""),
         item=document.get("item", "text" if field_type == "list" and not children else ""),

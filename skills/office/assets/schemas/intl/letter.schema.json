@@ -12,7 +12,8 @@
         "ko",
         "en"
       ],
-      "optional": true
+      "optional": true,
+      "hasFallback": true
     },
     {
       "name": "recipient",
@@ -40,12 +41,14 @@
       "name": "signer",
       "type": "person",
       "optional": true,
+      "hasFallback": true,
       "description": "who signs: the person the request or its attachment says sends the letter; left out when neither names one, and the company's representative signs"
     },
     {
       "name": "signerTitle",
       "type": "text",
       "optional": true,
+      "hasFallback": true,
       "description": "the signer's post, as the request gives it"
     },
     {

@@ -42,7 +42,7 @@ The snapshot `merge` writes beside the file (`<output>.source.json`) also lists 
 
 `office guide <schema>` prints the given fields and `merge` validates them; nothing is added to the host's tool schemas. A forced `response_format` was tried against the same requests. On one upstream provider the constrained decoder produced a quotation with fourteen items the request never named, and on another it returned field names the schema does not have (`price`, `amount`) despite `strict`. OpenRouter routes one model to several providers, and each enforces a strict schema its own way or ignores it. A validation in our own command is the same everywhere, and its error names the field path and what it takes, which the model fixes in one step.
 
-The JSON Schema `guide` prints keeps to the portable subset in internkim's AGENTS.md: string enums only, no `$ref`, no `const`, and depth bounded by the schema. A given field is required and nullable unless the schema marks it optional, so the model decides each one; an optional field is one a document can leave out entirely, such as a contact person.
+The JSON Schema `guide` prints keeps to the portable subset in internkim's AGENTS.md: string enums only, no `$ref`, no `const`, and depth bounded by the schema. A given field is required and nullable unless the schema marks it optional, so the model decides each one; an optional field is one a document can leave out entirely, such as a contact person. Left out, it is listed as empty, except a field with `hasFallback`, such as a letter's signer: the document has something else to put there.
 
 ### Typed values
 
