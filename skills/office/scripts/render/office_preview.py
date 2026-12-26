@@ -6,6 +6,7 @@ import html
 from pathlib import Path
 
 from core.office_result import SETUP_COMMAND, WARNING, Issue, IssueKind
+from fonts.type_setting import UNKERNED
 from render.renderer import RenderFailed, RendererUnavailable, RenderedPages, draw_preview
 
 
@@ -73,6 +74,7 @@ def page_section(number: int, geometry: PageGeometry, inner_html: str) -> str:
         "overflow": "hidden",
         "background": "#ffffff",
         "color": "#000000",
+        "font-feature-settings": UNKERNED.css,
     }
     return f'<section data-page="{number}"{style_attribute(declarations)}>{inner_html}</section>'
 

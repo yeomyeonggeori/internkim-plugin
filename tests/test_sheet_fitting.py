@@ -16,7 +16,7 @@ sales["A1"] = "Sales by branch in thousands"
 sales["A1"].font = Font(size=16, bold=True)
 sales.append([])
 sales.append(["Branch", "January", "February", "Long remark column"])
-for row in (["Alpha", 96600, 80100, "ok"], ["Beta", 99900, 90200, "ok"]):
+for row in (["Alpha", 966000, 801000, "ok"], ["Beta", 999000, 902000, "ok"]):
     sales.append(row)
 sales["F4"] = 123456789012
 sales["F4"].number_format = "#,##0"
@@ -86,7 +86,7 @@ class WrittenValuesAreReadableTest(WorkbookFixture):
         self.assertIsNone(workbook["Sales"].row_dimensions[1].height)
 
     def test_a_merged_title_is_never_cut_by_the_cells_it_spans(self):
-        long_note = "This ranking reads the totals on the first sheet, so check the order again whenever a month is corrected there."
+        long_note = "This ranking reads the totals on the first sheet, so check the order again whenever a month is corrected there, and once more when a branch is added."
         self.apply([
             {"op": "add_sheet", "name": "Rank"},
             {"op": "set_range", "sheet": "Rank", "cell": "A1", "values": [["Branches by total of the half year"], [None], [long_note]]},

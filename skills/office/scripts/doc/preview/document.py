@@ -21,6 +21,7 @@ from doc.preview.tables import TableLayers, table_block
 from render.office_preview import Preview
 from core.units import points_to_pixels, twips_to_pixels
 from fonts.preview import DEFAULT_FAMILY, FontRequest, css_font_family
+from fonts.type_setting import KERNED, UNKERNED
 
 
 MARKUP_COLORS = {"inserted": "#1d4ed8", "deleted": "#b42318"}
@@ -178,10 +179,12 @@ class DocxModelBuilder:
         vertical = properties.get("vertical")
         measured_size = size * SCRIPT_SIZE_RATIO if vertical in ("superscript", "subscript") else size
         bold = bool(properties.get("bold"))
+        is_kerned = 0 < (properties.get("kerned_from") or 0) <= 2 * size
         declarations = {
             "font-family": css_font_family(latin, east_asia),
             "font-size": f"{round(points_to_pixels(measured_size), 2)}px",
             "font-weight": "700" if bold else None,
+            "font-feature-settings": KERNED.css if is_kerned else None,
             "font-style": "italic" if properties.get("italic") else None,
             "text-decoration": text_decoration(properties),
             "color": hex_color(properties.get("color")),
@@ -197,7 +200,7 @@ class DocxModelBuilder:
         spacing = twips_to_pixels(properties.get("letter_spacing") or 0)
         declarations["letter-spacing"] = f"{spacing:.2f}px" if spacing else None
         css = tuple((name, value) for name, value in declarations.items() if value)
-        return TextStyle(FontRequest(latin, east_asia, measured_size, bold), css, spacing, bool(properties.get("caps")))
+        return TextStyle(FontRequest(latin, east_asia, measured_size, bold, KERNED if is_kerned else UNKERNED), css, spacing, bool(properties.get("caps")))
 
     def inline_items(self, elements: list, part, state: InlineState, base_run: dict) -> list:
         items = []

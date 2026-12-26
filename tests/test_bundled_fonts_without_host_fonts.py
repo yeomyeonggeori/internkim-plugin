@@ -13,6 +13,7 @@ from docx import Document
 from openpyxl import Workbook
 from pypdf import PdfReader
 
+from bundle_fixture import shipped_faces, shipped_font_names
 from render_fixture import can_render
 
 SCRIPTS_PATH = Path(__file__).resolve().parents[1] / "skills" / "office" / "scripts"
@@ -20,7 +21,7 @@ OFFICE_ENTRY = SCRIPTS_PATH / "office"
 sys.path.insert(0, str(SCRIPTS_PATH))
 
 from staged_deck_fixture import write_staged_deck  # noqa: E402
-from fonts.registry import FAMILIES, resolved_face  # noqa: E402
+from fonts.registry import resolved_face  # noqa: E402
 
 KOREAN_TEXT = "일금 일백만원整 다람쥐 헌 쳇바퀴에 타고파"
 DECK_PAGE = f'<h1>{KOREAN_TEXT}</h1><p>본문 문장입니다.</p>'
@@ -73,13 +74,13 @@ class HostWithoutFontsTest(unittest.TestCase):
     def assert_bundled_pdf(self, pdf_path: Path, text: str) -> None:
         names = embedded_font_names(pdf_path)
         self.assertTrue(names)
-        self.assertEqual({name for name in names if resolved_face(name).is_substitute}, set())
+        self.assertLessEqual(names, shipped_font_names())
         self.assertIn(text, " ".join(pdf_text(pdf_path).split()))
 
     def assert_bundled_preview(self, envelope: dict) -> None:
         paths = {Path(font["path"]) for font in envelope["details"]["previewFonts"]}
         self.assertTrue(paths)
-        self.assertLessEqual(paths, {family.path(face) for family in FAMILIES for face in family.faces})
+        self.assertLessEqual(paths, shipped_faces())
         self.assertTrue(envelope["details"]["pages"])
 
     def test_a_deck_draws_korean_with_bundled_fonts(self):

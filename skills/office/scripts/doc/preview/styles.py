@@ -53,6 +53,7 @@ def run_properties(element) -> dict:
         "shading": None if shading in NO_COLOR else shading,
         "vertical": attribute(element, "w:vertAlign", "w:val"),
         "letter_spacing": number(attribute(element, "w:spacing", "w:val")),
+        "kerned_from": number(attribute(element, "w:kern", "w:val")),
         "style": attribute(element, "w:rStyle", "w:val"),
         **font_properties(fonts),
     })

@@ -5,9 +5,10 @@ from dataclasses import dataclass
 from pptx.oxml.ns import qn
 
 from fonts.measure import font_face, line_height_points, split_breakable, text_width_points
+from fonts.type_setting import KERNED
 from powerpoint.model.geometry import Box
 from powerpoint.model.style import DEFAULT_SIZE, PERCENT_SCALE, ParagraphLevel, paragraph_chain, run_style
-from core.text_script import has_east_asian, is_ideograph
+from core.text_script import is_ideograph
 from core.units import DEFAULT_TEXT_INSETS, EMU_PER_POINT
 
 
@@ -151,7 +152,7 @@ def paragraph_atoms(context, shape_element, paragraph, font_scale: float, faces:
             atoms.extend(run_atoms(context, shape_element, paragraph, child, font_scale, faces))
     if not any(atom.text.strip() for atom in atoms):
         style = run_style(context, shape_element, paragraph, paragraph.find(qn("a:endParaRPr")))
-        face = font_face(style.latin_font.value, style.bold.value, False)
+        face = font_face(style.latin_font.value, style.bold.value)
         atoms.append(Atom("", 0.0, line_height_points(face, style.size.value * font_scale), False))
     return atoms
 
@@ -163,10 +164,10 @@ def run_atoms(context, shape_element, paragraph, run, font_scale: float, faces: 
     atoms = []
     for piece in split_breakable(text):
         typeface = style.font_for(piece).value
-        face = font_face(typeface, style.bold.value, has_east_asian(piece))
+        face = font_face(typeface, style.bold.value)
         faces.add((typeface, face))
-        width = text_width_points(face, piece, size) + style.character_spacing.value * font_scale * len(piece)
-        atoms.append(Atom(piece, width, line_height_points(face, size), piece.isspace(), len(piece) == 1 and is_ideograph(piece)))
+        width = text_width_points(face, piece, size, KERNED) + style.character_spacing.value * font_scale * len(piece)
+        atoms.append(Atom(piece, width, line_height_points(face, size, piece), piece.isspace(), len(piece) == 1 and is_ideograph(piece)))
     return atoms
 
 

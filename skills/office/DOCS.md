@@ -172,6 +172,14 @@ A designed page has no outline, so its rules read the page alone: a painted shap
 
 Colors are the theme's scheme colors and typefaces its theme fonts, so a person who changes the theme in PowerPoint restyles the deck. The title is the layout's title placeholder, and the footer and slide number are fields. Tables, charts, text and the labels of a drawing are native; a drawing is an SVG picture that carries what it shows as its description.
 
+## Files in fonts the skill does not ship
+
+A file someone sends usually names Calibri, Arial, Times New Roman, Cambria or Courier New, and the skill ships none of them. `fonts/registry.py` gives each a width match in `WIDTH_MATCHES`: a free font whose letters have the same advance widths, so a line breaks, a column fills and a number overflows where the named font would make it. Calibri Light has no such font and takes Calibri's, which is near. A letter the match lacks, Hangul above all, is drawn by the shipped family of the same role.
+
+`fonts/measure.py` measures and names the faces for all three previews. Word and Excel set letters without kerning or ligatures unless a Word run asks for kerning, and PowerPoint kerns, so the previews are drawn and measured that way too (`fonts/type_setting.py`).
+
+A width match only draws and measures. No look, guide or family list offers one, a request for Calibri is still answered with `REQUESTED_FONT_UNAVAILABLE`, and a file the skill writes names the font it was given. A PDF converted from a file in Calibri carries the letters that drew it, so its font list says Carlito GO.
+
 ## Page balance
 
 A document is fitted to its pages by how it is drawn. The document PDF layout (`document-pdf.css`), the company form layout (`paperwork.css`) and the Word writer take their vertical spacing, type size and line height from one `Rhythm` (`scripts/balance/`). When a document's last page is filled under 30%, it is drawn again with spacing, line height and type tightened within bounds, in the smallest step that removes that page. When no step does, spacing and line height are loosened by the smallest step that fills the last page to 30%. When that fails too, the document is left as drawn and `office check` reports it. A short document stays at the top of its page, as a memo or letter does. A form keeps only the last line of its final section with the signature, so a long closing section, such as a meeting's action items, breaks across the page instead of moving to the next page whole.

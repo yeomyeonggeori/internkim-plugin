@@ -195,7 +195,7 @@ def span(text: str, style) -> str:
         return ""
     if style is None:
         return escaped(text)
-    if not draws_scripts_apart(style.font):
+    if not draws_scripts_apart(style.font, text):
         return f"<span{style_attribute(style.declarations())}>{escaped(text)}</span>"
     return "".join(f'<span{style_attribute({**style.declarations(), "font-family": script_font_family(style.font, piece)})}>{escaped(piece)}</span>' for piece in script_runs(text))
 
