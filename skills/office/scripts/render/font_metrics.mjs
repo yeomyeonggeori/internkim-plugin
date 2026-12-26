@@ -125,8 +125,10 @@ export function readFontMetrics(bytes) {
   const unitsPerEm = view.getUint16(tables.get("head") + 18);
   const metricCount = view.getUint16(tables.get("hhea") + 34);
   const horizontalMetrics = tables.get("hmtx");
+  const [ascent, descent] = [view.getInt16(tables.get("hhea") + 4), -view.getInt16(tables.get("hhea") + 6)];
   const advanceOf = (glyph) => view.getUint16(horizontalMetrics + Math.min(glyph, metricCount - 1) * 4);
   return {
+    ascentShare: ascent / (ascent + descent),
     advanceEm(codePoint) {
       const glyph = glyphIndex(view, tables.get("cmap"), codePoint);
       return glyph ? advanceOf(glyph) / unitsPerEm : null;

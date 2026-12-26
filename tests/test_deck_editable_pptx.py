@@ -19,8 +19,10 @@ sys.path.insert(0, str(SCRIPTS_PATH.parent))
 
 from deck.deck_look import as_deck_look  # noqa: E402
 from deck.pptx_export.editable import read_text_layers, write_editable_pptx  # noqa: E402
+from deck.pptx_export.text import SlideScale, placed_frame  # noqa: E402
 from deck.pptx_export.theme import DeckTheme, deck_theme  # noqa: E402
 from look.plain import plain_look  # noqa: E402
+from powerpoint.model.line_box import EXACT_BASELINE_SHARE  # noqa: E402
 from png_fixture import read_png, write_png  # noqa: E402
 from deck.resource_inlining import PAPERLOGY  # noqa: E402
 from fonts.truetype import read_truetype_face, sfnt_data  # noqa: E402
@@ -156,7 +158,7 @@ def layout_run(text: str, **overrides) -> dict:
 
 def layout_block(runs: list[dict], box: dict, bullet: dict | None = None) -> dict:
     paragraph = {"alignment": "l", "lineHeightPx": 45, "spaceBeforePx": 0, "bullet": bullet, "runs": runs, "lines": [{"widthPx": 200, "sizePx": 30, "text": "".join(run["text"] for run in runs)}]}
-    return {"box": box, "insets": {"left": 0, "top": 0, "right": 0, "bottom": 0}, "anchor": "t", "noWrap": False, "keepWords": True, "firstLineHalfLeading": 7.5, "paragraphs": [paragraph]}
+    return {"box": box, "insets": {"left": 0, "top": 0, "right": 0, "bottom": 0}, "anchor": "t", "noWrap": False, "keepWords": True, "firstBaselinePx": 36, "paragraphs": [paragraph]}
 
 
 def write_layers(review_path: Path, blocks: list[dict], shapes: list[dict] | None = None) -> None:
@@ -192,6 +194,15 @@ class EditablePptxPackageTest(unittest.TestCase):
         self.assertEqual(set(typefaces), {("Paperlogy 4 Regular", "Paperlogy 4 Regular"), ("Paperlogy 7 Bold", "Paperlogy 7 Bold"), ("Paperlogy 8 ExtraBold", "Paperlogy 8 ExtraBold")})
         self.assertFalse(any(properties.get("b") == "1" for properties in run_properties(slide)))
         self.assertEqual(written.embedded_typefaces, ("Paperlogy 4 Regular", "Paperlogy 7 Bold", "Paperlogy 8 ExtraBold"))
+
+    def test_a_line_of_any_height_keeps_the_baseline_it_was_drawn_on(self):
+        place = {"left": 100, "top": 200, "right": 900, "bottom": 400}
+        for line_height, first_baseline in ((213, 172), (45, 36), (36, 31)):
+            block = layout_block([layout_run("5월 8일")], place) | {"firstBaselinePx": first_baseline}
+            block["paragraphs"][0]["lineHeightPx"] = line_height
+            frame, insets = placed_frame(block, SlideScale(1600, 900))
+            with self.subTest(line_height):
+                self.assertAlmostEqual(frame.top + insets.top + EXACT_BASELINE_SHARE * line_height, place["top"] + first_baseline)
 
     def test_embedded_fonts_are_listed_related_and_wrapped_as_embedded_open_type(self):
         archive, _ = self.write([layout_block([layout_run("본문")], {"left": 100, "top": 100, "right": 900, "bottom": 150})])

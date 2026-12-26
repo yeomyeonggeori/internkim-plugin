@@ -248,6 +248,10 @@ A photo is a picture that holds the whole image and is cropped to its frame, so 
 
 No text is smaller than the table above allows, the unit beside a number included; the foot stands at 12 points.
 
+A line of text stands where PowerPoint will draw it. With exact line spacing PowerPoint sets the baseline at 0.7333 of the line in every font (`powerpoint/model/line_box.py`, measured by GenOffice's authors in PowerPoint for Mac), where a browser centers the letters by the font's own ascent and descent. The writer, the preview and the audit share that one rule, so the PDF, the preview and PowerPoint agree. Keynote centers as a browser does, and sets a large figure in a tall face up to a tenth of its size lower.
+
+`office check` on a .pptx reports `LINE_THROUGH_TEXT` for a line that crosses letters, by the same outlines.
+
 ### The visual review
 
 A host with an image model looks at each rendered slide once and may name a defect a picture shows plainly. The repair may only take words out of the page's entry: every text it answers with stands in the entry it was given.

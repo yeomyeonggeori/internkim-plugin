@@ -12,10 +12,12 @@ from core.xml_text import text_content
 from deck.company_template.template import SlideMeasure, TextPlace
 from deck.page_frame import PixelBox
 from fonts.measure import font_face, line_height_points
+from powerpoint.model.body_layout import shape_body_layout
 from powerpoint.model.geometry import Box, local_box
+from powerpoint.model.line_box import IN_POINTS
 from powerpoint.model.style import paragraph_chain, run_style
 from powerpoint.model.text_measure import line_spacing, paragraph_extent
-from powerpoint.preview.text import body_layout, paragraph_text_attribute
+from powerpoint.preview.text import paragraph_text_attribute
 
 
 SHARES = (1.0, 0.9, 0.8, 0.7, 0.6, 0.5)
@@ -31,8 +33,7 @@ def text_place(context, element, measure: SlideMeasure, sample: str) -> TextPlac
     body = element.find(qn("p:txBody"))
     paragraph = body.find(qn("a:p"))
     style, chain = run_style(context, element, paragraph, None), paragraph_chain(context, element, paragraph)
-    inherited = [held for _, tree in context.placeholder_chain(element) if (held := tree.find(qn("p:txBody"))) is not None]
-    layout = body_layout(context, element, body, inherited)
+    layout = shape_body_layout(context, element)
     font, points, is_bold = str(style.font_for(sample).value), float(style.size.value), bool(style.bold.value)
     return TextPlace(
         box=pixel_box(measure, local_box(element, context)),
@@ -53,7 +54,7 @@ def text_place(context, element, measure: SlideMeasure, sample: str) -> TextPlac
 def line_height_share(font: str, points: float, is_bold: bool, chain: list, sample: str) -> float:
     mode, amount = line_spacing(chain, 0.0)
     natural = line_height_points(font_face(font, is_bold), points, sample) / points
-    return amount / points if mode == "points" else natural * amount
+    return amount / points if mode == IN_POINTS else natural * amount
 
 
 @functools.lru_cache(maxsize=512)

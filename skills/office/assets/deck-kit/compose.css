@@ -71,7 +71,7 @@ section i { font-style: normal; }
 .lead-figure { display: flex; gap: 88px; align-items: flex-start; }
 .first { flex: 7 1 0; min-width: 0; }
 .first .value { margin-top: 14px; }
-.first .item-text { margin-top: calc(var(--number-lead) * 0.25); padding-top: 24px; border-top: 2px solid var(--ink); }
+.first .item-text { margin-top: 36px; padding-top: 24px; border-top: 2px solid var(--ink); }
 .rest { flex: 5 1 0; min-width: 0; display: flex; flex-direction: column; gap: 36px; }
 
 table { width: 100%; border-collapse: collapse; font-size: var(--cell); line-height: 1.35; }
