@@ -10,6 +10,7 @@ from deck.pptx_export.layouts import COVER_SUBTITLE, COVER_TITLE, FOOTER, SLIDE_
 from core.text_script import is_east_asian
 from core.units import EMU_PER_POINT
 from core.xml_text import text_content
+from powerpoint.model.line_box import exact_baseline
 
 
 LINE_WIDTH_SLACK_RATIO = 0.01
@@ -90,7 +91,7 @@ def non_visual_xml(shape_id: int, role: str) -> str:
 
 def placed_frame(block: dict, scale: SlideScale) -> tuple[Rectangle, Rectangle]:
     box, insets = block["box"], block["insets"]
-    shift = block["firstLineHalfLeading"]
+    shift = lift_to_baseline(block)
     left, top, right, bottom = box["left"], box["top"], box["right"], box["bottom"]
     top_inset, bottom_inset = insets["top"] - shift, insets["bottom"] + shift
     if top_inset < 0:
@@ -102,6 +103,11 @@ def placed_frame(block: dict, scale: SlideScale) -> tuple[Rectangle, Rectangle]:
     left, right = widened_for_renderer(block, left, right)
     frame = Rectangle(max(0, left), max(0, top), min(scale.width_pixels, right), min(scale.height_pixels, bottom))
     return frame, Rectangle(insets["left"], top_inset, insets["right"], bottom_inset)
+
+
+def lift_to_baseline(block: dict) -> float:
+    line_height = block["paragraphs"][0]["lineHeightPx"]
+    return exact_baseline(line_height) - block["firstBaselinePx"] if line_height else 0
 
 
 def text_height_needed(block: dict) -> float:

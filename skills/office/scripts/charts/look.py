@@ -35,6 +35,9 @@ class TextLook:
     bold: bool = False
     family: str = ""
 
+    def typeset(self, family: str) -> TextLook:
+        return replace(self, family=self.family or family)
+
 
 @dataclass(frozen=True)
 class PointLabel:
@@ -55,7 +58,7 @@ class PointLabel:
         return self.position in INSIDE_POSITIONS
 
     def typeset(self, family: str) -> PointLabel:
-        return replace(self, text=replace(self.text, family=family))
+        return replace(self, text=self.text.typeset(family))
 
 
 @dataclass(frozen=True)
@@ -97,6 +100,7 @@ class ChartLook:
     frame: str | None = None
     reversed_categories: bool = False
     gap_width: int = DEFAULT_GAP_WIDTH
+    overlap: int = 0
     hole_percent: int = DEFAULT_HOLE_PERCENT
     value_limits: tuple[float | None, float | None] = NO_LIMITS
     major_unit: float | None = None
@@ -107,6 +111,13 @@ class ChartLook:
     plot_shares: Shares | None = None
     legend_shares: Shares | None = None
     every_category_shown: bool = False
+    legend_text: TextLook | None = None
+
+    @property
+    def families(self) -> tuple[str, ...]:
+        labels = [label for held in self.labels if held is not None for label in (held.default, *held.points.values())]
+        texts = (self.text, self.title, self.legend_text or self.text, *(label.text for label in labels))
+        return tuple(dict.fromkeys(text.family for text in texts if text.family))
 
     def color_of(self, series: int, point: int) -> str:
         own = self.point_colors[series] if series < len(self.point_colors) else {}
@@ -125,8 +136,9 @@ class ChartLook:
     def typeset(self, family: str) -> ChartLook:
         return replace(
             self,
-            text=replace(self.text, family=family),
-            title=replace(self.title, family=self.title.family or family),
+            text=self.text.typeset(family),
+            title=self.title.typeset(family),
+            legend_text=(self.legend_text or self.text).typeset(family),
             labels=tuple(labels.typeset(family) if labels is not None else None for labels in self.labels),
         )
 

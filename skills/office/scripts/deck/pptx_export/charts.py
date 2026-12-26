@@ -3,10 +3,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 import zipfile
 
-from charts.look import PERCENT_FORMAT
 from core.excel_limits import DEFAULT_SHEET_NAME
 from deck.pptx_export.chart_workbook import cell_reference, chart_workbook_bytes, number_text
-from core.css_color import most_contrasting, parse_css_color
+from core.css_color import parse_css_color
 from deck.pptx_export.canvas import xml_document
 from deck.pptx_export.theme import DeckTheme
 from core.xml_text import text_content
@@ -130,7 +129,7 @@ def plot_xml(layout: dict, context: TextContext) -> str:
 def series_xml(layout: dict, index: int, kind: str, context: TextContext) -> str:
     color = layout["colors"]["series"][index]
     if kind == DONUT:
-        body = f"{round_points_xml(layout, context)}{round_labels_xml(layout, context)}"
+        body = round_points_xml(layout, context)
     elif kind == LINE:
         body = f"{line_properties_xml(color, context.scale)}{marker_xml(layout['colors']['background'], color, MARKER_PIXELS, context.scale)}{last_point_xml(layout, color, context.scale)}{point_labels_xml(layout, index, kind, context)}"
     else:
@@ -215,17 +214,17 @@ def recolored_points_xml(layout: dict, index: int) -> str:
     )
 
 
-def label_flags_xml(show_value: bool, show_percent: bool) -> str:
+def label_flags_xml(show_value: bool) -> str:
     return (
         f'<c:showLegendKey val="0"/><c:showVal val="{int(show_value)}"/><c:showCatName val="0"/>'
-        f'<c:showSerName val="0"/><c:showPercent val="{int(show_percent)}"/><c:showBubbleSize val="0"/>'
+        f'<c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/>'
     )
 
 
-def label_body_xml(format_code: str, style: dict, position: str, show_percent: bool, context: TextContext, is_shown: bool = True) -> str:
+def label_body_xml(format_code: str, style: dict, position: str, context: TextContext, is_shown: bool = True) -> str:
     return (
         f'<c:numFmt formatCode="{attribute(format_code)}" sourceLinked="0"/><c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>'
-        f"{text_properties_xml(style, context)}{position_xml(position)}{label_flags_xml(is_shown and not show_percent, is_shown and show_percent)}"
+        f"{text_properties_xml(style, context)}{position_xml(position)}{label_flags_xml(is_shown)}"
     )
 
 
@@ -239,8 +238,8 @@ def point_labels_xml(layout: dict, index: int, kind: str, context: TextContext) 
         return ""
     usual, format_code = labels[0], number_format(layout, index)
     is_every_point_shown = len(labels) == len(layout["series"][index]["values"])
-    points = "".join(f'<c:dLbl><c:idx val="{label["point"]}"/>{label_body_xml(format_code, label["text"], label_position(kind, label), False, context)}</c:dLbl>' for label in labels)
-    return f"<c:dLbls>{points}{label_body_xml(format_code, usual['text'], label_position(kind, usual), False, context, is_shown=is_every_point_shown)}</c:dLbls>"
+    points = "".join(f'<c:dLbl><c:idx val="{label["point"]}"/>{label_body_xml(format_code, label["text"], label_position(kind, label), context)}</c:dLbl>' for label in labels)
+    return f"<c:dLbls>{points}{label_body_xml(format_code, usual['text'], label_position(kind, usual), context, is_shown=is_every_point_shown)}</c:dLbls>"
 
 
 def position_xml(position: str) -> str:
@@ -257,19 +256,6 @@ def round_points_xml(layout: dict, context: TextContext) -> str:
         f'<c:dPt><c:idx val="{index}"/><c:bubble3D val="0"/><c:spPr>{solid_fill_xml(color)}{gap}</c:spPr></c:dPt>'
         for index, color in enumerate(layout["colors"]["points"][0])
     )
-
-
-def round_labels_xml(layout: dict, context: TextContext) -> str:
-    share_style = text_style(layout, "share")
-    labels = "".join(
-        f'<c:dLbl><c:idx val="{index}"/>{label_body_xml(PERCENT_FORMAT, share_style | {"color": contrasting_text(color, layout)}, "", True, context)}</c:dLbl>'
-        for index, color in enumerate(layout["colors"]["points"][0])
-    )
-    return f"<c:dLbls>{labels}{label_body_xml(PERCENT_FORMAT, share_style, "", True, context)}<c:showLeaderLines val=\"0\"/></c:dLbls>"
-
-
-def contrasting_text(fill_color: str, layout: dict) -> str:
-    return most_contrasting([text_style(layout, "share")["color"], layout["colors"]["background"]], fill_color)
 
 
 def category_axis_xml(layout: dict, context: TextContext) -> str:

@@ -8,13 +8,15 @@ import math
 from pptx.oxml.ns import qn
 
 from powerpoint.chart_audit import slide_chart_issues
-from powerpoint.definitions import BACKGROUND_SHARE_OF_SLIDE, CONTENT_OVERFLOW, DISTORTION_TOLERANCE, IMAGE_DISTORTED, OUT_OF_FRAME, OVERLAP_RATIO, TEXT_OVERLAP, ReviewCheck
+from powerpoint.definitions import BACKGROUND_SHARE_OF_SLIDE, CONTENT_OVERFLOW, DISTORTION_TOLERANCE, IMAGE_DISTORTED, LINE_THROUGH_TEXT, OUT_OF_FRAME, OVERLAP_RATIO, TEXT_OVERLAP, ReviewCheck
 from core.office_result import Issue
 from powerpoint.model.geometry import SLIDE_FRAME, Box, Frame, child_frame, local_box
 from powerpoint.model.inheritance import slide_context
 from powerpoint.model.shape_kinds import shape_address, shape_kind, shape_reference
+from powerpoint.model.text_ink import text_ink
 from powerpoint.model.text_measure import TextFit, grown_box, grows_with_text, largest_text_size, measure_text, wraps
 from powerpoint.operations.text import apply_run_style, character_properties
+from powerpoint.preview.paint import fill_color
 from core.units import EMU_PER_POINT
 from core.image_formats import OFFICE_PICTURE_CONTENT_TYPES, SVG_BLIP_NAMESPACE
 
@@ -22,6 +24,8 @@ from core.image_formats import OFFICE_PICTURE_CONTENT_TYPES, SVG_BLIP_NAMESPACE
 EDGE_TOLERANCE = EMU_PER_POINT
 OVERFLOW_TOLERANCE = 2 * EMU_PER_POINT
 SUGGESTION_SLACK = 4 * EMU_PER_POINT
+INK_TOLERANCE = EMU_PER_POINT
+THICKEST_RULE = 3 * EMU_PER_POINT
 SMALLEST_SUGGESTED_SIZE = 10
 SHRINK_STEP = 0.05
 SHRINK_STEPS = 10
@@ -52,6 +56,15 @@ class Entry:
     pixels: tuple[int, int] | None
     context: object
     hole: Hole | None = None
+    ink: tuple[Box, ...] = ()
+
+    @property
+    def is_rule(self) -> bool:
+        return self.kind in ("connector", "shape") and not self.has_text and self.box.h <= THICKEST_RULE < self.box.w
+
+    @property
+    def is_filled(self) -> bool:
+        return self.kind in ("text", "shape") and fill_color(self.context, self.element.find(qn("p:spPr")), self.element.find(qn("p:style"))) is not None
 
     @property
     def has_text(self) -> bool:
@@ -100,7 +113,8 @@ def walk_entries(shapes, prefix: str, frame: Frame, context):
             continue
         box = frame.to_slide(local_box(element, context))
         fit = measure_text(context, element, box) if kind in ("text", "shape") else None
-        yield Entry(address, shape.name, kind, box, element, fit, picture_pixels(shape, kind), context, doughnut_hole(shape, kind, box))
+        ink = text_ink(context, element, grown_box(element, box, fit)) if fit is not None else ()
+        yield Entry(address, shape.name, kind, box, element, fit, picture_pixels(shape, kind), context, doughnut_hole(shape, kind, box), ink)
 
 
 def doughnut_hole(shape, kind: str, box: Box) -> Hole | None:
@@ -120,6 +134,7 @@ def slide_issues(entries: list[Entry], area: SlideArea) -> list[Issue]:
         issues.extend(overflow_issues(entry, area, entries))
         issues.extend(distortion_issues(entry, area))
     issues.extend(overlap_issues(entries, area))
+    issues.extend(struck_text_issues(entries, area))
     issues.extend(card_spill_issues(entries, area))
     return issues
 
@@ -305,13 +320,48 @@ def overlap_issues(entries: list[Entry], area: SlideArea) -> list[Issue]:
         for second in content[index + 1:]:
             if not first.has_text and not second.has_text or sits_in_hole(first, second) or sits_in_hole(second, first) or names_part_of_drawing(second, first):
                 continue
-            shared = first.visible_box.intersection(second.visible_box)
-            if shared is None or shared.area < OVERLAP_RATIO * min(first.visible_box.area, second.visible_box.area):
+            shared = shared_ink(first, second) if shows_only_letters(first) and shows_only_letters(second) else covered_box(first, second)
+            if shared is None:
                 continue
             text = f"{label(first, area)} and shape {second.address} {second.name!r} overlap by {points(shared.w)}x{points(shared.h)}pt"
             fix = growth_fix(first, area) or growth_fix(second, area) or separation_fix(first, second, area, content)
             issues.append(layout_issue(TEXT_OVERLAP, text, location(first, area), fix))
     return issues
+
+
+def shows_only_letters(entry: Entry) -> bool:
+    return bool(entry.ink) and not entry.is_filled
+
+
+def covered_box(first: Entry, second: Entry) -> Box | None:
+    shared = first.visible_box.intersection(second.visible_box)
+    return shared if shared is not None and shared.area >= OVERLAP_RATIO * min(first.visible_box.area, second.visible_box.area) else None
+
+
+def shared_ink(first: Entry, second: Entry) -> Box | None:
+    meetings = (one.intersection(other) for one in first.ink for other in second.ink)
+    return next((meeting for meeting in meetings if meeting is not None and min(meeting.w, meeting.h) > INK_TOLERANCE), None)
+
+
+def struck_text_issues(entries: list[Entry], area: SlideArea) -> list[Issue]:
+    issues = []
+    for rule_place, rule in enumerate(entries):
+        for text_place, text in enumerate(entries if rule.is_rule else ()):
+            struck = next((line for line in text.ink if strikes(rule.box, line)), None)
+            if struck is None or any(is_painted_over(rule.box, struck, between) for between in entries[rule_place + 1:text_place + 1]):
+                continue
+            message = f"{label(rule, area)} runs through the letters of shape {text.address} {text.name!r}, which reach {points(struck.bottom - rule.box.y)}pt under it"
+            issues.append(layout_issue(LINE_THROUGH_TEXT, message, location(text, area), None))
+    return issues
+
+
+def strikes(rule: Box, ink: Box) -> bool:
+    is_beside = min(rule.right, ink.right) - max(rule.x, ink.x) > INK_TOLERANCE
+    return is_beside and ink.y + INK_TOLERANCE < rule.y and rule.bottom < ink.bottom - INK_TOLERANCE
+
+
+def is_painted_over(rule: Box, ink: Box, entry: Entry) -> bool:
+    return entry.is_filled and entry.box.x <= max(rule.x, ink.x) and min(rule.right, ink.right) <= entry.box.right and entry.box.y <= rule.y and rule.bottom <= entry.box.bottom
 
 
 def sits_in_hole(text: Entry, chart: Entry) -> bool:

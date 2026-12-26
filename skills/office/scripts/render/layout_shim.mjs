@@ -30,6 +30,8 @@ export function documentFragmentHtml(elements) {
   return `${chain.map(openTag).join("")}${elements.map((element) => element.outerHTML).join("")}${chain.reverse().map((element) => `</${element.localName}>`).join("")}`;
 }
 
+const usualAscentShare = 0.8;
+
 function rectFromMeasured(measured, inset = noInset) {
   const left = inset.left;
   const top = inset.top;
@@ -46,7 +48,7 @@ function transformedRect({ left, top, right, bottom }, [a, b, c, d, e, f]) {
 function domRect(rect) {
   const width = rect.right - rect.left;
   const height = rect.bottom - rect.top;
-  return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width, height, x: rect.left, y: rect.top, toJSON: () => ({ ...rect, width, height }) };
+  return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, baseline: rect.baseline, width, height, x: rect.left, y: rect.top, toJSON: () => ({ ...rect, width, height }) };
 }
 
 function union(rects) {
@@ -368,11 +370,13 @@ export function createLayout({ window, document, renderer, styleTexts, viewport,
       x += advances[index] * scale;
       return { ...piece, left, right: x };
     });
+    const baseline = run.y + run.height * (font?.ascentShare ?? usualAscentShare);
+    const drawnBaseline = transformedRect({ left: run.x, right: run.x, top: baseline, bottom: baseline }, transform).top;
     const trailing = endsLine ? placed.length - 1 - [...placed].reverse().findIndex((piece) => !isWhitespace(piece.character)) : placed.length - 1;
     for (const piece of placed.slice(0, trailing + 1)) {
       if (!piece.entry) continue;
       const list = layout.fragments.get(piece.entry.node) || [];
-      list.push({ offset: piece.entry.offset, ...transformedRect({ left: piece.left, right: piece.right, top: run.y, bottom: run.y + run.height }, transform) });
+      list.push({ offset: piece.entry.offset, baseline: drawnBaseline, ...transformedRect({ left: piece.left, right: piece.right, top: run.y, bottom: run.y + run.height }, transform) });
       layout.fragments.set(piece.entry.node, list);
     }
   }
@@ -382,7 +386,7 @@ export function createLayout({ window, document, renderer, styleTexts, viewport,
     const lines = new Map();
     for (const fragment of fragments) {
       const key = Math.round(fragment.top * 2);
-      lines.set(key, union([lines.get(key), fragment].filter(Boolean)));
+      lines.set(key, { ...union([lines.get(key), fragment].filter(Boolean)), baseline: fragment.baseline });
     }
     return Array.from(lines.values());
   }

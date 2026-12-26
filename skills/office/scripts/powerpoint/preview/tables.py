@@ -5,7 +5,8 @@ from pptx.oxml.ns import qn
 from core.office_theme import OFFICE_THEME
 from core.units import EMU_PER_POINT
 from powerpoint.preview.paint import FILL_TAGS, element, paint_color
-from powerpoint.preview.text import TextPaint, body_html, body_layout
+from powerpoint.model.body_layout import body_layout
+from powerpoint.preview.text import TextPaint, body_html
 from powerpoint.model.style import TRUE_VALUES, theme_slot_color
 from powerpoint.model.table_style_properties import part_flags, style_of
 from powerpoint.model.table_styles import DEFAULT_TABLE_STYLE, GRID_FAMILY, MEDIUM_FAMILY
@@ -91,7 +92,7 @@ def cell_html(context, frame_element, cell, place: tuple, style: dict, position:
     header_color = HEADER_TEXT_COLOR if emphasized and style["family"] == MEDIUM_FAMILY else None
     paint = TextPaint(context, frame_element, faces, header_color, emphasized)
     body = cell.find(qn("a:txBody"))
-    content = body_html(paint, body, body_layout(context, frame_element, body, [], properties)) if body is not None else ""
+    content = body_html(paint, body, body_layout(body, [], properties)) if body is not None else ""
     box = {
         "position": "absolute",
         "left": f"{place[0]:.2f}px",

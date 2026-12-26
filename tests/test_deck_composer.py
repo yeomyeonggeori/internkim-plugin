@@ -8,7 +8,7 @@ from deck.compose.arrangements import ARRANGEMENTS, arrangements_for  # noqa: E4
 from deck.compose.choice import Candidate, chosen_candidates  # noqa: E402
 from deck.compose.composer import composed_deck, placed_outline  # noqa: E402
 from deck.compose.forms import Page, outline_of, page_of  # noqa: E402
-from deck.compose.measure import Box, MeasuredPage, measured_pages  # noqa: E402
+from deck.compose.measure import Box, InkedText, MeasuredPage, measured_pages  # noqa: E402
 from deck.compose.outline import count_issues  # noqa: E402
 from deck.compose.sections import Setting, leading_place  # noqa: E402
 from deck.compose.written import with_each_thing_said_once  # noqa: E402
@@ -46,6 +46,13 @@ class ChoiceTest(unittest.TestCase):
         chosen, = chosen_candidates([[Candidate(Setting("table-beside"), 0, wrapped), candidate("table-full", 1)]])
         self.assertEqual(chosen.setting.arrangement, "table-full")
 
+    def test_letters_that_reach_the_line_under_them_are_a_fault(self):
+        rule = Box("rule", 96, 540, 866, 542)
+        for written, collisions in (("5월 8일", 1), ("5 8", 0)):
+            figure = Box("text", 96, 290, 860, 503, written, inked=(InkedText(written, "MaruBuri", 700, 224, 510, 510),))
+            with self.subTest(written):
+                self.assertEqual(len(MeasuredPage((figure, rule)).collisions), collisions)
+
     def test_a_text_wider_than_its_own_column_is_a_fault(self):
         self.assertTrue(candidate("columns", 0).fits)
         self.assertFalse(candidate("columns", 0, text="1,240,000원").fits)
@@ -63,6 +70,16 @@ class ChoiceTest(unittest.TestCase):
         for title, place in (("The rent rises to £78 a plot", 1), ("All 58 plots pay it", 2), ("£780 a year in all", 0), ("The rent rises", 0)):
             with self.subTest(title):
                 self.assertEqual(leading_place(figures, title), place)
+
+    def test_the_figure_the_title_names_first_leads_however_its_decimals_are_written(self):
+        for values, title, place in ((("214", "61", "28.5%"), "61 of 214 customers still call version 2", 1), (("£2.30", "10.0 pts", "£23.00"), "Extra survivors cost £23 each", 2)):
+            figures = outline_of({"pages": [{"title": title, "figures": [{"value": value, "label": "a count"} for value in values]}]}).pages[0].body
+            with self.subTest(title):
+                self.assertEqual(leading_place(figures, title), place)
+
+    def test_pages_that_are_one_sentence_share_a_size(self):
+        short, long = [[Candidate(Setting("statement", size), 0, MeasuredPage((Box("title", 96, 100, 1500, 700),))) for size in sizes] for sizes in (("open", "roomy", "regular"), ("regular", "compact"))]
+        self.assertEqual({chosen.setting.size for chosen in chosen_candidates([short, long, short])}, {"regular"})
 
     def test_a_unit_written_shorter_still_names_the_leading_figure_and_one_digit_does_not(self):
         figures = outline_of({"pages": [{"title": "Rent", "figures": [{"value": value, "label": "a plot"} for value in ("£70", "5 yrs", "2.4 yrs")]}]}).pages[0].body

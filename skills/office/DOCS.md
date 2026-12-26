@@ -176,7 +176,7 @@ An earlier build let the model write each page as HTML. A small model arranges b
 
 ### How a page is composed
 
-Each form names the arrangements that suit it, in order of preference (`arrangements.py`): three short points stand in columns, long ones in rows. The composer sets every page in every arrangement at five sizes and draws them all in one pass of the renderer, which returns the box of each text and part (`render/page_boxes.mjs`). A candidate fits when it ends above the foot, keeps every word whole, and no two boxes meet.
+Each form names the arrangements that suit it, in order of preference (`arrangements.py`): three short points stand in columns, long ones in rows. The composer sets every page in every arrangement at five sizes and draws them all in one pass of the renderer, which returns the box of each text and part (`render/page_boxes.mjs`). A candidate fits when it ends above the foot, keeps every word whole, no two boxes meet, and no letter reaches a line or another text. How far letters reach is read from the outlines of the font for the very text, since Hangul in a serif goes lower than digits do.
 
 `choice.py` scores what fits. A page earns the share of the body it reaches, loses for ending above the lower third, for a less preferred arrangement and for the smallest size. An arrangement costs more when the page before has it, and more each time the deck has used it, so the sequence is chosen for the whole deck at once. When nothing fits, `PAGE_TOO_FULL` names the page and the text that takes the most lines.
 
@@ -184,12 +184,15 @@ What a reader would otherwise have to work out is settled by code from the value
 
 - A number is written one way through the deck (`number_writing.py`). A column whose cells share a unit carries it in the head, and a compound amount such as 4억 2천만 원 aligns as the number it is.
 - A name that recurs, such as a chart's series and a table's column, is written one way and keeps one color on every page (`named_things.py`).
-- A page's leading figure is the one its title names, set largest and in the accent, since a reader takes the largest number as the answer. The others keep their order.
+- A page's leading figure is the one its title names first, compared by value so that £23 finds £23.00, set largest and in the accent, since a reader takes the largest number as the answer. The others keep their order.
 - Parts of a page may be unlike: a point, a step or a figure without a text stands beside others that have one, in an arrangement where it is only shorter. A rule that asked for a text everywhere or nowhere lost facts of the request, because the model met it by dropping texts.
 - A bare head that adds no word to its page's title is left out.
 - A point left alone, after a head that only repeated the title is gone, is set as large as a single ask.
+- Pages that are one sentence, such as the questions of a quiz, share the largest size that all of them fit in.
 - Four or more short names stand in two columns. The column of heads beside their texts grows as far as it makes the rows shorter.
 - The names beside a ranking's bars stand whole on one line, in a column measured for the longest. A chart whose names would take almost half its width is set another way.
+- A name on a chart's axis wraps only at a space, so 2025-10 is set smaller before it is cut. The shares of a ring stand in the list beside it and nowhere else, in the file as on the page.
+- A number stands clear of the bars beside it. Grouped bars widen until the widest number fits over its own; where that is not enough the numbers are set smaller, then the chart is turned on its side.
 - The accent marks one thing on a page: the leading figure, the highlighted label, the marked row. In a deck whose names carry the colors, the accent stands back.
 - The cover fills with the accent when light text reads on it at 4.5:1 or the accent is bright; a dull accent under dark text looks dirty, so that cover stands on the ink color (`can_fill_a_page`).
 
@@ -259,6 +262,10 @@ Colors are the theme's scheme colors and typefaces its theme fonts, so a person 
 A photo is a picture that holds the whole image and is cropped to its frame, so a person can move it, change the crop or put another in its place. The logo is one too, grouped with its white plate when it stands on one. Behind them the page's ground is a plain fill. An image is written upright, whichever way the camera was held, at twice the size it is drawn. The logo stands in the first corner clear of text and pictures, or on a photo with a plate under it; a page with no such corner carries no logo.
 
 No text is smaller than the table above allows, the unit beside a number included; the foot stands at 12 points.
+
+A line of text stands where PowerPoint will draw it. With exact line spacing PowerPoint sets the baseline at 0.7333 of the line in every font (`powerpoint/model/line_box.py`, measured by GenOffice's authors in PowerPoint for Mac), where a browser centers the letters by the font's own ascent and descent. The writer, the preview and the audit share that one rule, so the PDF, the preview and PowerPoint agree. Keynote centers as a browser does, and sets a large figure in a tall face up to a tenth of its size lower.
+
+`office check` on a .pptx reports `LINE_THROUGH_TEXT` for a line that crosses letters, by the same outlines.
 
 ### The visual review
 

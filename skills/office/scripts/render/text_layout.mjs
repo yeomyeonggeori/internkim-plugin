@@ -159,7 +159,7 @@ export function extractTextLayout({ exportedTextAttribute, exportedListAttribute
 
   const lineBoxOf = (rect, lineHeightPx) => {
     const halfLeading = lineHeightPx ? (lineHeightPx - rect.height) / 2 : 0;
-    return { top: rect.top - halfLeading, bottom: rect.bottom + halfLeading, left: rect.left, right: rect.right, halfLeading };
+    return { top: rect.top - halfLeading, bottom: rect.bottom + halfLeading, left: rect.left, right: rect.right, baselineDepth: rect.baseline - rect.top + halfLeading };
   };
 
   const middleOf = (rect) => (rect.top + rect.bottom) / 2;
@@ -380,7 +380,7 @@ export function extractTextLayout({ exportedTextAttribute, exportedListAttribute
       anchor: anchor || "t",
       noWrap: singleLine || style.whiteSpace === "nowrap" || style.whiteSpace === "pre",
       keepWords: style.wordBreak === "keep-all",
-      firstLineHalfLeading: round(lineBoxes[0].halfLeading),
+      firstBaselinePx: round(lineBoxes[0].baselineDepth),
       paragraphs: [paragraphOf(items, container, section, { alignment, lineHeightPx: round(lineHeightPx), spaceBeforePx: 0, bullet: null })],
     };
   };
@@ -406,7 +406,7 @@ export function extractTextLayout({ exportedTextAttribute, exportedListAttribute
     const paragraphs = [];
     const boxes = [];
     let previousBottom = null;
-    let firstHalfLeading = 0;
+    let firstBaselineDepth = 0;
     for (const item of listItems) {
       const style = getComputedStyle(item);
       const lineHeightPx = lineHeightOf(style);
@@ -417,7 +417,7 @@ export function extractTextLayout({ exportedTextAttribute, exportedListAttribute
       const bullet = bulletOf(item);
       const hangingWidth = bullet && bullet.outside ? bullet.markerWidthPx : 0;
       boxes.push({ left: content.left - hangingWidth, right: content.right, top: lines.top, bottom: lines.bottom, contentLeft: content.left, hangingWidth });
-      if (previousBottom === null) firstHalfLeading = lineBoxes[0].halfLeading;
+      if (previousBottom === null) firstBaselineDepth = lineBoxes[0].baselineDepth;
       paragraphs.push({
         alignment: alignmentOf(style),
         lineHeightPx: round(lineHeightPx),
@@ -438,7 +438,7 @@ export function extractTextLayout({ exportedTextAttribute, exportedListAttribute
       anchor: "t",
       noWrap: false,
       keepWords: getComputedStyle(list).wordBreak === "keep-all",
-      firstLineHalfLeading: round(firstHalfLeading),
+      firstBaselinePx: round(firstBaselineDepth),
       paragraphs,
     };
   };
