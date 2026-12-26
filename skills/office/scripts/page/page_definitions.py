@@ -27,9 +27,10 @@ RESOURCE_NOT_LOADED = IssueKind("RESOURCE_NOT_LOADED", WARNING, "the page asks f
 
 UNREADABLE_KINDS = {check.kind.code: replace(check.kind, severity=ERROR) for check in (TEXT_COVERED, TEXT_LOW_CONTRAST)}
 
+TEXT_COULD_BE_LARGER = IssueKind("TEXT_COULD_BE_LARGER", WARNING, "every page still has room when its text is set larger", "multiply every font size by that and build the page once more; harmless where the empty part is meant to stay empty")
 CHART_SQUEEZED = IssueKind("CHART_SQUEEZED", WARNING, "a chart is drawn flat because its page has no height left for it", "take text or a table that repeats its numbers off the page, or give the chart another page; harmless for a chart meant as a thin strip")
 SOURCE_ISSUE_KINDS = (NO_PAGE_SECTIONS, CONTENT_OUTSIDE_PAGES, PAGE_SIZE_UNKNOWN, RESOURCE_NOT_LOADED, IMAGE_NOT_FOUND, DRAWING_ORNAMENTAL, CHART_BLOCK_INVALID, CHART_SQUEEZED, TABLE_COLUMN_EMPTY, PLACEHOLDER_LEFT, GLYPH_NOT_COVERED, *TEXT_CHECK_ISSUE_KINDS, *LOOK_ISSUE_KINDS, REQUESTED_FONT_UNAVAILABLE)
-DRAWN_ISSUE_KINDS = (CSS_NOT_DRAWN, *DESIGN_RULE_KINDS.values(), *UNREADABLE_KINDS.values(), *(check.kind for check in (IMAGE_DISTORTED, IMAGE_LOW_RESOLUTION)), TEXT_NOT_DRAWN, LAYOUT_NOT_MAPPED, RENDERER_UNAVAILABLE, RENDER_FAILED)
+DRAWN_ISSUE_KINDS = (CSS_NOT_DRAWN, TEXT_COULD_BE_LARGER, *DESIGN_RULE_KINDS.values(), *UNREADABLE_KINDS.values(), *(check.kind for check in (IMAGE_DISTORTED, IMAGE_LOW_RESOLUTION)), TEXT_NOT_DRAWN, LAYOUT_NOT_MAPPED, RENDERER_UNAVAILABLE, RENDER_FAILED)
 
 
 def minimum_size(name: str) -> str:

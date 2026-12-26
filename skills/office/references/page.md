@@ -21,22 +21,21 @@ section { padding: 18mm; display: flex; flex-direction: column }
 
 ## What this renderer draws
 
-- Layout: flexbox, grid with numbered lines and spans, tables with `colspan` and `rowspan`, floats, and `position: absolute` inside a positioned parent. A cell to be written in by hand holds `___` and is drawn empty with room.
+- Layout: flexbox, grid with numbered lines and spans, tables with `colspan` and `rowspan`, floats, and `position: absolute` inside a positioned parent. `___`, alone in a cell or within a line, is drawn as room to write by hand: give it no border and no word about it.
 - Paint: linear, radial and conic gradients, `border-radius`, solid, dashed, dotted and double borders, `box-shadow`, `clip-path`, `transform`, `opacity`, `object-fit`, inline SVG, `::before` and `::after`.
 - A chart is its numbers, never bars or a line you place yourself: `<pre class="chart" style="width: 170mm">` holds `type: column`, `labels: Jan, Feb` and `values: 3, 5`, each on its own line.
-- Not drawn, and reported when used: `columns` (use grid), `grid-template-areas`, `writing-mode`, CSS counters, italics, blur filters, web fonts, scripts and other files' styles. The message names what to write instead.
-- A page is as tall as its sheet. Content that does not fit is cut off and reported, never moved to the next page: shorten it, or add a `<section>`.
+- Not drawn, and reported when used: `columns` (use grid), `grid-template-areas`, `writing-mode`, CSS counters, italics, blur filters, web fonts, scripts and other files' styles.- A page is as tall as its sheet. Content that does not fit is cut off and reported, never moved to the next page: shorten it, or add a `<section>`.
 - No font here has emoji, and there are no icons: the word says it.
 
 ## Design
 
-Take the design from the subject, the reader and the place the page will hang or lie.
+Take the design from the subject, the reader and where the page hangs or lies.
 
-- **One thing first.** The title or the one fact people came for is clearly the largest thing. From two steps away it alone says what the page is about.
-- **Few sizes, far apart.** Three or four, each plainly larger than the next. Weight and space separate groups before lines and boxes do. Readers who see poorly, as many old people do, get text of 14pt or more.
+- **One thing first.** The title or the one fact people came for is clearly the largest thing. Alone it says what the page is about.
+- **Few sizes, far apart.** Three or four, each plainly larger than the next. Weight and space separate groups before lines and boxes do. Text for people who see poorly, as many old people do, or read off a wall is 14pt or more: `"reading": "large"` in the look file checks it.
 - **One accent color.** Dark ink, a neutral or two and one accent kept for what matters most. Text over a photo needs a dark or light layer between them.
 - **One look for files that belong together.** With a `<title>.look.json` beside it (`office guide look`), a page takes the look's faces, and its colors as `var(--paper)`, `--ink`, `--muted`, `--line`, `--surface`, `--accent`, `--on-accent`; others are reported.
 - **Shared edges.** A wide, even margin and a few lines on which text, tables and pictures start. Numbers align right.
-- **Fill the sheet by scale.** Short content gets larger, or a smaller sheet; long content loses words before size.
+- **Fill the sheet by scale.** Short content gets larger, as `TEXT_COULD_BE_LARGER` says by how much, or a smaller sheet; long content loses words before size.
 - **Only what is true and says something.** No invented slogans, figures, logos, QR codes or quotes. A colored shape holds words, and a line is the border of the part it separates; an SVG is a diagram whose `<text>` names its parts. Anything else drawn is refused as an ornament.
 - Avoid the marks of a template: a thick stripe on one side of a card, a row of identical cards, everything centered, a gradient on every surface.

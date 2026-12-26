@@ -58,7 +58,7 @@ class DesignedPageTest(unittest.TestCase):
         self.directory = Path(temporary.name)
 
     def test_a_well_made_page_is_drawn_on_its_own_sheet_with_real_text_and_no_issue(self):
-        envelope = draw_page(self.directory, designed(FILLED, FILLED))
+        envelope = draw_page(self.directory, designed(FILLED, FILLED, style="section { font-size: 21px } h1 { font-size: 46px }"))
         self.assertEqual((envelope["status"], envelope["issues"]), ("ok", []))
         self.assertEqual([png_size(page) for page in envelope["details"]["pages"]], [(893, 630)] * 2)
         self.assertEqual(envelope["details"]["fonts"], {"Playfair Display": "NanumMyeongjo", "Georgia": "NanumMyeongjo"})
@@ -182,6 +182,22 @@ class DesignedPageTest(unittest.TestCase):
         envelope = draw_page(self.directory, designed(f"<h1>봄 숲 캠프</h1>{table}{FOOTER}"))
         self.assertNotIn("TABLE_COLUMN_EMPTY", codes_by_page(envelope).get("page 1", set()))
         self.assertNotIn("_", PdfReader(self.directory / "page.pdf").pages[0].extract_text())
+
+    def test_a_mark_to_write_on_is_drawn_as_a_line_and_never_as_letters(self):
+        blanks = '<p>전화 <span style="border-bottom: 1px solid">________</span></p><p>___월 ___일</p>'
+        draw_page(self.directory, designed(f"<h1>봄 숲 캠프</h1>{blanks}{FOOTER}"))
+        drawn = PdfReader(self.directory / "page.pdf").pages[0].extract_text()
+        self.assertNotIn("_", drawn)
+        self.assertIn("전화", drawn)
+
+    def test_a_page_with_room_says_how_much_larger_its_text_could_be_until_it_is(self):
+        def larger(size: int) -> list[str]:
+            lines = "".join(f"<p>{line}일째 아침 산책</p>" for line in range(1, 11))
+            envelope = draw_page(self.directory, designed(f"<h1>봄 숲 캠프</h1>{lines}{FOOTER}", style=f"p {{ font-size: {size}px; line-height: 1.5 }}"))
+            return [issue["message"] for issue in envelope["issues"] if issue["code"] == "TEXT_COULD_BE_LARGER"]
+
+        self.assertIn("instead of 16px (12pt)", larger(16)[0])
+        self.assertEqual(larger(52), [])
 
     def test_a_picture_sized_by_its_width_alone_is_measured_at_its_real_height(self):
         write_png(self.directory / "photo.png", 900, 600, [[(90, 120, 110, 255)] * 900] * 600)
