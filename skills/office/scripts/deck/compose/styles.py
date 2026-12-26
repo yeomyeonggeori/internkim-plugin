@@ -3,6 +3,8 @@ from __future__ import annotations
 from deck.compose.arrangements import SETTINGS
 from deck.deck_kit import KIT_PATH
 from look.charts import SERIES_TONES, series_color
+from deck.company_template.template import Template
+from deck.deck_look import DeckLook
 from look.derive import Look, even, spaced
 from look.palette import filled_palette, inverse_palette
 from look.variables import color_declarations, rule, slide_declarations
@@ -20,10 +22,10 @@ def tone_declarations(palette: dict[str, str]) -> dict[str, str]:
     return tones | {f"series-{place + 1}": f"var(--tone-{place + 1})" for place in range(len(SERIES_TONES))} | {"rest": "var(--accent-soft)"}
 
 
-def ground_rules(look: Look) -> list[str]:
+def ground_rules(look: DeckLook) -> list[str]:
     grounds = {"section": look.screen, ".inverse": inverse_palette(look.screen), ".fill": filled_palette(look.screen)}
     first, *others = grounds
-    return [rule(first, slide_declarations(look) | tone_declarations(look.screen)), *(rule(name, color_declarations(grounds[name]) | tone_declarations(grounds[name])) for name in others)]
+    return [rule(first, slide_declarations(look) | look.page_declarations | tone_declarations(look.screen)), *(rule(name, color_declarations(grounds[name]) | tone_declarations(grounds[name])) for name in others)]
 
 
 def size_rule(look: Look, setting: str) -> str:
@@ -37,5 +39,16 @@ def size_rule(look: Look, setting: str) -> str:
     return rule(f"section.size-{setting}", {name: f"{pixels}px" for name, pixels in declared.items()})
 
 
-def composer_styles(look: Look) -> str:
-    return "\n".join([*ground_rules(look), *(size_rule(look, setting) for setting in SETTINGS), COMPOSER_STYLESHEET.read_text(encoding="utf-8")])
+def template_rules(template: Template) -> list[str]:
+    grounds = [f".on-{name} {{ background-image: url({ground}); background-size: 100% 100%; }}" for name, ground in template.ground_uris.items()]
+    places = [f".{name}-{part} {{ {declared(place.declarations)} }}" for name, page in template.pages.items() for part, place in page.places.items()]
+    return [*grounds, *places, f".in-template * {{ letter-spacing: {template.widening:g}em !important; }}"]
+
+
+def declared(declarations: dict[str, str]) -> str:
+    return " ".join(f"{name}: {value};" for name, value in declarations.items())
+
+
+def composer_styles(look: DeckLook) -> str:
+    composed = COMPOSER_STYLESHEET.read_text(encoding="utf-8")
+    return "\n".join([*ground_rules(look), *(size_rule(look, setting) for setting in SETTINGS), composed, *(template_rules(look.template) if look.template else ())])

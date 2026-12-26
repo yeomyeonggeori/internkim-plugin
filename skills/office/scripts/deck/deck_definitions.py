@@ -9,6 +9,8 @@ from core.office_result import ERROR, WARNING, IssueKind
 from powerpoint.definitions import CHART_POINT_OUTSIDE_AXIS, CHART_ZERO_MISALIGNED, IMAGE_DISTORTED, SLIDE_COUNT_MISMATCH, review_check
 from deck.draft_claims import UNSUPPORTED_CLAIM
 from deck.outline_doubts import DOUBT_ISSUE_KINDS
+from deck.company_template.kept_file import TEMPLATE_UNREADABLE
+from deck.company_template.template import TEMPLATE_WITHOUT_FRAME
 from deck.compose.composer import COMPOSER_ISSUE_KINDS
 from deck.compose.outline import OUTLINE_ISSUE_KINDS
 from deck.check_deck import NOT_A_DECK_FILE
@@ -37,6 +39,8 @@ NO_SLIDE_SECTIONS = IssueKind("NO_SLIDE_SECTIONS", ERROR, "the HTML has no <sect
 CHECK_ISSUE_KINDS = (
     NOT_A_DECK_FILE,
     *LOOK_ISSUE_KINDS,
+    TEMPLATE_UNREADABLE,
+    TEMPLATE_WITHOUT_FRAME,
     REQUESTED_FONT_UNAVAILABLE,
     *OUTLINE_ISSUE_KINDS,
     *COMPOSER_ISSUE_KINDS,

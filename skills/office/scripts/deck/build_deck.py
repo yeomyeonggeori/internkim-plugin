@@ -8,6 +8,7 @@ from core.office_arguments import route_arguments
 from core.office_result import Result, run_command
 from core.source_snapshot import DELIVERABLE_EXTENSIONS, read_source, write_source
 from deck.check_deck import DeckRequest, deck_directory
+from deck.company_template.kept_file import keep_template
 from deck.compose.blanks import remade_blanks
 from deck.compose.claims import outline_claims
 from deck.compose.outline import read_outline
@@ -46,6 +47,7 @@ def keep_built_provenance(request: ExportRequest, blanks: list[dict], details: d
 def main() -> Result:
     parsed = route_arguments("create", "slides")
     output_path = pathlib.Path(parsed.output).expanduser().resolve()
+    keep_template(parsed.template, deck_directory(parsed.source))
     held = held_blanks(output_path)
     request = export_request(parsed, bool(held or parsed.blank or parsed.replace))
     blanks = remade_blanks(request.deck.directory, parsed.blank or [], replacement_map(parsed.replace or []), held)

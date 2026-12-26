@@ -20,6 +20,7 @@ from composed_deck_fixture import COVER, build_deck, drawn_layout, run_office, w
 SCRIPTS_PATH = Path(__file__).resolve().parents[1] / "skills" / "office" / "scripts"
 sys.path.insert(0, str(SCRIPTS_PATH))
 
+from deck.deck_look import as_deck_look  # noqa: E402
 from deck.compose.arrangements import chart_kinds  # noqa: E402
 from deck.compose.forms import CHART_LABELS, CHART_SERIES, SHOWS, Chart, Series  # noqa: E402
 from deck.pptx_export.editable import read_text_layers, write_editable_pptx  # noqa: E402
@@ -95,7 +96,7 @@ class NativeChartPackageTest(unittest.TestCase):
 
     def write(self, charts: list[dict]):
         write_layers(self.directory / "review", charts)
-        written = write_editable_pptx(read_text_layers(self.directory / "review", len(charts)), [""] * len(charts), self.directory / "deck.pptx", deck_theme(plain_look(), "Deck"))
+        written = write_editable_pptx(read_text_layers(self.directory / "review", len(charts)), [""] * len(charts), self.directory / "deck.pptx", deck_theme(as_deck_look(plain_look()), "Deck"))
         return written, Presentation(str(self.directory / "deck.pptx"))
 
     def test_every_chart_kind_a_deck_can_compose_has_a_native_chart_type(self):

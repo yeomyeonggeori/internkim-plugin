@@ -3,14 +3,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from deck.compose.arrangements import ARRANGEMENTS
-from deck.compose.measure import FOOT_LINE, RIGHT_MARGIN, ROUNDING, MeasuredPage
+from deck.compose.measure import ROUNDING, MeasuredPage
 from deck.compose.sections import Setting
 
 
 STRETCHED_FILL = 0.9
 PREFERENCE_STEP = 0.04
 SETTING_COSTS = {"open": 0, "roomy": 0.01, "regular": 0.02, "large": 0.03, "compact": 0.08}
-LOWER_THIRD, HOLLOW_PENALTY = 600, 0.3
+LOWER_PART, HOLLOW_PENALTY = 0.75, 0.3
 WRAPPED_CELL_PENALTY, MOST_CELLS_COUNTED = 0.06, 4
 NEIGHBOR_PENALTY, RECURRENCE_PENALTY = 0.3, 0.08
 KEPT_SEQUENCES = 60
@@ -29,7 +29,7 @@ class Candidate:
 
     @property
     def fits(self) -> bool:
-        return self.overflow <= 0 and self.measured.right <= RIGHT_MARGIN + ROUNDING and not self.faults
+        return self.overflow <= 0 and self.measured.right <= self.measured.frame.right + ROUNDING and not self.faults
 
     @property
     def faults(self) -> int:
@@ -37,21 +37,25 @@ class Candidate:
 
     @property
     def overflow(self) -> float:
-        return self.measured.bottom - FOOT_LINE
+        return self.measured.overflow
+
+    @property
+    def foot_line(self) -> float:
+        return self.measured.frame.foot_line
 
     @property
     def reached(self) -> float:
-        return min(FOOT_LINE, self.measured.bottom + self.stretch)
+        return min(self.foot_line, self.measured.bottom + self.stretch)
 
     @property
     def fill(self) -> float:
         top = self.measured.body_top
-        filled = (self.reached - top) / (FOOT_LINE - top) if top < FOOT_LINE else 0.0
+        filled = (self.reached - top) / (self.foot_line - top) if top < self.foot_line else 0.0
         return min(filled, STRETCHED_FILL) if self.stretch else filled
 
     @property
     def score(self) -> float:
-        hollow = HOLLOW_PENALTY if self.reached < LOWER_THIRD else 0
+        hollow = HOLLOW_PENALTY if self.reached < LOWER_PART * self.foot_line else 0
         wrapped = WRAPPED_CELL_PENALTY * min(self.measured.wrapped_cells, MOST_CELLS_COUNTED)
         return self.fill - hollow - wrapped - PREFERENCE_STEP * self.place - SETTING_COSTS[self.setting.size]
 

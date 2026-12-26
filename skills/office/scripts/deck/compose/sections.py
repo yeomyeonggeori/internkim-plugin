@@ -8,6 +8,7 @@ import re
 
 from charts.numbers import chart_number
 from core.figure_phrase import figure_phrase
+from deck.company_template.template import COVER, Template, TemplatePage, TextPlace
 from deck.compose.forms import CUTS, Chart, Drawing, Figure, Item, Layer, Page, Table
 from deck.value_units import with_unit
 from deck.compose.number_writing import NumericColumn, grouped_size, numeric_column
@@ -15,6 +16,7 @@ from deck.compose.number_writing import NumericColumn, grouped_size, numeric_col
 
 CLOSE_UNITS = ("%", "°")
 AS_TABLE = "table"
+WORDY = ("cover", "statement")
 PLAIN_CHART = "--series-1: var(--ink); --rest: var(--faint);"
 
 
@@ -25,6 +27,7 @@ class DeckFrame:
     tones: dict[int, tuple[int, ...]] = field(default_factory=dict)
     recurring: dict[str, int] = field(default_factory=dict)
     can_stand_on_the_accent: bool = True
+    template: Template | None = None
 
     @property
     def accent_belongs_to_a_name(self) -> bool:
@@ -238,14 +241,53 @@ def space_markup(page: Page) -> str:
     return f'<div class="space">{paragraph("space-name", page.space)}</div>' if page.space else ""
 
 
+def placed(name: str, part: str, place: TextPlace, inner: str, share: float = 1.0) -> str:
+    size = f' style="font-size: {place.size * share:g}px"' if share < 1 else ""
+    return f'<div class="template-place {name}-{part}"{size}>{inner}</div>'
+
+
+def written_place(name: str, part: str, place: TextPlace, texts: tuple[str, ...], template: Template) -> str:
+    marked = " data-title" if part == "title" else ""
+    inner = "".join(f"<p{marked}>{escaped(text)}</p>" for text in texts)
+    return placed(name, part, place, inner, template.share_that_fits(place, texts))
+
+
+def template_said(page: Page, name: str, held: TemplatePage, template: Template) -> str:
+    title, texts = written_place(name, "title", held.title, (page.title,), template), page.said_beside_the_title
+    if held.said is None:
+        return title + paragraph("lead", page.lead) + paragraph("meta", page.meta)
+    return title + (written_place(name, "said", held.said, texts, template) if texts else "")
+
+
+def template_foot(name: str, number: int, held: TemplatePage) -> str:
+    footer = placed(name, "footer", held.footer, f'<span class="kit-foot-title">{escaped(held.footer_text)}</span>') if held.footer else ""
+    return footer + (placed(name, "number", held.number, f'<span class="kit-page-number">{number}</span>') if held.number else "")
+
+
+@dataclass(frozen=True)
+class Surround:
+    classes: str
+    said: str
+    foot: str
+
+
+def template_surround(page: Page, number: int, arrangement: str, template: Template) -> Surround:
+    name = template.page_name(arrangement, page.holds_more_than_words)
+    held = template.pages[name]
+    return Surround(f"in-template on-{name}", template_said(page, name, held, template), template_foot(name, number, held))
+
+
+def own_surround(page: Page, number: int, arrangement: str, frame: DeckFrame) -> Surround:
+    title = f'<h1 data-title class="{"display" if arrangement in WORDY else "title"}">{escaped(page.title)}</h1>'
+    foot = f'<div class="kit-foot"><span class="kit-foot-title">{escaped(frame.title)}</span><span class="kit-page-number">{number}</span></div>'
+    return Surround(ground_of(page, arrangement, frame), f"{paragraph('meta', page.meta)}{title}{paragraph('lead', page.lead)}", "" if arrangement == COVER else foot)
+
+
 def section_markup(page: Page, number: int, setting: Setting, frame: DeckFrame) -> str:
     arrangement = setting.arrangement
-    names = ["page", f"set-{arrangement}", f"size-{setting.size}", f"group-{frame.grouping}", ground_of(page, arrangement, frame), "with-photo" if page.photo else "", "with-space" if page.space else "", "measured" if setting.is_measured else ""]
-    is_wordy = arrangement in ("cover", "statement")
-    title = f'<h1 data-title class="{"display" if is_wordy else "title"}">{escaped(page.title)}</h1>'
-    foot = "" if arrangement == "cover" else f'<div class="kit-foot"><span class="kit-foot-title">{escaped(frame.title)}</span><span class="kit-page-number">{number}</span></div>'
+    around = template_surround(page, number, arrangement, frame.template) if frame.template else own_surround(page, number, arrangement, frame)
+    names = ["page", f"set-{arrangement}", f"size-{setting.size}", f"group-{frame.grouping}", around.classes, "with-photo" if page.photo else "", "with-space" if page.space else "", "measured" if setting.is_measured else ""]
     notes = f'<aside class="notes">{escaped(page.notes)}</aside>' if page.notes else ""
-    said = f"{paragraph('meta', page.meta)}{title}{paragraph('lead', page.lead)}"
-    held = "" if is_wordy else f'<div class="body">{body_markup(page, number, setting, frame)}</div>'
+    held = "" if arrangement in WORDY else f'<div class="body">{body_markup(page, number, setting, frame)}</div>'
     room = f' style="--room: {setting.room}px"' if setting.room else ""
-    return f'<section class="{" ".join(filter(None, names))}" data-type="{"cover" if arrangement == "cover" else "page"}" data-page="{number}"{room}>{photo_markup(page, setting.is_measured)}{space_markup(page)}{said}{held}{paragraph("caveat", page.caveat)}{foot}{notes}</section>'
+    return f'<section class="{" ".join(filter(None, names))}" data-type="{COVER if arrangement == COVER else "page"}" data-page="{number}"{room}>{photo_markup(page, setting.is_measured)}{space_markup(page)}{around.said}{held}{paragraph("caveat", page.caveat)}{around.foot}{notes}</section>'

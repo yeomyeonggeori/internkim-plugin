@@ -92,8 +92,8 @@ def write_editable_pptx(layers: TextLayers, notes: list[str], pptx_path: pathlib
 
 def write_slide(archive: zipfile.ZipFile, number: int, slide: dict, background_path: pathlib.Path, language: str, has_notes: bool, first_chart_number: int, theme: DeckTheme) -> int:
     links = slide_link_ids(slide)
-    scale = SlideScale(slide["width"], slide["height"])
-    context = TextContext(scale, language, links)
+    scale = SlideScale(slide["width"], slide["height"], theme.canvas)
+    context = TextContext(scale, language, links, keeps_tracking=theme.template is None)
     shapes = slide["shapes"]
     connectors = slide.get("connectors", [])
     blocks = free_blocks(slide)

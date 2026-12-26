@@ -15,6 +15,7 @@ from test_deck_pptx_editing import KoreanDeckFixture, codes, run_office
 SCRIPTS_PATH = Path(__file__).resolve().parents[1] / "skills" / "office" / "scripts"
 sys.path.insert(0, str(SCRIPTS_PATH))
 
+from deck.deck_look import as_deck_look  # noqa: E402
 from deck.pptx_export.editable import read_text_layers, write_editable_pptx  # noqa: E402
 from deck.pptx_export.theme import deck_theme  # noqa: E402
 from look.plain import plain_look  # noqa: E402
@@ -200,7 +201,7 @@ class FooterTest(KoreanDeckFixture):
         layers.mkdir(parents=True)
         (layers / "layout.json").write_text(json.dumps({"language": "ko", "slides": [{"width": 1600, "height": 900, "visibleText": "", "pictureTexts": [], "blocks": [], "shapes": [], "boxesKeptAsPicture": 0}]}), encoding="utf-8")
         write_png(layers / "background.001.png", 32, 18, [[(255, 255, 255, 255)] * 32 for _ in range(18)])
-        write_editable_pptx(read_text_layers(directory / "review", 1), [""], directory / "built.pptx", deck_theme(plain_look(), "Deck"))
+        write_editable_pptx(read_text_layers(directory / "review", 1), [""], directory / "built.pptx", deck_theme(as_deck_look(plain_look()), "Deck"))
         (directory / "ops.json").write_text(json.dumps([{"op": "set_header_footer", "slideNumber": True, "date": "2026년 10월"}]), encoding="utf-8")
         envelope = run_office(["apply", "built.pptx", "ops.json"], directory)
         self.assertEqual(envelope["status"], "ok", envelope)

@@ -1,4 +1,4 @@
-const nothingShown = "aside, .kit-foot, .kit-logo, .space-name, style, script";
+const nothingShown = "aside, .kit-foot, .kit-logo, .space-name, .template-place, style, script";
 const drawnParts = "table, figure, svg";
 const outsideLabel = ".kit-data-label:not(.kit-inside)";
 

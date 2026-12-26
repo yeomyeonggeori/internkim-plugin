@@ -208,6 +208,12 @@ def photo_issues(page: Page, listed_photos: set[str], refuse: Refuse) -> list[Is
     return [] if page.form in PHOTO_FORMS else [refuse(PHOTO_NOT_PLACED, f"puts a photo beside its {page.form}")]
 
 
+def template_cover_issues(outline: Outline) -> list[Issue]:
+    cover = outline.pages[0]
+    refused = ((PHOTO_NOT_PLACED, cover.photo, "photo"), (SPACE_NOT_PLACED, cover.space, "space"))
+    return [refusal(kind, 1, cover.title, f"holds a {name}, and the cover is the template's own", f"move the {name} to another page") for kind, held, name in refused if held]
+
+
 def space_issues(page: Page, refuse: Refuse) -> list[Issue]:
     if not page.space or page.form in SPACE_FORMS and not page.photo:
         return []

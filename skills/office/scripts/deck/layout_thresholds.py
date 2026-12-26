@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from deck.deck_kit import slide_size
+from deck.page_frame import OWN_FRAME
 from powerpoint.definitions import BACKGROUND_SHARE_OF_SLIDE, DISTORTION_TOLERANCE, OVERLAP_RATIO
 
 
@@ -19,8 +19,8 @@ def large_text_thresholds(page_width: float) -> dict[str, float]:
     return {"largeTextShareOfWidth": LARGE_TEXT_PIXELS / page_width, "largeBoldTextShareOfWidth": LARGE_BOLD_TEXT_PIXELS / page_width}
 
 
-def renderer_thresholds() -> dict[str, object]:
-    return large_text_thresholds(slide_size()[0]) | {
+def renderer_thresholds(page_width: float = OWN_FRAME.width) -> dict[str, object]:
+    return large_text_thresholds(page_width) | {
         "overlapRatioMinimum": OVERLAP_RATIO,
         "aspectRatioTolerance": DISTORTION_TOLERANCE,
         "textPreviewLength": TEXT_PREVIEW_LENGTH,

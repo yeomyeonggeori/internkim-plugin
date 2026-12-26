@@ -1,7 +1,7 @@
 html, body { margin: 0; padding: 0; }
 
 section {
-  width: 1600px !important;
+  width: var(--page-width) !important;
   height: 900px !important;
   box-sizing: border-box;
   position: relative;
@@ -16,14 +16,14 @@ section {
 
 section figure[data-chart] { display: flex !important; flex-direction: column !important; flex: 1 1 0; min-height: 340px; }
 section figure[data-chart] > figcaption { flex: none; order: -1; margin-bottom: 12px; }
-.kit-foot { position: absolute; left: 96px; right: 96px; bottom: 34px; margin: 0; display: flex; justify-content: space-between; gap: 64px; font-size: var(--size-label); font-weight: 400; line-height: 1.3; letter-spacing: 0; color: var(--muted); }
+.kit-foot { position: absolute; left: var(--page-left); right: var(--page-right); bottom: 34px; margin: 0; display: flex; justify-content: space-between; gap: 64px; font-size: var(--size-label); font-weight: 400; line-height: 1.3; letter-spacing: 0; color: var(--muted); }
 .kit-foot-title { flex: 1; white-space: nowrap; overflow: hidden; }
 .kit-page-number { width: 80px; text-align: right; }
 img.kit-logo { display: block; object-fit: contain; }
 img.kit-logo.kit-plated { box-sizing: content-box; padding: 0.4em 0.7em; border-radius: var(--corner); background: #FFFFFF; }
 
 .kit-chart { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: var(--note); line-height: 1.3; color: var(--muted); font-variant-numeric: tabular-nums; }
-.kit-legend { display: flex; flex-wrap: wrap; gap: 10px 28px; margin-bottom: 8px; font-size: var(--note); font-weight: 600; color: var(--ink); }
+.kit-legend { display: flex; flex-wrap: wrap; gap: 10px 28px; margin-bottom: 8px; font-size: var(--note); font-weight: var(--strong-weight); color: var(--ink); }
 .kit-legend > span { display: flex; align-items: center; gap: 10px; }
 .kit-swatch { display: block; flex: none; width: 16px; height: 16px; }
 .kit-plot-area { position: relative; flex: 1; min-height: 0; margin-top: 48px; }
@@ -38,7 +38,7 @@ img.kit-logo.kit-plated { box-sizing: content-box; padding: 0.4em 0.7em; border-
 .kit-baseline { position: absolute; left: 0; right: 0; height: 2px; margin-top: -1px; background: var(--ink); }
 .kit-baseline.kit-vertical { top: 0; bottom: 0; right: auto; width: 2px; height: auto; margin: 0 0 0 -1px; }
 .kit-baseline.kit-faint { height: 1px; background: var(--faint); }
-.kit-data-label { position: absolute; transform: translate(-50%, -100%); padding-bottom: 8px; white-space: nowrap; font-family: var(--text-font); font-size: var(--cell); font-weight: 600; color: var(--ink); }
+.kit-data-label { position: absolute; transform: translate(-50%, -100%); padding-bottom: 8px; white-space: nowrap; font-family: var(--text-font); font-size: var(--cell); font-weight: var(--strong-weight); color: var(--ink); }
 .kit-data-label.kit-below { transform: translate(-50%, 0); padding: 10px 0 0; }
 .kit-data-label.kit-end { transform: translateY(-50%); padding: 0 0 0 12px; }
 .kit-data-label.kit-start { transform: translate(-100%, -50%); padding: 0 12px 0 0; }

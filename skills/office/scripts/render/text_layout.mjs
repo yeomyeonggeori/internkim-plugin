@@ -462,6 +462,7 @@ export function extractTextLayout({ exportedTextAttribute, exportedListAttribute
 
   const roleOf = (container, section) => {
     if (container.closest("[data-title]")) return section.getAttribute("data-type") === "cover" ? "cover" : "title";
+    if (container.closest(".cover-said, .statement-said")) return "subtitle";
     if (container.closest(".kit-foot-title")) return "footer";
     return container.closest(".kit-page-number") ? "slideNumber" : "";
   };

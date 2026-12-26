@@ -6,6 +6,7 @@ import unittest
 
 from composed_deck_fixture import COVER, POINTS, look_text, read_look, write_deck
 
+from deck.deck_look import as_deck_look  # noqa: E402
 from deck.check_deck import DeckRequest, check_staged_deck  # noqa: E402
 from deck.compose.styles import composer_styles  # noqa: E402
 from deck.deck_kit import KIT_PATH  # noqa: E402
@@ -22,7 +23,7 @@ class DeckLookTest(unittest.TestCase):
         kit = (KIT_PATH / "deck-kit.js").read_text(encoding="utf-8")
         declared = re.search(r"seriesInks = \[([\d, ]+)\]", kit).group(1)
         self.assertEqual([1, *json.loads(f"[{declared}]")], list(range(1, len(SERIES_TONES) + 1)))
-        self.assertEqual(composer_styles(plain_look()).count(f"--series-{len(SERIES_TONES)}:"), 3)
+        self.assertEqual(composer_styles(as_deck_look(plain_look())).count(f"--series-{len(SERIES_TONES)}:"), 3)
 
     def test_the_sizes_a_page_may_use_are_the_looks_and_grow_with_its_contrast(self):
         with tempfile.TemporaryDirectory() as directory:

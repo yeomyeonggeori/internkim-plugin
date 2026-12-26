@@ -182,6 +182,24 @@ For one iteration the look had a signature, a device every page carried. Models 
 
 A designed page has no outline, so its rules read the page alone: a painted shape holds words, and an inline SVG names at least two of its parts.
 
+### A company's template
+
+`--template company.pptx` on `check` or `create` copies the file into the deck's folder as `template.pptx`. That copy is the only record of the choice, so a later build, and the host's own rebuild with a value blanked, need no flag. A `.potx` is copied as a presentation.
+
+| Taken from the template | How |
+| --- | --- |
+| Where a page's body stands | the content placeholder of its title-and-content layout, between the title and the foot (`deck/company_template/frame.py`) |
+| The title, subtitle, page number and footer text | written into the layout's own placeholders, with no position or font of ours; a title too long for its box is set smaller on that slide alone |
+| Paper | the commonest color the drawn layout shows under the body, so a master that paints a panel over its background is read right |
+| Ink and accent | the first theme colors that can be read on that paper |
+| Logo, bands and backgrounds | the master draws them; the skill adds no logo, foot or colored ground |
+
+The composer sets the seven forms inside that rectangle, on a page 900 px high and as wide as the template's shape makes it, so 4:3 and A4 decks need nothing of their own. The finished shapes are then moved onto new slides of the template, whose old slides are removed. Runs name the theme's fonts and main colors; the paler tones worked out from them are written as they are.
+
+A theme font the skill does not ship is measured with a stand-in. Korean office fonts run wider than Pretendard, by 4% for Noto Sans KR and 9% for Nanum Gothic on one sentence, so the stand-in is set 0.05 em looser in the PDF and the images. The PPTX carries no such spacing.
+
+`TEMPLATE_WITHOUT_FRAME` refuses a file with no titled layout or no room under the title. A company whose design lives in its slides and leaves the master bare gets a bare deck: nothing in the file says which of those shapes are design.
+
 ### The PPTX
 
 Colors are the theme's scheme colors and typefaces its theme fonts, so a person who changes the theme in PowerPoint restyles the deck. The title is the layout's title placeholder, and the footer and slide number are fields. Tables, charts and text are native. A drawing's boxes are shapes and its links are connectors, joined to the boxes they run between. No text is smaller than 12 points.

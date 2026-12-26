@@ -6,7 +6,7 @@ import html
 from core.css_color import Color, parse_css_color
 from fonts.pptx_embedding import RunFont, run_font
 from deck.pptx_export.canvas import PRESENTATION_HEIGHT_EMU, PRESENTATION_WIDTH_EMU
-from deck.pptx_export.layouts import COVER_TITLE, FOOTER, SLIDE_NUMBER, SLIDE_NUMBER_FIELD, TITLE, placeholder_tag
+from deck.pptx_export.layouts import COVER_SUBTITLE, COVER_TITLE, FOOTER, SLIDE_NUMBER, SLIDE_NUMBER_FIELD, TITLE, placeholder_tag
 from core.text_script import is_east_asian
 from core.units import EMU_PER_POINT
 from core.xml_text import text_content
@@ -14,7 +14,7 @@ from core.xml_text import text_content
 
 LINE_WIDTH_SLACK_RATIO = 0.01
 AUTOSPACE_GAP_EM = 0.25
-PLACEHOLDERS = {"cover": COVER_TITLE, "title": TITLE, "footer": FOOTER, "slideNumber": SLIDE_NUMBER}
+PLACEHOLDERS = {"cover": COVER_TITLE, "subtitle": COVER_SUBTITLE, "title": TITLE, "footer": FOOTER, "slideNumber": SLIDE_NUMBER}
 TEXT_BOX = "Text"
 LANGUAGE_TAGS = {"ko": "ko-KR", "en": "en-US", "ja": "ja-JP", "zh": "zh-CN"}
 BASELINE_SHIFTS = {"super": "30000", "sub": "-25000"}
@@ -30,15 +30,16 @@ HYPERLINK_IN_TEXT_COLOR = (
 class SlideScale:
     width_pixels: float
     height_pixels: float
+    canvas: tuple[int, int] = (PRESENTATION_WIDTH_EMU, PRESENTATION_HEIGHT_EMU)
 
     def x(self, pixels: float) -> int:
-        return round(pixels * PRESENTATION_WIDTH_EMU / self.width_pixels)
+        return round(pixels * self.canvas[0] / self.width_pixels)
 
     def y(self, pixels: float) -> int:
-        return round(pixels * PRESENTATION_HEIGHT_EMU / self.height_pixels)
+        return round(pixels * self.canvas[1] / self.height_pixels)
 
     def hundredths_of_point(self, pixels: float) -> int:
-        return round(pixels * PRESENTATION_WIDTH_EMU / self.width_pixels / EMU_PER_POINT * 100)
+        return round(pixels * self.canvas[0] / self.width_pixels / EMU_PER_POINT * 100)
 
 
 @dataclass(frozen=True)
@@ -54,6 +55,7 @@ class TextContext:
     scale: SlideScale
     language: str
     link_ids: dict[str, str]
+    keeps_tracking: bool = True
 
 
 def language_tag(document_language: str) -> str:
@@ -208,7 +210,7 @@ def run_attributes(run: dict, font: RunFont, context: TextContext) -> str:
         attributes.append('u="sng"')
     if run["strike"]:
         attributes.append('strike="sngStrike"')
-    if run["letterSpacingPx"]:
+    if run["letterSpacingPx"] and context.keeps_tracking:
         attributes.append(f'spc="{context.scale.hundredths_of_point(run["letterSpacingPx"])}"')
     if run["baseline"]:
         attributes.append(f'baseline="{BASELINE_SHIFTS[run["baseline"]]}"')

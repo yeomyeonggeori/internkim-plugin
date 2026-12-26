@@ -114,6 +114,7 @@ FLAGS = (
     Flag("--required-text", "a source fact that must appear, matched whole, commas included; repeat the flag for each fact", "TEXT", repeatable=True),
     Flag("--forbidden-text", "text that must not appear, such as an unsupported claim; repeat for each", "TEXT", repeatable=True),
     Flag("--slide-count", "the slide count the user asked for; a different count is an error", "N", number=int),
+    Flag("--template", "a company's own .pptx or .potx to set the deck on: its layouts, logo, colors and fonts instead of a look; kept in the deck's folder as template.pptx, so later builds need no flag", "PATH"),
     Flag("--minimum-pages", "the fewest pages the file may have", "N", number=int),
     Flag("--maximum-pages", "the most pages the file may have", "N", number=int),
     Flag("--minimum-text-length", "the fewest characters of extractable text", "N", number=int),
@@ -169,7 +170,7 @@ VERBS = (
 
 ROUTES = (
     Route("create", "md", "doc.export_document", "a document written in Markdown, the usual way to make one", ("--look", "--font", "--font-size", "--font-path"), (".docx", ".pdf", ".html")),
-    Route("create", "slides", "deck.build_deck", "a deck: checked first, then drawn, with a verdict and review images", ("--slide-count", "--blank", "--replace") + TEXT_FLAGS, (".pdf", ".pptx", ".html")),
+    Route("create", "slides", "deck.build_deck", "a deck: checked first, then drawn, with a verdict and review images", ("--slide-count", "--template", "--blank", "--replace") + TEXT_FLAGS, (".pdf", ".pptx", ".html")),
     Route("create", "page", "page.create_page", "a printed page you design in HTML and its own CSS, each <section> in <body> one page: checked as it is drawn, with an image of each", TEXT_FLAGS, (".pdf",)),
     Route("create", "docx", "doc.create_docx", "exact page setup and column widths", ("--look",), (".docx",), label="JSON spec"),
     Route("create", "xlsx", "sheet.create_xlsx", "a new workbook compiled from its declaration: typed source tables, views, forecasts and charts; formulas, formats, chart ranges and page setup are written for you", ("--look", "--blank", "--replace"), (".xlsx",), label="workbook declaration"),
@@ -192,7 +193,7 @@ ROUTES = (
     Route("check", "xlsx", "sheet.check_xlsx", "formula errors, broken names, numbers stored as text, wide numbers, frozen headers, filters and required text", TEXT_FLAGS),
     Route("check", "pdf", "pdf.check_pdf", "pages, extractable text, text that draws nothing, embedded fonts and required text", TEXT_FLAGS + ("--minimum-pages", "--maximum-pages", "--minimum-text-length", "--required-font", "--password")),
     Route("check", "pptx", "powerpoint.check_pptx", "text overflowing, shapes off the slide and overlaps, slide count and required text, with slide images", ("--slide-count",) + TEXT_FLAGS + ("--pages", "--output-directory", "--no-preview")),
-    Route("check", "slides", "deck.check_deck", "a deck's outline, with every page placed and measured", ("--slide-count",) + TEXT_FLAGS),
+    Route("check", "slides", "deck.check_deck", "a deck's outline, with every page placed and measured", ("--slide-count", "--template") + TEXT_FLAGS),
     Route("check", "form", "paperwork.check_form", "a form's row amounts, totals, tax and amount in words, and a contract's terms and clauses, never rewriting it", label="form values", needs_packages=False),
     Route("render", "docx", "doc.render_docx", "pages as Word lays them out, with a PDF", ("--output-directory",)),
     Route("render", "xlsx", "sheet.render_xlsx", "each sheet as printed pages, with a PDF", ("--sheet", "--output-directory")),

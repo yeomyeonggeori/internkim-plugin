@@ -10,6 +10,8 @@ Work in `artifacts/<deck-slug>/`. Run `<skill>/scripts/office guide design`, whi
 
 The first check also chooses the look from the request and the outline and keeps it as `look.json`. Read `references/look.md` and change a value there only when the person asked for a color or a font.
 
+When the person hands over a company's .pptx or .potx to make the deck on, add `--template <file>` to that check. The deck then stands on the file's own layouts, logo, colors and fonts, no look is chosen, and the outline is written the same way.
+
 ## Build and deliver
 
 Run from `artifacts/<deck-slug>`, passing the source facts that must appear:

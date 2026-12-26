@@ -130,6 +130,15 @@ class PackageFreeCommandTest(unittest.TestCase):
                     self.assertEqual(json.loads(completed.stdout)["status"], "ok", completed.stdout)
 
 
+    def test_the_guide_answers_without_the_skill_packages(self):
+        with tempfile.TemporaryDirectory() as directory:
+            interpreter = bare_interpreter(Path(directory) / "bare")
+            for topic in (["design"], ["check", "slides"]):
+                with self.subTest(topic):
+                    completed = subprocess.run([str(interpreter), str(OFFICE_SCRIPTS_PATH / "office"), "guide", *topic], capture_output=True, text=True, cwd=directory)
+                    self.assertEqual(completed.returncode, 0, completed.stderr[-400:])
+
+
 OWNED_LITERALS = {
     "1048576": "core/excel_limits.py",
     "16384": "core/excel_limits.py",

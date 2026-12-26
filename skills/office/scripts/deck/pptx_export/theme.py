@@ -1,14 +1,17 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property
 import html
 import re
 
 from core.office_theme import THEME_SLOTS
+from deck.company_template.template import Template
+from deck.deck_look import DeckLook
+from deck.pptx_export.canvas import PRESENTATION_HEIGHT_EMU, PRESENTATION_WIDTH_EMU
 from fonts.pptx_embedding import RunFont, run_font
 from fonts.registry import REGULAR_WEIGHT
-from look.derive import TITLE_WEIGHT, Look, SlideSizes
+from look.derive import TITLE_WEIGHT, SlideSizes
 from look.theme_part import theme_xml
 
 
@@ -27,9 +30,13 @@ class DeckTheme:
     major: RunFont
     minor: RunFont
     sizes: SlideSizes
+    canvas: tuple[int, int] = (PRESENTATION_WIDTH_EMU, PRESENTATION_HEIGHT_EMU)
+    template: Template | None = None
 
     @cached_property
     def scheme_names(self) -> dict[str, str]:
+        if self.template:
+            return self.template.scheme_names
         named: dict[str, str] = {}
         for slot in REFERENCE_ORDER:
             named.setdefault(self.colors[slot], SCHEME_NAMES.get(slot, slot))
@@ -51,6 +58,7 @@ def face_reference(match: re.Match, fonts: tuple[tuple[str, RunFont], ...]) -> s
     return f'<a:latin typeface="+{role}-lt"/><a:ea typeface="+{role}-ea"/><a:cs typeface="+{role}-cs"/>' if role else match.group(0)
 
 
-def deck_theme(look: Look, title: str) -> DeckTheme:
+def deck_theme(look: DeckLook, title: str) -> DeckTheme:
     major, minor = run_font(look.seeds.display, TITLE_WEIGHT), run_font(look.seeds.text, REGULAR_WEIGHT)
-    return DeckTheme(title, theme_xml(look, look.screen, major.latin, minor.latin), look.theme_colors(look.screen), major, minor, look.slide_sizes)
+    theme = DeckTheme(title, theme_xml(look, look.screen, major.latin, minor.latin), look.theme_colors(look.screen), major, minor, look.slide_sizes)
+    return replace(theme, canvas=(look.template.measure.width, look.template.measure.height), template=look.template) if look.template else theme

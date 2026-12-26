@@ -114,9 +114,9 @@ def draw_pages(directory: Path, sections: list[str], look_overrides: dict | None
 
 
 def read_look(directory: Path):
-    from look.requested_look import read_requested_look
+    from deck.deck_look import deck_look
 
-    look, issues = read_requested_look(directory / "look.json")
+    look, issues = deck_look(directory, {})
     if look is None:
         raise AssertionError([issue.message for issue in issues])
     return look

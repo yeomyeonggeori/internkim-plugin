@@ -207,6 +207,14 @@ class Page:
     caveat: str = ""
     notes: str = ""
 
+    @property
+    def holds_more_than_words(self) -> bool:
+        return bool(self.form or self.photo or self.space or self.caveat)
+
+    @property
+    def said_beside_the_title(self) -> tuple[str, ...]:
+        return tuple(filter(None, (self.lead, self.meta)))
+
 
 @dataclass(frozen=True)
 class Outline:

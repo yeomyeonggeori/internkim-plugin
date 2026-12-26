@@ -9,12 +9,12 @@ import tempfile
 
 from core.office_result import OfficeFailure
 from deck.deck_html import EXCLUDED_STYLES, SPEAKER_NOTES_HIDDEN_STYLE, composed_html
-from deck.deck_kit import KIT_MARKER, slide_size
-from look.derive import Look
+from deck.deck_kit import KIT_MARKER
+from deck.deck_look import DeckLook
+from deck.page_frame import OWN_FRAME, PageFrame
 from render.renderer import RENDER_FAILED, RENDERER_UNAVAILABLE, RenderFailed, RendererUnavailable, RenderRequest, render_html
 
 
-FOOT_LINE, RIGHT_MARGIN = 800, 1504
 TOUCHING = 4
 ROUNDING = 2
 HANGUL = re.compile(r"[가-힣]")
@@ -44,6 +44,11 @@ class Box:
 @dataclass(frozen=True)
 class MeasuredPage:
     boxes: tuple[Box, ...]
+    frame: PageFrame = OWN_FRAME
+
+    @property
+    def overflow(self) -> float:
+        return self.bottom - self.frame.foot_line
 
     @property
     def placed(self) -> tuple[Box, ...]:
@@ -96,18 +101,18 @@ def deck_document(sections: list[str], title: str) -> str:
     return f'<!doctype html>\n<html lang="{deck_language(sections)}">\n<head>\n<meta charset="utf-8">\n<title>{html.escape(title)}</title>\n</head>\n<body>\n{body}\n</body>\n</html>\n'
 
 
-def measured_pages(sections: list[str], look: Look, directory: Path) -> list[MeasuredPage]:
+def measured_pages(sections: list[str], look: DeckLook, directory: Path) -> list[MeasuredPage]:
     with tempfile.TemporaryDirectory() as scratch:
         html_path, boxes_path = Path(scratch) / "measured.html", Path(scratch) / "boxes.json"
         html_path.write_text(composed_html(deck_document(sections, ""), directory / html_path.name, look), encoding="utf-8")
-        draw_boxes(html_path, boxes_path)
-        return [MeasuredPage(tuple(Box(**box) for box in boxes)) for boxes in json.loads(boxes_path.read_text(encoding="utf-8"))]
+        draw_boxes(html_path, boxes_path, look.frame)
+        return [MeasuredPage(tuple(Box(**box) for box in boxes), look.frame) for boxes in json.loads(boxes_path.read_text(encoding="utf-8"))]
 
 
-def draw_boxes(html_path: Path, boxes_path: Path) -> None:
+def draw_boxes(html_path: Path, boxes_path: Path, frame: PageFrame) -> None:
     request = RenderRequest(
         html_path=html_path,
-        viewport=slide_size(),
+        viewport=frame.size,
         boxes_path=boxes_path,
         script_selector=f"script[{KIT_MARKER}]",
         excluded_styles=EXCLUDED_STYLES,

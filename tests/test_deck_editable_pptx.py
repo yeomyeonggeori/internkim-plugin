@@ -17,6 +17,7 @@ from render_fixture import can_render
 SCRIPTS_PATH = Path(__file__).resolve().parents[1] / "skills" / "office" / "scripts" / "deck"
 sys.path.insert(0, str(SCRIPTS_PATH.parent))
 
+from deck.deck_look import as_deck_look  # noqa: E402
 from deck.pptx_export.editable import read_text_layers, write_editable_pptx  # noqa: E402
 from deck.pptx_export.theme import DeckTheme, deck_theme  # noqa: E402
 from look.plain import plain_look  # noqa: E402
@@ -35,7 +36,7 @@ NAMESPACES = {
 PACKAGE_RELATIONSHIPS = "{http://schemas.openxmlformats.org/package/2006/relationships}"
 EOT_MAGIC_NUMBER = 0x504C
 EMU_PER_PIXEL = 7620
-PLAIN_THEME = deck_theme(plain_look(), "Deck")
+PLAIN_THEME = deck_theme(as_deck_look(plain_look()), "Deck")
 DECK_LOOK = {"paper": "#F8FAFC", "ink": "#14213D", "accent": "#2563EB", "support": "#B91C1C", "display": "Paperlogy", "text": "Paperlogy"}
 DECK_STYLE = """
 section { gap: var(--s1); }

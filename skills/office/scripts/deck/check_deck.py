@@ -8,16 +8,16 @@ from core.office_arguments import route_arguments
 from core.office_result import ERROR, WARNING, Issue, IssueKind, Result, run_command
 from core.office_routing import LOOK_FILE_NAME, OUTLINE_FILE_NAME
 from core.text_checks import text_presence_issues
+from deck.company_template.kept_file import kept_template, keep_template
 from deck.compose.claims import outline_claims
 from deck.compose.composer import ComposedDeck, composed_deck, overfull_pages
 from deck.compose.forms import outline_of
-from deck.compose.outline import checked_outline, read_outline
+from deck.compose.outline import checked_outline, read_outline, template_cover_issues
 from deck.compose.written import texts_in
-from deck.deck_look import deck_look
+from deck.deck_look import DeckLook, deck_look
 from deck.deck_preparation import prepare_deck
 from deck.draft_claims import draft_claim_issues
 from deck.outline_doubts import outline_doubt_issues
-from look.derive import Look
 
 
 ASSEMBLED_FILE_NAME = "slides.html"
@@ -45,7 +45,7 @@ class DeckRequest:
 @dataclass(frozen=True)
 class DeckCheck:
     result: Result
-    look: Look | None = None
+    look: DeckLook | None = None
     document: dict | None = None
     composed: ComposedDeck | None = None
 
@@ -87,6 +87,7 @@ def check_outline(request: DeckRequest, may_ask: bool) -> DeckCheck:
     if look is None:
         return DeckCheck(stage_result(request.directory / LOOK_FILE_NAME, issues, ""))
     outline, refusals = checked_outline(document, listed_photos(), request.requested_slide_count)
+    refusals += template_cover_issues(outline) if look.template else []
     if request.is_blank_remake:
         refusals = [demoted_to_warning(issue) for issue in refusals]
     composed = None
@@ -98,7 +99,7 @@ def check_outline(request: DeckRequest, may_ask: bool) -> DeckCheck:
     issues += refusals + ([] if request.is_blank_remake else draft_claim_issues(outline_claims(document), may_ask) + outline_doubt_issues(outline, may_ask))
     issues += text_presence_issues(shown_text(document, composed), request.required_text, request.forbidden_text)
     ready = f"the outline passes: {len(outline.pages)} pages are placed. Build the deck with office create"
-    return DeckCheck(stage_result(request.outline_path, issues, ready, {"slideCount": len(outline.pages), "look": {"source": look.source, "path": str(request.directory / LOOK_FILE_NAME)}}), look, document, composed)
+    return DeckCheck(stage_result(request.outline_path, issues, ready, {"slideCount": len(outline.pages), "look": {"source": look.source, "path": str(kept_template(request.directory) or request.directory / LOOK_FILE_NAME)}}), look, document, composed)
 
 
 def check_staged_deck(request: DeckRequest) -> DeckCheck:
@@ -123,6 +124,7 @@ def main() -> Result:
     path = pathlib.Path(parsed.file).expanduser().resolve()
     if path.name != OUTLINE_FILE_NAME and not path.is_dir():
         return stage_refusal(path)
+    keep_template(parsed.template, deck_directory(parsed.file))
     request = DeckRequest(deck_directory(parsed.file), parsed.slide_count, tuple(parsed.required_text), tuple(parsed.forbidden_text))
     return check_outline(request, may_ask=True).result
 

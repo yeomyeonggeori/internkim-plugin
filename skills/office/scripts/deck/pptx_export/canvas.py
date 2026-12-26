@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-from deck.deck_kit import slide_size
+from deck.page_frame import OWN_FRAME, PAGE_HEIGHT
 
 
 PRESENTATION_WIDTH_EMU = 12192000
-PRESENTATION_HEIGHT_EMU = PRESENTATION_WIDTH_EMU * slide_size()[1] // slide_size()[0]
+PRESENTATION_HEIGHT_EMU = PRESENTATION_WIDTH_EMU * PAGE_HEIGHT // OWN_FRAME.width
 
 
 def xml_document(body: str) -> str:

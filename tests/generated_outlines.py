@@ -6,7 +6,8 @@ import random
 from composed_deck_fixture import SCRIPTS_PATH  # noqa: F401
 
 from deck.compose.forms import CHART_LABELS, CHART_SERIES, CUTS, DRAWING_PARTS, FORMS, LAYERS, SHOWS, TABLE_COLUMNS, TABLE_ROWS, TEXT_LIMITS, ItemCount  # noqa: E402
-from look.derive import Look  # noqa: E402
+from deck.compose.outline import SPACE_FORMS  # noqa: E402
+from deck.deck_look import DeckLook  # noqa: E402
 from look.seeds import CONTRASTS, CORNERS, GROUPINGS, seeds_of  # noqa: E402
 
 
@@ -14,6 +15,7 @@ LATIN_WORDS = "the river garden opens after rain and nobody waits outside for a 
 KOREAN_WORDS = "마을 도서관은 비가 온 뒤에 문을 열고 저녁 강좌가 시작되기 전까지 자원봉사자가 의자를 다시 안으로 옮겨 놓는다 새 열쇠는 한 사람만 가지고 있다".split()
 SHARES = (0.1, 0.5, 1.0)
 LONGEST_NAME_SHARE = 0.5
+PARTS_WITH_A_TEXT = (0.0, 0.5, 1.0, 1.0)
 PAGE_KINDS = (*FORMS, "")
 PAPERS = (("#FBFAF7", "#1D2226", "#1F5FA8"), ("#14211C", "#F1F4EE", "#F08A24"), ("#FFFFFF", "#222222", "#0F766E"))
 FAMILIES = ("Paperlogy", "Pretendard", "Nanum Myeongjo")
@@ -43,9 +45,10 @@ class OutlineWriter:
         return f"{self.random.choice((7, 42, 380, 5120, 68400, 1250000)):,}"
 
     def parts(self, form: str, **others: Callable[[], str]) -> list[dict]:
-        has_text = form == "asks" or self.random.random() < 0.8
+        texts, named = self.random.choice(PARTS_WITH_A_TEXT), self.random.choice(PARTS_WITH_A_TEXT)
         head, text = self.random.choice(SHARES), self.random.choice(SHARES)
-        return self.many(FORMS[form].count, lambda place: {"head": f"{place + 1} {self.said('head', head * 0.9)}", **({"text": self.said("text", text)} if has_text else {}), **{name: make() for name, make in others.items()}})
+        written = {"text": (texts, lambda: self.said("text", text))} | {name: (named, make) for name, make in others.items()}
+        return self.many(FORMS[form].count, lambda place: {"head": f"{place + 1} {self.said('head', head * 0.9)}"} | {name: make() for name, (share, make) in written.items() if self.random.random() < share})
 
     def table(self) -> dict:
         columns = self.distinct(TABLE_COLUMNS, "cell")
@@ -80,7 +83,7 @@ class OutlineWriter:
             "points": lambda: self.parts("points"),
             "asks": lambda: self.parts("asks"),
             "steps": lambda: self.parts("steps", when=lambda: self.said("when")),
-            "figures": lambda: self.many(FORMS["figures"].count, lambda place: {"value": self.number() + self.random.choice(("", "%", "명", " kg")), "label": self.said("label"), "text": self.said("text")}),
+            "figures": lambda: self.many(FORMS["figures"].count, lambda place: {"value": self.number() + self.random.choice(("", "%", "명", " kg")), "label": self.said("label"), **({"text": self.said("text")} if self.random.random() < 0.7 else {})}),
             "table": self.table,
             "chart": self.chart,
             "drawing": self.drawing,
@@ -90,16 +93,17 @@ class OutlineWriter:
     def page(self, form: str) -> dict:
         page = {"title": self.said("title")}
         page |= {name: self.said(name) for name in ("lead", "caveat") if self.random.random() < 0.4}
+        page |= {"space": self.said("space")} if form in SPACE_FORMS and self.random.random() < 0.25 else {}
         return page | ({form: self.body(form)} if form else {})
 
     def outline(self) -> dict:
         forms = self.random.sample(PAGE_KINDS, len(PAGE_KINDS))
         return {"pages": [{"title": self.said("title"), "lead": self.said("lead"), "meta": self.said("meta")}, *map(self.page, forms)]}
 
-    def look(self) -> Look:
+    def look(self) -> DeckLook:
         paper, ink, accent = self.random.choice(PAPERS)
         written = {"subject": "a door, a key, a bench", "paper": paper, "ink": ink, "accent": accent, "display": self.random.choice(FAMILIES), "text": "Pretendard", "density": "regular"}
         written |= {"contrast": self.random.choice(CONTRASTS), "corner": self.random.choice(CORNERS), "grouping": self.random.choice(GROUPINGS)}
         seeds, issues = seeds_of(written, "look.json")
         assert seeds is not None, issues
-        return Look(seeds)
+        return DeckLook(seeds)

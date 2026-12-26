@@ -5,16 +5,17 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from core.office_result import ERROR, Issue, IssueKind
+from deck.company_template.template import Template
 from deck.compose.arrangements import SETTINGS, arrangements_for, chart_kinds
 from deck.compose.choice import Candidate, chosen_candidates
 from deck.compose.forms import Chart, Outline, Page, Table
-from deck.compose.measure import FOOT_LINE, Box, MeasuredPage, deck_document, measured_pages
+from deck.compose.measure import Box, MeasuredPage, deck_document, measured_pages
 from deck.compose.named_things import recurring_tones, tone_places, with_one_name_each
 from deck.compose.number_writing import can_follow_each_number
 from deck.compose.outline import page_place
 from deck.compose.sections import AS_TABLE, DeckFrame, Setting, section_markup
 from deck.compose.written import with_each_thing_said_once, with_numbers_written_once
-from look.derive import Look
+from deck.deck_look import DeckLook
 from look.palette import can_fill_a_page
 from look.variables import RULED
 
@@ -35,6 +36,11 @@ class ComposedDeck:
     choices: tuple[Candidate, ...]
     sections: tuple[str, ...]
     measured: tuple[MeasuredPage, ...]
+    template: Template | None = None
+
+    @property
+    def template_pages(self) -> list[tuple[str, Page]]:
+        return [(self.template.page_name(choice.setting.arrangement, page.holds_more_than_words), page) for page, choice in zip(self.outline.pages, self.choices)] if self.template else []
 
     @property
     def html(self) -> str:
@@ -60,16 +66,16 @@ def chart_drawings(body: object) -> list[tuple[str, bool]]:
     return [*((kind, carries) for kind in chart_kinds(body) for carries in units), (AS_TABLE, True)]
 
 
-def stretch_of(page: Page, arrangement: str, is_ruled: bool) -> float:
-    return FOOT_LINE if arrangement in FILLING else 2 * MOST_ROOM * row_count(page, arrangement, is_ruled)
+def stretch_of(page: Page, arrangement: str, is_ruled: bool, foot_line: float) -> float:
+    return foot_line if arrangement in FILLING else 2 * MOST_ROOM * row_count(page, arrangement, is_ruled)
 
 
-def page_candidates(outline: Outline, frame: DeckFrame, look: Look, directory: Path) -> list[list[Candidate]]:
+def page_candidates(outline: Outline, frame: DeckFrame, look: DeckLook, directory: Path) -> list[list[Candidate]]:
     planned = [(number, place, setting) for number, page in enumerate(outline.pages, start=1) for place, setting in page_settings(page, number == 1)]
     sections = [section_markup(outline.pages[number - 1], number, replace(setting, is_measured=True), frame) for number, _, setting in planned]
     options: list[list[Candidate]] = [[] for _ in outline.pages]
     for (number, place, setting), measured in zip(planned, measured_pages(sections, look, directory), strict=True):
-        options[number - 1].append(Candidate(setting, place, measured, stretch_of(outline.pages[number - 1], setting.arrangement, frame.grouping == RULED)))
+        options[number - 1].append(Candidate(setting, place, measured, stretch_of(outline.pages[number - 1], setting.arrangement, frame.grouping == RULED, look.frame.foot_line)))
     return options
 
 
@@ -120,16 +126,16 @@ def with_room(page: Page, candidate: Candidate, is_ruled: bool) -> Setting:
 
 def collisions_left(page: Page, number: int, measured: MeasuredPage) -> list[Issue]:
     issues = [COLLISION_LEFT.issue(f'page {number} "{page.title}": "{first}" runs into "{second}"', page_place(number)) for first, second in measured.collisions]
-    if measured.bottom > FOOT_LINE + KEPT_CLEAR:
-        issues.append(COLLISION_LEFT.issue(f'page {number} "{page.title}" runs {round(measured.bottom - FOOT_LINE)} px under its last line', page_place(number)))
+    if measured.overflow > KEPT_CLEAR:
+        issues.append(COLLISION_LEFT.issue(f'page {number} "{page.title}" runs {round(measured.overflow)} px under its last line', page_place(number)))
     return issues
 
 
-def deck_frame(outline: Outline, look: Look) -> DeckFrame:
-    return DeckFrame(outline.title, look.seeds.grouping, tone_places(outline), recurring_tones(outline), can_fill_a_page(look.screen))
+def deck_frame(outline: Outline, look: DeckLook) -> DeckFrame:
+    return DeckFrame(outline.title, look.seeds.grouping, tone_places(outline), recurring_tones(outline), can_fill_a_page(look.screen), look.template)
 
 
-def overfull_pages(outline: Outline, look: Look, directory: Path, refused: set[str | None]) -> list[Issue]:
+def overfull_pages(outline: Outline, look: DeckLook, directory: Path, refused: set[str | None]) -> list[Issue]:
     kept = [(number, page) for number, page in enumerate(outline.pages, start=1) if page_place(number) not in refused]
     if not kept:
         return []
@@ -138,7 +144,7 @@ def overfull_pages(outline: Outline, look: Look, directory: Path, refused: set[s
     return [too_full(page, number, candidates) for (number, page), candidates in zip(kept, options) if not any(candidate.fits for candidate in candidates)]
 
 
-def composed_deck(outline: Outline, look: Look, directory: Path) -> tuple[ComposedDeck | None, list[Issue]]:
+def composed_deck(outline: Outline, look: DeckLook, directory: Path) -> tuple[ComposedDeck | None, list[Issue]]:
     settled = settled_outline(outline)
     frame = deck_frame(settled, look)
     options = page_candidates(settled, frame, look, directory)
@@ -150,4 +156,4 @@ def composed_deck(outline: Outline, look: Look, directory: Path) -> tuple[Compos
     sections = [section_markup(page, number, with_room(page, choice, frame.grouping == RULED), frame) for number, (page, choice) in enumerate(zip(settled.pages, choices), start=1)]
     measured = measured_pages(sections, look, directory)
     issues = [issue for number, (page, held) in enumerate(zip(settled.pages, measured), start=1) for issue in collisions_left(page, number, held)]
-    return ComposedDeck(settled, tuple(choices), tuple(sections), tuple(measured)), issues
+    return ComposedDeck(settled, tuple(choices), tuple(sections), tuple(measured), look.template), issues
