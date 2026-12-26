@@ -13,7 +13,7 @@ from render_fixture import can_render
 from doc.blocks.composition import Caption, FieldStrip, FigureRow, KeyFigure, Kind, Lead, Section, Title, composed
 from doc.blocks.design import Design
 from doc.blocks.fences import fence_issues
-from doc.blocks.grids import MEASURING_SLACK, figure_grid, one_line_width, table_grid, text_width_points, with_shared_edges
+from doc.blocks.grids import MEASURING_SLACK, SPACE_BESIDE_A_FIGURE, figure_grid, one_line_width, table_grid, text_width_points, with_shared_edges
 from doc.blocks.markdown import Paragraph, Table, ThematicBreak, parse_markdown
 from doc.blocks.pagination import page_foot_start
 from core.css_color import contrast_ratio
@@ -291,6 +291,14 @@ class KeyFigureTest(unittest.TestCase):
                 self.assertAlmostEqual(sum(grid.widths), whole, places=3)
                 for figure, width in zip(row.figures, grid.widths):
                     self.assertGreaterEqual(width + MEASURING_SLACK, one_line_width(FIGURE_DESIGN, figure, grid.size / full))
+
+    def test_a_unit_keeps_its_line_in_a_program_that_puts_a_space_before_it(self):
+        for figures in (("526,500,000원", "483,010,000원", "43,490,000원", "91.7%"), ("2026년 3월", "약 32,702,400원", "36명")):
+            with self.subTest(figures=figures):
+                row, grid = self.grid(*figures)
+                scale = grid.size / FIGURE_DESIGN.sizes.figure
+                for figure, width in zip(row.figures, grid.widths):
+                    self.assertGreaterEqual(width + MEASURING_SLACK, one_line_width(FIGURE_DESIGN, figure, scale, SPACE_BESIDE_A_FIGURE))
 
     def test_cells_stay_even_while_every_phrase_fits_and_only_a_row_too_long_for_the_page_breaks(self):
         _, even = self.grid("96건", "10.4시간", "12.5%")
