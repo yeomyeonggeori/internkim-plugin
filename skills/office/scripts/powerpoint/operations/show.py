@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 from lxml import etree
+from pptx.opc.package import Part
+from pptx.opc.packuri import PackURI
 from pptx.oxml import parse_xml
 from pptx.oxml.ns import nsdecls, qn
 
 from core.office_operations import Change
+from core.office_result import MISSING_FIELD, OfficeFailure
 from powerpoint.model.animation import remove_animations_of
 from powerpoint.model.shape_kinds import NON_VISUAL_TAGS, shape_identifier
 from powerpoint.operations.targets import PptxEditing, live_slides, resolve_shape, resolve_slide
@@ -12,6 +15,11 @@ from powerpoint.operations.targets import PptxEditing, live_slides, resolve_shap
 
 MARKUP_COMPATIBILITY = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 TRANSITION_SPEEDS = {"fast": "fast", "medium": "med", "slow": "slow"}
+SHOW_PART = PackURI("/ppt/presProps.xml")
+SHOW_RELATIONSHIP = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/presProps"
+SHOW_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.presentationml.presentationProperties+xml"
+SHOW_KINDS = (qn("p:present"), qn("p:browse"), qn("p:kiosk"))
+SHOW_PARTS_AFTER_ITS_KIND = (qn("p:clrMru"), qn("p:extLst"))
 SLIDE_PARTS_AFTER_TRANSITION = (qn("p:timing"), qn("p:extLst"))
 MILLISECONDS_PER_SECOND = 1000
 DEFAULT_DURATION_SECONDS = 0.5
@@ -60,6 +68,67 @@ def transitions_of(slide_element) -> list:
     direct = slide_element.findall(qn("p:transition"))
     alternates = [child for child in slide_element.findall(f"{{{MARKUP_COMPATIBILITY}}}AlternateContent") if any(child.iter(qn("p:transition")))]
     return direct + alternates
+
+
+def plan_set_show(editing: PptxEditing, operation: dict, location: str) -> Change:
+    loops, seconds = operation["loop"], operation.get("advanceAfter")
+    if loops and seconds is None:
+        raise OfficeFailure(MISSING_FIELD.issue(f"{location}: a show that loops by itself has to know how long each slide stays", f"{location}.advanceAfter", "give advanceAfter in seconds"))
+
+    def change() -> str:
+        slides = live_slides(editing)
+        run_by_itself(editing.presentation, slides, [seconds] * len(slides), loops)
+        for slide in slides:
+            editing.mark_edited(slide)
+        return f"let the show run over and over, {seconds:g} seconds a slide" if loops else "gave the show back to a presenter"
+    return change
+
+
+def run_by_itself(presentation, slides: list, seconds: list[float | None], loops: bool) -> None:
+    for slide, stays in zip(slides, seconds, strict=True):
+        write_advance(slide._element, stays)
+    write_show_kind(presentation, loops)
+
+
+def write_advance(slide_element, seconds: float | None) -> None:
+    transitions = [transition for held in transitions_of(slide_element) for transition in held.iter(qn("p:transition"))]
+    if not transitions and seconds is not None:
+        write_transition(slide_element, {"kind": "none", "advanceAfter": seconds})
+    for transition in transitions:
+        transition.attrib.pop("advTm", None)
+        if seconds is not None:
+            transition.set("advTm", str(round(seconds * MILLISECONDS_PER_SECOND)))
+
+
+def write_show_kind(presentation, loops: bool) -> None:
+    part = show_part(presentation)
+    properties = etree.fromstring(part.blob)
+    show = properties.find(qn("p:showPr"))
+    if show is None:
+        show = etree.Element(qn("p:showPr"))
+        following = next((child for child in properties if child.tag in SHOW_PARTS_AFTER_ITS_KIND), None)
+        properties.append(show) if following is None else following.addprevious(show)
+    for kind in [child for child in show if child.tag in SHOW_KINDS]:
+        show.remove(kind)
+    show.set("loop", str(int(loops)))
+    show.insert(0, etree.Element(qn("p:kiosk" if loops else "p:present")))
+    part.blob = etree.tostring(properties, xml_declaration=True, encoding="UTF-8", standalone=True)
+
+
+def show_part(presentation) -> Part:
+    held = presentation.part
+    existing = next((relationship.target_part for relationship in held.rels.values() if relationship.reltype == SHOW_RELATIONSHIP), None)
+    if existing is not None:
+        return existing
+    part = Part(SHOW_PART, SHOW_CONTENT_TYPE, held.package, f'<p:presentationPr {nsdecls("a", "r", "p")}/>'.encode())
+    held.relate_to(part, SHOW_RELATIONSHIP)
+    return part
+
+
+def is_looping(presentation) -> bool:
+    relationships = [relationship for relationship in presentation.part.rels.values() if relationship.reltype == SHOW_RELATIONSHIP]
+    show = etree.fromstring(relationships[0].target_part.blob).find(qn("p:showPr")) if relationships else None
+    return show is not None and (show.get("loop") in ("1", "true") or show.find(qn("p:kiosk")) is not None)
 
 
 def plan_add_animation(editing: PptxEditing, operation: dict, location: str) -> Change:
@@ -224,6 +293,7 @@ def plan_remove_animations(editing: PptxEditing, operation: dict, location: str)
 
 SHOW_PLANNERS = {
     "set_transition": plan_set_transition,
+    "set_show": plan_set_show,
     "add_animation": plan_add_animation,
     "remove_animations": plan_remove_animations,
 }
