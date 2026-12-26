@@ -3,7 +3,7 @@ import { measurePageGeometry } from "./page_geometry.mjs";
 
 const largestScale = 2;
 const mainTextShareOfSheet = 1 / 25;
-const halvings = 6;
+const halvings = 4;
 const placeMeasures = new Set(["inkBoxes", "marginOverrun", "brokenWord"]);
 const heldNames = 3;
 
@@ -31,14 +31,28 @@ function largestWorthReading(page, size) {
   return Math.min(largestScale, (Math.min(width, height) * mainTextShareOfSheet) / size);
 }
 
-async function largestThatFits(fits, largest) {
-  let [fitting, tooLarge] = [1, largest];
+async function largestThatFits(fits, smallest, largest) {
+  let [fitting, tooLarge] = [smallest, largest];
   for (let step = 0; step < halvings; step += 1) {
     const scale = (fitting + tooLarge) / 2;
     if (await fits(scale)) fitting = scale;
     else tooLarge = scale;
   }
   return fitting;
+}
+
+function roomLeft(page) {
+  return innerBottom(page) - flowBottom(page);
+}
+
+async function largestForEvery(pages, fitsAt, smallest, largest) {
+  for (const measured of pages) if (!(await fitsAt(measured, smallest))) return 1;
+  let scale = largest;
+  for (const measured of pages) {
+    if (await fitsAt(measured, scale)) continue;
+    scale = await largestThatFits((tried) => fitsAt(measured, tried), smallest, scale);
+  }
+  return scale;
 }
 
 function mainSize(pages) {
@@ -53,26 +67,30 @@ function misplacedTexts(page, thresholds) {
 }
 
 export async function textRoom(pageElements, layout, thresholds) {
-  const pages = pageElements.map((page) => ({ page, elements: sizedElements(page), misplaced: new Set(misplacedTexts(page, thresholds)) }));
+  const fullestFirst = [...pageElements].sort((first, second) => roomLeft(first) - roomLeft(second));
+  const pages = fullestFirst.map((page) => ({ page, elements: sizedElements(page) }));
   const size = mainSize(pages);
   const largest = largestWorthReading(pageElements[0], size);
-  if (largest <= 1) return { scale: 1, mainSize: size, held: [] };
-  const drawnAt = async ({ page, elements }, scale) => {
-    setScale(elements, scale);
-    await layout.layOut(page);
+  const smallest = thresholds.smallestLargerText;
+  if (largest < smallest || roomLeft(fullestFirst[0]) < -1) return { scale: 1, mainSize: size, held: [] };
+  const misplacedAtFirst = new Map(pages.map(({ page }) => [page, new Set(misplacedTexts(page, thresholds))]));
+  const touched = new Set();
+  const drawnAt = async (measured, scale) => {
+    touched.add(measured);
+    setScale(measured.elements, scale);
+    await layout.layOut(measured.page);
   };
-  const scales = [];
-  for (const measured of pages) {
-    scales.push(await largestThatFits(async (scale) => {
-      await drawnAt(measured, scale);
-      return flowBottom(measured.page) <= innerBottom(measured.page) + 1;
-    }, largest));
-  }
-  const scale = Math.min(...scales);
-  const held = [];
-  for (const measured of pages) {
+  const fitsAt = async (measured, scale) => {
     await drawnAt(measured, scale);
-    held.push(...misplacedTexts(measured.page, thresholds).filter((text) => !measured.misplaced.has(text)));
+    return roomLeft(measured.page) >= -1;
+  };
+  const scale = await largestForEvery(pages, fitsAt, smallest, largest);
+  const held = [];
+  for (const measured of touched) {
+    if (scale > 1) {
+      await drawnAt(measured, scale);
+      held.push(...misplacedTexts(measured.page, thresholds).filter((text) => !misplacedAtFirst.get(measured.page).has(text)));
+    }
     restore(measured.elements);
     await layout.layOut(measured.page);
   }

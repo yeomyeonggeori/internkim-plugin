@@ -82,11 +82,15 @@ def look_colors(look: Look) -> list[str]:
 
 def page_thresholds(sheet: Sheet, look: Look | None) -> dict[str, object]:
     limits = {"lookColors": [*look_colors(look), WHITE]} if look else {}
-    return renderer_thresholds() | large_text_thresholds(sheet.width) | {"imageUpscaleMaximum": IMAGE_UPSCALE_MAXIMUM, "designRules": [read_at(request, look) for request in render_rule_requests(limits)]}
+    return renderer_thresholds() | large_text_thresholds(sheet.width) | {"imageUpscaleMaximum": IMAGE_UPSCALE_MAXIMUM, "smallestLargerText": scale_worth_a_build(look), "designRules": [read_at(request, look) for request in render_rule_requests(limits)]}
 
 
 def is_read_large(look: Look | None) -> bool:
     return look is not None and look.seeds.reading == LARGE_READING
+
+
+def scale_worth_a_build(look: Look | None) -> float:
+    return SCALE_WORTH_A_BUILD_FOR_POOR_SIGHT if is_read_large(look) else SCALE_WORTH_A_BUILD
 
 
 def read_at(request: dict, look: Look | None) -> dict:
@@ -136,7 +140,7 @@ def draw_pages(source: PageSource, look: Look | None, output_path: Path) -> Draw
 
 def text_room_issues(room: dict, look: Look | None) -> list[Issue]:
     scale = int(room["scale"] * 100) / 100
-    if scale < (SCALE_WORTH_A_BUILD_FOR_POOR_SIGHT if is_read_large(look) else SCALE_WORTH_A_BUILD):
+    if scale < scale_worth_a_build(look):
         return []
     now, larger = (f"{size:.3g}px ({size / PIXELS_PER_POINT:.3g}pt)" for size in (room["mainSize"], room["mainSize"] * scale))
     held = f"; {', '.join(repr(text) for text in room['held'])} then need a wider place" if room["held"] else ""
