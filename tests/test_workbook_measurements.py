@@ -88,11 +88,11 @@ class MeasurementTest(CompiledOnce):
         self.assertEqual(details["views"][0]["rows"][-1][2:4], ["£50.00", "£12.80"])
 
     def test_a_column_nobody_has_filled_in_yet_is_one_blank_and_not_one_for_each_row(self):
-        games = {"name": "Games", "columns": [{"name": "Game"}, {"name": "Goals", "type": "quantity"}], "rows": [[f"Game {number}", None] for number in range(1, 31)]}
+        games = {"name": "Games", "columns": [{"name": "Game"}, {"name": "Goals", "type": "quantity"}, {"name": "Referee"}, {"name": "Remarks"}], "rows": [[f"Game {number}", None, None, "Cup" if number == 1 else None] for number in range(1, 31)]}
         teams = {"name": "Teams", "columns": [{"name": "Team"}, {"name": "Fee", "type": "amount", "unit": "GBP"}], "rows": [["Old Examples", 20], ["Sample Town", None]]}
         views = [{"title": name, "table": name, "rows": [row], "measures": [measure]} for name, row, measure in (("Games", "Game", "Goals"), ("Teams", "Team", "Fee"))]
         blanks = self.create({"kind": "workbook", "language": "en", "tables": [games, teams], "views": views}, "to-fill")["details"]["blanks"]
-        self.assertEqual([blank["label"] for blank in blanks], ["Goals (Games)", "Sample Town Fee"])
+        self.assertEqual([blank["label"] for blank in blanks], ["Goals (Games)", "Referee (Games)", "Sample Town Fee"])
 
     def test_a_view_of_records_that_all_bear_one_date_lists_them(self):
         entries = {"name": "Entries", "columns": [{"name": "Date", "type": "date"}, {"name": "Entry"}, {"name": "Effect", "type": "amount", "unit": "GBP"}], "rows": [["2027-05-31", "Bank charge", -12.5], ["2027-05-31", "Refund", 48]]}

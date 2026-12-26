@@ -172,7 +172,7 @@ class TableTest(OfficeTask):
 
     def test_the_notes_name_six_blanks_and_count_the_rest_by_sheet(self):
         with FakeHost(decide=judging()):
-            self.create(self.workbook("당번표", [[f"{day}일", None] for day in range(1, 11)]))
+            self.create(self.workbook("당번표", [[f"{day}일", None if day <= 10 else "가온팀"] for day in range(1, 21)]))
             note = self.notes("book.xlsx")[0]
         self.assertIn("6일 담당, and 4 more (4 in 당번표)", note)
         self.assertNotIn("7일 담당", note)
