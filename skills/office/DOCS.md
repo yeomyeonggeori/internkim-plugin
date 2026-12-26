@@ -93,7 +93,7 @@ One small expression language serves schema `derived` fields, workbook views and
 
 `summary` and `figures` are optional and fill the title block. Both hold only what the request states, so a report without them opens on its fields. The figures repeat what the sections state: a model that read them as the one place for a number left the list below without it.
 
-The Markdown path says the same with a `figures` fence, and lists what happened when with a `steps` fence. A table of one row was once promoted to key figures instead, which made a day and a room number into two of them. The title block's rules stand in `references/doc.md`, because models write from that page and open no second guide.
+The Markdown path says the same with a `figures` fence, and lists what happened when with a `steps` fence. A table of one row was once promoted to key figures instead, which made a day and a room number into two of them. The title block's rules stand in `office guide doc`, because models write from that page and open no second guide.
 
 `doc/checks/authored.py` holds every new document to what its blocks carry, whichever source it came from:
 
@@ -304,6 +304,12 @@ A view that compares two or three things by more figures than a page reads at on
 
 What `apply` and `merge` write into such a workbook is readable where they write it. `sheet/cell_room.py` measures a value in its cell's font, weight and size with the shipped font that stands in for it, every digit as wide as a zero; `check`, the preview and the saving step read that one measure. `check` measures every cell; saving measures the cells the edit changed, a text beside them that they would cut, and what the formulas now show. A column too narrow for a value the edit put there grows, a merged range grows across its columns, text longer than 48 characters wraps, and a row holding a larger font gets the height for it. A stored row height follows its text: one Excel set itself is written at its new value and stays automatic, one a person fixed grows when its text fitted before the edit and no longer does, and never shrinks. What was already cut in the person's file stays as they left it. `details.widenedColumns` names each of their columns that changed, and `details.grownRows` each fixed row with its new height in points. A chart added without `colors` takes the color of the header row it draws, deepened when that is a pale fill, or the accents of the workbook's theme.
 
+## How a writer reads the guides
+
+`office guide <reference>` prints one page of `references/` whole, followed by the lists the code keeps for a subject of the same name, such as the paper sizes and chart keys after `page`. A form's spec is printed by its name, `office guide kr/nda`. SKILL.md's table names one such command per row, and no document or message gives a reference by its path: in stored runs 35 of 97 reads of a reference failed on a path the model had shortened, and none of 82 guide commands did.
+
+48 of those 82 were piped into `head`, so the first line of every guide says how many lines and characters follow, and a page stays under 7,000 characters with what a writer must not miss first. A new workbook has a page of its own, `workbook`, apart from the documents in `schemas`. Two guides stay two commands where one would pass 12,000 characters: `workbook` with `create xlsx` is about 15,000, and `deck` with `design`, which lists the photos it gathered, up to 16,000.
+
 ## What the model still decides
 
 - which schema fits the request, and which output format;
@@ -326,7 +332,7 @@ The proposal was a typed fact sheet with a verbatim quote per fact, references f
 
 **Literal refusal is not built.** Refusing a bare number or date in prose would push the model to spell numbers out or move them into an item's text. The fields that carry facts are already typed. A pattern over prose is the kind of filter AGENTS.md rules out, and decision 2 below closes the paragraph hole with a claim check instead.
 
-**`--forbidden-text` goes when the generic paths go.** Nothing on the schema or declaration path uses it. `references/doc.md` still asks for it on the free-Markdown path, and it is deleted together with that step.
+**`--forbidden-text` goes when the generic paths go.** Nothing on the schema or declaration path uses it. `office guide doc` still asks for it on the free-Markdown path, and it is deleted together with that step.
 
 ## Failure modes
 
@@ -336,7 +342,7 @@ The proposal was a typed fact sheet with a verbatim quote per fact, references f
 | The person sends the value later | the values file gets that field and the same `merge` or `create` runs to the same output; number and date are kept from the snapshot |
 | A given value has the wrong shape | `merge` fails before writing, naming the field path and what it accepts; an unknown field name lists the fields there are |
 | The runtime does not know a known value | the field is blank and listed as `<field> (<provider>)`, never filled by the model |
-| No schema fits the request | the free-Markdown path in `references/doc.md` stays, with its checks, until a schema covers the case |
+| No schema fits the request | the free-Markdown path in `office guide doc` stays, with its checks, until a schema covers the case |
 | A paragraph states something the request does not | `merge` or `create` classifies each claim in the snapshot at delivery and makes the file again with each `claim` cut back to what the sources support, said as plainly as before and never hedged, or blank when nothing is left; expression stays, and so does accepted general knowledge in a document that teaches or advises |
 | The model writes its own script instead of the declaration | possible today through `office python`; the evaluation measured it and the rollout closes it |
 | The model asks for a value a known or derived field covers | cannot happen through the command: those fields are not in the guide's JSON Schema |
@@ -404,9 +410,9 @@ The schema path replaces the model's longest output (a whole document in Markdow
 
 | Path today | Becomes | What is deleted |
 | --- | --- | --- |
-| `merge <jurisdiction>/<form>` with content JSON per spec (`references/paperwork/*/*.md`) | a schema per form; the three bundled schemas are the pattern | each form's Markdown spec once its schema exists, `paperwork/template_context.py` field mapping, the hand-written company and number fields in content JSON |
-| `create <title>.docx <title>.md` for reports, memos, letters | `merge intl/report` / `merge intl/letter` | the free-Markdown step for those kinds; `--required-text` and `--forbidden-text` in `references/doc.md` |
-| `create <title>.xlsx <data>.csv`, then `apply` formulas | `create <title>.xlsx <title>.workbook.json` | formula writing in `references/sheet.md` for new workbooks |
+| `merge <jurisdiction>/<form>` with content JSON per spec (`office guide <jurisdiction>/<form>`) | a schema per form; the three bundled schemas are the pattern | each form's Markdown spec once its schema exists, `paperwork/template_context.py` field mapping, the hand-written company and number fields in content JSON |
+| `create <title>.docx <title>.md` for reports, memos, letters | `merge intl/report` / `merge intl/letter` | the free-Markdown step for those kinds; `--required-text` and `--forbidden-text` in `office guide doc` |
+| `create <title>.xlsx <data>.csv`, then `apply` formulas | `create <title>.xlsx <title>.workbook.json` | formula writing in `office guide sheet` for new workbooks |
 | a company's own .docx or .xlsx form filled with `merge` placeholders | `convert form.docx form.schema.json` once, then `merge form.schema.json` | nothing until the placeholder path has no users |
 | deck `slides.html` | unchanged in this step | nothing yet |
 
@@ -416,7 +422,7 @@ Editing a person's existing file (`read` then `apply`) does not change. In this 
 
 Roll out, in this order. Each step ships on its own and deletes what it replaces.
 
-1. **New workbooks through the declaration only.** Keep the routing sentence, delete formula writing for new workbooks from `references/sheet.md`, and make `apply` refuse to overwrite a compiled view or a declared input of a workbook built from a declaration, naming the declaration to change instead. The snapshot beside the file says which ranges were compiled, so the guard reads an identifier and judges nothing.
+1. **New workbooks through the declaration only.** Keep the routing sentence, delete formula writing for new workbooks from `office guide sheet`, and make `apply` refuse to overwrite a compiled view or a declared input of a workbook built from a declaration, naming the declaration to change instead. The snapshot beside the file says which ranges were compiled, so the guard reads an identifier and judges nothing.
 2. **The task context, written by the host.** The host writes `SKILL_TASK_CONTEXT` for each task: requester, the company's date, the request, the attachments, and every record tool call with the files it kept, so the paths `company_info_get` writes and each registered document. #64's letterhead, seal and logo drawing lands on that binding in place of a company path in the values. Without the host writing this file, a schema prints its known fields as blanks, so no form moves before this step.
 3. **Catalog forms, one schema each.** Minutes, quotation and invoice first (bundled here), then transaction statement, purchase order, weekly report, business trip report, approval and expense requests, then certificates, then contracts on top of #62's typed terms. Each schema deletes its `references/paperwork/*/<form>.md` spec and its content-JSON mapping.
 4. **Reports, memos and letters through `intl/report` and `intl/letter`.** This deletes the free-Markdown step for those kinds, with `--required-text` and `--forbidden-text`.

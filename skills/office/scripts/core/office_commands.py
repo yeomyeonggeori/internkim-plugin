@@ -226,7 +226,7 @@ CONVERSIONS = (
 EXTENSION_ALIASES = {"markdown": "md", "htm": "html", "xlsm": "xlsx"}
 
 TOOLS = (
-    Tool("guide", "guide [verb] [kind] [operation]", "print what a verb or kind takes: fields, operations, rules and issue codes"),
+    Tool("guide", "guide [reference] | [verb] [kind] [operation]", "print a reference whole, or what a verb or kind takes: fields, operations, rules and issue codes"),
     Tool("setup", "setup", "install the Python environment, the renderer and the OCR engine into the skill, about 450 MB on disk; nothing else installs anything"),
     Tool("python", "python <script.py> [arguments]", "run a task-local Python script with the office packages"),
     Tool("delivery-check", "delivery-check <file>", "write what the reply still has to say about a file about to be delivered: its blanks, and the statements its sources do not hold; the host runs it on every delivery, never the model"),
