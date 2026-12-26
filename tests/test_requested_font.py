@@ -124,7 +124,7 @@ class RequestedFontTest(unittest.TestCase):
         self.assertIsNone(resolve_requested_font("Sample Sans", [], self.cache, offline).font)
 
 
-DECK_PAGE = "<h2>Revenue grew 18 percent in the third quarter</h2><p>The logistics business closed the quarter above its plan in every region and every line of business we run.</p>"
+DECK_PAGE = {"title": "Quarterly review", "lead": "분기 실적을 함께 확인합니다"}
 
 
 def context_file(directory: Path, attachments: list[Path] = (), brand_font: str | None = None) -> Path:
@@ -139,7 +139,7 @@ def context_file(directory: Path, attachments: list[Path] = (), brand_font: str 
 def read_with(families: dict[str, str], directory: Path, context: Path, cache: Path):
     import os
 
-    from staged_deck_fixture import look_text
+    from composed_deck_fixture import look_text
     from look.requested_look import read_requested_look
 
     (directory / "look.json").write_text(look_text(families), encoding="utf-8")
@@ -190,7 +190,7 @@ class RequestedFontEmbeddedTest(unittest.TestCase):
         import zipfile
 
         from render_fixture import can_render
-        from staged_deck_fixture import OFFICE_ENTRY, write_staged_deck
+        from composed_deck_fixture import OFFICE_ENTRY, write_deck
 
         if not can_render():
             self.skipTest("the renderer is not available")
@@ -200,7 +200,7 @@ class RequestedFontEmbeddedTest(unittest.TestCase):
             attached[0].write_bytes(font_bytes("Sample Sans"))
             attached[1].write_bytes(font_bytes("Sample Sans", 700))
             context = context_file(path, attached)
-            write_staged_deck(path, [DECK_PAGE], look={"display": "Sample Sans", "text": "Sample Sans"})
+            write_deck(path, [DECK_PAGE], look={"display": "Sample Sans", "text": "Sample Sans"})
             environment = environment_with_context(context) | {"OFFICE_FONT_CACHE": str(path / "cache")}
             completed = subprocess.run([sys.executable, str(OFFICE_ENTRY), "create", "build/deck.pptx", "."], capture_output=True, text=True, cwd=path, env=environment)
             envelope = json.loads(completed.stdout)

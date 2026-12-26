@@ -22,7 +22,7 @@ One command, `<skill>/scripts/office <verb> <file> [options]`, makes and checks 
 | Read, look at or take apart an existing PDF | `read`, `render` | `references/pdf.md` |
 | New workbook, from the request or an attached CSV or TSV: data, summaries, comparisons, forecasts, charts | `create <title>.xlsx <title>.workbook.json` | `references/schemas.md` |
 | Change a workbook the person already has | `read`, then `apply` | `references/sheet.md` |
-| Deck, presentation, PPTX | `look.json`, `outline.json` and `pages/NN.html`, each checked, then `create build/<deck>.pptx .` | `references/deck.md` |
+| Deck, presentation, PPTX | `outline.json`, checked, then `create build/<deck>.pptx .` | `references/deck.md` |
 | Fill a user's .docx, .xlsx or .pptx template | `merge` | `references/doc.md` |
 | Quote, invoice, meeting minutes or another document the form catalog has, PDF unless another format is named: transaction statement, purchase order, approval request, expense approval, business trip report, leave request, employment certificate, career certificate, power of attorney, offer letter, employment contract, NDA, MOU, service agreement | `merge <jurisdiction>/<form>` | `references/paperwork.md` |
 | Another format of a file | `convert` | `office guide convert` |
@@ -44,7 +44,7 @@ A document the catalog has belongs to `merge <jurisdiction>/<form>` whatever wor
 
 **Verify before attaching.** Run `check` on the final file and look at the pages `render` draws, except a deck whose build result names `visualReview`, as `references/deck.md` says. Pass each source name, date, total, and key label as its own `--required-text`; a value is matched whole, commas included. A file made by `merge <schema>` or from a workbook declaration needs neither: code drew its layout from your values, so read its result's `blanks` and `views` and deliver it, without `check` or `render`. A page made from HTML was checked as it was drawn: look at the images its result names. Read every warning, revise real problems, then attach only the accepted final output. Say what visual uncertainty remains.
 
-**Look.** A deck starts from its look: write `look.json` as `references/look.md` says before any page. A report, letter, document or workbook gets its look from the command; when the person asks for a color, a mood or a font, or wants files to match, write `<title>.look.json` beside the file first. Never set a color, a font or a size outside the look.
+**Look.** The command chooses each file's look from the request and the file's own headings and keeps it beside the file. When the person asks for a color, a mood or a font, or wants files to match, read `references/look.md`. Never set a color, a font or a size outside the look.
 
 **Fonts.** The skill ships its fonts and draws every page with them, so a page looks the same on any host; `<skill>/scripts/office guide` lists each family and its kind. A font a file names that the skill does not ship is drawn with the shipped family of its kind. A .docx or .pptx carries the shipped fonts it uses, so the recipient needs nothing installed; a workbook cannot carry fonts: its cells keep Office's own, and its titles name the look's display family, seen where that font is installed. Pass a font path only when the user supplies a font file.
 

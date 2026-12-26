@@ -6,31 +6,23 @@ import pathlib
 
 from core.office_arguments import route_arguments
 from core.office_result import ERROR, WARNING, Issue, IssueKind, Result, run_command
-from core.office_routing import LOOK_FILE_NAME, OUTLINE_FILE_NAME, PAGES_DIRECTORY_NAME
+from core.office_routing import LOOK_FILE_NAME, OUTLINE_FILE_NAME
 from core.text_checks import text_presence_issues
-from deck.composition import PageComposition, repeated_composition_issues
-from deck.deck_html import gate_measurements, slide_rule_issues
-from deck.deck_look import read_deck_look
+from deck.company_template.kept_file import kept_template, keep_template
+from deck.compose.claims import outline_claims
+from deck.compose.composer import ComposedDeck, composed_deck, overfull_pages
+from deck.compose.forms import outline_of
+from deck.compose.outline import checked_outline, read_outline, template_cover_issues
+from deck.compose.written import texts_in
+from deck.deck_look import DeckLook, deck_look
 from deck.deck_preparation import prepare_deck
-from deck.deck_source import find_all, parse_source
-from deck.draft_claims import draft_claim_issues, draft_claims
-from deck.outline import Outline, outline_issues, read_outline
-from deck.page_checks import Page, page_issues
-from deck.page_content import content_issues, repeated_content_issues
-from deck.page_figures import with_figures
-from deck.page_files import assembled_deck, lone_section, page_number, page_path
-from deck.page_shapes import cover_issues, repeated_rows_issues
-from look.derive import Look
+from deck.draft_claims import draft_claim_issues
+from deck.outline_doubts import outline_doubt_issues
 
 
 ASSEMBLED_FILE_NAME = "slides.html"
-PAGE_CHECK_FILE_NAME = ".page-check.html"
 
-STAGE_NOT_READY = IssueKind("STAGE_NOT_READY", ERROR, "an earlier stage of the deck is missing or does not pass its check", "run office check on the file the message names and fix it before this one")
-PAGE_NOT_ONE_SECTION = IssueKind("PAGE_NOT_ONE_SECTION", ERROR, "a page file is not exactly one <section> element", "write the page as one <section>, with its <style> inside it, and nothing outside it")
-PAGE_MISSING = IssueKind("PAGE_MISSING", ERROR, "an outline page has no page file", "write pages/NN.html for every outline page, checking each with office check")
-PAGE_NOT_IN_OUTLINE = IssueKind("PAGE_NOT_IN_OUTLINE", ERROR, "a page file has no outline entry", "add the page to outline.json and check the outline, or delete the file")
-STAGE_ISSUE_KINDS = (STAGE_NOT_READY, PAGE_NOT_ONE_SECTION, PAGE_MISSING, PAGE_NOT_IN_OUTLINE)
+NOT_A_DECK_FILE = IssueKind("NOT_A_DECK_FILE", ERROR, "the file is not the one a deck is checked by", "run office check outline.json")
 
 
 @dataclass(frozen=True)
@@ -53,8 +45,9 @@ class DeckRequest:
 @dataclass(frozen=True)
 class DeckCheck:
     result: Result
-    look: Look | None = None
-    outline: Outline | None = None
+    look: DeckLook | None = None
+    document: dict | None = None
+    composed: ComposedDeck | None = None
 
 
 def has_errors(issues: list[Issue]) -> bool:
@@ -67,8 +60,9 @@ def demoted_to_warning(issue: Issue) -> Issue:
 
 def refusal_summary(issues: list[Issue]) -> str:
     errors = [issue for issue in issues if issue.kind.severity == ERROR]
-    listed = "; ".join(f"{number}. {issue.kind.code}{' on ' + issue.location if issue.location else ''}: {issue.message}" for number, issue in enumerate(errors, start=1))
-    return f"{len(errors)} problems to fix, all listed here: {listed}"
+    listed = "; ".join(f"{number}. {issue.kind.code}: {issue.message}" for number, issue in enumerate(errors, start=1))
+    advice = "; ".join(dict.fromkeys(f"{issue.kind.code}: {issue.suggestion}" for issue in errors))
+    return f"{len(errors)} problems to fix, all listed here: {listed}. How: {advice}"
 
 
 def stage_result(path: pathlib.Path, issues: list[Issue], ready: str, details: dict | None = None) -> Result:
@@ -80,147 +74,39 @@ def listed_photos() -> set[str]:
     return {image["path"] for image in prepare_deck().images}
 
 
-def look_or_refusal(directory: pathlib.Path) -> tuple[Look | None, list[Issue]]:
-    look, issues = read_deck_look(directory)
+def shown_text(document: dict, composed: ComposedDeck | None) -> str:
+    settled = texts_in(composed.outline) if composed else []
+    return " ".join([*texts_in(outline_of(document)), *(claim["text"] for claim in outline_claims(document)), *settled])
+
+
+def check_outline(request: DeckRequest, may_ask: bool) -> DeckCheck:
+    document, problems = read_outline(request.outline_path)
+    if document is None:
+        return DeckCheck(stage_result(request.outline_path, problems, ""))
+    look, issues = deck_look(request.directory, document)
     if look is None:
-        return None, issues + [STAGE_NOT_READY.issue(f"{LOOK_FILE_NAME} does not pass: run office check {LOOK_FILE_NAME}", LOOK_FILE_NAME)]
-    return look, issues
-
-
-def existing_sections(directory: pathlib.Path, outline: Outline) -> dict[int, str]:
-    sections = {}
-    for number in range(1, len(outline.pages) + 1):
-        path = page_path(directory, number)
-        section = lone_section(path.read_text(encoding="utf-8")) if path.is_file() else None
-        if section is not None:
-            sections[number] = section
-    return sections
-
-
-def check_outline(outline_path: pathlib.Path, requested_slide_count: int | None) -> Result:
-    directory = outline_path.parent
-    look, issues = look_or_refusal(directory)
-    if look is None:
-        return stage_result(outline_path, issues, "")
-    outline, read_issues = read_outline(outline_path)
-    if outline is None:
-        return stage_result(outline_path, issues + read_issues, "")
-    issues += outline_issues(outline, listed_photos(), requested_slide_count)
-    if has_errors(issues):
-        return stage_result(outline_path, issues, "")
-    issues += draft_claim_issues(draft_claims(outline, assembled_deck(outline, existing_sections(directory, outline))))
-    return stage_result(outline_path, issues, f"outline passes. {page_assignment(outline, 1)}", {"pages": [page.to_json() for page in outline.pages]})
-
-
-def page_assignment(outline: Outline, number: int) -> str:
-    entry = outline.pages[number - 1]
-    parts = [f"Write pages/{number:02d}.html from outline entry {number} alone; the build writes its title, \"{entry.title}\", into <h1 data-title></h1>", f"brief: {' / '.join(entry.brief)}"]
-    parts += [f"figures: {', '.join(f'data-figure=\"{place}\" is {figure.shown()}{" (the lead)" if figure is entry.lead else ""}' for place, figure in enumerate(entry.figures, start=1))}"] if entry.figures else []
-    parts += [f"photos: {', '.join(entry.photos)}"] if entry.photos else []
-    parts += [f"arrangement: {entry.arrangement}"]
-    parts += [drawing_assignment(entry.drawing)] if entry.drawing else []
-    parts += [f"asks: {' / '.join(entry.asks)}; the build writes them, larger than anything else on the page, into one empty <ol data-asks></ol>"] if entry.asks else []
-    return "; ".join(parts) + f". Then run office check pages/{number:02d}.html"
-
-
-def drawing_assignment(drawing: OutlineDrawing) -> str:
-    if drawing.is_drawn_by_the_build:
-        return f"drawing: the build draws {', '.join(drawing.parts)} in one empty <figure data-drawing></figure>"
-    return f"drawing: <svg data-drawing> shows {drawing.shows}, with the labels {', '.join(drawing.labels)}"
-
-
-def outline_for_pages(directory: pathlib.Path) -> tuple[Outline | None, list[Issue]]:
-    outline, issues = read_outline(directory / OUTLINE_FILE_NAME)
-    if outline is None:
-        return None, issues + [STAGE_NOT_READY.issue(f"{OUTLINE_FILE_NAME} does not pass: run office check {OUTLINE_FILE_NAME}", OUTLINE_FILE_NAME)]
-    return outline, []
-
-
-def checked_page(directory: pathlib.Path, outline: Outline, number: int) -> tuple[Page | None, list[Issue]]:
-    path = page_path(directory, number)
-    section = lone_section(path.read_text(encoding="utf-8")) if path.is_file() else None
-    if section is None:
-        return None, [PAGE_NOT_ONE_SECTION.issue(f"{path.relative_to(directory)} is not one <section>", f"page {number}")]
-    page = read_page(section, number, outline)
-    return page, page_issues(page, directory) + cover_issues(page) + content_issues(page)
-
-
-def read_page(section: str, number: int, outline: Outline) -> Page:
-    entry = outline.pages[number - 1]
-    return Page(number, find_all(parse_source(with_figures(section, entry)), "section")[0], entry)
-
-
-def shape_issues(directory: pathlib.Path, outline: Outline, numbers: range) -> list[Issue]:
-    pages = [read_page(section, number, outline) for number, section in existing_sections(directory, outline).items() if number < numbers.stop]
-    return [issue for issue in repeated_rows_issues(pages, [entry.type for entry in outline.pages]) + repeated_content_issues(pages) if issue.location in {f"page {number}" for number in numbers}]
-
-
-def render_gate_issues(source_path: pathlib.Path, outline: Outline, numbers: list[int], look: Look, judged: set[int]) -> list[Issue]:
-    slides, skipped = gate_measurements(source_path, look)
-    measured = list(zip(numbers, slides))
-    rule_issues = [issue for number, slide in measured if number in judged for issue in slide_rule_issues(slide, f"page {number}")]
-    compositions = [PageComposition(number, outline.pages[number - 1].type, slide.get("composition")) for number, slide in measured]
-    judged_locations = {f"page {number}" for number in judged}
-    return skipped + rule_issues + [issue for issue in repeated_composition_issues(compositions) if issue.location in judged_locations]
-
-
-def page_render_issues(directory: pathlib.Path, outline: Outline, number: int, section: str, look: Look) -> list[Issue]:
-    earlier = {page: text for page, text in existing_sections(directory, outline).items() if page < number}
-    sections = earlier | {number: section}
-    path = directory / PAGE_CHECK_FILE_NAME
-    path.write_text(assembled_deck(outline, sections), encoding="utf-8")
-    try:
-        return render_gate_issues(path, outline, sorted(sections), look, {number})
-    finally:
-        path.unlink(missing_ok=True)
-
-
-def check_page(path: pathlib.Path) -> Result:
-    directory = path.parent.parent
-    number = page_number(path)
-    look, issues = look_or_refusal(directory)
-    outline, outline_problems = outline_for_pages(directory) if look else (None, [])
-    if look is None or outline is None:
-        return stage_result(path, issues + outline_problems, "")
-    if number > len(outline.pages):
-        return stage_result(path, [PAGE_NOT_IN_OUTLINE.issue(f"outline.json has {len(outline.pages)} pages, so page {number} has no entry", f"page {number}")], "")
-    page, issues = checked_page(directory, outline, number)
-    if page is None:
-        return stage_result(path, issues, "")
-    issues += shape_issues(directory, outline, range(number, number + 1))
-    issues += draft_claim_issues(draft_claims(outline, assembled_deck(outline, existing_sections(directory, outline))))
-    if not has_errors(issues):
-        issues += page_render_issues(directory, outline, number, lone_section(path.read_text(encoding="utf-8")), look)
-    following = page_assignment(outline, number + 1) if number < len(outline.pages) else "every page is written: build the deck with office create"
-    return stage_result(path, issues, f"page {number} passes: {following}")
-
-
-def deck_file_issues(directory: pathlib.Path, outline: Outline) -> list[Issue]:
-    missing = [PAGE_MISSING.issue(f"pages/{number:02d}.html is missing for outline page {number}", f"page {number}") for number in range(1, len(outline.pages) + 1) if not page_path(directory, number).is_file()]
-    extra = [PAGE_NOT_IN_OUTLINE.issue(f"{path.relative_to(directory)} has no outline entry", path.name) for path in sorted((directory / PAGES_DIRECTORY_NAME).glob("*.htm*")) if (page_number(path) or 0) > len(outline.pages)]
-    return missing + extra
+        return DeckCheck(stage_result(request.directory / LOOK_FILE_NAME, issues, ""))
+    outline, refusals = checked_outline(document, listed_photos(), request.requested_slide_count)
+    refusals += template_cover_issues(outline) if look.template else []
+    if request.is_blank_remake:
+        refusals = [demoted_to_warning(issue) for issue in refusals]
+    composed = None
+    if has_errors(refusals):
+        refusals += overfull_pages(outline, look, request.directory, {issue.location for issue in refusals})
+    else:
+        composed, measured = composed_deck(outline, look, request.directory)
+        refusals += measured
+    issues += refusals + ([] if request.is_blank_remake else draft_claim_issues(outline_claims(document), may_ask) + outline_doubt_issues(outline, may_ask))
+    issues += text_presence_issues(shown_text(document, composed), request.required_text, request.forbidden_text)
+    ready = f"the outline passes: {len(outline.pages)} pages are placed. Build the deck with office create"
+    return DeckCheck(stage_result(request.outline_path, issues, ready, {"slideCount": len(outline.pages), "look": {"source": look.source, "path": str(kept_template(request.directory) or request.directory / LOOK_FILE_NAME)}}), look, document, composed)
 
 
 def check_staged_deck(request: DeckRequest) -> DeckCheck:
-    look, issues = look_or_refusal(request.directory)
-    outline, outline_problems = outline_for_pages(request.directory) if look else (None, [])
-    if look is None or outline is None:
-        return DeckCheck(stage_result(request.outline_path, issues + outline_problems, ""))
-    issues += outline_issues(outline, listed_photos(), request.requested_slide_count)
-    issues += deck_file_issues(request.directory, outline)
-    pages = [checked_page(request.directory, outline, number) for number in range(1, len(outline.pages) + 1) if page_path(request.directory, number).is_file()]
-    issues += [issue for _, page_issues_found in pages for issue in page_issues_found]
-    issues += shape_issues(request.directory, outline, range(1, len(outline.pages) + 1))
-    issues += text_presence_issues(" ".join(page.text() for page, _ in pages if page), request.required_text, request.forbidden_text)
-    sections = existing_sections(request.directory, outline)
-    request.assembled_path.write_text(assembled_deck(outline, sections), encoding="utf-8")
-    if not request.is_blank_remake:
-        issues += draft_claim_issues(draft_claims(outline, request.assembled_path.read_text(encoding="utf-8")), may_ask=False)
-    if not has_errors(issues):
-        issues += render_gate_issues(request.assembled_path, outline, sorted(sections), look, set(sections))
-    if request.is_blank_remake:
-        issues = [demoted_to_warning(issue) for issue in issues]
-    return DeckCheck(stage_result(request.outline_path, issues, f"checked {len(outline.pages)} pages: ready to build", {"slideCount": len(outline.pages)}), look, outline)
+    check = check_outline(request, may_ask=False)
+    if check.composed is not None:
+        request.assembled_path.write_text(check.composed.html, encoding="utf-8")
+    return check
 
 
 def deck_directory(target: str) -> pathlib.Path:
@@ -229,20 +115,18 @@ def deck_directory(target: str) -> pathlib.Path:
 
 
 def stage_refusal(path: pathlib.Path) -> Result:
-    issue = STAGE_NOT_READY.issue(f"office check takes {LOOK_FILE_NAME}, {OUTLINE_FILE_NAME}, a page file pages/NN.html or the deck's folder, not {path.name}; a page printed on its own is checked as it is drawn, by office create <name>.pdf <page>.html", str(path))
+    issue = NOT_A_DECK_FILE.issue(f"office check takes {OUTLINE_FILE_NAME} or the deck's folder, not {path.name}; a page printed on its own is checked as it is drawn, by office create <name>.pdf <page>.html", str(path))
     return stage_result(path, [issue], "")
 
 
 def main() -> Result:
     parsed = route_arguments("check", "slides")
     path = pathlib.Path(parsed.file).expanduser().resolve()
-    if path.name == OUTLINE_FILE_NAME:
-        return check_outline(path, parsed.slide_count)
-    if page_number(path) is not None:
-        return check_page(path)
-    if path.is_dir():
-        return check_staged_deck(DeckRequest(path, parsed.slide_count, tuple(parsed.required_text), tuple(parsed.forbidden_text))).result
-    return stage_refusal(path)
+    if path.name != OUTLINE_FILE_NAME and not path.is_dir():
+        return stage_refusal(path)
+    keep_template(parsed.template, deck_directory(parsed.file))
+    request = DeckRequest(deck_directory(parsed.file), parsed.slide_count, tuple(parsed.required_text), tuple(parsed.forbidden_text))
+    return check_outline(request, may_ask=True).result
 
 
 if __name__ == "__main__":

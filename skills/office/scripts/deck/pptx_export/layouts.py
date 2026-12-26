@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import html
 
 from core.units import EMU_PER_POINT
-from deck.deck_kit import slide_size
+from deck.page_frame import OWN_FRAME, PAGE_HEIGHT
 from deck.pptx_export.canvas import PRESENTATION_HEIGHT_EMU, PRESENTATION_WIDTH_EMU, xml_document
 from deck.pptx_export.theme import DeckTheme
 
@@ -47,11 +47,11 @@ def placeholder_tag(placeholder: Placeholder) -> str:
 
 
 def points(pixels: float) -> int:
-    return round(pixels * PRESENTATION_WIDTH_EMU / slide_size()[0] / EMU_PER_POINT * 100)
+    return round(pixels * PRESENTATION_WIDTH_EMU / OWN_FRAME.width / EMU_PER_POINT * 100)
 
 
 def transform_xml(box: tuple[int, int, int, int]) -> str:
-    horizontal, vertical = PRESENTATION_WIDTH_EMU / slide_size()[0], PRESENTATION_HEIGHT_EMU / slide_size()[1]
+    horizontal, vertical = PRESENTATION_WIDTH_EMU / OWN_FRAME.width, PRESENTATION_HEIGHT_EMU / PAGE_HEIGHT
     left, top, width, height = round(box[0] * horizontal), round(box[1] * vertical), round(box[2] * horizontal), round(box[3] * vertical)
     return f'<a:xfrm><a:off x="{left}" y="{top}"/><a:ext cx="{width}" cy="{height}"/></a:xfrm>'
 

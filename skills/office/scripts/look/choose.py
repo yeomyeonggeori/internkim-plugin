@@ -19,13 +19,14 @@ from look.seeds import LOOK_SEEDS, read_seeds, seeds_of
 CHOSEN = "chosen"
 ATTEMPTS = 2
 LEFT_TO_THE_WRITER = ("figures",)
+ACCENT_SOURCE, ASKED_FOR = "accentSource", "request"
 INSTRUCTIONS = (
     "Choose the look of a business file from its subject. You are given the request, the file's title and headings, the company's brand color when it has one, and the looks of this person's recent files. "
     "Settle the subject first and take every other value from it; each field holds its own value only. "
     "subject: three physical things a person at work in this subject's world touches or sees every day, a phrase each with its material or color, such as a tool, a surface, a uniform or a sign. Do not repeat the headings: a heading names a topic, and a topic has no color. "
-    "paper, ink, accent, support: colors of those three things, as #RRGGBB. Paper is the lightest or the darkest of them: its hue is kept, and code sets it as pale or as deep as reading needs. Ink reads on paper at 7:1 and accent stands out from both. When a brand color is given, it is the accent. "
+    "paper, ink, accent, support: colors of those three things, as #RRGGBB. Paper is the lightest or the darkest of them: its hue is kept, and code sets it as pale or as deep as reading needs. Ink reads on paper at 7:1 and accent stands out from both. When a brand color is given, it is the accent, unless the request names a color for the file: then that color is. "
     "display, text: the name of one listed family each, by its character. "
-    "contrast, corner, grouping, density: one of the listed words each. "
+    "contrast, corner, grouping, density: one of the listed words each, by what the file is used for. "
     "When the request names a color, a mood or a listed family, use it. Do not repeat a recent look unless the subject is the same. "
     "Do not choose a look because it is common for business files, such as white with a corporate blue or teal, or cream with terracotta; choose from the subject. "
     "Do not add any word about the file's content: you choose the look only, and nothing you write appears in the file."
@@ -36,6 +37,7 @@ INSTRUCTIONS = (
 class FileSubject:
     title: str
     headings: tuple[str, ...]
+    use: str = ""
 
 
 def look_path_for(output_path: Path) -> Path:
@@ -48,6 +50,10 @@ def look_for(output_path: Path, subject: FileSubject, given: Path | None = None)
         return written_look(path)
     if given is not None:
         raise OfficeFailure(INPUT_NOT_FOUND.issue(f"{given}: no such look file", str(given)))
+    return newly_chosen_look(path, subject)
+
+
+def newly_chosen_look(path: Path, subject: FileSubject) -> Look:
     brand = brand_color()
     look = chosen_look(path, subject, brand)
     if look is None:
@@ -84,7 +90,9 @@ def chosen_look(path: Path, subject: FileSubject, brand: str) -> Look | None:
 def answered_look(answer: object, brand: str) -> object:
     if not isinstance(answer, dict) or not isinstance(answer.get("subject"), list):
         return answer
-    return answer | {"subject": "; ".join(map(str, answer["subject"]))} | ({"accent": f"#{brand}"} if brand else {})
+    seeds = {name: value for name, value in answer.items() if name != ACCENT_SOURCE}
+    is_brand_accent = brand and answer.get(ACCENT_SOURCE) != ASKED_FOR
+    return seeds | {"subject": "; ".join(map(str, answer["subject"]))} | ({"accent": f"#{brand}"} if is_brand_accent else {})
 
 
 def prompt(path: Path, subject: FileSubject, brand: str, problems: list[Issue]) -> str:
@@ -92,6 +100,7 @@ def prompt(path: Path, subject: FileSubject, brand: str, problems: list[Issue]) 
         "request": request_wordings(),
         "title": subject.title,
         "headings": list(subject.headings),
+        "use": subject.use or None,
         "brandColor": f"#{brand}" if brand else None,
         "families": family_lines(),
         "recentLooks": [look.line() for look in recent_looks(path.parent, path)],
@@ -104,5 +113,6 @@ def schema() -> dict:
     fields = [field for field in LOOK_SEEDS.fields if field.name not in LEFT_TO_THE_WRITER]
     choices = {field.name: list(field.shape.values) for field in fields if isinstance(field.shape, Choice)} | {"display": reading_families(), "text": reading_families()}
     properties = {field.name: {"type": "string", "description": field.description} | ({"enum": choices[field.name]} if field.name in choices else {}) for field in fields}
+    properties[ACCENT_SOURCE] = {"type": "string", "enum": [ASKED_FOR, "brand", "subject"], "description": f"where the accent comes from: {ASKED_FOR} only when the request itself names a color for the file, brand when it is the given brand color, subject otherwise"}
     properties["subject"] = {"type": "array", "items": {"type": "string"}, "description": "three physical things of this subject's world, a phrase each"}
     return {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}

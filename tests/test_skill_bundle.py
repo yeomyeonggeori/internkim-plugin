@@ -9,7 +9,7 @@ import sys
 import tempfile
 import unittest
 
-from free_deck_fixture import write_free_deck
+from composed_deck_fixture import COVER, write_deck
 
 from bundle_fixture import bundled_files
 
@@ -79,7 +79,6 @@ class OfficeEntryTest(unittest.TestCase):
         self.assertEqual([verb.name for verb in VERBS if f"office {verb.name}" not in documents and verb.name not in listed], [])
 
 
-DECK_SECTIONS = ["<h1>매출이 6% 늘었습니다</h1><p>이샘플</p>"]
 QUOTE = {
     "form": "kr/quote",
     "title": "견 적 서",
@@ -92,7 +91,7 @@ QUOTE = {
 
 
 def prepare_deck_restore(directory):
-    write_free_deck(directory, DECK_SECTIONS)
+    write_deck(directory, [COVER])
     subprocess.run([sys.executable, str(OFFICE_SCRIPTS_PATH / "office"), "create", "build/deck.html", "."], capture_output=True, check=True, cwd=directory)
     return ["convert", "build/deck.html", "restored.html"]
 
@@ -129,6 +128,15 @@ class PackageFreeCommandTest(unittest.TestCase):
                     completed = subprocess.run([str(interpreter), str(OFFICE_SCRIPTS_PATH / "office"), *arguments], capture_output=True, text=True, cwd=working_directory, env=environment)
                     self.assertNotIn("ModuleNotFoundError", completed.stderr)
                     self.assertEqual(json.loads(completed.stdout)["status"], "ok", completed.stdout)
+
+
+    def test_the_guide_answers_without_the_skill_packages(self):
+        with tempfile.TemporaryDirectory() as directory:
+            interpreter = bare_interpreter(Path(directory) / "bare")
+            for topic in (["design"], ["check", "slides"]):
+                with self.subTest(topic):
+                    completed = subprocess.run([str(interpreter), str(OFFICE_SCRIPTS_PATH / "office"), "guide", *topic], capture_output=True, text=True, cwd=directory)
+                    self.assertEqual(completed.returncode, 0, completed.stderr[-400:])
 
 
 OWNED_LITERALS = {

@@ -16,8 +16,8 @@ sys.path.insert(0, str(SCRIPTS_PATH))
 
 from host_fixture import FakeHost  # noqa: E402
 from task_context_fixture import environment_with_context, write_context_at  # noqa: E402
-from deck.deck_logo import read_logo  # noqa: E402
-from deck.deck_look import STYLE_NAMES  # noqa: E402
+from deck.compose.forms import FORMS  # noqa: E402
+from deck.deck_logo import logo_crop_box, read_logo  # noqa: E402
 from deck.deck_photos import focal_point, focus_photos  # noqa: E402
 
 
@@ -33,6 +33,13 @@ class LogoTest(unittest.TestCase):
     def test_the_logo_gives_a_brand_color_only_when_it_has_one(self):
         self.assertIsNotNone(read_logo(self.logo((226, 35, 26), transparent=True)).brand_color)
         self.assertIsNone(read_logo(self.logo((120, 120, 120), transparent=True)).brand_color)
+
+    def test_a_mark_drawn_small_inside_a_wide_white_margin_is_cropped_to_itself(self):
+        logo = read_logo(Path(__file__).resolve().parent / "wide_margin_logo.png")
+        left, top, right, bottom = logo_crop_box(logo.path)
+        self.assertLess(right - left, 512 * 0.6)
+        self.assertLess(bottom - top, 512 * 0.8)
+        self.assertLessEqual(logo.width * logo.height, 512 * 512 * 0.45)
 
     def test_a_logo_records_whether_it_has_a_clear_background(self):
         self.assertTrue(read_logo(self.logo((20, 40, 120), transparent=True)).has_transparency)
@@ -112,7 +119,7 @@ class DeckPreparationGuideTest(unittest.TestCase):
         self.assertIn("office guide design", text)
         self.assertEqual(host.requests, [])
 
-    def test_the_design_guide_names_the_stages_the_classes_and_every_image(self):
+    def test_the_design_guide_gives_the_outline_its_forms_and_every_image(self):
         photo = self.directory / "greenhouse.jpg"
         Image.new("RGB", (1600, 1000), (40, 120, 60)).save(photo)
         missing = self.directory / "gone.jpg"
@@ -120,8 +127,8 @@ class DeckPreparationGuideTest(unittest.TestCase):
             "images": [{"path": str(photo), "name": "greenhouse.jpg", "source": "dataroom", "title": "Greenhouse rows", "summary": "Strawberry rows", "width": 1600, "height": 1000}, {"path": str(missing), "name": "gone.jpg", "source": "dataroom", "width": 10, "height": 10}],
         }
         text = self.run_guide("design", prepared=prepared)
-        for stage in ("The outline, outline.json", "The pages, pages/NN.html", "Avoid", *STYLE_NAMES):
-            self.assertIn(stage, text)
+        for shown in ("outline.json is the whole deck", *(f'"{form}":' for form in FORMS)):
+            self.assertIn(shown, text)
         self.assertIn(f"{photo} (1600x1000, dataroom) Greenhouse rows: Strawberry rows", text)
         self.assertIn(f"not readable from here, so not listed: {missing}", text)
 
@@ -134,7 +141,6 @@ class DeckPreparationGuideTest(unittest.TestCase):
         profile.write_text(json.dumps({"logoImage": "logo.png"}), encoding="utf-8")
         text = self.run_guide("design", facts={"company": {"en": str(profile)}})
         self.assertIn("The build places it on the cover and the closing page", text)
-        self.assertIn("write no <img data-logo>", text)
 
 
 if __name__ == "__main__":

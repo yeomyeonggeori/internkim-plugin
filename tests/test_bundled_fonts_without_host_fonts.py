@@ -20,12 +20,12 @@ SCRIPTS_PATH = Path(__file__).resolve().parents[1] / "skills" / "office" / "scri
 OFFICE_ENTRY = SCRIPTS_PATH / "office"
 sys.path.insert(0, str(SCRIPTS_PATH))
 
-from staged_deck_fixture import write_staged_deck  # noqa: E402
+from composed_deck_fixture import write_deck  # noqa: E402
 from fonts.registry import resolved_face  # noqa: E402
 
 KOREAN_TEXT = "일금 일백만원整 다람쥐 헌 쳇바퀴에 타고파"
-DECK_PAGE = f'<h1>{KOREAN_TEXT}</h1><p>본문 문장입니다.</p>'
-DECK_STYLE = "section { justify-content: center; }"
+KOREAN_COVER = {"title": KOREAN_TEXT, "lead": "본문 문장입니다."}
+ENGLISH_COVER = {"title": "Quarterly planning takes a whole morning", "lead": "Two dispatchers start at six."}
 
 
 def fontconfig_without_fonts(directory: Path) -> Path:
@@ -84,12 +84,12 @@ class HostWithoutFontsTest(unittest.TestCase):
         self.assertTrue(envelope["details"]["pages"])
 
     def test_a_deck_draws_korean_with_bundled_fonts(self):
-        write_staged_deck(self.directory, [DECK_PAGE], DECK_STYLE)
+        write_deck(self.directory, [KOREAN_COVER])
         envelope = self.run_office("create", "build/deck.pdf", ".")
         self.assert_bundled_pdf(self.directory / envelope["outputPath"], KOREAN_TEXT)
 
     def test_a_deck_is_laid_out_in_the_typeface_its_pptx_names(self):
-        write_staged_deck(self.directory, ["<h1>Quarterly planning takes a whole morning</h1><p>Two dispatchers start at six.</p>"], "")
+        write_deck(self.directory, [ENGLISH_COVER])
         self.run_office("create", "build/deck.pptx", ".")
         drawn = {resolved_face(name).family.name for name in embedded_font_names(self.directory / "build" / "deck.pdf")}
         self.assertEqual(drawn, pptx_families(self.directory / "build" / "deck.pptx"))

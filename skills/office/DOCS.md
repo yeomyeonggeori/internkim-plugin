@@ -131,46 +131,82 @@ Takumi is not a browser, so three steps stand between the file and the PDF:
 - `render/print_layout.mjs` settles what Takumi lays out differently from a browser: column widths, cell alignment, row group backgrounds, dashed borders on one side, and boxes inside a line of text. Takumi also stretches an SVG to its box, so a drawing loses its own size attributes and `preserveAspectRatio` here, and `object-fit: contain` in `assets/page/page.css` fits it into the box in its own proportions. A chart is never drawn by hand: `page/page_charts.py` turns `<pre class="chart">`, the lines of a Markdown chart fence, into the drawing `charts/svg.py` makes for a document, because bars and axis lines a model placed did not agree with each other.
 - `render/backdrop_pixels.mjs` draws the page without its text, and each character's contrast is measured against the pixels behind it, so a photo or a gradient is judged as it looks.
 
-The deck's geometry checks then measure the page with the thresholds under `pageRules` in `assets/design-rules.json`. They hold for paper at arm's length: 9pt for body text, 7.5pt for a caption, 5 mm of clear edge, and 96 pixels per inch for a picture. A label inside an SVG is measured at the size, the place and the fill it is drawn with, and a look whose reading is large raises both sizes by a third. The PDF and its page images are written even when a check fails, so the agent can see what the message describes.
+The geometry checks then measure the page with the thresholds in `assets/design-rules.json`. They hold for paper at arm's length: 9pt for body text, 7.5pt for a caption, 5 mm of clear edge, and 96 pixels per inch for a picture. A label inside an SVG is measured at the size, the place and the fill it is drawn with, and a look whose reading is large raises both sizes by a third. The PDF and its page images are written even when a check fails, so the agent can see what the message describes.
 
 The snapshot beside the PDF names the HTML it came from, and `office read` returns that path as `source`.
 
 ## Decks
 
-A deck is three things the model writes, and the build draws the rest:
+A deck is one file the model writes, `outline.json`. It says what each page holds: a title, an optional lead and caveat, and one body in one of seven forms (points, figures, a table, a chart, steps, a drawing, asks). `deck/compose/forms.py` declares the forms once, with their limits; the guide prints those limits and the check holds them.
 
-| File | What it decides |
-| --- | --- |
-| `look.json` | the colors, typefaces and scale of the whole deck, taken from the subject's physical things |
-| `outline.json` | everything the deck says: each page's title, its copy, its figures, its photos, the drawing it needs, and its `arrangement` in the writer's own words |
-| `pages/NN.html` | how one page stands, composed from the classes of `assets/deck-kit/look.css`, and its speaker notes |
+| Step | Who | Where |
+| --- | --- | --- |
+| Say what every page holds | the model | `outline.json` |
+| Choose colors, typefaces and scale | the look call that serves documents and workbooks, given the request and the outline's titles | `look/choose.py`, kept as `look.json` |
+| Arrange, size and color each page | code | `deck/compose/` |
+| Judge each statement against the request | the decision model | `deck/draft_claims.py` |
 
-The page frame, the title's place, the footer and the figures come from the build. A figure is written once in the outline with its label, value and unit, and `data-figure` sets it on the page as one phrase: the currency sign before the number, a percent or a degree at the number's height, a word unit after it and smaller. The same spans become runs of one text box in the PPTX.
+An earlier build let the model write each page as HTML. A small model arranges badly: its pages were thin, scattered and repetitive, and the rules that caught this grew to several dozen codes without teaching it to compose. In the outline there is no position, size, color or class to write, so none of them can be wrong.
 
-### Shapes instead of layouts
+### How a page is composed
 
-An earlier build sorted pages into named layouts and asked a model which one a page was. Decks came out as the same few templates, and a page whose content fitted none was pushed into the nearest. The outline now asks what shape the content has, and the stylesheet has a class for the shapes that recur: `steps` for an order, `sides` for one thing against another, `rows` and tables for the same facts of several things, `drawing` for a thing with positions, and charts. Everything else is composed with columns and figures.
+Each form names the arrangements that suit it, in order of preference (`arrangements.py`): three short points stand in columns, long ones in rows. The composer sets every page in every arrangement at five sizes and draws them all in one pass of the renderer, which returns the box of each text and part (`render/page_boxes.mjs`). A candidate fits when it ends above the foot, keeps every word whole, and no two boxes meet.
 
-The kit measures after it lays a page out. It sizes the numerals of steps, spreads a list to the foot, sets sparse copy a size larger and keeps a figure inside its column. The gate then refuses what is still wrong, by geometry alone: a page that leaves its height or width empty (`FOOT_NOT_REACHED`, `WIDTH_NOT_REACHED`), more than a third of the pages as rows of text (`ROWS_REPEATED`), a cover that carries more than its title and three lines (`COVER_CROWDED`), and a size, color or typeface outside the look.
+`choice.py` scores what fits. A page earns the share of the body it reaches, loses for ending above the lower third, for a less preferred arrangement and for the smallest size. An arrangement costs more when the page before has it, and more each time the deck has used it, so the sequence is chosen for the whole deck at once. When nothing fits, `PAGE_TOO_FULL` names the page and the text that takes the most lines.
+
+What a reader would otherwise have to work out is settled by code from the values:
+
+- A number is written one way through the deck (`number_writing.py`). A column whose cells share a unit carries it in the head, and a compound amount such as 4억 2천만 원 aligns as the number it is.
+- A name that recurs, such as a chart's series and a table's column, is written one way and keeps one color on every page (`named_things.py`).
+- A page's leading figure is the one its title names, set largest and in the accent, since a reader takes the largest number as the answer. The others keep their order.
+- Parts of a page may be unlike: a point, a step or a figure without a text stands beside others that have one, in an arrangement where it is only shorter. A rule that asked for a text everywhere or nowhere lost facts of the request, because the model met it by dropping texts.
+- A bare head that adds no word to its page's title is left out.
+- The accent marks one thing on a page: the leading figure, the highlighted label, the marked row. In a deck whose names carry the colors, the accent stands back.
+- The cover fills with the accent when light text reads on it at 4.5:1 or the accent is bright; a dull accent under dark text looks dirty, so that cover stands on the ink color (`can_fill_a_page`).
+
+### A space to fill by hand
+
+A page may need a thing nobody can draw for it: a QR code, a signature, a photo still to come. `"space"` names it, the composer leaves a marked square beside the page's words, and the result lists it so the reply can say what is left to do.
+
+### What a drawing can say
+
+A drawing holds an order or a measure, and code places it: links between names, places at measured distances, or the layers of a thing cut open from the side or round. A layer's size keeps its order in the drawing and is written beside its name, since true proportions would hide the thinnest ones. Each text stands beside its layer where the heights allow, so most leader lines run straight, and no two lines share a stretch. A plan of rooms is not offered: a request rarely says what lies beside what, and no check could see an invented wall.
+
+### What the check refuses
+
+The check reads machine values: counts, lengths, whether a chart's values match its labels, whether a sentence or a number stands twice on a page. Each refusal names the page, the field and what to do. Meaning is judged by the decision model alone: each statement against the request and its attachments (`UNSUPPORTED_CLAIM`), a chart's title and reading against the chart's own values (`CHART_CONTRADICTED`), a text or a bare head against the title over it (`SAID_TWICE`), whether a title or a lead that announces a number of things stands over that many (`COUNT_DIFFERS`), and whether a page of words sends the reader to a picture it does not hold (`PICTURE_MISSING`). Each doubt is raised once; the model may keep its sentence.
 
 ### An ornament cannot be written
 
-For one iteration the look had a signature, a device every page carried. Models drew name tags and route badges that repeated a section's name, and readers asked what they were for. A sentence against decoration would have been read and passed over, so the page has no place to put one:
-
-- **Words** are the outline entry's own, whole or cut (`TEXT_NOT_IN_OUTLINE`). The comparison is exact text, letter for letter, and judges no meaning.
-- **A drawing** is the one the entry describes (`DRAWING_NOT_IN_OUTLINE`). Things linked to each other, and points at measured distances, are data in the entry; the kit draws them (`settleDiagrams` in `deck-kit.js`), so a line ends at the box it reaches and the names are native text. Free SVG is for a thing seen as it is, and its labels are the parts the entry names. One that puts words in boxes or points on a line is sent back to the data (`DRAWING_HAS_A_FORM`), and a label that touches no line, or that a line runs through, is refused.
-- **A photo** is one the entry plans, and there are no icons.
-- **Paint** comes from the look's classes. A part that holds nothing (`PART_WITHOUT_CONTENT`) and a ground around a single line (`GROUND_AROUND_A_LABEL`) are refused.
-- **The largest text** is the figure the title is about (`FIGURE_NOT_LEAD`), or, on a page that asks for one thing, what it asks (`asks` in the entry, `ASKS_NOT_PLACED`); several asks are a list at heading size, and a title that shares half its words with them is refused. A share or a price in the title has to be one of the page's figures.
-- **A number** stands with its label: the build writes the label the outline gives it unless a word beside it already names it. A line that only lists the page's figures is refused (`FIGURE_STATED_TWICE`), and so is a chart of one or two values the page states (`CHART_ADDS_NOTHING`).
-- **Two sides** hold the same parts in the same number (`SIDES_UNEVEN`).
-- **What stands on two pages** is refused (`REPEATED_ACROSS_PAGES`). The footer repeats, and the build writes it.
+For one iteration the look had a signature, a device every page carried. Models drew name tags and route badges that repeated a section's name, and readers asked what they were for. The outline has no field for a shape, an icon or a decoration, and the composer draws only what a field holds. A photo is one of those the guide lists, on the page that names it.
 
 A designed page has no outline, so its rules read the page alone: a painted shape holds words, and an inline SVG names at least two of its parts.
 
+### A company's template
+
+`--template company.pptx` on `check` or `create` copies the file into the deck's folder as `template.pptx`. That copy is the only record of the choice, so a later build, and the host's own rebuild with a value blanked, need no flag. A `.potx` is copied as a presentation.
+
+| Taken from the template | How |
+| --- | --- |
+| Where a page's body stands | the content placeholder of its title-and-content layout, between the title and the foot (`deck/company_template/frame.py`) |
+| The title, subtitle, page number and footer text | written into the layout's own placeholders, with no position or font of ours; a title too long for its box is set smaller on that slide alone |
+| Paper | the commonest color the drawn layout shows under the body, so a master that paints a panel over its background is read right |
+| Ink and accent | the first theme colors that can be read on that paper |
+| Logo, bands and backgrounds | the master draws them; the skill adds no logo, foot or colored ground |
+
+The composer sets the seven forms inside that rectangle, on a page 900 px high and as wide as the template's shape makes it, so 4:3 and A4 decks need nothing of their own. The finished shapes are then moved onto new slides of the template, whose old slides are removed. Runs name the theme's fonts and main colors; the paler tones worked out from them are written as they are.
+
+A theme font the skill does not ship is measured with a stand-in. Korean office fonts run wider than Pretendard, by 4% for Noto Sans KR and 9% for Nanum Gothic on one sentence, so the stand-in is set 0.05 em looser in the PDF and the images. The PPTX carries no such spacing.
+
+`TEMPLATE_WITHOUT_FRAME` refuses a file with no titled layout or no room under the title. A company whose design lives in its slides and leaves the master bare gets a bare deck: nothing in the file says which of those shapes are design.
+
 ### The PPTX
 
-Colors are the theme's scheme colors and typefaces its theme fonts, so a person who changes the theme in PowerPoint restyles the deck. The title is the layout's title placeholder, and the footer and slide number are fields. Tables, charts, text and the labels of a drawing are native; a drawing is an SVG picture that carries what it shows as its description.
+Colors are the theme's scheme colors and typefaces its theme fonts, so a person who changes the theme in PowerPoint restyles the deck. The title is the layout's title placeholder, and the footer and slide number are fields. Tables, charts and text are native. A drawing's boxes are shapes and its links are connectors, joined to the boxes they run between. No text is smaller than 12 points.
+
+### The visual review
+
+A host with an image model looks at each rendered slide once and may name a defect a picture shows plainly. The repair may only take words out of the page's entry: every text it answers with stands in the entry it was given.
 
 ## Files in fonts the skill does not ship
 

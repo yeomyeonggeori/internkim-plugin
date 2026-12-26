@@ -6,7 +6,6 @@ import re
 from charts.svg import chart_svg
 from core.office_result import Issue, OfficeFailure
 from core.units import millimetres_to_pixels
-from deck.deck_source import find_all, parse_source
 from doc.blocks.charts import Chart, parse_chart_fence
 from doc.blocks.design import Page
 from doc.doc_definitions import CHART_BLOCK_INVALID
@@ -15,6 +14,7 @@ from look.charts import CHART_HEIGHT_RATIO
 from look.derive import Look
 from look.plain import plain_look
 from page.sheet import length_in_pixels
+from page.source_tree import find_all, parse_source
 
 
 CHART_BLOCK = re.compile(r"(?P<opening><pre\b[^>]*>)(?P<lines>.*?)</pre>", re.IGNORECASE | re.DOTALL)
