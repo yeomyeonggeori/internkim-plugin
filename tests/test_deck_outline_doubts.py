@@ -8,7 +8,7 @@ from render_fixture import can_render
 from task_context_fixture import environment_with_context, write_context_at  # noqa: E402
 
 from deck.compose.forms import outline_of  # noqa: E402
-from deck.outline_doubts import AGAINST_ITS_CHART, ANNOUNCED, AT_A_PICTURE, IN_THE_TITLE, page_doubts  # noqa: E402
+from deck.outline_doubts import AGAINST_ITS_CHART, ANNOUNCED, AT_A_PICTURE, IN_THE_TITLE, UNDER_THE_TITLE, page_doubts  # noqa: E402
 
 
 WRONG_READING = "네 분기 내내 줄었습니다."
@@ -24,7 +24,7 @@ def judging(body: dict) -> dict:
 
 def answer_for(shown: dict | None, question: dict) -> dict:
     refused = {WRONG_READING: "contradicts", SAID_AGAIN: "repeats"}
-    choice = refused.get((shown or {}).get("sentence") or (shown or {}).get("text") or "") or next(iter(question["criteria"]))
+    choice = "silent" if "gaps" in (shown or {}) else refused.get((shown or {}).get("sentence") or (shown or {}).get("text") or "") or next(iter(question["criteria"]))
     return {"type": "choice", "choice": choice, "probabilities": {choice: 0.9}}
 
 
@@ -37,13 +37,22 @@ class PageDoubtTest(unittest.TestCase):
         self.assertEqual((facts["highest"], facts["lowest"], facts["total"], facts["changeFromOneToTheNext"]["3분기 to 4분기"]), ("4분기", "1분기", 6350, 360))
         self.assertIn("4분기 1980", doubts[-1].issue.message)
 
-    def test_a_bare_point_a_bare_figure_and_a_lead_are_shown_with_the_title(self):
+    def test_a_lead_and_a_caveat_are_shown_sentence_by_sentence_with_what_stands_over_them(self):
+        page = outline_of({"pages": [{**POINTS, "lead": "하루 빨라졌습니다. 밤 분류 덕분입니다.", "caveat": "하루가 줄었습니다."}]}).pages[0]
+        shown = [doubt.shown for doubt in page_doubts(page, 2) if doubt.question is UNDER_THE_TITLE]
+        self.assertEqual(shown, [
+            {"title": POINTS["title"], "head": "하루 빨라졌습니다."},
+            {"title": POINTS["title"], "head": "밤 분류 덕분입니다."},
+            {"title": f"{POINTS['title']} 하루 빨라졌습니다. 밤 분류 덕분입니다.", "head": "하루가 줄었습니다."},
+        ])
+
+    def test_a_bare_point_and_a_bare_figure_are_shown_with_the_title(self):
         pages = outline_of({"pages": [
-            {"title": "회비는 3만 원입니다", "lead": "한 학기 회비입니다.", "points": [{"head": "필름 두 롤"}, {"head": "회비", "text": "현장에서 냅니다."}]},
+            {"title": "회비는 3만 원입니다", "points": [{"head": "필름 두 롤"}, {"head": "회비", "text": "현장에서 냅니다."}]},
             {"title": "회비는 3만 원입니다", "figures": [{"value": "3만 원", "label": "회비"}]},
         ]}).pages
         shown = [[doubt.shown["head"] for doubt in page_doubts(page, 2) if doubt.question is IN_THE_TITLE] for page in pages]
-        self.assertEqual(shown, [["한 학기 회비입니다.", "필름 두 롤"], ["3만 원 회비"]])
+        self.assertEqual(shown, [["필름 두 롤"], ["3만 원 회비"]])
 
     def test_the_parts_of_a_page_are_counted_beside_its_title_and_lead(self):
         page = outline_of({"pages": [POINTS]}).pages[0]
@@ -78,6 +87,15 @@ class OutlineDoubtTest(unittest.TestCase):
             again = self.refusals(["check", "outline.json"])
         self.assertEqual((first, again), ({"CHART_CONTRADICTED": "page 3", "SAID_TWICE": "page 2"}, {}))
         self.assertEqual(sum("said" in asked["state"] for asked in host.requests_to("decide")), 1)
+
+    def test_a_value_the_data_lacks_has_to_be_named_on_a_page_and_is_asked_about_once(self):
+        table = {"name": "counts.csv", "text": "월,지역,건수\n1월,서울,1240\n2월,서울,\n3월,부산,1510\n4월,부산,980\n"}
+        write_context_at(self.path / "task" / "task-context.json", {"request": ["배송 결과 발표자료"], "attachments": [table, {"name": "whole.csv", "text": "월,건수\n1월,3\n2월,4\n"}]})
+        with FakeHost(decide=judging):
+            environment = environment_with_context(self.path / "task" / "task-context.json")
+            told = [[issue["message"] for issue in run_office(["check", "outline.json"], self.path, environment)["issues"] if issue["code"] == "GAP_UNSAID"] for _ in range(2)]
+        self.assertEqual(([len(messages) for messages in told]), [1, 0])
+        self.assertIn("counts.csv has no 건수 in 1 of its 4 rows: 2월, 서울", told[0][0])
 
     def test_changed_values_are_asked_about_again(self):
         with FakeHost(decide=judging) as host:
