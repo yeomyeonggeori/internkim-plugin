@@ -85,7 +85,8 @@ def category_label(view, row: int) -> str:
 
 
 def label_text(view, cell: str, column: Column) -> str:
-    return f'TEXT({cell},"yyyy-mm-dd")' if any(hasattr(member, "isoformat") for member in view.table.members(column.name)) else cell
+    shown_as = view.table.moment_format(column)
+    return f'TEXT({cell},"{shown_as.code}")' if shown_as else cell
 
 
 def plot_by_inner_member(view) -> Plot:

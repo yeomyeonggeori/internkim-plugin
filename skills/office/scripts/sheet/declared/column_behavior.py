@@ -4,7 +4,7 @@ from collections.abc import Callable, Iterator
 
 from schemas.expression import Binary, Call, Negate, Path
 from sheet.declared.hierarchy import CARRYING_FUNCTIONS, added_terms
-from sheet.declared.vocabulary import ADDS_UP, FIXED, RATIO, STANDS_ALONE
+from sheet.declared.vocabulary import ADDS_UP, CELLS, FIXED, LATEST, RATIO, STANDS_ALONE
 
 
 ADDED_FUNCTIONS = ("sum", "count", "SUMIFS", "SUMIF", "COUNTIFS", "COUNTIF", "SUMPRODUCT")
@@ -21,7 +21,7 @@ def nodes_in(expression) -> Iterator:
 
 
 def behavior_of(expression, behavior_of_name: BehaviorOf, is_own: Callable[[str], bool]) -> str:
-    if any(isinstance(node, Call) and node.function == "previous" for node in nodes_in(expression)):
+    if any(isinstance(node, Call) and node.function in ("previous", LATEST) for node in nodes_in(expression)):
         return STANDS_ALONE
     behavior = combined_behavior(expression, behavior_of_name, is_own)
     if behavior == RATIO and not is_ratio_of_totals(expression, behavior_of_name):
@@ -61,6 +61,8 @@ def reads_own(expression, is_own: Callable[[str], bool]) -> bool:
 
 
 def behavior_of_call(call: Call, inner: Callable, is_own: Callable[[str], bool]) -> str:
+    if any(isinstance(argument, Call) and argument.function == CELLS for argument in call.arguments):
+        return ADDS_UP if call.function in ("sum", "count", "COUNT", "COUNTA", *ADDED_FUNCTIONS) else STANDS_ALONE
     if call.function in ADDED_FUNCTIONS:
         if not reads_own(call.arguments[0], is_own):
             return ADDS_UP

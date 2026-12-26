@@ -65,7 +65,13 @@ class ViewSheet:
     def row_under(self, part: Part, spot: Spot) -> int:
         return spot.row + part.rows_at(spot) + ROWS_BETWEEN_PARTS
 
+    @property
+    def holds_a_grid(self) -> bool:
+        return any(part.measured.grid is not None for part in self.parts)
+
     def has_room_for(self, part: Part) -> bool:
+        if self.holds_a_grid or part.measured.grid is not None:
+            return False
         next_row = self.row_under(self.parts[-1], self.spots[-1])
         if part.is_figures:
             return next_row <= ROWS_ON_A_PAGE
@@ -94,9 +100,13 @@ class ViewSheet:
     def has_margin_column(self) -> bool:
         return self.last_column > self.last_view_column
 
+    @property
+    def texts(self) -> dict[tuple[int, int], object]:
+        return {place: text for placed in self.placed for place, text in placed.texts.items()}
+
     def settle_columns(self, placed: list[Placed]) -> None:
         self.placed = placed
-        has_text = self.has_inputs or any(view.sentences or view.note_rows for view in placed)
+        has_text = (self.has_inputs or any(view.sentences or view.note_rows for view in placed)) and not any(view.has_long_text or view.grid is not None for view in placed)
         self.last_column = self.last_view_column
         self.last_column += int(has_text and self.margin_pixels(self.widths()) >= NARROWEST_MARGIN_PIXELS)
 
@@ -134,7 +144,7 @@ def view_sheets(parts: list[Part], opening: Opening, taken: set[str], input_cell
             sheets[0].parts.append(part)
         elif sheets[-1].has_room_for(part):
             sheets[-1].parts.append(part)
-        elif part.is_figures:
+        elif part.is_figures and not sheets[-1].holds_a_grid:
             sheets[-1].parts.insert(0, part)
         else:
             sheets.append(ViewSheet(free_name(part.title, used), part.title, [part]))

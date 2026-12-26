@@ -10,11 +10,12 @@ from sheet.declared.comparisons import CHANGE_FUNCTIONS, SHARE_FUNCTION, add_com
 from sheet.declared.hierarchy import LINE, TOTAL, LineLevel, list_levels
 from sheet.declared.measures import Attribute, Measure
 from sheet.declared.member_order import in_reading_order, is_sequence, is_year
+from sheet.declared.moments import moment_format
 from sheet.declared.places import Place
 from sheet.declared.placed import TOTAL_WORDS, Placed, Spot, cell_name, marked_partial, shortened_list
 from sheet.declared.sentences import Figures, SpokenView
 from sheet.declared.source_tables import Column, SourceTable, distinct, invalid
-from sheet.declared.units import DAY_FORMAT, NumberFormat, Unit, caption_unit, header_with_unit, shared_unit
+from sheet.declared.units import NumberFormat, Unit, caption_unit, header_with_unit, shared_unit
 from sheet.declared.view_formulas import combined_formula, combined_text, criterion, excel_text, given_criterion
 from sheet.declared.view_marks import marks_of
 from sheet.declared.view_plots import plot_of
@@ -176,7 +177,7 @@ class ViewContext:
             self.spot, self.entry["title"], unit, header_row, body_rows, total_row,
             label_count=label_count, base_columns=list(base_columns),
             total_column=self.spot.column + label_count + len(base_columns) if self.across is not None and (self.has_total_column or across_name in shares) else None,
-            group_row=header_row - 1 if has_group_row else None,
+            group_row=header_row - int(has_group_row) if has_group_row else None,
             has_even_columns=self.across is not None,
             has_header=has_header,
             language=self.language,
@@ -314,7 +315,7 @@ class ViewContext:
                 self.placed.put(*place, None)
                 continue
             label = next(label for dimension, _, label in cell.fixed if dimension == key.name)
-            self.placed.put(*place, f"=INDEX({attribute.range},MATCH({label},{attribute.table.range(key.name)},0)){keeps_blank}", DAY_FORMAT if hasattr(stated, "isoformat") else None)
+            self.placed.put(*place, f"=INDEX({attribute.range},MATCH({label},{attribute.table.range(key.name)},0)){keeps_blank}", moment_format(stated))
             self.placed.texts[place] = stated
 
     def put_marked(self, row: int, column: int, formula: str, shown_as: NumberFormat, value: Decimal | None, is_partial: bool) -> None:
@@ -332,6 +333,12 @@ class ViewContext:
         return " ".join([*([cell.measure.name] if self.is_stepped else []), *members])
 
     def table_place(self) -> Place | None:
+        return None
+
+    def places_beneath(self, name: str) -> list[tuple[int, int]]:
+        return []
+
+    def spoken_beneath(self) -> SpokenView | None:
         return None
 
     def finish(self) -> None:
@@ -374,7 +381,8 @@ class ViewContext:
             figures = {measure.name: self.figures([(row, column) for column in placed.base_indexes], (row, placed.total_column), measure) for measure, row in zip(self.measures, placed.body_rows)}
             return SpokenView(labels, [str(self.member_text(member)) for member in self.members_across], figures)
         labels = [[cell_name(row, column) for row in placed.body_rows] for column in placed.label_columns]
-        return SpokenView(labels, [" ".join(str(self.member_text(member)) for member in combination) for combination in self.combinations], self.figures_down())
+        moments = {index: shown_as for index, column in enumerate(self.rows) if (shown_as := self.table.moment_format(column)) is not None}
+        return SpokenView(labels, [" ".join(str(self.member_text(member)) for member in combination) for combination in self.combinations], self.figures_down(), moments)
 
     def figures_down(self) -> dict[str, Figures]:
         placed = self.placed

@@ -1,15 +1,18 @@
 from __future__ import annotations
 
 from itertools import dropwhile, takewhile
+from statistics import median
 
 from openpyxl.utils.cell import range_boundaries
 
 from core.office_result import Issue
+from sheet.cell_room import column_width
 from sheet.sheet_definitions import AUTO_FILTER_MISSING, BLANK_HEADER_CELLS, HEADER_NOT_FROZEN
 from sheet.operations.styling import MINIMUM_DATA_ROWS, MINIMUM_TABLE_COLUMNS, STYLES_ABOVE_A_TABLE, header_row_index, is_filled, non_blank_count
 
 
 FORMULA_CELL_LIMIT = 50
+FILTER_BUTTON_WIDTH = 5
 
 
 def table_findings(workbook) -> tuple[list[Issue], dict]:
@@ -56,10 +59,16 @@ def summarize_sheet(worksheet) -> dict:
         "columns": worksheet.max_column,
         "freezePanes": str(worksheet.freeze_panes) if worksheet.freeze_panes else None,
         "autoFilter": bool(worksheet.auto_filter.ref),
+        "hasRoomForFilters": has_room_for_filters(worksheet, hidden),
         "dataRows": data_rows,
         "isDataTable": is_one_block and holds_typed_records(worksheet, header_row) and non_blank_count(header_values) >= MINIMUM_TABLE_COLUMNS and data_rows >= MINIMUM_DATA_ROWS,
         "blankHeaderCount": sum(1 for value in header_values if value is None or str(value).strip() == ""),
     }
+
+
+def has_room_for_filters(worksheet, hidden: set[int]) -> bool:
+    widths = [column_width(worksheet, column) for column in range(worksheet.min_column, worksheet.max_column + 1) if column not in hidden]
+    return median(widths) >= FILTER_BUTTON_WIDTH if widths else False
 
 
 def holds_typed_records(worksheet, header_row: int) -> bool:
@@ -96,7 +105,7 @@ def sheet_issues(summary: dict) -> list[Issue]:
     issues = []
     if summary["isDataTable"] and not summary["freezePanes"]:
         issues.append(HEADER_NOT_FROZEN.issue(f"{title}: header row is not frozen", title))
-    if summary["isDataTable"] and not summary["autoFilter"]:
+    if summary["isDataTable"] and summary["hasRoomForFilters"] and not summary["autoFilter"]:
         issues.append(AUTO_FILTER_MISSING.issue(f"{title}: auto filter is missing", title))
     if summary["blankHeaderCount"] > 0:
         issues.append(BLANK_HEADER_CELLS.issue(f"{title}: {summary['blankHeaderCount']} blank header cells", title))

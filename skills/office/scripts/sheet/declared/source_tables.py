@@ -3,8 +3,8 @@ from __future__ import annotations
 import csv
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
-from decimal import Decimal
 import datetime
+from decimal import Decimal
 from functools import cached_property
 import io
 import re
@@ -15,8 +15,9 @@ from core.excel_limits import fitting_sheet_name
 from core.office_inputs import read_text_input
 from core.office_result import OfficeFailure
 from schemas.typed_values import NUMBER_TYPES, parse_number
+from sheet.declared.moments import FORMATS, Moment, are_times_of_day, in_time_order, moment_format, written_moment, written_time
 from sheet.declared.places import ListPlace, Place
-from sheet.declared.units import NumberFormat, Unit, computed_decimals, declared_unit, given_decimals, header_with_unit, labelled_format, minor_unit_digits, number_format, shows_own_decimals, written_number
+from sheet.declared.units import TIME, NumberFormat, Unit, computed_decimals, declared_unit, given_decimals, header_with_unit, labelled_format, minor_unit_digits, number_format, shows_own_decimals, written_number
 from sheet.declared.vocabulary import ADDS_UP, COUNTED, RATIO
 from sheet.workbook.cell_values import ISO_DATE, MAXIMUM_SIGNIFICANT_DIGITS, count_significant_digits, typed_date
 from sheet.workbook_declaration import DECLARATION_INVALID
@@ -64,6 +65,8 @@ class Column:
     at: int | None = None
     behavior: str = ADDS_UP
     expression: object = None
+    decimals_read: int = 0
+    codes: tuple[str, ...] = ()
 
     @property
     def is_computed(self) -> bool:
@@ -101,6 +104,12 @@ class SourceTable:
     partial: set[tuple[int, str]] = field(default_factory=set)
     left_empty: set[tuple[int, str]] = field(default_factory=set)
     working: frozenset[str] = frozenset()
+    spread: object = None
+    under: str | None = None
+
+    @property
+    def stands_alone(self) -> bool:
+        return self.document is None and self.under is None
 
     @property
     def shown_columns(self) -> list[Column]:
@@ -145,6 +154,9 @@ class SourceTable:
         typed = self.typed_columns
         return self.has_one_row and not (any(column.holds_numbers for column in typed) and any(column.type == "text" for column in typed))
 
+    def columns_hold_numbers(self, names: tuple[str, ...]) -> bool:
+        return any(self.named(name).holds_numbers for name in names)
+
     def location_of(self, name: str) -> str:
         declared_at = self.named(name).at
         return f"{self.location}.{self.columns_field}[{self.index(name) if declared_at is None else declared_at}]"
@@ -170,8 +182,8 @@ class SourceTable:
     def is_list_of(self, name: str) -> bool:
         return [column.name for column in self.typed_columns] == [name] and len(self.rows_by((name,))) == len(self.rows) > 0
 
-    def holds_days(self, column: Column) -> bool:
-        return any(isinstance(row[self.index(column.name)], datetime.date) for row in self.rows)
+    def moment_format(self, column: Column) -> NumberFormat | None:
+        return FORMATS.get(column.type) or next((found for row in self.rows if (found := moment_format(row[self.index(column.name)])) is not None), None)
 
     def typed_cells(self, position: int) -> list[str]:
         return [self.cell(column.name, position) for column in self.typed_columns if column.name != self.heading_column]
@@ -204,16 +216,20 @@ class SourceTable:
     def range(self, name: str) -> str:
         if name == self.heading_column and self.place.has_subtotals:
             raise invalid(f"{self.location}: {name!r} heads the groups of {self.name}, so it has no cell beside each line to be read by", self.location, "read the lines by another column, or leave groupBy out")
-        (letter, first), (_, last) = (self.place.address(name, position) for position in (0, max(self.row_count - 1, 0)))
-        return f"{quoted(self.sheet)}!${letter}${first}:${letter}${last}"
+        (first_letter, first), (last_letter, last) = (self.place.address(name, position) for position in (0, max(self.row_count - 1, 0)))
+        return f"{quoted(self.sheet)}!${first_letter}${first}:${last_letter}${last}"
 
     @property
     def cells_without_a_value(self) -> list[dict]:
         return [
             {"field": f"{self.sheet}!{self.cell(column.name, position)}", "label": f"{self.record_label(row)} {column.name}".strip()}
-            for index, column in enumerate(self.columns) if not column.is_computed
+            for index, column in enumerate(self.columns) if not column.is_computed and not self.is_seldom_given(column)
             for position, row in enumerate(self.rows) if row[index] is None and (position, column.name) not in self.left_empty
         ]
+
+    def is_seldom_given(self, column: Column) -> bool:
+        index = self.index(column.name)
+        return column.type == "text" and (self.is_attached or sum(row[index] is None for row in self.rows) * 2 > len(self.rows) > 1)
 
     def blanks_in(self, column_names: set[str]) -> set[tuple[int, str]]:
         return {(position, column.name) for index, column in enumerate(self.columns) if column.name in column_names and not column.is_computed for position, row in enumerate(self.rows) if row[index] is None}
@@ -287,7 +303,7 @@ class SourceTable:
             return 0
         sharing = [other for other in self.columns if other.holds_numbers] if unit.currency else [column]
         given = given_decimals(unit, [value for other in sharing if not other.is_computed for value in self.numbers_in(other, unit)])
-        given = max(given, minor_unit_digits(unit.currency)) if self.blank_rows and unit.currency else given
+        given = max(given, column.decimals_read, minor_unit_digits(unit.currency) if self.blank_rows and unit.currency else 0)
         return max((computed_decimals(unit, self.numbers_in(other, unit), given) for other in sharing if other.is_computed), default=given)
 
     def numbers_in(self, column: Column, unit: Unit) -> list[Decimal]:
@@ -335,7 +351,7 @@ def declared_column(entry: dict) -> Column:
     column_type = entry.get("type") or (None if entry.get("formula") else "text")
     combine = entry.get("combine")
     role = entry.get("role") or (None if column_type is None else "measure" if column_type in NUMBER_TYPES or combine else "dimension")
-    return Column(entry["name"], column_type, role, declared_unit(column_type, entry.get("unit") or ""), combine, bool(entry.get("ordered")), entry.get("formula"), entry.get("case", ""), entry.get("base", ""), entry.get("at"))
+    return Column(entry["name"], column_type, role, declared_unit(column_type, entry.get("unit") or ""), combine, bool(entry.get("ordered")), entry.get("formula"), entry.get("case", ""), entry.get("base", ""), entry.get("at"), codes=tuple(entry.get("codes") or ()))
 
 
 def typed_cell(column: Column, value: object, location: str) -> tuple[object, Unit | None]:
@@ -343,13 +359,19 @@ def typed_cell(column: Column, value: object, location: str) -> tuple[object, Un
         return None, None
     if column.type in NUMBER_TYPES:
         return typed_number_cell(value, location)
-    return typed_label(value.strip()) if isinstance(value, str) else value, None
+    if not isinstance(value, str):
+        return value, None
+    return column.type == TIME.type and written_time(value.strip()) or typed_label(value.strip()), None
 
 
 def typed_number_cell(value: object, location: str) -> tuple[int | float, Unit | None]:
     written = written_number(value) if isinstance(value, str) else None
     number, unit = written if written is not None else (parse_number(value, location), None)
     return plain_number(number), unit
+
+
+def typed_word(text: str) -> int | str | Moment:
+    return written_moment(text) or typed_label(text)
 
 
 def typed_label(text: str) -> int | str | datetime.date:
@@ -367,10 +389,17 @@ def delimited_records(csv_path: str) -> list[list[str]]:
     return list(csv.reader(io.StringIO(text, newline=""), delimiter=delimiter))[1:]
 
 
+def with_times_typed(entry: dict) -> list[dict]:
+    typed = [index for index, column in enumerate(entry["columns"]) if not column.get("formula")]
+    records = [record for record in entry.get("rows") or [] if len(record) == len(typed)]
+    times = {index for place, index in enumerate(typed) if not entry["columns"][index].get("type") and are_times_of_day([record[place] for record in records])}
+    return [column | {"type": TIME.type} if index in times else column for index, column in enumerate(entry["columns"])]
+
+
 def source_table(entry: dict, location: str, language: str, **placing) -> SourceTable:
-    columns = [declared_column(column) for column in entry["columns"]]
+    columns = [declared_column(column) for column in with_times_typed(entry)]
     typed = [column for column in columns if not column.is_computed]
-    records = delimited_records(entry["csvPath"]) if entry.get("csvPath") else entry.get("rows") or []
+    records = delimited_records(entry["csvPath"]) if entry.get("csvPath") else in_time_order(entry.get("rows") or [], [column.type for column in typed])
     rows, cell_units, left_empty = [], {}, set()
     for position, record in enumerate(records):
         row_location = f"{location}.rows[{position}]"

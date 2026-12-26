@@ -2,19 +2,20 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from schemas.expression import COMPARISONS, PERIOD_FUNCTIONS, Binary, Call, Negate, Number, Path, Text
+from schemas.expression import COMPARISONS, PERIOD_FUNCTIONS, Binary, Call, Negate, Number, Path, Text, referenced_paths
 from schemas.typed_values import NUMBER_TYPES
 from sheet.declared.source_tables import Column, SourceTable
-from sheet.declared.units import DATE, TEXT, Unit
-from sheet.declared.vocabulary import COMBINED_BY, COUNTED
+from sheet.declared.units import DATE, TEXT, TIME, Unit
+from sheet.declared.vocabulary import COMBINED_BY, COUNTED, FOLLOWS, LATEST, LONGEST, MOST_PER_WEEK
 from sheet.formulas.functions import stored_function_name
 
 
 PRECEDENCE = {**dict.fromkeys(COMPARISONS, 0), "&": 1, "+": 2, "-": 2, "*": 3, "/": 3}
 UNARY_PRECEDENCE = 4
-RESULT_ARGUMENTS = {"if": (1, 2), "round": (0,), "floor": (0,), "previous": (1,), "payment": (2,), **dict.fromkeys(PERIOD_FUNCTIONS, (1,)), "LOOKUP": (2,), "XLOOKUP": (2,), "INDEX": (0,), "SUMIFS": (0,), "AVERAGEIFS": (0,), "MINIFS": (0,), "MAXIFS": (0,), "SUMIF": (2,), "AVERAGEIF": (2,), "CHOOSE": tuple(range(1, 30)), "IFS": tuple(range(1, 60, 2)), "SWITCH": tuple(range(2, 60))}
-COUNTING_FUNCTIONS = frozenset(("count", "COUNT", "COUNTIF", "COUNTIFS", "COUNTBLANK", "MATCH", "XMATCH", "RANK", "RANK.EQ", "RANK.AVG", "YEAR", "MONTH", "DAY", "WEEKDAY", "WEEKNUM", "ISOWEEKNUM", "HOUR", "MINUTE", "SECOND", "DATEDIF", "DAYS", "NETWORKDAYS", "YEARFRAC", "LEN", "FIND", "SEARCH", "VALUE"))
+RESULT_ARGUMENTS = {"if": (1, 2), "round": (0,), "floor": (0,), "previous": (1,), LATEST: (2,), "payment": (2,), **dict.fromkeys(PERIOD_FUNCTIONS, (1,)), "LOOKUP": (2,), "XLOOKUP": (2,), "INDEX": (0,), "SUMIFS": (0,), "AVERAGEIFS": (0,), "MINIFS": (0,), "MAXIFS": (0,), "SUMIF": (2,), "AVERAGEIF": (2,), "CHOOSE": tuple(range(1, 30)), "IFS": tuple(range(1, 60, 2)), "SWITCH": tuple(range(2, 60))}
+COUNTING_FUNCTIONS = frozenset((LONGEST, FOLLOWS, MOST_PER_WEEK, "count", "COUNT", "COUNTA", "COUNTIF", "COUNTIFS", "COUNTBLANK", "MATCH", "XMATCH", "RANK", "RANK.EQ", "RANK.AVG", "YEAR", "MONTH", "DAY", "WEEKDAY", "WEEKNUM", "ISOWEEKNUM", "HOUR", "MINUTE", "SECOND", "DATEDIF", "DAYS", "NETWORKDAYS", "YEARFRAC", "LEN", "FIND", "SEARCH", "VALUE"))
 DATE_FUNCTIONS = frozenset(("DATE", "TODAY", "NOW", "EDATE", "EOMONTH", "WORKDAY", "DATEVALUE"))
+TIME_FUNCTIONS = frozenset(("TIME", "TIMEVALUE"))
 TEXT_FUNCTIONS = frozenset(("CONCAT", "CONCATENATE", "TEXTJOIN", "TEXT", "LEFT", "RIGHT", "MID", "TRIM", "UPPER", "LOWER", "PROPER", "SUBSTITUTE", "REPLACE", "REPT", "CHAR"))
 CRITERIA_OPERATORS = ("=", "<", ">")
 ANY_VALUE, ANY_NUMBER, ANY_TEXT = '"<>"', '"<9E+99"', '"?*"'
@@ -167,8 +168,23 @@ def result_unit(expression, unit_of: Callable[[str], Unit]) -> Unit | None:
     return None
 
 
+def carried_names(expression, is_whole: Callable[[str], bool]) -> set[str]:
+    if isinstance(expression, Path):
+        return {expression.name}
+    if isinstance(expression, Negate):
+        return carried_names(expression.operand, is_whole)
+    if isinstance(expression, Binary):
+        is_shared_out = expression.operator == "/" and all(map(is_whole, referenced_paths(expression.right)))
+        parts = (expression.left, expression.right) if expression.operator in ("+", "-") else (expression.left,) if is_shared_out else ()
+        return set().union(*(carried_names(part, is_whole) for part in parts))
+    if not isinstance(expression, Call) or expression.function in COUNTING_FUNCTIONS:
+        return set()
+    places = RESULT_ARGUMENTS.get(expression.function, range(len(expression.arguments)))
+    return set().union(*(carried_names(argument, is_whole) for place, argument in enumerate(expression.arguments) if place in places))
+
+
 def call_unit(expression: Call, unit_of: Callable[[str], Unit]) -> Unit | None:
-    for functions, unit in ((COUNTING_FUNCTIONS, Unit("quantity")), (DATE_FUNCTIONS, DATE), (TEXT_FUNCTIONS, TEXT)):
+    for functions, unit in ((COUNTING_FUNCTIONS, Unit("quantity")), (DATE_FUNCTIONS, DATE), (TIME_FUNCTIONS, TIME), (TEXT_FUNCTIONS, TEXT)):
         if expression.function in functions:
             return unit
     places = RESULT_ARGUMENTS.get(expression.function, range(len(expression.arguments)))
@@ -180,8 +196,9 @@ def call_unit(expression: Call, unit_of: Callable[[str], Unit]) -> Unit | None:
 def combined_unit(symbol: str, left: Unit | None, right: Unit | None) -> Unit | None:
     if symbol == "&":
         return TEXT
-    if DATE in (left, right):
-        return Unit("quantity") if left == right else DATE
+    moment = next((unit for unit in (left, right) if unit in (DATE, TIME)), None)
+    if moment is not None and symbol in ("+", "-"):
+        return Unit("quantity") if left == right else moment
     if symbol == "/":
         return ratio_unit(left, right)
     if left is None or right is None:

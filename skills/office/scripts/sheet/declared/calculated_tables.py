@@ -7,20 +7,23 @@ import os
 import tempfile
 
 from openpyxl import Workbook
-from openpyxl.utils.datetime import from_excel
 
 from schemas.expression import Binary, Call, Number, Path, Text, referenced_paths
 from schemas.typed_values import NUMBER_TYPES
+from sheet.declared.across import with_cells_read
+from sheet.declared.array_text import written_content
 from sheet.declared.assumptions import Assumptions
 from sheet.declared.column_behavior import behavior_of, multiplied_names, nodes_in
 from sheet.declared.declared_names import DeclaredNames, lookup_keys, matching_keys
 from sheet.declared.formula_language import parse_formula
+from sheet.declared.moments import MOMENT_TYPES, READS_A_WRITTEN_MOMENT, moment_at
 from sheet.declared.printed_amounts import rounded_as_printed
-from sheet.declared.row_formulas import AGGREGATES, FALLBACK_FUNCTIONS, Gaps, RowWriter, missed_rows, per_row_parts, rewritten, without_fallbacks
+from sheet.declared.row_formulas import AGGREGATES, FALLBACK_FUNCTIONS, Gaps, RowWriter, missed_rows, per_row_parts, rewritten, rows_named, without_fallbacks
+from sheet.declared.row_cells import is_cells
 from sheet.declared.source_tables import Column, SourceTable, invalid, plain_number
-from sheet.declared.units import DATE, TEXT, Unit, declared_unit
-from sheet.declared.view_formulas import denominators, result_unit
-from sheet.declared.vocabulary import FIXED, RATIO, STANDS_ALONE
+from sheet.declared.units import TEXT, Unit, declared_unit, given_decimals
+from sheet.declared.view_formulas import carried_names, denominators, result_unit
+from sheet.declared.vocabulary import FIXED, LATEST, RATIO, STANDS_ALONE
 from sheet.formulas.evaluation import BOOLEAN, ERROR, NUMBER, TEXT as TEXT_CELL, CachedValue, evaluate_workbook
 
 
@@ -48,7 +51,7 @@ class Calculation:
         self.tables = {table.name: table for table in tables}
         self.assumptions = assumptions
         self.computed = [
-            ComputedColumn(table.name, column.name, location, parse_formula(column.formula, location, self.names.every))
+            ComputedColumn(table.name, column.name, location, with_moments_read(with_cells_read(parse_formula(column.formula, location, self.names.every), table, self.tables), table))
             for table in tables for column in table.columns if column.is_computed
             for location in [f"{table.location_of(column.name)}.formula"]
         ]
@@ -77,11 +80,14 @@ class Calculation:
         self.work_out_assumptions()
         if self.computed:
             self.computed = self.in_reading_order()
+            self.refuse_rows_in_a_circle()
             self.settle_units()
             self.settle_behaviors()
             self.round_printed_amounts()
             self.write_formulas(self.possible_gaps(), tests_zero=lambda column: True)
             self.fill_values(self.evaluated_values())
+            self.settle_decimals()
+            self.leave_first_rows_unnamed()
             self.mark_partial_values()
         return CalculatedTables(list(self.tables.values()), frozenset(self.read_columns), self.singles_behind())
 
@@ -100,6 +106,9 @@ class Calculation:
             others = frozenset((table.name, other) for other in self.tables)
             gaps = Gaps(actual.open_columns | own, others, others)
             table.formulas.update({(position, column.name): RowWriter(names, table, position, column.location, gaps).formula(column.expression, True) for position in range(len(table.rows), table.row_count)})
+
+    def counts_over_cells(self, tables: set[str]) -> dict[str, object]:
+        return {column.name: column.expression for column in self.computed if column.table in tables and any(map(is_cells, nodes_in(column.expression)))}
 
     @cached_property
     def listings(self) -> dict[tuple[str, str], str]:
@@ -150,6 +159,15 @@ class Calculation:
             visit(column, ())
         return list(ordered.values())
 
+    def refuse_rows_in_a_circle(self) -> None:
+        for column in self.computed:
+            table = self.tables[column.table]
+            for call in (node for node in nodes_in(column.expression) if isinstance(node, Call) and node.function == LATEST):
+                before = {position: rows_named(table, position, call, column.location) for position in range(len(table.rows))}
+                caught = next((position for position in before if is_behind_itself(position, before)), None)
+                if caught is not None:
+                    raise invalid(f"{column.location}: {table.record_label(table.rows[caught])} comes after itself", column.location, f"mend {call.arguments[1].name}, so that no row waits for one that waits for it")
+
     def replace_column(self, key: tuple[str, str], **changes) -> None:
         table = self.tables[key[0]]
         columns = [replace(column, **changes) if column.name == key[1] else column for column in table.columns]
@@ -180,7 +198,7 @@ class Calculation:
         if table.named(name) is None and self.names.is_single(name):
             return self.names.unit(name)
         found = self.names.column(name, table, column.location)[1]
-        return found.unit if found.type in NUMBER_TYPES else DATE if found.type == "date" else TEXT
+        return found.unit if found.type in NUMBER_TYPES else Unit(found.type) if found.type in MOMENT_TYPES else TEXT
 
     def settle_behaviors(self) -> None:
         per_unit = self.columns_per_unit()
@@ -259,6 +277,11 @@ class Calculation:
             found |= {column.name} if is_tally(column.expression, found) else set()
         return found
 
+    def restated_for_others(self, table: str) -> set[str]:
+        restating = {column.name for column in self.computed if column.table == table and restates(column.expression, self.tables[table])}
+        read = {(column.table == table, name) for column in self.computed for owner, name in self.columns_read_by(column, column.expression) if owner == table}
+        return {name for name in restating if (False, name) in read and (True, name) not in read}
+
     def lookups_in(self, column: ComputedColumn) -> set[tuple[str, str]]:
         read = self.columns_read_by(column, without_aggregates(per_row_parts(column.expression)))
         return {(owner, name) for owner, name in read if owner != column.table}
@@ -283,7 +306,8 @@ class Calculation:
             sheet = workbook.create_sheet(table.sheet)
             for column in table.columns:
                 for position, row in enumerate(table.rows):
-                    sheet[table.cell(column.name, position)] = table.content(position, column)
+                    coordinate = table.cell(column.name, position)
+                    sheet[coordinate] = written_content(table.content(position, column), coordinate)
         if self.assumptions.entries:
             sheet = workbook.create_sheet(self.assumptions.sheet)
             for entry in self.assumptions.entries.values():
@@ -300,6 +324,26 @@ class Calculation:
             self.settle_text(column, declared, found)
         self.tables = {name: replace(table) for name, table in self.tables.items()}
 
+    def leave_first_rows_unnamed(self) -> None:
+        named = {(column.table, node.arguments[1].name) for column in self.computed for node in nodes_in(column.expression) if isinstance(node, Call) and node.function == LATEST}
+        for table, name in named:
+            self.tables[table].left_empty |= {(position, name) for position in range(len(self.tables[table].rows))}
+
+    def settle_decimals(self) -> None:
+        for column in self.computed:
+            unit = self.unit_of(column)
+            names = carried_names(column.expression, lambda name: not self.decimals_of(name, column))
+            read = [self.decimals_of(name, column) for name in names if self.unit_of_name(column, name).type == unit.type == "quantity"]
+            self.replace_column(column.key, decimals_read=max(read, default=0))
+
+    def decimals_of(self, name: str, reader: ComputedColumn) -> int:
+        table = self.tables[reader.table]
+        if table.named(name) is None and self.names.is_single(name):
+            value = self.names.value(name)
+            return 0 if value is None else given_decimals(self.names.unit(name), [value])
+        owner, found = self.names.column(name, table, reader.location)
+        return 0 if (found.name, found.unit) in owner.uneven_counts else owner.decimals(found, found.unit)
+
     def value_of(self, column: ComputedColumn, position: int, value: CachedValue | None):
         table = self.tables[column.table]
         record = f"{column.location}: {table.record_label(table.rows[position]) or f'row {position + 1}'}"
@@ -312,7 +356,8 @@ class Calculation:
         if value.cell_type != NUMBER:
             return value.text or None
         number = Decimal(value.text)
-        return from_excel(float(number)).date() if table.named(column.name).type == "date" else plain_number(number)
+        found = table.named(column.name)
+        return moment_at(number, found.type) if found.type in MOMENT_TYPES else plain_number(number)
 
     def settle_text(self, column: ComputedColumn, declared: Column, found: list) -> None:
         if declared.type in NUMBER_TYPES and any(isinstance(value, str) for value in found):
@@ -365,6 +410,17 @@ def evaluated(workbook: Workbook) -> dict[tuple[str, str], CachedValue]:
         return evaluate_workbook(path).values
 
 
+def is_behind_itself(position: int, before: dict[int, list[int]]) -> bool:
+    seen, waiting = set(), list(before[position])
+    while waiting:
+        earlier = waiting.pop()
+        if earlier == position:
+            return True
+        waiting += [other for other in before[earlier] if other not in seen]
+        seen.add(earlier)
+    return False
+
+
 def tuple_of_paths(names: set[str]):
     return Call("paths", tuple(Path(name) for name in sorted(names)))
 
@@ -379,6 +435,24 @@ def is_tally(expression, tallies: set[str]) -> bool:
     if not isinstance(expression, Call) or expression.function not in ("if", *FALLBACK_FUNCTIONS):
         return False
     return all(is_tally(result, tallies) for result in expression.arguments[int(expression.function == "if"):])
+
+
+def with_moments_read(expression, table: SourceTable):
+    held = {column.name for column in table.typed_columns if table.moment_format(column) is not None}
+
+    def read(part):
+        is_read_already = isinstance(part, Call) and part.function in READS_A_WRITTEN_MOMENT and isinstance(part.arguments[0], Path) and part.arguments[0].name in held
+        return part.arguments[0] if is_read_already else None
+
+    return rewritten(expression, read)
+
+
+def restates(expression, table: SourceTable) -> bool:
+    if not isinstance(expression, Call) or expression.function != "if":
+        return False
+    results = expression.arguments[1:]
+    named = [part for part in results if isinstance(part, Path) and (column := table.named(part.name)) is not None and not column.is_computed]
+    return len(named) == 1 and all(part in named or isinstance(part, Number) and part.value == 0 for part in results)
 
 
 def without_fallback(expression):
@@ -398,11 +472,17 @@ def guarded_division(call: Call) -> object | None:
 
 
 def without_earlier_rows(expression):
-    return rewritten(expression, lambda part: without_earlier_rows(part.arguments[1]) if isinstance(part, Call) and part.function == "previous" else None)
+    def change(part):
+        if not isinstance(part, Call) or part.function not in ("previous", LATEST):
+            return None
+        first_value = part.arguments[-1] if part.function == LATEST and len(part.arguments) == 3 else part.arguments[1]
+        return without_earlier_rows(first_value)
+
+    return rewritten(expression, change)
 
 
 def is_aggregate(expression) -> bool:
-    return isinstance(expression, Call) and expression.function in AGGREGATES and len(expression.arguments) == 1
+    return isinstance(expression, Call) and expression.function in AGGREGATES and len(expression.arguments) == 1 and not is_cells(expression.arguments[0])
 
 
 def without_aggregates(expression):

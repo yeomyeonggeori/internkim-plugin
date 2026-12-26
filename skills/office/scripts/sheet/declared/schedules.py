@@ -11,8 +11,8 @@ from schemas.expression import PERIOD_FUNCTIONS, Binary, Call, Negate, Path, Sco
 from sheet.declared.formula_language import parse_mark
 from sheet.declared.hierarchy import DETAIL, LINE, RESULT, TOTAL, LineLevel, carried_lines, line_levels, lines_added_up
 from sheet.declared.periods import period_labels
-from sheet.declared.placed import TOTAL_WORDS, Mark, Placed, Spot, cell_name
-from sheet.declared.plots import Plot, Series
+from sheet.declared.placed import TOTAL_WORDS, Placed, Spot, cell_name
+from sheet.declared.plots import Mark, Plot, Series
 from sheet.declared.sentences import Figures, SpokenView
 from sheet.declared.source_tables import distinct, invalid, quoted
 from sheet.declared.units import NumberFormat, Unit, caption_unit, computed_decimals, declared_unit, given_decimals, header_with_unit, number_format, projected_amount_format, projected_decimals, shared_unit
@@ -316,6 +316,9 @@ class ScheduleContext:
     def default_series(self) -> tuple[str, ...]:
         results = self.result_names() or list(self.names)
         return tuple(name for name in results if self.units[name] == self.units[results[0]])
+
+    def spoken_beneath(self) -> None:
+        return None
 
     def spoken(self) -> SpokenView:
         labels = [cell_name(*self.period_place(period)) for period in range(len(self.periods))]

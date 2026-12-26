@@ -10,7 +10,8 @@ from schemas.expression import Binary, Call, Number, Scope, evaluate, referenced
 from sheet.declared.column_behavior import nodes_in
 from sheet.declared.declared_names import DeclaredNames
 from sheet.declared.formula_language import parse_mark
-from sheet.declared.placed import Mark, cell_name
+from sheet.declared.placed import cell_name
+from sheet.declared.plots import Mark
 from sheet.declared.row_formulas import rewritten
 from sheet.declared.source_tables import Column, SourceTable, distinct, invalid
 from sheet.declared.view_formulas import excel_text
@@ -115,6 +116,8 @@ def marked_places(view, comparison: Binary, location: str) -> list[tuple[int, in
     start = view.place_of(leading, first) if leading else None
     if start is None:
         raise invalid(f"{location}: {leading!r} is not shown in this view, and the cells a mark colors are the ones it names first", location, "start with the measure or added column to mark, such as Actual > Budget")
+    if beneath := view.places_beneath(leading):
+        return beneath
     if view.is_crossed:
         return [(row, column) for row in placed.body_rows for column in placed.base_indexes]
     if view.is_stepped:

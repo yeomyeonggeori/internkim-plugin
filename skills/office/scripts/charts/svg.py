@@ -27,8 +27,7 @@ PIE_LABEL_RADIUS_SHARE = 0.62
 OUTSIDE_LABEL_ROOM = 0.82
 SMALLEST_LABELLED_SWEEP = 0.25
 AREA_OPACITY = 0.55
-LINE_WIDTH = 2.5
-MARKER_RADIUS = 3.5
+DASH_LENGTH, GAP_LENGTH = 4, 2
 SCATTER_RADIUS = 5
 SLICE_STROKE = "#FFFFFF"
 BAR_KINDS = ("column", "bar")
@@ -176,7 +175,7 @@ def legend_entries(model: ChartModel, look: ChartLook) -> list[tuple[str, str]]:
         return [(str(category), look.slice_color(index)) for index, category in enumerate(model.categories)]
     if model.is_scatter and len(model.series) < 2:
         return []
-    return [(series.name, look.color_of(index, -1)) for index, series in enumerate(model.series)]
+    return [(series.name, look.color_of(index, -1)) for index, series in enumerate(model.series) if look.line_of(index).is_named]
 
 
 def split_legend(area: Plot, position: str | None, entries: list[tuple[str, str]], look: TextLook) -> tuple[Plot, Plot | None]:
@@ -498,8 +497,10 @@ def lines_svg(model: ChartModel, drawn: ChartModel, lines: list[tuple[int, Chart
             opacity = "" if drawn.stacked else f' fill-opacity="{AREA_OPACITY}"'
             shapes.append(f'<polygon points="{point_list(points + floor[::-1])}" fill="{color}"{opacity}/>')
         else:
-            shapes.extend(f'<polyline points="{point_list(segment)}" fill="none" stroke="{color}" stroke-width="{LINE_WIDTH}"/>' for segment in drawn_segments(points, values))
-            shapes.extend(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{MARKER_RADIUS}" fill="{look.color_of(index, position)}"/>' for (x, y), position, value in zip(points, order, values) if value is not None)
+            line = look.line_of(index)
+            dashes = f' stroke-dasharray="{DASH_LENGTH * line.width:g} {line.width * GAP_LENGTH:g}"' if line.is_dashed else ""
+            shapes.extend(f'<polyline points="{point_list(segment)}" fill="none" stroke="{color}" stroke-width="{line.width:g}"{dashes}/>' for segment in drawn_segments(points, values) if line.width)
+            shapes.extend(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{line.marker:g}" fill="{look.color_of(index, position)}"/>' for (x, y), position, value in zip(points, order, values) if value is not None and line.marker)
         labels.extend(line_label_svg(model, index, position, point, look) for point, position, value in zip(points, order, values) if value is not None)
     return "".join(shapes + labels)
 

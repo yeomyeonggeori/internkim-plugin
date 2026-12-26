@@ -8,7 +8,7 @@ from math import ceil, floor, log10
 from openpyxl.utils import range_boundaries
 
 from charts.kinds import PERCENT_GROUPING, STACKED_GROUPINGS, plot_kind
-from charts.look import GENERAL_FORMAT, LABEL_FLAGS, ChartLook, LabelLook, TextLook, document_look
+from charts.look import GENERAL_FORMAT, LABEL_FLAGS, ChartLook, LabelLook, LineLook, TextLook, document_look
 from charts.svg import MOST_GRID_LINES, ChartModel, ChartSeries, chart_svg, nice_step, plotted_values
 from sheet.operations.charts import REVERSED_ORIENTATION
 from sheet.preview.text_runs import VISIBLE_PIXELS
@@ -115,9 +115,24 @@ def own_look(chart, look: ChartLook, palette: tuple, scale: float) -> ChartLook:
         frame=None if is_unframed(chart.graphical_properties) else look.frame,
         gridlines=None if gridlines is None and value_axis is not None else painted_line(gridlines, palette) or look.gridlines,
         axis_line=solid_color(axis_line, palette) or look.axis_line,
+        lines=line_looks(chart, scale),
         value_axis_shown=look.value_axis_shown and not has_labels_only,
         labels=tuple(own_labels(plot_labels(chart), labels, palette, scale) for labels in look.labels),
     )
+
+
+def line_looks(chart, scale: float) -> tuple[LineLook, ...]:
+    unnamed = {entry.idx for entry in getattr(chart.legend, "legendEntry", None) or [] if entry.delete}
+    return tuple(line_look(item, index not in unnamed, scale) for index, item in enumerate(chart_items(chart)))
+
+
+def line_look(item, is_named: bool, scale: float) -> LineLook:
+    line, marker = getattr(item.graphicalProperties, "line", None), getattr(item, "marker", None)
+    default = LineLook()
+    width = 0 if getattr(line, "noFill", None) else emu_to_pixels(line.w) * scale if getattr(line, "w", None) else default.width
+    is_unmarked = marker is not None and marker.symbol is None
+    radius = 0 if is_unmarked else points_to_pixels(marker.size) * scale / 2 if marker is not None and marker.size else default.marker
+    return LineLook(width, radius, getattr(line, "prstDash", None) not in (None, "solid"), is_named)
 
 
 def plot_labels(chart):

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from datetime import date
 from decimal import Decimal
 
 from core.number_format import displayed
@@ -9,6 +8,7 @@ from schemas.expression import referenced_paths
 from schemas.typed_values import parse_number
 from sheet.column_fit import FittedCell
 from sheet.declared.formula_language import parse_formula
+from sheet.declared.moments import Moment, is_moment, moment_format, written_moment
 from sheet.declared.periods import period_labels
 from sheet.declared.source_tables import distinct, invalid, quoted
 from sheet.declared.units import Unit, declared_unit, given_decimals, labelled_format, written_number
@@ -16,7 +16,7 @@ from sheet.declared.view_formulas import excel_text
 from sheet.declared.vocabulary import PERIOD
 
 
-PERIOD_FORMATS = {date: "yyyy-mm-dd", int: "0"}
+YEAR_FORMAT = "0"
 TEXT_FORMAT = "@"
 INPUT_WORDS = {"ko": {"name": "항목", "value": "값", "note": "비고"}, "en": {"name": "Input", "value": "Value", "note": "Note"}}
 
@@ -24,7 +24,7 @@ INPUT_WORDS = {"ko": {"name": "항목", "value": "값", "note": "비고"}, "en":
 @dataclass(frozen=True)
 class Assumption:
     name: str
-    value: Decimal | str | int | date | None
+    value: Decimal | str | int | Moment | None
     unit: Unit
     note: str | None
     sheet: str
@@ -42,7 +42,7 @@ class Assumption:
         return self.unit.type == PERIOD
 
     @property
-    def cell_value(self) -> float | str | int | date | None:
+    def cell_value(self) -> float | str | int | Moment | None:
         if self.value is None or self.is_period:
             return self.value
         return float(self.value) if self.value % 1 else int(self.value)
@@ -79,7 +79,7 @@ class Assumptions:
     def unit(self, name: str) -> Unit:
         return self.entries[name].unit
 
-    def value(self, name: str) -> Decimal | str | int | date | None:
+    def value(self, name: str) -> Decimal | str | int | Moment | None:
         return self.entries[name].value
 
     def address(self, name: str) -> str:
@@ -123,7 +123,8 @@ class Assumptions:
     def number_format(self, name: str) -> str:
         entry = self.entries[name]
         if entry.is_period:
-            return PERIOD_FORMATS.get(type(entry.value), TEXT_FORMAT)
+            shown_as = moment_format(entry.value)
+            return shown_as.code if shown_as else YEAR_FORMAT if isinstance(entry.value, int) else TEXT_FORMAT
         return labelled_format(entry.unit, given_decimals(entry.unit, [entry.value]) if entry.value is not None else 0, self.language).code
 
 
@@ -135,13 +136,17 @@ def compiled_assumption(entry: dict, sheet: str, row: int, location: str, names:
 
 
 def declared_assumption(entry: dict, sheet: str, row: int, location: str) -> Assumption:
-    if entry.get("type") == PERIOD:
+    if entry.get("type") == PERIOD or is_moment(written_label(entry)):
         label = None if entry.get("value") is None else period_labels(entry["value"], 1, f"{location}.value")[0]
         return Assumption(entry["name"], label, Unit(PERIOD), entry.get("note"), sheet, row, location=location)
     written = written_number(entry["value"]) if isinstance(entry.get("value"), str) else None
     value, own_unit = written if written is not None else (None if entry.get("value") is None else parse_number(entry["value"], f"{location}.value"), None)
     declared = declared_unit(entry.get("type") or "quantity", entry.get("unit") or "")
     return Assumption(entry["name"], value, own_unit or declared, entry.get("note"), sheet, row, location=location)
+
+
+def written_label(entry: dict) -> object:
+    return written_moment(entry["value"].strip()) if isinstance(entry.get("value"), str) else None
 
 
 def compiled_assumptions(entries: list[dict], language: str, location: str, sheet: str, first_row: int) -> Assumptions:

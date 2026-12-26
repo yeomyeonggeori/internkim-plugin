@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from functools import cached_property, partial
+from itertools import takewhile
 import json
 import os
 from pathlib import Path as FilePath
@@ -12,23 +13,28 @@ from core.excel_limits import fitting_sheet_name
 from core.office_result import Issue
 from core.office_schema import require_valid
 from core.text_script import has_hangul
+from sheet.declared.across import declared_tables
 from sheet.declared.assumptions import Assumption, Assumptions, compiled_assumptions
 from sheet.declared.calculated_tables import Calculation
 from sheet.declared.cases import with_cases
 from sheet.declared.declared_names import DeclaredNames
 from sheet.declared.labels import refuse_code_names
+from sheet.declared.grid_views import GridView, PlanView
 from sheet.declared.layout import Part, ViewSheet, view_sheets
 from sheet.declared.document_page import DocumentPage, DocumentReads, names_in_facts
 from sheet.declared.documents import Document, declared_document
+from sheet.declared.member_order import is_calendar
 from sheet.declared.opening import INPUT_SHEETS, free_name, inputs_place, legend, opening_of, views_elsewhere
-from sheet.declared.placed import ROWS_BETWEEN_PARTS, Mark, Placed, Spot
-from sheet.declared.places import FIRST_ROW
-from sheet.declared.plots import ChartSpot, PlacedChart, charts_beside, placed_chart
+from sheet.declared.placed import ROWS_BETWEEN_PARTS, Placed, Spot
+from sheet.declared.places import FIRST_ROW, Place
+from sheet.declared.plots import ChartSpot, Mark, PlacedChart, Point, Series, charts_beside, placed_chart
 from sheet.declared.record_views import MOST_COLUMNS_READ_AT_ONCE, FiguresView, RecordView, shows_each_record, summary_of
 from sheet.declared.schedules import ScheduleContext
 from sheet.declared.sentences import SentenceReader, sentences_of, with_flat_slots
-from sheet.declared.source_tables import SourceTable, distinct, invalid, source_table, table_shown_by
+from sheet.declared.source_tables import SourceTable, distinct, exact_number, invalid, table_shown_by
+from sheet.declared.typed_counts import refuse_columns_that_run_across, typed_counts
 from sheet.declared.typed_twice import input_raised_by, refuse_retyped_records, typed_sums
+from sheet.declared.units import given_decimals, number_format
 from sheet.declared.view_marks import RateMark, rate_mark, table_marks
 from sheet.declared.view_questions import question_of, read_from_its_sums, told_together
 from sheet.declared.views import ViewContext
@@ -67,11 +73,12 @@ class Compiler:
         refuse_code_names(declaration)
         self.declaration = declaration = with_cases(with_flat_slots(declaration))
         self.language = declaration.get("language") or ("ko" if has_hangul(json.dumps(declaration, ensure_ascii=False)) else "en")
-        tables = [source_table(entry, f"declaration.tables[{index}]", self.language) for index, entry in enumerate(declaration.get("tables") or [])]
+        tables = declared_tables(declaration.get("tables") or [], self.language)
         documents = [declared_document(entry, f"declaration.documents[{index}]", self.language) for index, entry in enumerate(with_notes_of_the_whole(declaration))]
         every_table = [*tables, *(table for document in documents for table in document.every_table)]
         self.require_distinct_tables(every_table)
         refuse_retyped_records(every_table)
+        refuse_columns_that_run_across(tables)
         self.require_an_answer(tables)
         self.assumptions: Assumptions = compiled_assumptions(declaration.get("assumptions") or [], self.language, "declaration.assumptions", INPUT_SHEETS[self.language], FIRST_ROW)
         self.calculation = Calculation(every_table, self.assumptions)
@@ -96,7 +103,7 @@ class Compiler:
         self.require_known_charts([title for entry in self.entries for title in entry.titles])
         taken = {INPUT_SHEETS[self.language].casefold()}
         self.set_documents(taken)
-        self.opening = opening_of(self.entries, self.declaration.get("title"), len(self.assumptions.listed), bool(self.pages) or self.opening_table is not None, taken)
+        self.opening = opening_of(self.entries, self.declaration.get("title"), len(self.assumptions.listed), bool(self.pages) or self.opening_table is not None, bool(self.entries and self.entries[0].holds and self.entries[0].holds.spread), taken)
         self.assumptions.list_from(*inputs_place(self.opening, self.language))
         self.sheets = view_sheets(self.parts(), self.opening, taken, self.assumptions.fitted_cells, len(self.first_notes) + int(len(self.entries) > 1))
         self.place_views()
@@ -107,19 +114,21 @@ class Compiler:
         self.views = [placed for sheet in self.sheets for placed in sheet.placed]
         self.table_marks = {table.name: table_marks(table, self.rate_marks, self.names) for table in self.listed_tables}
         self.report_unread_inputs()
-        self.issues += typed_sums(self.tables, self.assumptions)
+        self.issues += [*typed_sums(self.tables, self.assumptions), *typed_counts(self.tables)]
         self.charts = [chart for sheet in self.sheets for part, placed in zip(sheet.parts, sheet.placed) for chart in charts_of_view(placed, part.charts, sheet.last_column)]
         self.blanks = [*self.assumptions.blanks, *(blank for page in self.pages for blank in page.blanks), *(blank for table in self.tables for blank in table.cells_without_a_value), *self.calculation.missed_values()]
 
     def working_columns(self, table: SourceTable) -> frozenset[str]:
         declared = [entry.declared for entry in self.entries if not entry.is_schedule and self.table_for(entry.declared, entry.location) is table]
+        restated = self.calculation.restated_for_others(table.name)
         added_up = {name for view in declared for name in [view.get("measure"), *(view.get("measures") or [])]} | {name for owner, name in self.computed_from if owner == table.name}
-        return frozenset(self.calculation.tallies_in(table.name) & added_up) if table is not self.opening_table else frozenset()
+        return frozenset(self.calculation.tallies_in(table.name) & added_up | restated) if table is not self.opening_table else frozenset()
 
     def carried_marks(self) -> list[RateMark]:
         found = {}
         for entry in (entry for entry in self.entries if not entry.is_schedule):
-            table, added = self.table_for(entry.declared, entry.location), [added["name"] for added in entry.declared.get("add") or []]
+            table = self.table_for(entry.declared, entry.location)
+            added = [added["name"] for added in entry.declared.get("add") or []] + [column.name for beneath in self.tables if beneath.under == table.name for column in beneath.columns]
             for index, declared in enumerate(entry.declared.get("marks") or []):
                 rate = rate_mark(declared, f"{entry.location}.marks[{index}].when", table, added, self.names)
                 if rate is not None:
@@ -149,6 +158,11 @@ class Compiler:
             for part, placed in zip(sheet.parts, sheet.placed):
                 if part.entry.holds is not None:
                     part.entry.holds.place = placed.table_place
+                    self.set_place_beneath(part.entry.holds, placed.beneath_place)
+
+    def set_place_beneath(self, above: SourceTable, place: Place | None) -> None:
+        for table in (table for table in self.tables if table.under == above.name and place is not None):
+            table.place = place
 
     def name_table_sheets(self, taken: set[str]) -> None:
         for table in self.listed_tables:
@@ -157,9 +171,14 @@ class Compiler:
             taken.add(table.sheet.casefold())
 
     @property
+    def held_tables(self) -> list[SourceTable]:
+        held = {entry.holds.name for entry in self.entries if entry.holds is not None}
+        return [table for table in self.tables if table.name in held]
+
+    @property
     def listed_tables(self) -> list[SourceTable]:
-        held = [entry.holds.name for entry in self.entries if entry.holds is not None]
-        return [table for table in self.tables if table.document is None and table.name not in held]
+        held = self.held_tables
+        return [table for table in self.tables if table.stands_alone and table not in held]
 
     def declared_entries(self) -> list[Entry]:
         views = self.declared_views()
@@ -168,12 +187,15 @@ class Compiler:
         for entry in views:
             table = self.table_for(entry.declared, entry.location)
             self.require_known_members(table, entry)
-            if table.document is None and table.name not in held and (table.holds_single_figures or shows_each_record(table, entry.declared)):
+            if table.stands_alone and table.name not in held and (table.holds_single_figures or shows_each_record(table, entry.declared)):
                 entry.holds = table
                 held.add(table.name)
         named = {self.table_for(entry.declared, entry.location).name for entry in views}
-        unnamed = [table for table in self.tables if table.document is None and table.name not in named]
-        entries = [*views, *schedules]
+        unnamed = [table for table in self.tables if table.stands_alone and table.name not in named | held]
+        grids = [Entry({"title": table.name, "table": table.name, "rows": list(table.identifying_dimensions)}, table.location, holds=table) for table in self.tables if table.spread is not None and table.name not in held]
+        opens_with_a_grid = bool(grids) and grids[0].holds is self.tables[0]
+        entries = [*grids, *views, *schedules] if opens_with_a_grid else [*views[:1], *grids, *views[1:], *schedules]
+        unnamed = [table for table in unnamed if table.spread is None]
         summaries = [Entry(declared, table.location, holds=table) for table in unnamed if table.name in self.calculation.gathering_tables and (declared := summary_of(table)) is not None]
         summed = [entry.holds.name for entry in summaries]
         figures = [Entry({"title": table.name, "table": table.name}, table.location, holds=table) for table in unnamed if table.holds_single_figures and table.name not in summed]
@@ -183,7 +205,7 @@ class Compiler:
         gathering, asked = [table for table in self.tables if table.name in self.calculation.gathering_tables], {}
         for index, declared in enumerate(self.declaration.get("views") or []):
             location = f"declaration.views[{index}]"
-            view = read_from_its_sums(declared, self.table_for(declared, location), gathering)
+            view = read_from_its_sums(as_a_list(declared, self.table_for(declared, location)), self.table_for(declared, location), gathering)
             question = question_of(view, self.table_for(view, location), gathering)
             if question in asked:
                 asked[question] = replace(asked[question], declared=told_together(asked[question].declared, view), other_titles=(*asked[question].other_titles, view["title"]))
@@ -210,7 +232,7 @@ class Compiler:
         return tuple((f"declaration.charts[{index}]", chart) for index, chart in enumerate(self.declaration.get("charts") or []) if chart["view"] in titles)
 
     def compile_view(self, entry: Entry, spot: Spot) -> Placed:
-        kind = ViewContext if entry.holds is None else FiguresView if entry.holds.holds_single_figures and not self.is_matched_by_row(entry) else RecordView
+        kind = PlanView if entry.declared.get("bars") else ViewContext if entry.holds is None else GridView if entry.holds.spread is not None else FiguresView if entry.holds.holds_single_figures and not self.is_matched_by_row(entry) else RecordView
         context = kind(self, entry.declared, entry.location, spot, has_group_row=False)
         if context.write().groups:
             context = kind(self, entry.declared, entry.location, spot, has_group_row=True)
@@ -226,7 +248,8 @@ class Compiler:
 
     def explained(self, context, entry: Entry) -> Placed:
         placed = context.placed
-        placed.sentences = sentences_of(entry.declared.get("says") or [], SentenceReader(self.names, self.language, f"{entry.location}.says", context.spoken(), issues=self.issues))
+        placed.limit_named = self.limit_named
+        placed.sentences = sentences_of(entry.declared.get("says") or [], SentenceReader(self.names, self.language, f"{entry.location}.says", context.spoken(), issues=self.issues, beneath=context.spoken_beneath()))
         placed.closing_rows = [placed.spot.closing_row + index for index in range(len(self.first_notes))] if placed.spot.closing_row else []
         placed.note_rows += placed.closing_rows
         for row, note in zip(placed.closing_rows, self.first_notes):
@@ -235,9 +258,20 @@ class Compiler:
 
     @cached_property
     def opening_table(self) -> SourceTable | None:
-        if any(self.declaration.get(name) for name in ANSWERS):
+        if any(self.declaration.get(name) for name in ANSWERS) or any(table.spread for table in self.tables):
             return None
         return min(self.tables, key=lambda table: (not table.blank_rows, table.name in self.calculation.gathering_tables))
+
+    def limit_named(self, name: str) -> Series | None:
+        label = '"' + name.replace('"', '""') + '"'
+        if self.names.is_single(name):
+            value, unit = self.names.value(name), self.names.unit(name)
+            return Series(name, label, [Point(self.names.address(name), value, number_format(unit, given_decimals(unit, [value] if value is not None else [])))], unit, is_limit=True)
+        table, column = next(iter(self.names.single_figures.get(name, [])), (None, None))
+        if column is None or not column.holds_numbers:
+            return None
+        value = table.value(0, name)
+        return Series(name, label, [Point(table.fixed_cell(name, 0), None if value is None else exact_number(value), table.cell_format(0, column))], column.unit, is_limit=True)
 
     @property
     def notes_of_the_whole(self) -> list[str]:
@@ -255,12 +289,13 @@ class Compiler:
 
     @property
     def tinted_sheets(self) -> list[str]:
-        return distinct([*self.input_sheets, *(table.sheet for table in self.tables if self.input_columns(table) and table.document is None and table.sheet != self.opening.sheet)])
+        return distinct([*self.input_sheets, *(table.sheet for table in self.tables if self.input_columns(table) and table.stands_alone and table.sheet != self.opening.sheet)])
 
     def input_columns(self, table: SourceTable) -> set[str]:
         if table.is_attached or table.row_count > MOST_TINTED_ROWS:
             return set()
-        return {column.name for column in table.typed_columns if column.holds_numbers and (table.name, column.name) in self.computed_from}
+        spread = table.spread.columns if table.spread is not None else ()
+        return {column.name for column in table.typed_columns if column.holds_numbers and column.name not in spread and (table.name, column.name) in self.computed_from}
 
     def require_known_members(self, table: SourceTable, entry: Entry) -> None:
         if not table.blank_rows:
@@ -295,7 +330,8 @@ class Compiler:
 
     def is_read(self, name: str) -> bool:
         following = self.assumptions.names_following(name)
-        return any(singles & following for singles in self.singles_behind.values()) or any(following & names_in_facts(document, self.names) for document in self.documents) or bool(self.titles_reading(name))
+        drawn = {series for chart in self.declaration.get("charts") or [] for series in chart.get("series") or []}
+        return name in drawn or any(singles & following for singles in self.singles_behind.values()) or any(following & names_in_facts(document, self.names) for document in self.documents) or bool(self.titles_reading(name))
 
     def titles_reading(self, name: str) -> list[str]:
         read_as = self.assumptions.names_following(name)
@@ -314,7 +350,7 @@ class Compiler:
         return {column.name for column in table.columns if (table.name, column.name) in self.computed_from or table.range(column.name) in self.written_formulas}
 
     def require_an_answer(self, tables: list[SourceTable]) -> None:
-        answers = any(self.declaration.get(name) for name in ANSWERS) or any(table.blank_rows for table in tables)
+        answers = any(self.declaration.get(name) for name in ANSWERS) or any(table.blank_rows or table.spread is not None for table in tables)
         if not answers and len(tables) != 1:
             raise invalid(f"declaration: {len(tables)} tables and no view, schedule or document, so nothing answers the request", "declaration.views", "add a view with the columns the request asks for, a schedule, or a document")
 
@@ -340,6 +376,16 @@ class Compiler:
             return found
         shown = table_shown_by(entry, {table.name: {column.name for column in table.columns} for table in self.tables})
         return next(table for table in self.tables if table.name == shown)
+
+
+def as_a_list(view: dict, table: SourceTable) -> dict:
+    if view.get("rows") or view.get("columns") or table.holds_single_figures or not table.dimensions:
+        return view
+    first, members = table.dimensions[0], table.members(table.dimensions[0].name)
+    if len(members) <= max(FEW_COMPARED[-1], len(view.get("measures") or [])) or is_calendar(members):
+        return view
+    beside = [column.name for column in takewhile(lambda column: not column.holds_numbers, table.columns) if column is not first]
+    return view | {"rows": [first.name], "measures": distinct([*beside, *([view["measure"]] if view.get("measure") else []), *(view.get("measures") or [])])}
 
 
 def with_notes_of_the_whole(declaration: dict) -> list[dict]:
@@ -384,7 +430,7 @@ def charts_of_view(placed: Placed, charts: tuple[tuple[str, dict], ...], last_co
     drawn, row, beside = [], placed.first_chart_row, charts_beside(placed.centimetres, len(charts))
     for first in range(0, len(charts), beside):
         shelf = charts[first:first + beside]
-        drawn += [placed_chart(chart, placed.title, placed.plot(chart["type"]), ChartSpot(placed.sheet, row, placed.first_column, last_column, slot, len(shelf)), location) for slot, (location, chart) in enumerate(shelf)]
+        drawn += [placed_chart(chart, placed.title, placed.plot(chart["type"]), placed.limit_named, placed.marks, ChartSpot(placed.sheet, row, placed.first_column, last_column, slot, len(shelf)), location) for slot, (location, chart) in enumerate(shelf)]
         row = max(chart.last_row for chart in drawn) + 1 + ROWS_BETWEEN_PARTS
     return drawn
 

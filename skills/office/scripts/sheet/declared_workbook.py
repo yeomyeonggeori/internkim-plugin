@@ -10,11 +10,14 @@ from look.theme_part import theme_xml
 from sheet.compile_workbook import Compiler
 from sheet.declared.chart_blocks import COLUMNS_BEFORE_BLOCKS, block_width, grouped_categories, label_format, under_its_columns, written_chart
 from sheet.declared.chart_look import dress_chart
+from sheet.declared.offered_values import offer_members
 from sheet.declared.pages import fit_view_pages
-from sheet.declared.placed import Mark, Placed
+from sheet.declared.placed import Placed
+from sheet.declared.plots import Mark
 from sheet.declared.source_tables import Column, SourceTable
 from sheet.declared.styles import mark_colors, title_family, workbook_styles
 from sheet.declared.written_documents import shown_document, write_document
+from sheet.declared.written_grids import grid_rules
 from sheet.declared.written_sheets import write_assumptions, write_source_table, write_view_sheet
 
 
@@ -32,6 +35,8 @@ def declared_workbook(compiler: Compiler, look: Look) -> tuple[Workbook, list[di
         write_source_table(workbook, compiler.opening_table, compiler)
     for view_sheet in compiler.sheets:
         sheet = write_view_sheet(workbook, view_sheet, compiler)
+        for table in (table for table in compiler.held_tables if table.sheet == view_sheet.name):
+            offer_members(sheet, table, compiler)
         fit_view_pages(sheet, view_sheet, [chart for chart in compiler.charts if chart.sheet == view_sheet.name])
     operations = chart_operations(workbook, compiler) + mark_operations(compiler, look)
     write_assumptions(workbook, compiler)
@@ -81,8 +86,9 @@ def chart_operations(workbook: Workbook, compiler: Compiler) -> list[dict]:
 
 
 def mark_operations(compiler: Compiler, look: Look) -> list[dict]:
+    grids = [rule for placed in compiler.views if placed.grid is not None for rule in grid_rules(placed, look)]
     marked = [*((placed.sheet, mark) for placed in compiler.views for mark in placed.marks), *((table.sheet, mark) for table in compiler.listed_tables for mark in compiler.table_marks[table.name])]
-    return [{"op": "add_conditional_format", "sheet": sheet, "range": mark.range, "rule": "formula", "formula": mark.formula, **mark_colors(look, mark.means)} for sheet, mark in marked]
+    return [{"op": "add_conditional_format", "sheet": sheet, "range": mark.range, "rule": "formula", "formula": mark.formula, **mark_colors(look, mark.means)} for sheet, mark in marked] + grids
 
 
 def finish_charts(workbook: Workbook, compiler: Compiler) -> None:
@@ -94,7 +100,7 @@ def finish_charts(workbook: Workbook, compiler: Compiler) -> None:
             chart.anchor = under_its_columns(sheet, placed)
             chart.visible_cells_only = False
             chart.display_blanks = "gap"
-            dress_chart(chart, label_format(placed, chart.width), len(placed.plot.categories))
+            dress_chart(chart, label_format(placed, chart.width), placed.plot)
             if placed.counts_by_ones:
                 chart.y_axis.majorUnit = 1
 
@@ -146,7 +152,7 @@ def shown_view(sheet, placed: Placed) -> dict:
         cell = sheet.cell(*place)
         return displayed(cell.value, placed.formats[place].code if place in placed.formats else cell.number_format).text
 
-    rows = [*([placed.group_row] if placed.group_row else []), *([placed.header_row] if placed.has_header else []), *placed.rows_with_total]
+    rows = placed.shown_rows
     columns = sorted({column for row, column in placed.cells if row in rows})
     view = {"title": placed.title, "sheet": placed.sheet, **({"unit": placed.unit} if placed.unit else {}), "rows": shortened_rows([[shown((row, column)) for column in columns] for row in rows])}
     if placed.note_rows:

@@ -9,7 +9,7 @@ from fonts.registry import OFFICE_FAMILY, SERIF_BODY, shipped_family
 from look.derive import Look
 from look.palette import FILLED_CONTRAST, READING_CONTRAST
 from look.theme_part import slot_of
-from sheet.declared.style_names import ANSWER, DETAIL, DOCUMENT_HEADER, DOCUMENT_SENDER, DOCUMENT_TITLE, FACT, FACT_NAME, GRAND_TOTAL, GROUP, HEADER, HEADING, INPUT, LEADING_FACT, LINE, NOTE, SUBTOTAL, TITLE, TOTAL
+from sheet.declared.style_names import ANSWER, DETAIL, DOCUMENT_HEADER, DOCUMENT_SENDER, DOCUMENT_TITLE, FACT, FACT_NAME, GRAND_TOTAL, GRID_CELL, GRID_HEAD, GRID_LINE, GRID_PERIOD, GROUP, HEADER, HEADING, INPUT, LEADING_FACT, LINE, NOTE, SUBTOTAL, TITLE, TOTAL
 from sheet.declared.vocabulary import PROBLEM
 
 
@@ -19,6 +19,8 @@ ROW_POINTS = 20
 BODY_POINTS = 11
 HEADER_POINTS = 9
 NOTE_POINTS = 9.5
+CODE_FILLS = (("accent", 0.75), ("support", 0.75), ("ink", 0.85), ("accent", 0.5), ("support", 0.5), ("ink", 0.7))
+WEEKEND_TINT = 0.55
 HEADING_POINTS = ANSWER_POINTS = 12.5
 GRAND_TOTAL_POINTS = LEADING_FACT_POINTS = 12.5
 SCREEN_TITLE_SHARE = 0.65
@@ -77,6 +79,7 @@ def workbook_styles(look: Look) -> list[NamedStyle]:
         named(SUBTOTAL, text("ink", bold=True), lined),
         named(TOTAL, text("ink", bold=True), ruled(rule("accent", "medium"), rule("ink"))),
         *document_styles(look, lined),
+        *grid_styles(),
         input_style(look, lined),
     ]
 
@@ -92,6 +95,16 @@ def document_styles(look: Look, lined: Border) -> list[NamedStyle]:
         named(DOCUMENT_HEADER, text(on_band, HEADER_POINTS, bold=True), fill=band),
         named(GROUP, text("accent-text", bold=True), lined),
         named(GRAND_TOTAL, text(on_band, GRAND_TOTAL_POINTS, bold=True), fill=band),
+    ]
+
+
+def grid_styles() -> list[NamedStyle]:
+    boxed = Border(left=rule("line"), right=rule("line"), top=rule("line"), bottom=rule("line"), diagonal=Side())
+    return [
+        named(GRID_CELL, text("ink", BODY_POINTS), boxed),
+        named(GRID_HEAD, text("accent-text", HEADER_POINTS, bold=True), ruled(rule("accent", "medium"))),
+        named(GRID_PERIOD, text("muted", HEADER_POINTS)),
+        named(GRID_LINE, text("muted", BODY_POINTS), boxed),
     ]
 
 
@@ -145,6 +158,10 @@ def rule_off(cell) -> None:
     cell.border = ruled(rule("ink"))
 
 
+def closed_off(border: Border) -> Border:
+    return Border(left=border.left, right=border.right, top=border.top, bottom=rule("ink"), diagonal=Side())
+
+
 def highlight_color(look: Look) -> str:
     return "ink" if reads_as_warning(look.print["accent-text"], look.print["negative"]) else "accent-text"
 
@@ -152,6 +169,17 @@ def highlight_color(look: Look) -> str:
 def reads_as_warning(color: str, warning: str) -> bool:
     (_, chroma, hue), (_, _, warning_hue) = hex_oklch(color), hex_oklch(warning)
     return chroma >= DULLEST_WARNING_CHROMA and abs((hue - warning_hue + 180) % 360 - 180) < WARNING_HUE_DEGREES
+
+
+def code_fill(look: Look, index: int) -> str:
+    name, palest = CODE_FILLS[index]
+    steps = (step / TINT_STEPS for step in range(round(palest * TINT_STEPS), TINT_STEPS))
+    tint = next((step for step in steps if contrast_ratio(look.print["ink"], tinted(look.print[name], step)) >= READING_CONTRAST), palest)
+    return f"{slot_of(name)} +{tint:.0%}"
+
+
+def weekend_fill() -> str:
+    return f"{slot_of('line')} +{WEEKEND_TINT:.0%}"
 
 
 def mark_colors(look: Look, means: str) -> dict[str, object]:

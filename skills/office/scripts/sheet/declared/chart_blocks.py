@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Decimal
 from math import floor
 
 from openpyxl.chart.data_source import AxDataSource, MultiLevelStrRef
@@ -22,7 +23,9 @@ from sheet.workbook.display_width import display_width
 
 COLUMNS_BEFORE_BLOCKS = 20
 CENTIMETRES_BETWEEN_CHARTS = 0.6
-FEWEST_WHOLE_AXIS_UNITS = 10
+# Microsoft support article 214075: an automatic axis leaves zero out when its values lie within a sixth of the largest
+CLOSE_TOGETHER = Decimal(1) / 6
+FINEST_AXIS_STEPS = 10
 MOST_LABELLED_BARS = 12
 LABEL_CHARACTER_PIXELS = HEADER_POINTS * CSS_PIXELS_PER_INCH / POINTS_PER_INCH * 0.62
 
@@ -39,7 +42,7 @@ def written_chart(sheet, chart: PlacedChart, first_column: int) -> tuple[str, di
     span = chart_span(sheet, chart)
     block = written_block(sheet, chart, first_column, shows_values(chart, span.centimetres))
     operation = {"op": "add_chart", "sheet": chart.sheet, "range": without_groups(chart, block), "anchor": f"{get_column_letter(span.first_column)}{chart.spot.row}", "title": chart.title, "width": span.centimetres, "height": chart.height, **CHART_OPERATIONS[chart.kind]}
-    return block, operation | ({"legend": "none"} if len(chart.plot.series) == 1 else {})
+    return block, operation | ({"legend": "none"} if sum(not series.means for series in chart.plot.series) == 1 else {})
 
 
 def without_groups(chart: PlacedChart, block: str) -> str:
@@ -107,7 +110,7 @@ def written_block(sheet, chart: PlacedChart, first_column: int, has_labels: bool
     for column, series in enumerate(plot.series, start=first_column + len(levels)):
         sheet.cell(first_row, column, f"={series.header}")
         for offset, point in enumerate(series.points, start=1):
-            sheet.cell(first_row + offset, column, point_formula(point)).number_format = own_format(series) if has_labels else axis_format(series)
+            sheet.cell(first_row + offset, column, point_formula(point)).number_format = own_format(series) if has_labels else axis_format(chart, series)
     for column in range(first_column, first_column + block_width(chart)):
         sheet.column_dimensions[get_column_letter(column)].hidden = True
     return f"{get_column_letter(first_column)}{first_row}:{get_column_letter(first_column + block_width(chart) - 1)}{first_row + len(plot.categories)}"
@@ -117,11 +120,21 @@ def own_format(series: Series) -> str:
     return next((point.number_format.bare.unmarked.code for point in series.points if point.number_format), "General")
 
 
-def axis_format(series: Series) -> str:
-    largest = max((abs(point.value) for point in series.points if point.value is not None), default=0)
-    if series.unit is None or series.unit.type != "percent" and largest < FEWEST_WHOLE_AXIS_UNITS:
+def axis_format(chart: PlacedChart, series: Series) -> str:
+    if series.unit is None:
         return own_format(series)
-    return number_format(series.unit, 0).bare.code
+    own = next((point.number_format.decimals for point in series.points if point.number_format), 0)
+    return number_format(series.unit, min(own, axis_decimals(chart, 100 if series.unit.type == "percent" else 1))).bare.code
+
+
+def axis_decimals(chart: PlacedChart, scale: int) -> int:
+    values = [point.value * scale for series in chart.plot.series for point in series.points if point.value is not None]
+    if not values:
+        return 0
+    lowest, highest = min(values), max(values)
+    starts_near_them = chart.kind == "line" and (0 < lowest and highest - lowest < highest * CLOSE_TOGETHER or highest < 0 and highest - lowest < -lowest * CLOSE_TOGETHER)
+    span = highest - lowest if starts_near_them else max(highest, 0) - min(lowest, 0)
+    return max(-(span / FINEST_AXIS_STEPS).adjusted(), 0) if span else 0
 
 
 def column_centimetres(sheet, column: int) -> float:

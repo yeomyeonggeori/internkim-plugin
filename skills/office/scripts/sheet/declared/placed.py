@@ -7,15 +7,18 @@ from functools import cached_property
 
 from openpyxl.utils import get_column_letter
 
+from core.number_format import displayed
 from core.units import PIXELS_PER_CENTIMETRE
 from sheet.cell_room import column_pixels
-from sheet.column_fit import FittedCell, HeaderFit, fitted_widths
+from sheet.column_fit import MAXIMUM_WIDTH, MINIMUM_WIDTH, FittedCell, HeaderFit, fitted_widths, is_formula
+from sheet.declared.grids import Grid
 from sheet.declared.hierarchy import LINE, TOTAL, LineLevel
 from sheet.declared.places import Place
-from sheet.declared.plots import Point
+from sheet.declared.plots import Mark, Point, Series
 from sheet.declared.styles import BODY_POINTS, HEADER_POINTS
 from sheet.declared.units import NumberFormat, Unit
 from sheet.declared.vocabulary import COUNTED, PARTIAL_MARK, SUMMED
+from sheet.workbook.display_width import display_width
 
 
 TOTAL_WORDS = {
@@ -25,6 +28,7 @@ TOTAL_WORDS = {
 UNIT_WORDS = {"ko": "단위: {unit}", "en": "Unit: {unit}"}
 MORE_LABELS = {"ko": " 외 {count}개", "en": " and {count} more"}
 SHOWN_LABELS = 6
+NARROWEST_BESIDE_A_GRID = 6
 ROWS_BETWEEN_PARTS = 1
 
 
@@ -56,16 +60,6 @@ class Spot:
         return self.caption_row + int(has_caption) + self.rows_for_charts
 
 
-@dataclass(frozen=True)
-class Mark:
-    text: str
-    range: str
-    formula: str
-    marked: list[str]
-    means: str
-    cell_count: int
-
-
 @dataclass
 class Placed:
     spot: Spot
@@ -85,7 +79,7 @@ class Placed:
     partial: set = field(default_factory=set)
     note_rows: list = field(default_factory=list)
     closing_rows: list = field(default_factory=list)
-    marks: list = field(default_factory=list)
+    marks: list[Mark] = field(default_factory=list)
     groups: list = field(default_factory=list)
     has_even_columns: bool = False
     has_header: bool = True
@@ -94,6 +88,7 @@ class Placed:
     row_levels: dict[int, LineLevel] = field(default_factory=dict)
     column_levels: dict[int, LineLevel] = field(default_factory=dict)
     plot: Callable | None = None
+    limit_named: Callable[[str], Series | None] = lambda name: None
     period_choices: dict = field(default_factory=dict)
     text_columns: set[int] = field(default_factory=set)
     text_cells: set[tuple[int, int]] = field(default_factory=set)
@@ -101,6 +96,8 @@ class Placed:
     added_columns: dict[str, int] = field(default_factory=dict)
     units: dict[int, Unit] = field(default_factory=dict)
     language: str = "en"
+    grid: Grid | None = None
+    beneath_place: Place | None = None
 
     def __post_init__(self):
         if self.spot.has_heading:
@@ -165,14 +162,43 @@ class Placed:
 
     def widths_fitting(self, is_tight: bool) -> dict[int, float]:
         cells = (self.fitted_cell(row, column) for row, column in self.cells if row not in self.spanning_rows)
-        widths = fitted_widths(cells, {self.header_row}, HeaderFit(HEADER_POINTS / BODY_POINTS, is_tight))
+        narrowest = NARROWEST_BESIDE_A_GRID if self.grid is not None and is_tight else MINIMUM_WIDTH
+        widths = fitted_widths(cells, {self.header_row}, HeaderFit(HEADER_POINTS / BODY_POINTS, is_tight), narrowest=narrowest)
+        if self.grid is not None:
+            widths |= dict.fromkeys(self.grid.columns, self.grid.width(self.grid_texts, is_tight))
         if self.has_even_columns and not is_tight:
             widths |= dict.fromkeys(self.base_indexes, max(widths.get(column, 0) for column in self.base_indexes))
         return widths
 
     @property
+    def grid_texts(self) -> list[str]:
+        return [self.shown_text(row, column) for row, column in self.cells if column in self.grid.columns and row not in self.spanning_rows]
+
+    def shown_text(self, row: int, column: int) -> str:
+        content, value = self.cells[(row, column)], self.shown_values.get((row, column))
+        shown = value if value is not None else None if is_formula(content) else content
+        code = self.formats[(row, column)].code if (row, column) in self.formats else "General"
+        return "" if shown is None else displayed(float(shown) if isinstance(shown, Decimal) else shown, code).text
+
+    @property
     def centimetres(self) -> float:
         return centimetres_across(self.widths.values())
+
+    @property
+    def has_long_text(self) -> bool:
+        return any(isinstance(text, str) and display_width(text) > MAXIMUM_WIDTH for (_, column), text in self.texts.items() if column not in self.grid_columns)
+
+    @property
+    def grid_columns(self) -> range:
+        return self.grid.columns if self.grid is not None else range(0)
+
+    @property
+    def rows_above_header(self) -> list[int]:
+        return sorted({row for row, _, _ in self.grid.group_rows} | {self.grid.weekday_row} - {None} if self.grid is not None else {self.group_row} - {None})
+
+    @property
+    def shown_rows(self) -> list[int]:
+        return [*self.rows_above_header, *([self.header_row] if self.has_header else []), *self.rows_with_total, *(self.grid.lines.values() if self.grid is not None else [])]
 
     @property
     def rows_with_total(self) -> list[int]:

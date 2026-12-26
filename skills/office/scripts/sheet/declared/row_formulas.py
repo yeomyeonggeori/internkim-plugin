@@ -6,11 +6,13 @@ from openpyxl.utils import column_index_from_string
 
 from schemas.expression import Binary, Call, Negate, Path, referenced_paths
 from schemas.typed_values import NUMBER_TYPES
+from sheet.declared.array_text import ArrayText
 from sheet.declared.column_behavior import nodes_in
 from sheet.declared.declared_names import DeclaredNames, lookup_keys, matching_keys
+from sheet.declared.row_cells import cells_function, cells_text, is_cells, reads_cells
 from sheet.declared.source_tables import Column, SourceTable, invalid
 from sheet.declared.view_formulas import combined_text, criteria_text, criterion, denominators, excel_text, guarded
-from sheet.declared.vocabulary import AVERAGED, COUNTED, SUMMED
+from sheet.declared.vocabulary import AVERAGED, CELLS, COUNTED, LATEST, LONGEST, SUMMED
 from sheet.formulas.functions import stored_function_name
 
 
@@ -28,6 +30,12 @@ RANGE_ARGUMENTS = {
     **dict.fromkeys(("LOOKUP", "XLOOKUP"), frozenset((1, 2))),
     **dict.fromkeys(("SUMPRODUCT", "MEDIAN", "MODE", "MODE.SNGL", "STDEV", "STDEV.S", "STDEV.P", "VAR", "VAR.S", "VAR.P", "CORREL"), EVERY_ARGUMENT),
     "TEXTJOIN": EVERY_ARGUMENT - {0, 1},
+    **dict.fromkeys(("WORKDAY", "NETWORKDAYS"), frozenset((2,))),
+    **dict.fromkeys(("WORKDAY.INTL", "NETWORKDAYS.INTL"), frozenset((3,))),
+    "NPV": EVERY_ARGUMENT - {0},
+    "IRR": frozenset((0,)),
+    "XIRR": frozenset((0, 1)),
+    "XNPV": frozenset((1, 2)),
 }
 
 
@@ -51,7 +59,8 @@ class RowWriter:
         zero_cells = [self.written(denominator) for denominator in denominators(without_fallbacks(expression)) if not self.is_given_number(denominator)] if tests_zero else []
         cells, conditions = self.needs(per_row_parts(expression))
         cells = list(dict.fromkeys(cells))
-        return guarded(self.written(expression), zero_cells, [*self.untouched(cells), *([f"COUNT({','.join(cells)})<{len(cells)}"] if cells else []), *dict.fromkeys(conditions)])
+        kind = ArrayText if any(isinstance(node, Call) and node.function == LONGEST for node in nodes_in(expression)) else str
+        return kind(guarded(self.written(expression), zero_cells, [*self.untouched(cells), *([f"COUNT({','.join(cells)})<{len(cells)}"] if cells else []), *dict.fromkeys(conditions)]))
 
     @property
     def is_to_fill(self) -> bool:
@@ -102,6 +111,12 @@ class RowWriter:
     def call_text(self, call: Call) -> str | None:
         if call.function == "previous":
             return self.previous(call)
+        if call.function == LATEST:
+            return self.latest(call)
+        if is_cells(call):
+            return cells_text(self, call)
+        if reads_cells(call) and (written := cells_function(self, call)) is not None:
+            return written
         if call.function in AGGREGATES and len(call.arguments) == 1:
             return self.aggregate(call)
         if call.function not in RANGE_ARGUMENTS:
@@ -134,6 +149,12 @@ class RowWriter:
         alike = self.table.rows_by(same)[self.table.members_at(self.position, same)] if same else range(self.position)
         return max((position for position in alike if position < self.position), default=None)
 
+    def latest(self, call: Call) -> str:
+        cells = [self.table.cell(call.arguments[0].name, position) for position in rows_named(self.table, self.position, call, self.location)]
+        if cells:
+            return cells[0] if len(cells) == 1 else f"MAX({','.join(cells)})"
+        return f"({self.written(call.arguments[2])})" if len(call.arguments) == 3 else '""'
+
     def aggregate(self, call: Call) -> str:
         other, column = self.aggregated_column(call)
         if other.name == self.table.name:
@@ -148,11 +169,13 @@ class RowWriter:
     def needs(self, expression) -> tuple[list[str], list[str]]:
         if isinstance(expression, Path):
             return self.needs_of_name(expression.name)
-        if isinstance(expression, Call) and expression.function in AGGREGATES and len(expression.arguments) == 1:
+        if isinstance(expression, Call) and expression.function in AGGREGATES and len(expression.arguments) == 1 and not reads_cells(expression):
             return self.needs_of_aggregate(expression)
         if isinstance(expression, Call) and expression.function == "previous" and self.earlier_position(expression) is not None:
             earlier = expression.arguments[0].name
             return ([self.table.cell(earlier, self.earlier_position(expression))] if (self.table.name, earlier) in self.gaps.open_columns else []), []
+        if isinstance(expression, Call) and expression.function == LATEST:
+            return self.needs(expression.arguments[2]) if len(expression.arguments) == 3 and not rows_named(self.table, self.position, expression, self.location) else ([], [])
         parts = tuple(part for part in parts_of(expression) if not self.carries_on_without(part, expression))
         found = [self.needs(part) for part in (parts[1:] if isinstance(expression, Call) and expression.function == "previous" else parts)]
         return [cell for cells, _ in found for cell in cells], [condition for _, conditions in found for condition in conditions]
@@ -212,8 +235,24 @@ def without_fallbacks(expression):
     return rewritten(expression, lambda part: without_fallbacks(part.arguments[-1]) if isinstance(part, Call) and part.function in FALLBACK_FUNCTIONS else None)
 
 
+def rows_named(table: SourceTable, position: int, call: Call, location: str) -> list[int]:
+    read, named = call.arguments[:2]
+    if not all(isinstance(part, Path) and table.named(part.name) for part in (read, named)):
+        raise invalid(f"{location}: {LATEST}() takes a column of {table.name} and the column that names the rows to read it in, such as {LATEST}(End, After)", location)
+    written = table.value(position, named.name)
+    members = [member.strip() for member in str(written).split(",")] if written is not None else []
+    for column in table.typed_columns:
+        places = {str(member).casefold(): at for at, member in enumerate(row[table.index(column.name)] for row in table.rows)}
+        found = [places.get(member.casefold()) for member in members]
+        if column.name != named.name and None not in found:
+            return found
+    raise invalid(f"{location}: row {position + 1} comes after {written!r}, and no column of {table.name} names it so", location, f"write the names or numbers of other rows, with commas between them, in {named.name}")
+
+
 def without_ranges(expression):
     def change(part):
+        if is_cells(part):
+            return Call(CELLS, ())
         if not isinstance(part, Call) or part.function not in RANGE_ARGUMENTS:
             return None
         return Call(part.function, tuple(without_ranges(argument) for place, argument in enumerate(part.arguments) if place not in RANGE_ARGUMENTS[part.function]))

@@ -3,11 +3,11 @@ from __future__ import annotations
 from openpyxl.utils import get_column_letter
 
 from sheet.declared.measures import Attribute, Measure
+from sheet.declared.moments import moment_format
 from sheet.declared.placed import cell_name, marked_partial
 from sheet.declared.places import FiguresPlace, ListPlace
 from sheet.declared.sentences import Figures, SpokenView
 from sheet.declared.source_tables import Column, SourceTable
-from sheet.declared.units import DAY_FORMAT
 from sheet.declared.views import ViewContext
 from sheet.declared.vocabulary import COUNTED
 
@@ -103,7 +103,7 @@ def write_table_cell(view: ViewContext, place: tuple[int, int], position: int, m
     if isinstance(measure, Attribute):
         placed.text_cells.add(place)
         placed.text_columns |= {column} if placed.has_header else set()
-        placed.put(row, column, content, DAY_FORMAT if hasattr(value, "isoformat") else None)
+        placed.put(row, column, content, moment_format(value))
         if value is not None:
             placed.texts[place] = value
         return
@@ -118,6 +118,8 @@ def write_table_cell(view: ViewContext, place: tuple[int, int], position: int, m
 
 def shows_each_record(table: SourceTable, entry: dict) -> bool:
     rows = tuple(entry.get("rows") or ())
+    if table.spread is not None:
+        return not entry.get("columns") and set(rows) <= {column.name for column in table.typed_columns} and bool(rows) and len(table.rows_by(rows)) == len(table.rows)
     if not rows or table.blank_rows or entry.get("columns") or any(table.named(name) is None for name in rows) or not table.rows or len(table.rows_by(rows)) < len(table.rows):
         return False
     shown = {*rows, *([entry["measure"]] if entry.get("measure") else []), *(entry.get("measures") or [])}

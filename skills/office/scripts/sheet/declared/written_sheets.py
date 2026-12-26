@@ -6,16 +6,19 @@ from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 
 from sheet.cell_room import column_pixels, column_width
-from sheet.column_fit import LINE_POINTS, HeaderFit, drawn_line_count, fit_columns, fit_row_height, fit_table_rows, title_width
+from sheet.column_fit import LINE_POINTS, HeaderFit, drawn_line_count, fit_columns, fit_row_height, fit_table_rows, is_formula, title_width
+from sheet.declared.array_text import written_content
 from sheet.declared.hierarchy import DETAIL, LINE, RESULT, SUBTOTAL, TOTAL
 from sheet.declared.layout import ViewSheet
+from sheet.declared.moments import is_moment
+from sheet.declared.offered_values import offer_members
 from sheet.declared.opening import legend
-from sheet.declared.placed import Placed, marked_partial
+from sheet.declared.placed import Placed, cell_name, marked_partial
 from sheet.declared.places import FIRST_ROW, HEADER_ROW
 from sheet.declared.source_tables import SourceTable, quoted
 from sheet.declared import styles
 from sheet.declared.styles import dress
-from sheet.declared.units import DAY_FORMAT
+from sheet.declared.written_grids import dress_grid
 
 
 TITLE_ROW_POINTS = 34
@@ -35,7 +38,7 @@ STYLE_OF_LEVEL_TOTAL = {DETAIL: styles.LINE, LINE: styles.SUBTOTAL, SUBTOTAL: st
 
 def within_sheet(content: object, sheet_name: str) -> object:
     is_formula = isinstance(content, str) and content.startswith("=")
-    return content.replace(f"{quoted(sheet_name)}!", "") if is_formula else content
+    return type(content)(content.replace(f"{quoted(sheet_name)}!", "")) if is_formula else content
 
 
 def new_sheet(workbook: Workbook, name: str, title: str | None, row_points: float, shows_gridlines: bool):
@@ -57,7 +60,9 @@ def write_source_table(workbook: Workbook, table: SourceTable, compiler) -> None
         indent = int(index > 1 and not column.holds_numbers and table.columns[index - 2].holds_numbers)
         dress(sheet.cell(table.header_row, index, table.header(column)), styles.HEADER, "right" if column.holds_numbers else "left", indent=indent, wraps=True)
         for position in range(table.row_count):
-            write_source_cell(sheet.cell(table.first_row + position, index, within_sheet(table.content(position, column), sheet.title)), table, position, column, indent, is_input=column.name in inputs or (position, column.name) in open_cells)
+            place = sheet.cell(table.first_row + position, index)
+            place.value = written_content(within_sheet(table.content(position, column), sheet.title), place.coordinate)
+            write_source_cell(place, table, position, column, indent, is_input=column.name in inputs or (position, column.name) in open_cells)
     for row in range(HEADER_ROW, table.header_row):
         dress(sheet.cell(row, 1, compiler.notes_of_the_whole[row - HEADER_ROW]), styles.NOTE, wraps=True)
         merge_across(sheet, row, 1, len(table.shown_columns))
@@ -82,23 +87,15 @@ def write_source_cell(cell, table: SourceTable, position: int, column, indent: i
         shown_as = shown_as if table.has_mixed_units(column) else shown_as.bare
         dress(cell, style, "right", (marked_partial(shown_as) if (position, column.name) in table.partial else shown_as).code)
     else:
-        dress(cell, style, number_format=DAY_FORMAT.code if column.type == "date" or table.holds_days(column) else None, indent=indent, wraps=isinstance(cell.value, str) and not column.is_computed)
+        shown_as = table.moment_format(column)
+        dress(cell, style, number_format=shown_as.code if shown_as else None, indent=indent, wraps=isinstance(cell.value, str) and not column.is_computed)
 
 
 def leave_room_to_write(sheet, table: SourceTable) -> None:
     for index, column in enumerate(table.columns, start=1):
-        needed = NARROWEST_FIGURE_TO_WRITE if column.holds_numbers or column.is_computed or table.holds_days(column) else NARROWEST_TEXT_TO_WRITE
+        needed = NARROWEST_FIGURE_TO_WRITE if column.holds_numbers or column.is_computed or table.moment_format(column) else NARROWEST_TEXT_TO_WRITE
         dimension = sheet.column_dimensions[get_column_letter(index)]
         dimension.width = max(dimension.width, needed)
-
-
-def offer_members(sheet, table: SourceTable, compiler) -> None:
-    for column in () if table.is_attached else table.typed_columns:
-        listing = compiler.listing_of(table, column.name)
-        if listing is not None:
-            offered = DataValidation(type="list", formula1=f"={listing.range(column.name)}", allow_blank=True, showErrorMessage=True, errorStyle="warning")
-            offered.add(f"{table.cell(column.name, 0)}:{table.cell(column.name, table.row_count - 1)}")
-            sheet.add_data_validation(offered)
 
 
 def fit_table_columns(sheet, header_row: int = HEADER_ROW, computed: dict[tuple[int, int], object] | None = None) -> None:
@@ -162,7 +159,7 @@ def write_inputs_above(sheet, view_sheet: ViewSheet, compiler) -> None:
 
 def write_view(sheet, placed: Placed, last_column: int) -> None:
     for (row, column), content in placed.cells.items():
-        sheet.cell(row, column, within_sheet(content, sheet.title))
+        sheet.cell(row, column, written_content(within_sheet(content, sheet.title), cell_name(row, column)))
     if placed.spot.has_heading:
         dress(sheet.cell(placed.spot.row, placed.first_column), styles.HEADING)
     if placed.unit:
@@ -173,6 +170,8 @@ def write_view(sheet, placed: Placed, last_column: int) -> None:
     for row in placed.rows_with_total:
         for column in range(placed.first_column, placed.last_column + 1):
             dress_line_cell(sheet.cell(row, column), placed)
+    if placed.grid is not None:
+        dress_grid(sheet, placed)
     for row in placed.note_rows:
         dress(sheet.cell(row, placed.first_column), styles.NOTE, wraps=True)
         merge_across(sheet, row, placed.first_column, last_column)
@@ -205,7 +204,7 @@ def dress_line_cell(cell, placed: Placed) -> None:
     elif cell.column in placed.label_columns:
         dress(cell, styles.DETAIL if placed.repeats_label(cell.row, cell.column) else STYLE_OF_LEVEL[level], indent=level.indent, wraps=isinstance(cell.value, str))
     elif cell.column in placed.text_columns:
-        dress(cell, STYLE_OF_LEVEL[level], number_format=placed.display_format(cell.row, cell.column), indent=placed.text_indent(cell.column))
+        dress(cell, STYLE_OF_LEVEL[level], number_format=placed.display_format(cell.row, cell.column), indent=placed.text_indent(cell.column), wraps=isinstance(placed.shown_values.get((cell.row, cell.column)), str))
     else:
         dress(cell, (STYLE_OF_LEVEL_TOTAL if cell.column == placed.total_column else STYLE_OF_LEVEL)[level], "right", placed.display_format(cell.row, cell.column))
     if placed.level_at(cell.row + 1, cell.column) == TOTAL and level != TOTAL and cell.row + 1 in placed.rows_with_total:
@@ -218,7 +217,7 @@ def fit_view_rows(sheet, view_sheet: ViewSheet) -> None:
         spans.setdefault(merged.min_row, {})[merged.min_col] = merged.max_col - merged.min_col + 1
     for row in range(FIRST_ROW - 1, max(placed.last_row for placed in view_sheet.placed) + 1):
         sheet.row_dimensions[row].height = None
-        fit_row_height(sheet, sheet[row], spans.get(row, {}))
+        fit_row_height(sheet, sheet[row], spans.get(row, {}), view_sheet.texts)
     for placed in view_sheet.placed:
         if placed.has_header:
             seat_header(sheet, placed.header_row)
@@ -244,8 +243,8 @@ def fit_source_rows(sheet, last_row: int, header_row: int = HEADER_ROW) -> None:
 
 
 def seat_header(sheet, row: int) -> None:
-    headers = [cell for cell in sheet[row] if cell.style == styles.HEADER]
-    lines = max((drawn_line_count(cell.font, str(cell.value or ""), column_pixels(column_width(sheet, cell.column))) for cell in headers), default=1)
+    headers = [cell for cell in sheet[row] if cell.style in (styles.HEADER, styles.GRID_HEAD)]
+    lines = max((drawn_line_count(cell.font, "" if is_formula(cell.value) or is_moment(cell.value) else str(cell.value or ""), column_pixels(column_width(sheet, cell.column))) for cell in headers), default=1)
     sheet.row_dimensions[row].height = None if lines == 1 else LINE_POINTS * lines + HEADER_GAP_POINTS
     for cell in headers:
         cell.alignment = Alignment(horizontal=cell.alignment.horizontal, vertical="center" if lines == 1 else "bottom", indent=cell.alignment.indent, wrap_text=True)

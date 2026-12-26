@@ -46,11 +46,11 @@ class Opening:
         return FIRST_SENTENCE_ROW + self.sentence_count + int(self.sentence_count > 0)
 
 
-def opening_of(entries: list, title: str | None, input_count: int, follows_a_document: bool, taken: set[str]) -> Opening:
+def opening_of(entries: list, title: str | None, input_count: int, follows_a_document: bool, opens_with_a_grid: bool, taken: set[str]) -> Opening:
     if not entries:
         return Opening("", title or "", 0, input_count, has_inputs=False)
     first = entries[0]
-    has_inputs = not follows_a_document and 0 < input_count <= MOST_INPUTS_ON_THE_FIRST_SHEET
+    has_inputs = not follows_a_document and not opens_with_a_grid and 0 < input_count <= MOST_INPUTS_ON_THE_FIRST_SHEET
     heading = first.title if follows_a_document else title or first.title
     return Opening(free_name(first.title, taken), heading, len(first.declared.get("says") or []), input_count, has_inputs)
 

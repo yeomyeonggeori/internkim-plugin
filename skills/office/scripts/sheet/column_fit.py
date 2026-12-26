@@ -5,13 +5,14 @@ from dataclasses import dataclass
 from decimal import Decimal
 from functools import partial
 from math import ceil, inf
+from types import MappingProxyType
 
 from openpyxl.styles.fonts import DEFAULT_FONT
 from openpyxl.utils import get_column_letter
 
 from core.number_format import displayed
 from fonts.preview import keeps_named_widths
-from sheet.cell_room import CELL_PADDING_PIXELS, MAXIMUM_DIGIT_PIXELS, column_pixels, column_width, drawn_pixels, font_request
+from sheet.cell_room import CELL_PADDING_PIXELS, INDENT_PIXELS, MAXIMUM_DIGIT_PIXELS, column_pixels, column_width, drawn_pixels, font_request
 from sheet.cell_lines import wrapped_lines
 from sheet.workbook.display_width import display_width
 
@@ -99,13 +100,13 @@ class HeaderFit:
         return characters * WIDEST_FONT_SHARE * self.font_share
 
 
-def fitted_widths(cells: Iterable[FittedCell], header_rows: frozenset | set, header: HeaderFit = HeaderFit(), widest: float = MAXIMUM_WIDTH) -> dict[int, float]:
+def fitted_widths(cells: Iterable[FittedCell], header_rows: frozenset | set, header: HeaderFit = HeaderFit(), widest: float = MAXIMUM_WIDTH, narrowest: float = MINIMUM_WIDTH) -> dict[int, float]:
     widths: dict[int, float] = {}
     for cell in cells:
         if cell.content is None and cell.value is None:
             continue
         needed = (header.width(str(cell.content)) if cell.row in header_rows else cell.shown_width) + padding(cell.indent)
-        widths[cell.column] = min(max(widths.get(cell.column, MINIMUM_WIDTH), ceil(needed * MAXIMUM_DIGIT_PIXELS) / MAXIMUM_DIGIT_PIXELS), widest)
+        widths[cell.column] = min(max(widths.get(cell.column, narrowest), ceil(needed * MAXIMUM_DIGIT_PIXELS) / MAXIMUM_DIGIT_PIXELS), widest)
     return widths
 
 
@@ -127,17 +128,18 @@ def fit_columns(sheet, overflowing_rows: set, header_rows: frozenset = frozenset
         sheet.column_dimensions[get_column_letter(column)].width = width
 
 
-def unwrapped_widths(rows: Iterable[tuple]) -> dict[int, float]:
-    return fitted_widths(written_cells(rows, {}), frozenset(), widest=inf)
+def unwrapped_widths(rows: Iterable[tuple], computed: dict[tuple[int, int], object] = MappingProxyType({})) -> dict[int, float]:
+    return fitted_widths(written_cells(rows, computed), frozenset(), widest=inf)
 
 
-def fit_row_height(sheet, cells: tuple, spans: dict[int, int]) -> None:
+def fit_row_height(sheet, cells: tuple, spans: dict[int, int], computed: dict[tuple[int, int], object] = MappingProxyType({})) -> None:
     needed = 1
     for cell in cells:
-        if not isinstance(cell.value, str) or is_formula(cell.value) or not cell.alignment.wrap_text:
+        text = computed.get((cell.row, cell.column)) if is_formula(cell.value) else cell.value
+        if not isinstance(text, str) or not cell.alignment.wrap_text:
             continue
-        capacity = sum(column_width(sheet, cell.column + offset) for offset in range(spans.get(cell.column, 1))) - padding(cell.alignment.indent)
-        needed = max(needed, len(wrapped_lines(cell.value, capacity * DEFAULT_FONT.size / cell.font.size, text_characters)))
+        across = sum(column_pixels(column_width(sheet, cell.column + offset)) for offset in range(spans.get(cell.column, 1)))
+        needed = max(needed, drawn_line_count(cell.font, text, across - INDENT_PIXELS * (cell.alignment.indent or 0)))
     if needed > 1:
         sheet.row_dimensions[cells[0].row].height = LINE_POINTS * needed + 3
 

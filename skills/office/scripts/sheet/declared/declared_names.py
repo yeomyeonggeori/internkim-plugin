@@ -5,7 +5,8 @@ from functools import cached_property
 
 from sheet.declared.assumptions import Assumptions
 from sheet.declared.source_tables import Column, SourceTable, invalid
-from sheet.declared.units import DATE, TEXT, Unit
+from sheet.declared.moments import is_moment, moment_unit
+from sheet.declared.units import TEXT, Unit
 
 
 @dataclass(frozen=True)
@@ -34,7 +35,8 @@ class DeclaredNames:
 
     @cached_property
     def every(self) -> tuple[str, ...]:
-        return (*self.assumptions.entries, *(column.name for table in self.tables for column in table.columns), *self.of_other_tables)
+        spreads = [name for table in self.tables if table.spread is not None for name in (table.spread.name, f"{table.name}.{table.spread.name}")]
+        return (*self.assumptions.entries, *(column.name for table in self.tables for column in table.columns), *self.of_other_tables, *spreads)
 
     def is_single(self, name: str) -> bool:
         return name in self.assumptions.entries
@@ -52,7 +54,8 @@ class DeclaredNames:
         unit = self.assumptions.unit(name)
         if not self.assumptions.entries[name].is_period:
             return unit
-        return DATE if hasattr(self.assumptions.value(name), "isoformat") else TEXT
+        value = self.assumptions.value(name)
+        return moment_unit(value) if is_moment(value) else TEXT
 
     def column(self, name: str, table: SourceTable, location: str) -> tuple[SourceTable, Column]:
         if table.named(name):
@@ -81,6 +84,6 @@ def lookup_keys(other: SourceTable, own: SourceTable, location: str) -> tuple[st
 
 def matching_keys(other: SourceTable, own: SourceTable, location: str) -> tuple[str, ...]:
     keys = tuple(key for key in own.identifying_dimensions if other.named(key))
-    if not keys and not own.has_one_row:
+    if not keys and not own.has_one_row and own.under != other.name:
         raise invalid(f"{location}: {own.name} and {other.name} share no column to match rows by: {own.identifying_dimensions[0]!r}, which names the rows of {own.name}, must also be a column of {other.name}", location, f"give both that column; or, to add up different columns of {other.name}, use a table of one row with a formula column for each figure, such as sum({other.name}.{other.columns[-1].name})")
     return keys

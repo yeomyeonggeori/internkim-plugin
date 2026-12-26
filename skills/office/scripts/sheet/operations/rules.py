@@ -87,9 +87,10 @@ def date_operand(value: object) -> str:
 
 
 def highlight_style(operation: dict) -> DifferentialStyle:
+    font_color, fill = operation.get("fontColor", HIGHLIGHT_FONT), operation.get("fill", HIGHLIGHT_FILL)
     return DifferentialStyle(
-        font=Font(color=style_color(operation.get("fontColor", HIGHLIGHT_FONT)), bold=operation.get("bold")),
-        fill=PatternFill(bgColor=style_color(operation.get("fill", HIGHLIGHT_FILL)), fill_type="solid"),
+        font=Font(color=style_color(font_color), bold=operation.get("bold")) if font_color else None,
+        fill=PatternFill(bgColor=style_color(fill), fill_type="solid") if fill else None,
     )
 
 

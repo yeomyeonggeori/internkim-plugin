@@ -3,6 +3,7 @@ from __future__ import annotations
 from lxml import etree
 from openpyxl.chart.label import DataLabelList
 from openpyxl.chart.layout import Layout, ManualLayout
+from openpyxl.chart.legend import LegendEntry
 from openpyxl.chart.marker import DataPoint, Marker
 from openpyxl.chart.shapes import GraphicalProperties
 from openpyxl.chart.text import RichText
@@ -14,7 +15,9 @@ from charts.kinds import ROUND_CHART_KINDS, plot_kind
 from core.units import EMU_PER_POINT
 from look.charts import series_tone
 from look.theme_part import slot_of
+from sheet.declared.plots import Plot, Series
 from sheet.declared.styles import HEADER_POINTS, HEADING_POINTS
+from sheet.declared.vocabulary import NOTICE, PROBLEM
 from sheet.workbook.theme_colors import DRAWN_SLOTS
 
 
@@ -27,7 +30,10 @@ LEADING_LINE_POINTS = 2.25
 OTHER_LINE_POINTS = 1.5
 RULE_POINTS = 0.75
 GRID_POINTS = 0.5
+LIMIT_LINE_POINTS = 1.25
 MARKER_SIZE = 5
+MARKED_SIZE = 9
+MARKED_COLORS = {PROBLEM: "negative", NOTICE: "ink"}
 WIDEST_BAR_CENTIMETRES = 1.8
 NARROWEST_GAP = 60
 WIDEST_GAP = 500
@@ -75,18 +81,18 @@ def at_left(top: float) -> Layout:
     return Layout(manualLayout=ManualLayout(xMode="edge", yMode="edge", x=0.0, y=top))
 
 
-def dress_chart(chart, label_format: str | None, point_count: int) -> None:
-    shows_values = label_format is not None
+def dress_chart(chart, label_format: str | None, drawn_as: Plot) -> None:
+    shows_values, point_count = label_format is not None, len(drawn_as.categories)
     chart.graphical_properties = GraphicalProperties(noFill=True, ln=no_line())
     chart.roundedCorners = False
     dress_title(chart)
-    dress_legend(chart)
+    dress_legend(chart, drawn_as)
     color_index = 0
     for plot in chart._charts:
         kind = plot_kind(plot.tagname)
         dress_axes(plot, shows_values)
         for series in plot.series:
-            dress_series(kind, series, color_index, point_count)
+            dress_series(kind, series, color_index, point_count, drawn_as.series[color_index])
             color_index += 1
         if kind == "column":
             plot.gapWidth = gap_width(chart.width / point_count, 1 if plot.grouping == "stacked" else len(plot.series))
@@ -114,13 +120,14 @@ def dress_title(chart) -> None:
             run.rPr = title_lettering()
 
 
-def dress_legend(chart) -> None:
+def dress_legend(chart, drawn_as: Plot) -> None:
     if chart.legend is None:
         return
     chart.legend.position = "t"
     chart.legend.layout = at_left(LEGEND_TOP_UNDER_TITLE if chart.title is not None else TITLE_TOP)
     chart.legend.overlay = False
     chart.legend.txPr = text_look("muted", HEADER_POINTS)
+    chart.legend.legendEntry = [LegendEntry(idx=index, delete=True) for index, series in enumerate(drawn_as.series) if series.means]
 
 
 def dress_axes(plot, shows_values: bool) -> None:
@@ -141,16 +148,30 @@ def dress_axes(plot, shows_values: bool) -> None:
             value_axis.majorGridlines.spPr = GraphicalProperties(ln=line(drawn("line"), GRID_POINTS))
 
 
-def dress_series(kind: str, series, index: int, point_count: int) -> None:
+def dress_series(kind: str, series, index: int, point_count: int, drawn_as: Series) -> None:
     color = drawn_series(index)
     if kind in ROUND_CHART_KINDS:
         series.dPt = [slice_of(point) for point in range(point_count)]
     elif kind == "line":
-        series.graphicalProperties = GraphicalProperties(ln=line(color, OTHER_LINE_POINTS if index else LEADING_LINE_POINTS))
-        series.marker = Marker(symbol="circle", size=MARKER_SIZE, spPr=filled(color))
-        series.smooth = False
+        dress_line(series, color, LEADING_LINE_POINTS if index == 0 else OTHER_LINE_POINTS, drawn_as)
     else:
         series.graphicalProperties = filled(color)
+
+
+def dress_line(series, color: ColorChoice, points: float, drawn_as: Series) -> None:
+    series.smooth = False
+    if drawn_as.means:
+        series.graphicalProperties = GraphicalProperties(ln=no_line())
+        series.marker = Marker(symbol="circle", size=MARKED_SIZE, spPr=filled(drawn(MARKED_COLORS[drawn_as.means])))
+        return
+    series.graphicalProperties = GraphicalProperties(ln=limit_line(color) if drawn_as.is_limit else line(color, points))
+    series.marker = Marker(symbol="none") if drawn_as.is_limit else Marker(symbol="circle", size=MARKER_SIZE, spPr=filled(color))
+
+
+def limit_line(color: ColorChoice) -> LineProperties:
+    limit = line(color, LIMIT_LINE_POINTS)
+    limit.prstDash = "dash"
+    return limit
 
 
 def slice_of(index: int) -> DataPoint:

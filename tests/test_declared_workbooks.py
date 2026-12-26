@@ -68,7 +68,8 @@ class DeclaredWorkbookTest(unittest.TestCase):
     def assert_every_computed_number_has_a_format(self, workbook, values):
         for cell in filter(is_formula, cells_of(workbook)):
             value = values[cell.parent.title][cell.coordinate].value
-            self.assertFalse(isinstance(value, str) and value.startswith("#"), f"{cell.parent.title}!{cell.coordinate} is {value}")
+            is_point_left_out = value == "#N/A" and cell.parent.column_dimensions[cell.column_letter].hidden
+            self.assertFalse(isinstance(value, str) and value.startswith("#") and not is_point_left_out, f"{cell.parent.title}!{cell.coordinate} is {value}")
             if isinstance(value, (int, float)):
                 self.assertNotEqual(cell.number_format, "General", f"{cell.parent.title}!{cell.coordinate}")
 

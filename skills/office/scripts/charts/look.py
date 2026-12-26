@@ -21,6 +21,8 @@ DEFAULT_TEXT_SIZE = 13
 DEFAULT_TITLE_SIZE = 19
 DEFAULT_GAP_WIDTH = 150
 DEFAULT_HOLE_PERCENT = 50
+DEFAULT_LINE_WIDTH = 2.5
+DEFAULT_MARKER_RADIUS = 3.5
 NO_LIMITS = (None, None)
 OFFICE_SERIES_COLORS = tuple(f"#{color.lower()}" for color in OFFICE_ACCENTS)
 
@@ -68,11 +70,20 @@ class LabelLook:
 
 
 @dataclass(frozen=True)
+class LineLook:
+    width: float = DEFAULT_LINE_WIDTH
+    marker: float = DEFAULT_MARKER_RADIUS
+    is_dashed: bool = False
+    is_named: bool = True
+
+
+@dataclass(frozen=True)
 class ChartLook:
     series_colors: tuple[str, ...]
     slice_colors: tuple[str, ...]
     point_colors: tuple[dict[int, str], ...] = ()
     labels: tuple[LabelLook | None, ...] = ()
+    lines: tuple[LineLook, ...] = ()
     text: TextLook = TextLook()
     title: TextLook = TextLook(size=DEFAULT_TITLE_SIZE, bold=True)
     title_is_leading: bool = False
@@ -96,6 +107,9 @@ class ChartLook:
     def color_of(self, series: int, point: int) -> str:
         own = self.point_colors[series] if series < len(self.point_colors) else {}
         return own.get(point, self.series_colors[series % len(self.series_colors)])
+
+    def line_of(self, series: int) -> LineLook:
+        return self.lines[series] if series < len(self.lines) else LineLook()
 
     def slice_color(self, point: int) -> str:
         own = self.point_colors[0] if self.point_colors else {}

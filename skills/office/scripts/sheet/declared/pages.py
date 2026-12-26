@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from math import ceil
 from typing import NamedTuple
 
@@ -66,6 +67,7 @@ def fit_view_pages(sheet, view_sheet: ViewSheet, charts: list[PlacedChart]) -> N
     plan, heights = fitted_plan(sheet, view_sheet, charts, is_tight=False) if is_natural else tight
     if not view_sheet.has_margin_column:
         columns = columns_on_pages(sheet, view_sheet.last_column, view_sheet.title_count)
+        give_long_text_the_rest(sheet, view_sheet.last_column, [row for placed in view_sheet.placed for row in placed.body_rows], columns.sheet_width(plan), view_sheet.texts, {column for placed in view_sheet.placed for column in placed.grid_columns})
         spread_columns(sheet, view_sheet.last_column, columns.sheet_width(plan), [placed.header_row for placed in view_sheet.placed if placed.has_header], narrowest_pixels(sheet, view_sheet, charts))
     fit_view_rows(sheet, view_sheet)
     lower_rows(sheet, charts, heights)
@@ -85,7 +87,7 @@ def repeat_header(sheet, placed: Placed, plan: PagePlan) -> None:
 
 
 def first_header_row(placed: Placed) -> int:
-    return placed.group_row or placed.header_row
+    return min([*placed.rows_above_header, placed.header_row])
 
 
 def last_printed_row(view_sheet: ViewSheet, charts: list[PlacedChart]) -> int:
@@ -181,8 +183,18 @@ def view_blocks(views: list[Placed], charts: list[PlacedChart]) -> list[tuple[in
             continue
         rows_of_charts[chart.spot.row] = max(chart.last_row, rows_of_charts.get(chart.spot.row, 0))
     closing = [(placed.closing_rows[0], placed.closing_rows[-1]) for placed in views if placed.closing_rows]
-    first, *rest = sorted([*((placed.first_row, placed.last_row_before_closing) for placed in views), *rows_of_charts.items(), *closing])
+    first, *rest = sorted([*spans_of_views(views), *rows_of_charts.items(), *closing])
     return [(1, first[1]), *rest]
+
+
+def spans_of_views(views: list[Placed]) -> list[tuple[int, int]]:
+    spans, first_row = [], None
+    for placed in sorted(views, key=lambda placed: placed.first_row):
+        first_row = first_row or placed.first_row
+        if placed.has_header:
+            spans.append((first_row, placed.last_row_before_closing))
+            first_row = None
+    return spans if first_row is None else [*spans, (first_row, views[-1].last_row_before_closing)]
 
 
 def set_page(sheet, plan: PagePlan, last_column: int, last_row: int, columns: ColumnPages | None = None) -> None:
@@ -218,17 +230,17 @@ def set_up_table_page(sheet, last_column: int, last_row: int, printed_row: int, 
     columns = columns_on_pages(sheet, last_column, KEY_COLUMNS)
     repeated = range(1 if header_row == HEADER_ROW else header_row, header_row + 1)
     plan = page_plan(columns.width, [(1, printed_row)], heights, sum(heights[row] for row in repeated), pages_wide=columns.count)
-    give_long_text_the_rest(sheet, last_column, header_row + 1, last_row, columns.sheet_width(plan))
+    give_long_text_the_rest(sheet, last_column, range(header_row + 1, last_row + 1), columns.sheet_width(plan), {})
     spread_columns(sheet, last_column, columns.sheet_width(plan), [header_row])
     fit_source_rows(sheet, last_row, header_row)
     set_page(sheet, plan, last_column, printed_row, columns_on_pages(sheet, last_column, KEY_COLUMNS))
     sheet.print_title_rows = f"{repeated[0]}:{repeated[-1]}"
 
 
-def give_long_text_the_rest(sheet, last_column: int, first_row: int, last_row: int, page_pixels: float) -> None:
+def give_long_text_the_rest(sheet, last_column: int, rows: Iterable[int], page_pixels: float, texts: dict[tuple[int, int], object], kept: Iterable[int] = ()) -> None:
     widths = widths_of(sheet, 1, last_column)
-    unwrapped = unwrapped_widths(sheet.iter_rows(min_row=first_row, max_row=last_row, max_col=last_column))
-    missing = {column: unwrapped[column] - width for column, width in widths.items() if unwrapped.get(column, 0) > width}
+    unwrapped = unwrapped_widths(([sheet.cell(row, column) for column in range(1, last_column + 1)] for row in rows), texts)
+    missing = {column: unwrapped[column] - width for column, width in widths.items() if column not in kept and unwrapped.get(column, 0) > width}
     rest = max(page_pixels - pixels_across(widths), 0) / MAXIMUM_DIGIT_PIXELS
     share = min(rest / sum(missing.values()), 1) if missing else 0
     set_widths(sheet, {column: widths[column] + wanted * share for column, wanted in missing.items()})
@@ -259,7 +271,8 @@ def is_cut_title(sheet) -> bool:
 
 def write_footer(sheet, look: Look) -> None:
     title = sheet.parent.properties.title
-    is_said_beside = title and title != sheet.title and len(title) <= LONGEST_FOOTER_TITLE
-    named = (SHEET_NAME if not is_cut_title(sheet) else sheet.cell(1, 1).value.replace("&", "&&")) + (f" · {title.replace('&', '&&')}" if is_said_beside else "")
+    heading = sheet.cell(1, 1).value if is_cut_title(sheet) else sheet.title
+    is_said_beside = title and title != heading and len(title) <= LONGEST_FOOTER_TITLE
+    named = (SHEET_NAME if heading == sheet.title else heading.replace("&", "&&")) + (f" · {title.replace('&', '&&')}" if is_said_beside else "")
     for part, text in ((sheet.oddFooter.left, named), (sheet.oddFooter.right, PAGE_NUMBERS)):
         part.text, part.size, part.color = text, FOOTER_POINTS, look.print["muted"]

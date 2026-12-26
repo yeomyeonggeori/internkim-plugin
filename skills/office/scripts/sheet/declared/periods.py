@@ -4,6 +4,7 @@ from datetime import timedelta
 import re
 
 from schemas.typed_values import ENGLISH_MONTHS
+from sheet.declared.moments import written_moment
 from sheet.declared.source_tables import invalid
 from sheet.workbook.cell_values import ISO_DATE, typed_date
 
@@ -24,6 +25,8 @@ def period_labels(first: object, count: int, location: str) -> list:
     text = str(first).strip()
     if ISO_DATE.fullmatch(text):
         return [typed_date(text) + timedelta(days=offset) for offset in range(count)]
+    if count == 1 and (moment := written_moment(text)) is not None:
+        return [moment]
     for pattern, parts_in_year in YEAR_PARTS:
         match = pattern.fullmatch(text)
         if match is not None:

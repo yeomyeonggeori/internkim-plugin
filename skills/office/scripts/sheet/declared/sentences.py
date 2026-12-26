@@ -2,11 +2,9 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
-import datetime
 from decimal import Decimal
 import re
 
-from openpyxl.utils.datetime import to_excel
 
 from core.currencies import CURRENCY_SYMBOLS, WRITTEN_CURRENCIES
 from core.number_format import displayed
@@ -15,11 +13,12 @@ from schemas.expression import Binary, Call, Negate, Number, Path, Scope, Text, 
 from sheet.declared.declared_names import DeclaredNames
 from sheet.declared.formula_language import SENTENCE_FUNCTIONS, SheetParser
 from sheet.declared.measures import Measure
+from sheet.declared.moments import FORMATS, MOMENT_TYPES, Moment, counted_from_zero, is_moment, moment_format, moment_unit
 from sheet.declared.placed import MORE_LABELS
 from sheet.declared.particles import with_fitting_particle
 from sheet.declared.row_formulas import AGGREGATES, rewritten
 from sheet.declared.source_tables import Column, SourceTable, exact_number, invalid
-from sheet.declared.units import DATE, DAY_FORMAT, WON_SUFFIX, NumberFormat, Unit, computed_decimals, given_decimals, labelled_format, names_unit
+from sheet.declared.units import WON_SUFFIX, NumberFormat, Unit, computed_decimals, given_decimals, labelled_format, names_unit
 from sheet.declared.view_formulas import combined_text, excel_text, result_unit
 from sheet.declared.vocabulary import EXTREMES
 from sheet.workbook_declaration import HOLDS_NOTHING, MOST_SENTENCES
@@ -59,9 +58,13 @@ class SpokenView:
     labels: list[list[str]]
     label_texts: list[str]
     figures: dict[str, Figures]
+    moments: dict[int, NumberFormat] = field(default_factory=dict)
 
     def label_at(self, position_text: str) -> str:
-        return '&" "&'.join(f"INDEX({cells[0]}:{cells[-1]},{position_text})" for cells in self.labels)
+        return '&" "&'.join(self.written(index, f"INDEX({cells[0]}:{cells[-1]},{position_text})") for index, cells in enumerate(self.labels))
+
+    def written(self, index: int, text: str) -> str:
+        return f'TEXT({text},"{self.moments[index].code}")' if index in self.moments else text
 
     @property
     def label_count(self) -> str:
@@ -70,7 +73,7 @@ class SpokenView:
         return f"{'ROWS' if is_down else 'COLUMNS'}({cells[0]}:{cells[-1]})"
 
     def label_cells(self, index: int) -> str:
-        return '&" "&'.join(cells[index] for cells in self.labels)
+        return '&" "&'.join(self.written(place, cells[index]) for place, cells in enumerate(self.labels))
 
 
 @dataclass(frozen=True)
@@ -97,6 +100,11 @@ class SentenceReader:
     facts: dict[str, Operand] = field(default_factory=dict)
     issues: list[Issue] = field(default_factory=list)
     operands: dict[str, Operand] = field(default_factory=dict)
+    beneath: SpokenView | None = None
+
+    def reading(self, expression) -> SentenceReader:
+        is_beneath = self.beneath is not None and any(name in self.beneath.figures for name in referenced_paths(expression))
+        return replace(self, view=self.beneath, beneath=None) if is_beneath else self
 
     def sentence(self, template: str) -> Sentence:
         texts, pieces, shown = SLOT.split(template), [], ""
@@ -118,12 +126,13 @@ class SentenceReader:
         named = [call for slot in texts[1::2] for call in calls_outside_a_case(self.parsed(slot)) if call.function in NAMING_FUNCTIONS]
         if not named:
             return sentence
-        conditions = [self.condition_words(call.arguments[0]) for call in named]
-        found = [self.operand(call) for call in named]
+        readers = [self.reading(call) for call in named]
+        conditions = [reader.condition_words(call.arguments[0]) for reader, call in zip(readers, named)]
+        found = [reader.operand(call) for reader, call in zip(readers, named)]
         empty = [f'"{words.replace(QUOTE, QUOTE * 2)}: "&{operand.text}&"."' for words, operand in zip(conditions, found)]
-        counted = ",".join(f"SUMPRODUCT({self.condition_over(call.arguments[0])})" for call in named)
+        counted = ",".join(f"SUMPRODUCT({reader.condition_over(call.arguments[0])})" for reader, call in zip(readers, named))
         formula = f'=IF(MIN({counted})=0,{SPACE_BETWEEN.join(empty)},{sentence.formula[1:]})'
-        if all(self.holding(call.arguments[0]) for call in named):
+        if all(reader.holding(call.arguments[0]) for reader, call in zip(readers, named)):
             return Sentence(formula, sentence.shown)
         shown = " ".join(f"{words}: {operand.value}." for words, operand in zip(conditions, found))
         self.issues.append(HOLDS_NOTHING.issue(f"{self.location}: there is no row to name now, so it reads {shown!r}", self.location, f"word the empty case yourself: {both_cases(texts, [call_text(call.arguments[0]) for call in named], NONE_SENTENCES[self.language])}"))
@@ -186,8 +195,8 @@ class SentenceReader:
         value = evaluate(read, Scope(value_of=lambda name: self.operands[name].value))
         unit = result_unit(read, lambda name: self.operands[name].unit) or Unit("quantity")
         written = excel_text(read, lambda call: None, lambda name: self.operands[name].text)
-        if unit == DATE:
-            return Operand(written, value, DATE, DAY_FORMAT)
+        if unit.type in MOMENT_TYPES:
+            return Operand(written, value, unit, FORMATS[unit.type])
         if not unit.is_number:
             return Operand(written, NOT_KNOWN if value is None else value, None, None)
         number_format = labelled_format(unit, computed_decimals(unit, [value] if value is not None else []), self.language)
@@ -210,6 +219,9 @@ class SentenceReader:
         return Path(operand.text)
 
     def operand(self, part) -> Operand | None:
+        reader = self.reading(part)
+        if reader is not self:
+            return reader.operand(part)
         if isinstance(part, Path):
             return self.facts.get(part.name) or self.single(part.name)
         if not isinstance(part, Call):
@@ -235,13 +247,15 @@ class SentenceReader:
         if not self.names.is_single(name):
             raise invalid(f"{self.location}: {name!r} is no figure of this view", self.location, f"name one of {', '.join(self.view.figures) if self.view else 'the total steps'}, an assumption, or sum(Table.Column)")
         value, unit = self.names.value(name), self.names.unit(name)
-        if hasattr(value, "isoformat"):
-            return day_operand(self.names.address(name), value)
+        if is_moment(value):
+            return moment_operand(self.names.address(name), value)
         shown_as = labelled_format(unit, given_decimals(unit, [value] if value is not None else []), self.language) if unit.is_number else None
         return Operand(self.names.address(name), value, unit, shown_as)
 
     def single_row(self, table: SourceTable, column: Column) -> Operand:
         value = table.rows[0][table.index(column.name)]
+        if is_moment(value):
+            return moment_operand(table.fixed_cell(column.name, 0), value)
         if not column.holds_numbers:
             return Operand(table.fixed_cell(column.name, 0), value, None, None)
         number = None if value is None else exact_number(value)
@@ -260,6 +274,8 @@ class SentenceReader:
         return self.view.figures[name]
 
     def number(self, text: str, value: Decimal | None, figures: Figures) -> Operand:
+        if is_moment(value):
+            return moment_operand(text, value)
         decimals = len(figures.number_format.digits.partition(".")[2].rstrip("%")) if figures.number_format else 0
         return Operand(text, value, figures.unit, labelled_format(figures.unit, decimals, self.language))
 
@@ -375,8 +391,8 @@ class SentenceReader:
         return next(iter([*singles, *listed]), None)
 
 
-def day_operand(text: str, day: datetime.date) -> Operand:
-    return Operand(text, Decimal(int(to_excel(day))), DATE, DAY_FORMAT)
+def moment_operand(text: str, value: Moment) -> Operand:
+    return Operand(text, counted_from_zero(value), moment_unit(value), moment_format(value))
 
 
 LABEL_READERS = ("whereLowest", "whereHighest", "whereFirst", "count", "which")

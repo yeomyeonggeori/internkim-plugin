@@ -17,13 +17,14 @@ from sheet.declared.assumptions import Assumptions
 from sheet.declared.declared_names import DeclaredNames
 from sheet.declared.documents import Document
 from sheet.declared.formula_language import SENTENCE_FUNCTIONS, SheetParser
+from sheet.declared.moments import MOMENT_TYPES, is_moment, moment_format
 from sheet.declared.page_plan import SURE_FIT, PagePlan, PageShape, page_plan
 from sheet.declared.placed import ROWS_BETWEEN_PARTS, marked_partial
 from sheet.declared.places import FiguresPlace, GroupedPlace, ListPlace
-from sheet.declared.sentences import SLOT, Operand, SentenceReader, day_operand
-from sheet.declared.source_tables import Column, SourceTable, exact_number, invalid, plain_number, typed_label
+from sheet.declared.sentences import SLOT, Operand, SentenceReader, moment_operand
+from sheet.declared.source_tables import Column, SourceTable, exact_number, invalid, plain_number, typed_word
 from sheet.declared.spans import leading_spans, spans_fitting, widths_filling
-from sheet.declared.units import DATE, DAY_FORMAT, NOTHING_DUE, NumberFormat, Unit, figures_in, labelled_format, written_number
+from sheet.declared.units import NOTHING_DUE, NumberFormat, Unit, figures_in, labelled_format, written_number
 from sheet.declared.view_formulas import SUBTOTAL_CODES
 
 
@@ -91,7 +92,7 @@ def typed_figure(value: object) -> int | float | None:
 
 def typed_value(entry: dict) -> object:
     value = entry.get("value")
-    return typed_label(value.strip()) if isinstance(value, str) and value.strip() else value
+    return typed_word(value.strip()) if isinstance(value, str) and value.strip() else value
 
 
 def labelled_code(label: str, code: str) -> str:
@@ -123,7 +124,7 @@ class DocumentPage:
         self.language = language
         self.items = document.items
         self.columns = [column for column in self.items.columns if column.name != self.items.heading_column]
-        leads_with_text = not self.columns[0].holds_numbers and self.columns[0].type != "date"
+        leads_with_text = not self.columns[0].holds_numbers and self.columns[0].type not in MOMENT_TYPES
         self.first_item_column = 1 + int(leads_with_text and self.items.row_count >= FEWEST_NUMBERED_LINES)
         self.shape = PORTRAIT if len(self.natural_widths) <= MOST_COLUMNS_UPRIGHT else LANDSCAPE
         self.width_pixels = self.shape.content[0] * SURE_FIT / scale
@@ -141,8 +142,8 @@ class DocumentPage:
 
     @cached_property
     def typed_facts(self) -> dict[int, tuple[str, Operand]]:
-        days = [(index, entry["name"], typed_value(entry)) for index, entry in enumerate(self.document.entry.get("facts") or [])]
-        return {index: (name, day_operand("", value)) for index, name, value in days if hasattr(value, "isoformat")}
+        given = [(index, entry["name"], typed_value(entry)) for index, entry in enumerate(self.document.entry.get("facts") or [])]
+        return {index: (name, moment_operand("", value)) for index, name, value in given if is_moment(value)}
 
     def fact_address(self, index: int) -> str:
         line, column = divmod(index, len(self.fact_spans))
@@ -154,7 +155,7 @@ class DocumentPage:
 
     @property
     def stretching(self) -> list[bool]:
-        return [*([False] if self.is_numbered else []), *(not column.holds_numbers and column.type != "date" for column in self.columns)]
+        return [*([False] if self.is_numbered else []), *(not column.holds_numbers and column.type not in MOMENT_TYPES for column in self.columns)]
 
     @cached_property
     def natural_widths(self) -> list[float]:
@@ -346,13 +347,13 @@ class DocumentPage:
         value = typed_value(entry)
         self.refuse_typed_total(value, entry, location)
         if not isinstance(value, str):
-            is_day = hasattr(value, "isoformat")
-            return Fact(entry["name"], value, "" if value is None else displayed(value, DAY_FORMAT.code if is_day else "General").text, DAY_FORMAT.code if is_day else None, False)
+            shown_as = moment_format(value)
+            return Fact(entry["name"], value, "" if value is None else displayed(value, shown_as.code if shown_as else "General").text, shown_as.code if shown_as else None, False)
         reader = SentenceReader(self.names, self.language, location, document=self.document.title, facts=typed)
         only_slot = SLOT.fullmatch(value)
         if only_slot and (operand := reader.read(reader.parsed(only_slot.group(1)))).number_format is not None:
             number_format = operand.number_format.code
-            return Fact(entry["name"], f"={operand.text}", "" if operand.value is None else displayed(float(operand.value), number_format).text, number_format, operand.unit != DATE)
+            return Fact(entry["name"], f"={operand.text}", "" if operand.value is None else displayed(float(operand.value), number_format).text, number_format, operand.unit.type not in MOMENT_TYPES)
         if SLOT.search(value):
             sentence = reader.sentence(value)
             return Fact(entry["name"], sentence.formula, sentence.shown, None, True)
@@ -380,7 +381,8 @@ class DocumentPage:
         value = table.value(position, column.name)
         if value is None:
             return ""
-        return displayed(value, self.number_format(table, position, column).code if column.holds_numbers else DAY_FORMAT.code if hasattr(value, "isoformat") else "General").text
+        shown_as = self.number_format(table, position, column) if column.holds_numbers else moment_format(value)
+        return displayed(value, shown_as.code if shown_as else "General").text
 
     def shown_total(self, step: Column) -> str:
         value = self.document.totals.rows[0][self.document.totals.index(step.name)]
@@ -437,8 +439,8 @@ class DocumentPage:
     def cell_block(self, table: SourceTable, position: int, column: Column, row: int, first: int, last: int) -> Block:
         content, shown = table.content(position, column), self.shown_cell(table, position, column)
         if not column.holds_numbers:
-            number_format = DAY_FORMAT.code if column.type == "date" or hasattr(content, "isoformat") else None
-            return Block(row, first, last, content, styles.LINE, number_format=number_format, shown=shown, wraps=True, indent=self.indent_of(table, column))
+            shown_as = table.moment_format(column)
+            return Block(row, first, last, content, styles.LINE, number_format=shown_as.code if shown_as else None, shown=shown, wraps=True, indent=self.indent_of(table, column))
         return Block(row, first, last, content, styles.LINE, "right", self.number_format(table, position, column).code, shown)
 
     def group_blocks(self) -> Iterator[Block]:

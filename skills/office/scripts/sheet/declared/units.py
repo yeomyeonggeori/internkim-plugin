@@ -13,6 +13,7 @@ from sheet.workbook.cell_values import DISPLAYED_NUMBER, MAXIMUM_SIGNIFICANT_DIG
 
 
 MAXIMUM_DECIMALS = 6
+FINEST_DECIMALS = 10
 COMPUTED_DECIMALS = 1
 MOST_EXACT_DECIMALS = 2
 UNNOTICED_ROUNDING = Decimal("0.01")
@@ -26,6 +27,7 @@ LEADING_NUMBER = re.compile(r"-?\d[\d,]*(?:\.\d+)?")
 RATE_UNIT = re.compile(r"(?P<paid>\S+?)\s*(?:/|\bper\b)\s*(?P<each>\S.*)")
 MOST_TELLING_DECIMALS = 4
 TELLING_DIGITS = 2
+SIGNIFICANT_DIGITS = 3
 
 
 @dataclass(frozen=True)
@@ -55,7 +57,7 @@ class Unit:
         return Unit(self.type, self.currency) if self.each else self
 
 
-TEXT, DATE = Unit("text"), Unit("date")
+TEXT, DATE, TIME = Unit("text"), Unit("date"), Unit("time")
 
 
 @dataclass(frozen=True)
@@ -96,9 +98,6 @@ class NumberFormat:
     @property
     def unmarked(self) -> NumberFormat:
         return replace(self, mark="")
-
-
-DAY_FORMAT = NumberFormat("yyyy-mm-dd", is_signed=False)
 
 
 def declared_unit(value_type: str, name: str) -> Unit:
@@ -147,7 +146,7 @@ def trailing_unit(name: str) -> Unit:
 
 
 def fraction_digits(value: Decimal) -> int:
-    return max(0, -value.normalize(Context(prec=MAXIMUM_SIGNIFICANT_DIGITS)).as_tuple().exponent)
+    return max(0, -round(value, FINEST_DECIMALS).normalize(Context(prec=MAXIMUM_SIGNIFICANT_DIGITS)).as_tuple().exponent)
 
 
 def given_decimals(unit: Unit, values: list[Decimal]) -> int:
@@ -160,20 +159,31 @@ def computed_decimals(unit: Unit, values: list[Decimal], given: int = 0) -> int:
     if unit.type == "percent":
         return max(COMPUTED_DECIMALS, given)
     smallest = minor_unit_digits(unit.money) if unit.money else exact_decimals(values)
-    is_whole = all(round(value, smallest) == round(value) for value in values) and not telling_decimals(values)
-    return given if is_whole else max(given, smallest, telling_decimals(values))
+    telling = max(telling_decimals(values), 0 if unit.money else decimals_apart(values))
+    is_whole = all(round(value, smallest) == round(value) for value in values) and not telling
+    return given if is_whole else max(given, smallest, telling)
+
+
+def decimals_apart(values: list[Decimal]) -> int:
+    different = set(values)
+    if len(different) < 2:
+        return 0
+    finest = min(max(TELLING_DIGITS - 1 - (max(different) - min(different)).adjusted(), 0), MAXIMUM_DECIMALS)
+    return next((decimals for decimals in range(finest) if len({round(value, decimals) for value in different}) == len(different)), finest)
 
 
 def telling_decimals(values: list[Decimal]) -> int:
     sizes = [abs(value) for value in values if value]
     if not sizes or max(sizes) >= 1:
         return 0
-    return min(TELLING_DIGITS - 1 - min(sizes).adjusted(), MOST_TELLING_DECIMALS)
+    return min(TELLING_DIGITS - 1 - min(sizes).adjusted(), MOST_TELLING_DECIMALS, max(map(fraction_digits, sizes)))
 
 
 def exact_decimals(values: list[Decimal]) -> int:
     digits = max(map(fraction_digits, values), default=0)
-    return digits if digits <= MOST_EXACT_DECIMALS else COMPUTED_DECIMALS
+    if digits <= MOST_EXACT_DECIMALS:
+        return digits
+    return min(max(SIGNIFICANT_DIGITS - 1 - max(map(abs, values)).adjusted(), COMPUTED_DECIMALS), digits)
 
 
 def projected_decimals(unit: Unit, values: list[Decimal], given: int) -> int:

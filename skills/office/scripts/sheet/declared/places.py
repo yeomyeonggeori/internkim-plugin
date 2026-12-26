@@ -44,4 +44,15 @@ class FiguresPlace:
         return self.letter, self.rows[name]
 
 
-Place = ListPlace | GroupedPlace | FiguresPlace
+@dataclass(frozen=True)
+class HeadsPlace:
+    sheet: str
+    letters: tuple[str, ...]
+    rows: dict[str, int]
+    has_subtotals: bool = False
+
+    def address(self, name: str, position: int) -> tuple[str, int]:
+        return self.letters[position], self.rows[name]
+
+
+Place = ListPlace | GroupedPlace | FiguresPlace | HeadsPlace
