@@ -79,7 +79,7 @@ def narrow_numbers(worksheet, value_of: ValueOf, cells: Iterable | None = None) 
 
 
 def number_width(cell, value) -> int:
-    widest = None if cell.alignment.shrink_to_fit else widest_number(value, cell.number_format)
+    widest = None if cell.alignment.shrink_to_fit or cell.alignment.textRotation else widest_number(value, cell.number_format)
     return needed_width(cell.font, widest) if widest else 0
 
 

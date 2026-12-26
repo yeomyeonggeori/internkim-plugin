@@ -241,7 +241,7 @@ class SheetPreviewer:
         room = max(width - 2 * CELL_PADDING_PIXELS * scale, 1)
         if alignment.shrink_to_fit and not wraps and not turned:
             request = self.shrunk(request, content, room)
-        elif text.is_number:
+        elif text.is_number and not alignment.textRotation:
             content = self.fitted_number(cell, value, content, request, room)
         self.fonts.use(request, content)
         run = frame.runs.get((row, column))

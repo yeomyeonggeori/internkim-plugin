@@ -77,6 +77,10 @@ class SheetCheckTest(WorkbookFixture):
         run_office(["apply", "fixture.xlsx", "ops.json"], self.directory)
         self.assertNotIn(("NUMBER_TOO_WIDE", "Sales!C1"), self.findings())
 
+    def test_a_turned_number_needs_no_wider_column(self):
+        self.assertEqual(self.apply([{"op": "format_range", "sheet": "Sales", "range": "C1", "textRotation": 90}], name="fixture.xlsx")["status"], "ok")
+        self.assertNotIn(("NUMBER_TOO_WIDE", "Sales!C1"), self.findings())
+
     def test_a_compiled_workbook_sizes_its_columns_for_its_numbers(self):
         write_json(self.directory / "book.workbook.json", {"kind": "workbook", "tables": [{"name": "표", "columns": [{"name": "이름"}, {"name": "금액", "type": "amount", "unit": "KRW"}], "rows": [["박예시", 1500000]]}]})
         run_office(["create", "book.xlsx", "book.workbook.json"], self.directory)

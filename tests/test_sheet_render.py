@@ -24,7 +24,7 @@ import datetime
 from openpyxl import Workbook
 from openpyxl.chart import BarChart, Reference
 from openpyxl.formatting.rule import CellIsRule
-from openpyxl.styles import Font, PatternFill
+from openpyxl.styles import Alignment, Font, PatternFill
 
 book = Workbook()
 sheet = book.active
@@ -40,6 +40,9 @@ for row in (3, 4):
     sheet.cell(row=row, column=4).number_format = 'yyyy"년" m"월" d"일"'
 sheet["E3"] = 123456789
 sheet["E3"].number_format = "#,##0"
+sheet["E4"] = datetime.date(2026, 10, 1)
+sheet["E4"].number_format = "yyyy-mm-dd"
+sheet["E4"].alignment = Alignment(textRotation=90)
 sheet.column_dimensions["B"].width = 14
 sheet.column_dimensions["D"].width = 18
 sheet.column_dimensions["E"].width = 5
@@ -88,7 +91,7 @@ class SheetPreviewTest(unittest.TestCase):
     def test_cells_show_their_displayed_values_and_conditional_colors(self):
         first = self.pages[0][2]
         in_one_piece = re.sub(r"</span><span[^>]*>", "", first)
-        for text in ("548,300,000", "105.4%", "2026년 10월 1일", "3분기 실적"):
+        for text in ("548,300,000", "105.4%", "2026년 10월 1일", "3분기 실적", "2026-10-01"):
             self.assertIn(f">{text}<", in_one_piece)
         self.assertRegex(first, r"color:#c00000[^>]*><span>92\.7%<")
         self.assertIn("grid-column:2 / span 1;grid-row:3 / span 1;box-sizing:border-box;background:#ffc7ce", first)
