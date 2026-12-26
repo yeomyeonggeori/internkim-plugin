@@ -497,7 +497,7 @@ CHART_KEYS = tuple(CHART_FENCE_KEYS)
 
 def markdown_lines() -> list[str]:
     return [
-        "  references/doc.md shows the title block: its kind, title, outcome, labelled facts and figures",
+        "  office guide doc shows the title block: its kind, title, outcome, labelled facts and figures",
         "  three or more ## sections are numbered for you",
         "  *a line* directly above or below a table, chart or picture is its caption",
         "  a column's unit goes once in its header, as Cost ($); a last row in **bold** is the total",

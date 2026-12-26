@@ -25,7 +25,7 @@ class ConversionFixture(unittest.TestCase):
 class DelimitedRouteTest(ConversionFixture):
     def test_the_sheet_reference_sends_a_new_workbook_from_a_csv_to_the_declaration(self):
         reference = (SCRIPTS_PATH.parent / "references" / "sheet.md").read_text(encoding="utf-8")
-        self.assertLess(reference.index("references/schemas.md"), reference.index("office guide"))
+        self.assertLess(reference.index("office guide workbook"), reference.index("| Job |"))
         self.assertNotIn("<data.csv>", reference)
         self.assertNotIn("Python's `csv`", reference)
 

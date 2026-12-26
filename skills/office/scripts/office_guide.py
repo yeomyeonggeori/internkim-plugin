@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib
+from pathlib import Path
 from types import ModuleType
 
 from fonts.registry import FAMILIES, face_facts
@@ -9,11 +10,13 @@ from core.office_help import route_accepts, verb_help_text
 from core.office_result import COMMAND_ISSUE_KINDS, UNKNOWN_COMMAND, VALUE_FILL_IN, IssueKind, OfficeFailure
 from core.office_schema import Field, Record, Shape, Variant, closest_name, guess_text
 from core.office_routing import subject_route
+from core.skill_paths import REFERENCES_PATH
 from schemas.schema_definitions import schema_guide_text
 from schemas.schema_document import is_schema_reference
 
 
-USAGE = "usage: office guide [verb] [kind] [operation]"
+USAGE = "usage: office guide [reference] | [verb] [kind] [operation]"
+FORM_DIRECTORY = "paperwork/"
 KIND_ALIASES = {"workbook": "xlsx", "workbook.json": "xlsx"}
 ENVELOPE_LINE = (
     "Every command prints one JSON result: {status: ok|warning|error, summary, outputPath, "
@@ -25,8 +28,26 @@ ENVELOPE_LINE = (
 
 
 def guide_for(arguments: list[str]) -> str:
+    text = guide_text(arguments)
+    return f"{' '.join(['guide', *arguments])}: {len(text.splitlines())} lines, {len(text):,} characters\n\n{text}"
+
+
+def guide_text(arguments: list[str]) -> str:
     if not arguments or arguments[0] in {"-h", "--help", "help"}:
         return index_text()
+    reference = references().get(arguments[0]) if len(arguments) == 1 else None
+    if reference is None:
+        return definitions_text(arguments)
+    has_definitions = kind_topic(arguments[0]) is not None or find_kind(arguments[0]) is not None
+    return "\n\n".join([reference.read_text(encoding="utf-8").strip(), *([definitions_text(arguments)] if has_definitions else [])])
+
+
+def references() -> dict[str, Path]:
+    named = {path.relative_to(REFERENCES_PATH).with_suffix("").as_posix().removeprefix(FORM_DIRECTORY): path for path in sorted(REFERENCES_PATH.rglob("*.md"))}
+    return {name: path for name, path in named.items() if not is_schema_reference(name)}
+
+
+def definitions_text(arguments: list[str]) -> str:
     topic = kind_topic(arguments[0])
     if topic is not None:
         return topic()
@@ -53,7 +74,7 @@ def kind_topic(name: str):
 def require_kind(topic: str) -> Kind:
     kind = find_kind(topic)
     if kind is None:
-        reject_unknown_topic(topic, [verb.name for verb in VERBS] + [kind.name for kind in KINDS], "office guide")
+        reject_unknown_topic(topic, [*references(), *(verb.name for verb in VERBS), *(kind.name for kind in KINDS)], "office guide")
     return kind
 
 
@@ -77,7 +98,7 @@ def unknown_name_issue(message: str, written: str, names: list[str], prefix: str
 
 def index_text() -> str:
     kind_width = max(len(kind.name) for kind in KINDS)
-    lines = [USAGE, "office --help lists the verbs and what each takes per kind.", "", "Kinds"]
+    lines = [USAGE, "office --help lists the verbs and what each takes per kind.", "", f"References: {', '.join(name for name in references() if '/' not in name)}", "", "Kinds"]
     lines.extend(f"  {kind.name.ljust(kind_width)}  {kind.label}: {kind.summary}" for kind in KINDS)
     lines.extend(["", ENVELOPE_LINE, f"Any command can report {', '.join(issue.code for issue in COMMAND_ISSUE_KINDS)}."])
     return "\n".join([*lines, "", *font_lines()])

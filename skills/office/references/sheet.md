@@ -1,6 +1,6 @@
 # Spreadsheets
 
-Change a workbook the person already has (.xlsx, .xlsm). A new workbook, including one made from an attached CSV or TSV, is a declaration: `references/schemas.md`. SKILL.md's rules for source truth, totals, earlier files, naming and verification apply here; never invent prices or taxes either.
+Change a workbook the person already has (.xlsx, .xlsm). A new workbook, including one made from an attached CSV or TSV, is a declaration: `office guide workbook`. SKILL.md's rules for source truth, totals, earlier files, naming and verification apply here; never invent prices or taxes either.
 
 | Job | Command |
 | --- | --- |

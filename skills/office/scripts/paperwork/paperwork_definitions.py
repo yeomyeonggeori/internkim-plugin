@@ -55,7 +55,7 @@ SIGNATURE = Record("signature", "the dated signature line", (
 
 FORM_FIELD = Field("form", Text(non_empty=True), "the form these values fill, <jurisdiction>/<form> such as kr/quote; office merge takes it from its first argument and office check from here")
 
-PAPERWORK_DOCUMENT = Record("document", "the values office merge draws on letterhead as a .pdf; each spec under references/paperwork has its skeleton; a value written null is drawn as a blank to fill by hand and listed in details.blanks", (
+PAPERWORK_DOCUMENT = Record("document", "the values office merge draws on letterhead as a .pdf; office guide <jurisdiction>/<form> prints a form's spec with its skeleton; a value written null is drawn as a blank to fill by hand and listed in details.blanks", (
     FORM_FIELD,
     Field("title", Text(non_empty=True), "centered document title", required=True),
     Field("documentNumber", CellValue(), "the number company_document_register returned for this document, as it is; printed under the title after the jurisdiction's document-number label"),
@@ -193,7 +193,7 @@ def amount_rule_lines() -> list[str]:
 
 
 GUIDE_SECTIONS = (
-    ("form", "Forms (office merge <jurisdiction>/<form> <values.json> <output>; each one's spec is references/paperwork/<jurisdiction>/<form>.md)", form_lines),
+    ("form", "Forms (office merge <jurisdiction>/<form> <values.json> <output>; office guide <jurisdiction>/<form> prints its spec)", form_lines),
     ("form", "Jurisdictions", jurisdiction_lines),
     ("form", "Terms and clauses of the bundled contract templates", template_guide_lines),
     ("form", "Amount rules of office check <values.json>", amount_rule_lines),
