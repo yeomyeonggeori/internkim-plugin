@@ -3,13 +3,12 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 
 from schemas.expression import Binary, Call, Negate, Path
-from sheet.declared.hierarchy import added_terms
+from sheet.declared.hierarchy import CARRYING_FUNCTIONS, added_terms
 from sheet.declared.vocabulary import ADDS_UP, FIXED, RATIO, STANDS_ALONE
 
 
 ADDED_FUNCTIONS = ("sum", "count", "SUMIFS", "SUMIF", "COUNTIFS", "COUNTIF", "SUMPRODUCT")
 FIRST_CRITERION = {"SUMIFS": 2, "COUNTIFS": 1, "SUMIF": 1, "COUNTIF": 1}
-CARRYING_FUNCTIONS = {"if": 1, "IFERROR": 0, "IFS": 0, "min": 0, "max": 0, "round": 0, "floor": 0, "ROUNDUP": 0, "ROUNDDOWN": 0, "CEILING": 0, "FLOOR": 0, "MROUND": 0, "ABS": 0, "INT": 0}
 
 BehaviorOf = Callable[[str], str]
 

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from math import ceil
 
@@ -40,6 +40,7 @@ class Series:
     points: list[Point]
     unit: Unit | None = None
     measure: str = ""
+    carries: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -50,6 +51,12 @@ class Plot:
     series_are_periods: bool = False
     adds_up: bool = True
     default_names: tuple[str, ...] = ()
+    groups: tuple[tuple[str, str], ...] = ()
+
+    @property
+    def repeats_a_series(self) -> bool:
+        names = {series.name for series in self.series}
+        return any(series.carries & (names - {series.name}) for series in self.series)
 
     def swapped(self) -> Plot:
         series = [Series(category, category, [entry.points[index] for entry in self.series], self.series[0].unit) for index, category in enumerate(self.categories)]
@@ -83,6 +90,10 @@ class PlacedChart:
         return self.spot.row + rows_spanned(self.height) - 1
 
     @property
+    def groups(self) -> tuple[tuple[str, str], ...]:
+        return self.plot.groups if self.kind in ("column", "stacked") else ()
+
+    @property
     def counts_by_ones(self) -> bool:
         values = [[point.value or 0 for point in series.points] for series in self.plot.series]
         heights = [sum(bar) for bar in zip(*values)] if self.kind == "stacked" else [value for series in values for value in series]
@@ -103,6 +114,8 @@ def drawn_plot(plot: Plot, kind: str) -> Plot:
 
 
 def drawn_kind(plot: Plot, kind: str) -> str:
+    if plot.repeats_a_series:
+        return "column" if kind == "stacked" else kind
     values = [point.value for series in plot.series for point in series.points if point.value is not None]
     is_crowded = len(plot.series) > 1 and len(plot.series) * len(plot.categories) > MOST_BARS_SIDE_BY_SIDE
     return "stacked" if kind == "column" and is_crowded and plot.adds_up and all(value >= 0 for value in values) else kind
@@ -119,7 +132,7 @@ def chosen_series(plot: Plot, names: list[str] | tuple[str, ...], location: str)
         raise invalid(f"{location}.series: no series {unknown[0]!r}; the view draws {', '.join(known)}", f"{location}.series")
     named = [series for found in chosen for series in found]
     drawn = named if len(named) == len(names) else [series for series in plot.series if series in named]
-    return Plot(plot.categories, drawn, plot.categories_are_periods, plot.series_are_periods, plot.adds_up)
+    return replace(plot, series=drawn)
 
 
 def require_one_unit(plot: Plot, location: str) -> None:
@@ -148,9 +161,9 @@ def placed_chart(entry: dict, view_title: str, plot: Plot, spot: ChartSpot, loca
     return PlacedChart(spot, kind, "" if title == view_title else title, chosen, chart_height(chosen, kind))
 
 
-def category_formula(plot: Plot, index: int) -> str:
+def category_formula(plot: Plot, category: str, index: int) -> str:
     is_partial = any(series.points[index].is_partial for series in plot.series)
-    return f'={plot.categories[index]}&"{PARTIAL_MARK}"' if is_partial else f"={plot.categories[index]}"
+    return f'={category}&"{PARTIAL_MARK}"' if is_partial else f"={category}"
 
 
 def point_formula(point: Point) -> str:

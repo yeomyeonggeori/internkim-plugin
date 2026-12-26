@@ -1,5 +1,7 @@
 from pathlib import Path
+import re
 import unittest
+from zipfile import ZipFile
 
 from openpyxl import load_workbook
 
@@ -235,6 +237,23 @@ class ChartUnitTest(LayoutFixture):
         self.assertIn("Packs (packs), Cost (USD)", issue["message"])
         self.assertEqual(self.chart_of_two_units(series=["Cost"])["status"], "ok")
 
+    def grouping_of(self, *measures):
+        columns = [{"name": "Site"}, *({"name": name, "type": "amount", "unit": "USD", **({"formula": formula} if formula else {})} for name, formula in (("Plan", None), ("Spent", None), ("Left", "Plan - Spent"), ("Fee", "Spent * 0.1")))]
+        data = {"name": "Data", "columns": columns, "rows": [["North", 90, 40], ["South", 70, 50]]}
+        sheet = self.build(declaration(data, [{"title": "By site", "rows": ["Site"], "measures": ["Plan", "Spent", "Left", "Fee"]}], [{"view": "By site", "type": "stacked", "series": list(measures)}]))
+        return sheet._charts[0].grouping
+
+    def test_only_parts_of_one_whole_are_stacked(self):
+        self.assertEqual([self.grouping_of(*measures) for measures in (("Plan", "Spent", "Left"), ("Plan", "Left"), ("Spent", "Left"), ("Spent", "Fee"))], ["clustered", "clustered", "stacked", "stacked"])
+
+    def test_compared_groups_each_have_their_part_of_the_axis(self):
+        data = {"name": "Data", "columns": [{"name": "Site"}, {"name": "Month"}, {"name": "Planned", "type": "quantity"}, {"name": "Used", "type": "quantity"}], "rows": [[site, month, 5, 6 + index] for site in ("North", "South") for index, month in enumerate(MONTHS)]}
+        self.build(declaration(data, [{"title": "By month", "rows": ["Site", "Month"], "measures": ["Planned", "Used"]}], [{"view": "By month", "type": "column"}]))
+        with ZipFile(Path(self.directory.name, "book.xlsx")) as package:
+            chart = package.read("xl/charts/chart1.xml").decode("utf-8")
+        months, sites = re.findall(r"<c:lvl>(.*?)</c:lvl>|<lvl>(.*?)</lvl>", chart, re.DOTALL)[:2]
+        self.assertEqual([re.findall(r"idx=\"(\d)\".*?v>(\w+)<", "".join(level), re.DOTALL) for level in (months, sites)], [[(str(index), month) for index, month in enumerate(MONTHS * 2)], [("0", "North"), ("4", "South")]])
+
     def test_only_the_incomplete_bar_of_a_chart_is_marked(self):
         data = table([["Alpha", None], ["Alpha", 5], ["Beta", 4]], ["Store"])
         sheet = self.build(declaration(data, [{"title": "By store", "rows": ["Store"], "measures": ["Units"]}], [{"view": "By store", "type": "column"}]))
@@ -307,7 +326,7 @@ class SourceTableTest(LayoutFixture):
         sheet = self.build(declaration(data, [{"title": "By store", "rows": ["Store"], "measures": ["Sales"], "totals": True}]))
         self.assertEqual([other.title for other in sheet.parent.worksheets], ["By store"])
         row = next(row for row in range(1, sheet.max_row) if sheet.cell(row, 1).value == "Alpha")
-        self.assertEqual([sheet.cell(row, column).value for column in range(1, 5)], ["Alpha", 2, 3, f"=ROUND(B{row}*C{row},2)"])
+        self.assertEqual([sheet.cell(row, column).value for column in range(1, 5)], ["Alpha", 2, 3, f"=B{row}*C{row}"])
         self.assertEqual(self.inputs(sheet), [f"B{row}", f"C{row}", f"B{row + 1}", f"C{row + 1}"])
         self.assertEqual([sheet.cell(row + 2, column).value for column in (2, 4)], [None, f"=SUM($D${row}:$D${row + 1})"])
         self.assertIn("Tinted cells are inputs. Change one", self.text_of(sheet))

@@ -252,6 +252,7 @@ def chart_model(chart, values_workbook, preview) -> ChartModel:
             series.append(ChartSeries(series_name(item, values_workbook, len(series)), values, kind, across))
     return ChartModel(
         categories=tuple(chart_categories(chart, values_workbook)),
+        category_groups=category_groups(chart, values_workbook),
         series=tuple(series),
         title=chart_title(chart),
         stacked=any(is_stacked(plot) for plot in plots),
@@ -338,11 +339,28 @@ def series_color(item, palette: tuple, index: int) -> str:
     return f"#{palette[ACCENT_POSITIONS[index % len(ACCENT_POSITIONS)]].lower()}"
 
 
+def category_levels(reference: str, values_workbook) -> list[list]:
+    first_column, _, last_column, _ = range_boundaries(reference.rpartition("!")[2].replace("$", ""))
+    count, values = last_column - first_column + 1, reference_values(reference, values_workbook)
+    return [values[level::count] for level in range(count)]
+
+
+def category_groups(chart, values_workbook) -> tuple[tuple[str, int], ...]:
+    source = next((item.cat for item in chart_items(chart) if item.cat is not None and item.cat.multiLvlStrRef is not None), None)
+    if source is None:
+        return ()
+    outer, *_ = category_levels(source.multiLvlStrRef.f, values_workbook)
+    starts = [index for index, value in enumerate(outer) if index == 0 or value is not None]
+    return tuple((str(outer[start] or ""), end - start) for start, end in zip(starts, [*starts[1:], len(outer)]))
+
+
 def chart_categories(chart, values_workbook) -> list[str]:
     for item in chart_items(chart):
         source = item.cat
         if source is None:
             continue
+        if source.multiLvlStrRef is not None:
+            return ["" if value is None else str(value) for value in category_levels(source.multiLvlStrRef.f, values_workbook)[-1]]
         reference = source.strRef.f if source.strRef is not None else source.numRef.f if source.numRef is not None else None
         values = reference_values(reference, values_workbook)
         if values:

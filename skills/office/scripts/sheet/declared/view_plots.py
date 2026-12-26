@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from schemas.expression import Path
+from sheet.declared.hierarchy import carried_lines
 from sheet.declared.measures import Attribute
 from sheet.declared.member_order import is_calendar, is_sequence
 from sheet.declared.placed import cell_name
@@ -23,14 +25,22 @@ def plot_of(view, kind: str) -> Plot:
         series = [column_series(view, column) for column in placed.base_indexes if not isinstance(view.measure_at(placed.header_row, column), Attribute)]
     periods_run_across = view.is_crossed and is_periodic(view, view.across)
     periods_run_down = is_periodic(view, view.rows[-1]) and not (periods_run_across and is_calendar(given_members(view, view.across)) and not is_calendar(given_members(view, view.rows[-1])))
-    return Plot(labels, series, periods_run_down, periods_run_across, adds_up(view))
+    return Plot(labels, series, periods_run_down, periods_run_across, adds_up(view), groups=groups_down(view))
+
+
+def groups_down(view) -> tuple[tuple[str, str], ...]:
+    if len(view.rows) != 2 or len({outer for outer, _ in view.combinations}) == len(view.combinations):
+        return ()
+    outer, inner = view.placed.label_columns
+    starts = [index == 0 or view.combinations[index - 1][0] != member for index, (member, _) in enumerate(view.combinations)]
+    return tuple((label_text(view, cell_name(row, outer), view.rows[0]) if is_start else "", label_text(view, cell_name(row, inner), view.rows[1])) for row, is_start in zip(view.placed.body_rows, starts))
 
 
 def plot_of_steps(view) -> Plot:
     placed = view.placed
     labels = [label_text(view, cell_name(placed.header_row, column), view.across) for column in placed.base_indexes]
     rows = [(row, measure) for row, measure in zip(placed.body_rows, view.measures) if not isinstance(measure, Attribute)]
-    series = [Series(measure.name, cell_name(row, placed.first_column), [placed.point(row, column) for column in placed.base_indexes], measure.unit) for row, measure in rows]
+    series = [Series(measure.name, cell_name(row, placed.first_column), [placed.point(row, column) for column in placed.base_indexes], measure.unit, carries=measures_carried(view, measure)) for row, measure in rows]
     return Plot(labels, series, is_periodic(view, view.across), False, adds_up(view))
 
 
@@ -50,7 +60,14 @@ def column_series(view, column: int) -> Series:
     placed = view.placed
     measure = view.measure_at(placed.header_row, column)
     header = f'"{measure.name}"' if measure.column.case else cell_name(placed.header_row, column)
-    return Series(placed.cells[(placed.header_row, column)] if view.is_crossed else measure.name, header, [placed.point(row, column) for row in placed.body_rows], measure.unit)
+    points = [placed.point(row, column) for row in placed.body_rows]
+    if view.is_crossed:
+        return Series(placed.cells[(placed.header_row, column)], header, points, measure.unit)
+    return Series(measure.name, header, points, measure.unit, carries=measures_carried(view, measure))
+
+
+def measures_carried(view, measure) -> frozenset[str]:
+    return frozenset(carried_lines(Path(measure.name), {column.name: column.expression for column in view.table.columns}))
 
 
 def row_total_point(view, row: int) -> Point:

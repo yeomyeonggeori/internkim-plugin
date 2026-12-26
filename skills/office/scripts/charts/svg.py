@@ -54,6 +54,7 @@ class ChartModel:
     percent_stacked: bool = False
     secondary_axis: bool = False
     axis_titles: tuple[str, str] = ("", "")
+    category_groups: tuple[tuple[str, int], ...] = ()
 
     @property
     def is_round(self) -> bool:
@@ -325,6 +326,7 @@ def axis_chart_svg(model: ChartModel, plot: Plot, look: ChartLook) -> str:
     parts = [
         grid_svg(area, scale, horizontal, look, axis_format),
         category_labels_svg([str(drawn.categories[position]) for position in order], area, horizontal, look.text),
+        "" if horizontal else group_labels_svg(drawn.category_groups, area, look),
         bars_svg(model, drawn, bars, order, area, scale, look, horizontal),
         axis_line_svg(area, scale, horizontal, look.axis_line),
         lines_svg(model, drawn, lines, order, area, line_scale, look),
@@ -342,7 +344,7 @@ def axis_area(model: ChartModel, plot: Plot, look: ChartLook, horizontal: bool, 
     value_width = value_room if look.value_axis_shown and not horizontal else 0
     category_width = category_axis_width(model.categories, look.text) if horizontal else 0
     right_width = secondary_room if secondary_room is not None and look.secondary_axis_shown else max(end_label_room(look), longest_end_label(model, look)) if horizontal else 0
-    bottom = CATEGORY_LABEL_HEIGHT if not horizontal or look.value_axis_shown else 0
+    bottom = CATEGORY_LABEL_HEIGHT * (1 + int(bool(model.category_groups) and not horizontal)) if not horizontal or look.value_axis_shown else 0
     top = 0 if horizontal and not look.value_axis_shown else max(outside_label_sizes(look)) * LABEL_ABOVE_BAR_SHARE if not horizontal and has_outside_labels(look) else look.text.size * 0.5
     return Plot(plot.left + value_width + category_width, plot.top + top, plot.width - value_width - category_width - right_width, plot.height - bottom - top)
 
@@ -410,6 +412,17 @@ def category_labels_svg(categories: list[str], area: Plot, horizontal: bool, loo
         return "".join(text_svg(area.left - LABEL_GAP, area.top + area.height * (index + 0.5) / count, category, look, "end") for index, category in enumerate(categories))
     step = shown_label_step(categories, area.width / count, look)
     return "".join(text_svg(area.left + area.width * (index + 0.5) / count, area.bottom + max(CATEGORY_LABEL_HEIGHT / 2, look.size / 2 + LABEL_GAP), category, look) for index, category in enumerate(categories) if index % step == 0)
+
+
+def group_labels_svg(groups: tuple[tuple[str, int], ...], area: Plot, look: ChartLook) -> str:
+    parts, start, count = [], 0, sum(size for _, size in groups)
+    for name, size in groups:
+        left, right = (area.left + area.width * edge / count for edge in (start, start + size))
+        parts.append(text_svg((left + right) / 2, area.bottom + CATEGORY_LABEL_HEIGHT * 1.5, name, look.text))
+        if start:
+            parts.append(f'<line x1="{left:.1f}" y1="{area.bottom:.1f}" x2="{left:.1f}" y2="{area.bottom + 2 * CATEGORY_LABEL_HEIGHT:.1f}" stroke="{look.axis_line or look.text.color}"/>')
+        start += size
+    return "".join(parts)
 
 
 def shown_label_step(categories: list[str], band: float, look: TextLook) -> int:

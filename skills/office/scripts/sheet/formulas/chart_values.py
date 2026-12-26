@@ -7,7 +7,7 @@ import re
 from lxml import etree
 from openpyxl.utils.datetime import to_excel
 
-from sheet.preview.charts import reference_values
+from sheet.preview.charts import category_levels, reference_values
 from sheet.workbook.access import open_workbook
 from sheet.workbook.package import Package, read_package, write_package
 
@@ -30,6 +30,8 @@ def store_chart_values(path: str) -> None:
     for part, root in charts.items():
         for reference in list(cell_references(root)):
             store_reference_values(reference, workbook)
+        for reference in root.iter(chart_tag("multiLvlStrRef")):
+            store_levels(reference, workbook)
         package.set_xml(part, root)
     write_package(package, path)
 
@@ -57,6 +59,21 @@ def store_reference_values(reference, workbook) -> None:
         reference.remove(cache_before)
     reference.tag = chart_tag("strRef" if holds_text else "numRef")
     reference.find(chart_tag("f")).addnext(cache)
+
+
+def store_levels(reference, workbook) -> None:
+    formula = reference.find(chart_tag("f"))
+    levels = category_levels(formula.text, workbook)
+    for earlier in reference.findall(chart_tag("multiLvlStrCache")):
+        reference.remove(earlier)
+    cache = etree.Element(chart_tag("multiLvlStrCache"))
+    etree.SubElement(cache, chart_tag("ptCount")).set("val", str(len(levels[0])))
+    for values in reversed(levels):
+        level = etree.SubElement(cache, chart_tag("lvl"))
+        for index, value in enumerate(values):
+            if value is not None:
+                etree.SubElement(etree.SubElement(level, chart_tag("pt"), idx=str(index)), chart_tag("v")).text = str(value)
+    formula.addnext(cache)
 
 
 def stored_number(value: object) -> object:

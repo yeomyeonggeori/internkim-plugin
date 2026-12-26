@@ -8,7 +8,7 @@ from fonts.registry import OFFICE_FAMILY
 from look.derive import Look
 from look.theme_part import theme_xml
 from sheet.compile_workbook import Compiler
-from sheet.declared.chart_blocks import COLUMNS_BEFORE_BLOCKS, block_width, label_format, under_its_columns, written_chart
+from sheet.declared.chart_blocks import COLUMNS_BEFORE_BLOCKS, block_width, grouped_categories, label_format, under_its_columns, written_chart
 from sheet.declared.chart_look import dress_chart
 from sheet.declared.pages import fit_view_pages
 from sheet.declared.placed import Mark, Placed
@@ -74,7 +74,7 @@ def chart_operations(workbook: Workbook, compiler: Compiler) -> list[dict]:
     operations = []
     for chart in compiler.charts:
         block, operation = written_chart(workbook[chart.sheet], chart, next_block[chart.sheet])
-        next_block[chart.sheet] += block_width(chart.plot) + 1
+        next_block[chart.sheet] += block_width(chart) + 1
         compiler.chart_blocks.append((chart.sheet, block))
         operations.append(operation)
     return operations
@@ -87,14 +87,22 @@ def mark_operations(compiler: Compiler, look: Look) -> list[dict]:
 
 def finish_charts(workbook: Workbook, compiler: Compiler) -> None:
     for sheet in workbook.worksheets:
-        placed_charts = [chart for chart in compiler.charts if chart.sheet == sheet.title]
-        for placed, chart in zip(placed_charts, sheet._charts):
+        placed_charts = [(chart, block) for chart, (name, block) in zip(compiler.charts, compiler.chart_blocks) if name == sheet.title]
+        for (placed, block), chart in zip(placed_charts, sheet._charts):
+            if placed.groups:
+                group_categories(chart, grouped_categories(sheet.title, block))
             chart.anchor = under_its_columns(sheet, placed)
             chart.visible_cells_only = False
             chart.display_blanks = "gap"
             dress_chart(chart, label_format(placed, chart.width), len(placed.plot.categories))
             if placed.counts_by_ones:
                 chart.y_axis.majorUnit = 1
+
+
+def group_categories(chart, categories) -> None:
+    chart.x_axis.noMultiLvlLbl = False
+    for series in chart.series:
+        series.cat = categories
 
 
 def shown_contents(path: str, compiler: Compiler) -> dict[str, list[dict]]:

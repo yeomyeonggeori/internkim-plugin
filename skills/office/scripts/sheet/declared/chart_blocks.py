@@ -3,14 +3,17 @@ from __future__ import annotations
 from dataclasses import dataclass
 from math import floor
 
+from openpyxl.chart.data_source import AxDataSource, MultiLevelStrRef
 from openpyxl.drawing.spreadsheet_drawing import AnchorMarker, TwoCellAnchor
 from openpyxl.utils import get_column_letter
+from openpyxl.utils.cell import range_boundaries
 from openpyxl.utils.units import cm_to_EMU
 
 from core.number_format import displayed
 from core.units import CSS_PIXELS_PER_INCH, PIXELS_PER_CENTIMETRE, POINTS_PER_INCH
 from sheet.cell_room import column_pixels, column_width
-from sheet.declared.plots import PlacedChart, Plot, Series, category_formula, point_formula
+from sheet.declared.plots import PlacedChart, Series, category_formula, point_formula
+from sheet.declared.source_tables import quoted
 from sheet.declared.styles import HEADER_POINTS
 from sheet.declared.units import number_format
 from sheet.declared.vocabulary import CHART_OPERATIONS
@@ -35,8 +38,19 @@ class ChartSpan:
 def written_chart(sheet, chart: PlacedChart, first_column: int) -> tuple[str, dict]:
     span = chart_span(sheet, chart)
     block = written_block(sheet, chart, first_column, shows_values(chart, span.centimetres))
-    operation = {"op": "add_chart", "sheet": chart.sheet, "range": block, "anchor": f"{get_column_letter(span.first_column)}{chart.spot.row}", "title": chart.title, "width": span.centimetres, "height": chart.height, **CHART_OPERATIONS[chart.kind]}
+    operation = {"op": "add_chart", "sheet": chart.sheet, "range": without_groups(chart, block), "anchor": f"{get_column_letter(span.first_column)}{chart.spot.row}", "title": chart.title, "width": span.centimetres, "height": chart.height, **CHART_OPERATIONS[chart.kind]}
     return block, operation | ({"legend": "none"} if len(chart.plot.series) == 1 else {})
+
+
+def without_groups(chart: PlacedChart, block: str) -> str:
+    first_column, first_row, last_column, last_row = range_boundaries(block)
+    return f"{get_column_letter(first_column + int(bool(chart.groups)))}{first_row}:{get_column_letter(last_column)}{last_row}"
+
+
+def grouped_categories(sheet_name: str, block: str) -> AxDataSource:
+    first_column, first_row, _, last_row = range_boundaries(block)
+    outer, inner = get_column_letter(first_column), get_column_letter(first_column + 1)
+    return AxDataSource(multiLvlStrRef=MultiLevelStrRef(f=f"{quoted(sheet_name)}!${outer}${first_row + 1}:${inner}${last_row}"))
 
 
 def shows_values(chart: PlacedChart, centimetres: float) -> bool:
@@ -80,21 +94,23 @@ def under_its_columns(sheet, chart: PlacedChart) -> TwoCellAnchor:
     return TwoCellAnchor(editAs="oneCell", _from=first, to=last)
 
 
-def block_width(plot: Plot) -> int:
-    return len(plot.series) + 1
+def block_width(chart: PlacedChart) -> int:
+    return len(chart.plot.series) + 1 + int(bool(chart.groups))
 
 
 def written_block(sheet, chart: PlacedChart, first_column: int, has_labels: bool) -> str:
     plot, first_row = chart.plot, chart.spot.row
-    for index in range(len(plot.categories)):
-        sheet.cell(first_row + index + 1, first_column, category_formula(plot, index))
-    for column, series in enumerate(plot.series, start=first_column + 1):
+    levels = [list(level) for level in zip(*chart.groups)] or [plot.categories]
+    for column, categories in enumerate(levels, start=first_column):
+        for index, category in enumerate(categories):
+            sheet.cell(first_row + index + 1, column, category_formula(plot, category, index) if category else None)
+    for column, series in enumerate(plot.series, start=first_column + len(levels)):
         sheet.cell(first_row, column, f"={series.header}")
         for offset, point in enumerate(series.points, start=1):
             sheet.cell(first_row + offset, column, point_formula(point)).number_format = own_format(series) if has_labels else axis_format(series)
-    for column in range(first_column, first_column + block_width(plot)):
+    for column in range(first_column, first_column + block_width(chart)):
         sheet.column_dimensions[get_column_letter(column)].hidden = True
-    return f"{get_column_letter(first_column)}{first_row}:{get_column_letter(first_column + block_width(plot) - 1)}{first_row + len(plot.categories)}"
+    return f"{get_column_letter(first_column)}{first_row}:{get_column_letter(first_column + block_width(chart) - 1)}{first_row + len(plot.categories)}"
 
 
 def own_format(series: Series) -> str:

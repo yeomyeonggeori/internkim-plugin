@@ -10,6 +10,7 @@ from sheet.declared.units import Unit
 FEWEST_RANKED_LINES = 3
 FEWEST_ADDED_LINES = 2
 ROUNDING_FUNCTIONS = ("round", "floor", "ROUNDUP", "ROUNDDOWN", "CEILING", "FLOOR", "MROUND", "INT")
+CARRYING_FUNCTIONS = {"if": 1, "IFERROR": 0, "IFS": 0, "min": 0, "max": 0, "ABS": 0} | dict.fromkeys(ROUNDING_FUNCTIONS, 0)
 
 
 @dataclass(frozen=True)
@@ -31,6 +32,14 @@ def added_terms(expression, is_added: bool = True) -> list[tuple[bool, object]]:
     if isinstance(expression, Negate):
         return added_terms(expression.operand, not is_added)
     return [(is_added, expression)]
+
+
+def carried_lines(expression, expressions: Mapping[str, object]) -> set[str]:
+    carried = [term for is_added, term in added_terms(expression) if is_added]
+    names = {term.name for term in carried if isinstance(term, Path)}
+    within = [argument for term in carried if isinstance(term, Call) and term.function in CARRYING_FUNCTIONS for argument in term.arguments[CARRYING_FUNCTIONS[term.function]:]]
+    behind = [expressions[name] for name in names if expressions.get(name) is not None]
+    return names.union(*(carried_lines(part, expressions) for part in (*within, *behind)))
 
 
 def lines_added_up(name: str, expressions: Mapping[str, object], units: Mapping[str, Unit]) -> list[tuple[bool, str]]:

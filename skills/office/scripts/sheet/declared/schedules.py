@@ -9,7 +9,7 @@ from openpyxl.utils import get_column_letter
 
 from schemas.expression import PERIOD_FUNCTIONS, Binary, Call, Negate, Path, Scope, evaluate, parse_expression, referenced_paths
 from sheet.declared.formula_language import parse_mark
-from sheet.declared.hierarchy import DETAIL, LINE, RESULT, TOTAL, LineLevel, line_levels, lines_added_up
+from sheet.declared.hierarchy import DETAIL, LINE, RESULT, TOTAL, LineLevel, carried_lines, line_levels, lines_added_up
 from sheet.declared.periods import period_labels
 from sheet.declared.placed import TOTAL_WORDS, Mark, Placed, Spot, cell_name
 from sheet.declared.plots import Plot, Series
@@ -329,7 +329,8 @@ class ScheduleContext:
 
     def plot(self, kind: str) -> Plot:
         categories = [cell_name(*self.period_place(period)) for period in range(len(self.periods))]
-        series = [Series(name, cell_name(*self.name_place(name)), [self.placed.point(*self.place(name, period)) for period in range(len(self.periods))], self.units[name]) for name in self.names]
+        expressions = {name: line.expression_at(1) for name, line in self.lines.items()}
+        series = [Series(name, cell_name(*self.name_place(name)), [self.placed.point(*self.place(name, period)) for period in range(len(self.periods))], self.units[name], carries=frozenset(carried_lines(Path(name), expressions))) for name in self.names]
         return Plot(categories, series, True, False, False, self.default_series())
 
 
