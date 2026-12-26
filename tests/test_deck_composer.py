@@ -58,6 +58,10 @@ class ChoiceTest(unittest.TestCase):
             with self.subTest(title):
                 self.assertEqual(leading_place(figures, title), place)
 
+    def test_a_unit_written_shorter_still_names_the_leading_figure_and_one_digit_does_not(self):
+        figures = outline_of({"pages": [{"title": "Rent", "figures": [{"value": value, "label": "a plot"} for value in ("£70", "5 yrs", "2.4 yrs")]}]}).pages[0].body
+        self.assertEqual([leading_place(figures, title) for title in ("It pays back in 2.4 years", "It opens on 5 May")], [2, 0])
+
     def test_what_the_title_says_is_not_said_again_under_it(self):
         def settled(page: dict) -> Page:
             return with_each_thing_said_once(outline_of({"pages": [page]})).pages[0]
@@ -73,16 +77,27 @@ class ChoiceTest(unittest.TestCase):
                 self.assertLessEqual(set(arrangements_for(page, is_cover=False)), set(ARRANGEMENTS))
 
 
-class GeneratedDeckTest(unittest.TestCase):
-    def test_the_values_at_the_ends_of_close_lines_keep_clear_of_each_other(self):
+class PlacedPagesTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
         ends = ((40, 22300), (30, 15799), (20, 11792), (10, 10060))
         series = [{"name": f"Hall {place}", "values": [start * 1000, 21000, 24000, end]} for place, (start, end) in enumerate(ends, start=1)]
         chart = {"shows": "change", "unit": "£", "labels": ["2023", "2024", "2025", "2026"], "series": series, "reading": "One hall pulls away."}
-        outline = outline_of({"pages": [{"title": "The halls"}, {"title": "One hall pulls away", "chart": chart}]})
-        deck, issues = composed_deck(outline, OutlineWriter(1).look(), Path.cwd())
-        self.assertEqual(issues, [])
-        self.assertIn("£22,300", [box.text for box in deck.measured[1].boxes])
+        figures = [{"value": "102,000 kWh", "label": "saved a year", "text": "The lamps burn from nine in the morning until the last visitor has left, on every day but Christmas, in all six of the galleries on both floors of the museum."}]
+        outline = outline_of({"pages": [{"title": "The halls"}, {"title": "One hall pulls away", "chart": chart}, {"title": "The lamps cost less", "figures": figures}]})
+        cls.deck, cls.issues = composed_deck(outline, OutlineWriter(1).look(), Path.cwd())
 
+    def test_the_values_at_the_ends_of_close_lines_keep_clear_of_each_other(self):
+        self.assertEqual(self.issues, [])
+        self.assertIn("£22,300", [box.text for box in self.deck.measured[1].boxes])
+
+    def test_a_number_and_its_smaller_unit_are_one_line(self):
+        lines = {start: box.lines for box in self.deck.measured[2].boxes for start in ("102,000", "The lamps burn") if box.text.startswith(start)}
+        self.assertEqual(lines["102,000"], 1)
+        self.assertGreater(lines["The lamps burn"], 1)
+
+
+class GeneratedDeckTest(unittest.TestCase):
     def test_a_generated_deck_composes_without_a_collision_or_is_refused(self):
         for seed in GENERATED_DECKS:
             with self.subTest(seed):

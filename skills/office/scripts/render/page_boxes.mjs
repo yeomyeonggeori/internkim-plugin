@@ -76,7 +76,11 @@ function textBoxes(elements) {
 
 function lineCount(rects) {
   const ordered = [...rects].sort((first, second) => first.top - second.top);
-  return ordered.filter((rect, place) => place === 0 || standsOnTwoLines([ordered[place - 1], rect])).length;
+  const lines = ordered.reduce(({ count, bottom }, rect) => {
+    const isBelow = rect.top >= bottom - rect.height / 2;
+    return { count: count + (isBelow ? 1 : 0), bottom: isBelow ? rect.bottom : Math.max(bottom, rect.bottom) };
+  }, { count: 0, bottom: -Infinity });
+  return lines.count;
 }
 
 const holders = ".item, .first, td, th";

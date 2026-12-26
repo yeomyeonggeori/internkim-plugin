@@ -79,14 +79,16 @@ def figure_row(figure: Figure, style: str) -> str:
     return f'<div class="item"><div class="amount">{value_markup(figure.value, style)}</div><div class="told">{paragraph("figure-name", figure.label)}{paragraph("item-text", figure.text)}</div></div>'
 
 
-def stands_in_title(value: str, title: str) -> bool:
-    phrase = figure_phrase(value)
-    written = r"\s*".join(map(re.escape, f"{phrase.number}{phrase.unit}".split()))
-    return re.search(rf"(?<![\d.,]){written}(?!\d|[.,]\d)", title) is not None
+def stands_in_title(written: str, title: str) -> bool:
+    spaced = r"\s*".join(map(re.escape, written.split()))
+    return re.search(rf"(?<![\d.,]){spaced}(?!\d|[.,]\d)", title) is not None
 
 
 def leading_place(figures: tuple[Figure, ...], title: str) -> int:
-    return next((place for place, figure in enumerate(figures) if stands_in_title(figure.value, title)), 0)
+    phrases = [figure_phrase(figure.value) for figure in figures]
+    with_units = (place for place, phrase in enumerate(phrases) if stands_in_title(f"{phrase.number}{phrase.unit}", title))
+    telling_numbers = (place for place, phrase in enumerate(phrases) if sum(map(str.isdigit, phrase.number)) > 1 and stands_in_title(phrase.number, title))
+    return next(with_units, next(telling_numbers, 0))
 
 
 def figures_markup(figures: tuple[Figure, ...], arrangement: str, title: str) -> str:
