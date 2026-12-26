@@ -15,6 +15,7 @@ from sheet.declared.assumptions import Assumptions
 from sheet.declared.column_behavior import behavior_of, multiplied_names, nodes_in
 from sheet.declared.declared_names import DeclaredNames, lookup_keys, matching_keys
 from sheet.declared.formula_language import parse_formula
+from sheet.declared.printed_amounts import rounded_as_printed
 from sheet.declared.row_formulas import AGGREGATES, FALLBACK_FUNCTIONS, Gaps, RowWriter, missed_rows, per_row_parts, rewritten, without_fallbacks
 from sheet.declared.source_tables import Column, SourceTable, invalid, plain_number
 from sheet.declared.units import DATE, TEXT, Unit, declared_unit
@@ -61,6 +62,7 @@ class Calculation:
             self.computed = self.in_reading_order()
             self.settle_units()
             self.settle_behaviors()
+            self.round_printed_amounts()
             self.write_formulas(self.possible_gaps(), tests_zero=lambda column: True)
             self.fill_values(self.evaluated_values())
             self.mark_partial_values()
@@ -171,6 +173,17 @@ class Calculation:
             expression = without_fallback(column.expression)
             behavior = STANDS_ALONE if column.key in per_unit else behavior_of(expression, partial(self.behavior_of_name, column), lambda name: self.tables[column.table].named(name) is not None)
             self.replace_column(column.key, behavior=behavior, expression=expression)
+
+    def round_printed_amounts(self) -> None:
+        per_unit = self.columns_per_unit()
+        self.computed = [replace(column, expression=rounded_as_printed(column.expression, self.unit_of(column).currency)) if self.is_printed_amount(column) and column.key not in per_unit else column for column in self.computed]
+
+    def unit_of(self, column: ComputedColumn) -> Unit:
+        return self.tables[column.table].named(column.name).unit
+
+    def is_printed_amount(self, column: ComputedColumn) -> bool:
+        unit = self.unit_of(column)
+        return self.tables[column.table].document is not None and unit.currency is not None and not unit.each
 
     def columns_per_unit(self) -> set[tuple[str, str]]:
         found = set()

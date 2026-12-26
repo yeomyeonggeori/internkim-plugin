@@ -27,7 +27,8 @@ QUOTE = {
     }],
 }
 WORKS_TOTAL = 40 * 6.5 + 12 * 48 + 9 * 85
-GRAND_TOTAL = WORKS_TOTAL * 1.08 * 1.2
+WITH_OVERHEADS = WORKS_TOTAL + round(WORKS_TOTAL * 0.08, 2)
+GRAND_TOTAL = WITH_OVERHEADS + round(WITH_OVERHEADS * 0.2, 2)
 
 
 class DocumentTest(CompiledOnce):
@@ -65,7 +66,7 @@ class DocumentTest(CompiledOnce):
         shown = self.shown("Roof repair quotation")
         self.assertEqual(shown["facts"], [["Prepared for", "Alex Sample"], ["Date", "2027-05-04"], ["Site contact", ""], ["Total including VAT", "€2,074.90"]])
         self.assertEqual(shown["totals"][-1], ["Grand total", "€2,074.90"])
-        self.assertEqual(shown["tables"], [{"title": "Payments", "rows": [["Due", "Amount due"], ["On signing", "518.72"]]}])
+        self.assertEqual(shown["tables"], [{"title": "Payments", "rows": [["Due", "Amount due"], ["On signing", "518.73"]]}])
 
     def test_the_rows_of_a_group_stand_together_under_its_name_with_a_subtotal_for_several(self):
         order = [self.row(text) for text in ("Roof", "Slates replaced", "Lead flashing", "Roof subtotal", "Gutters", "Cast iron gutter", "Works total")]
@@ -91,6 +92,20 @@ class DocumentTest(CompiledOnce):
         self.assertEqual((value.value, value.style), (0.25, "Input"))
         due = self.cells(self.row("On signing"))[-1]
         self.assertIn(value.coordinate, due.value.replace("$", ""))
+
+    def test_the_amounts_add_up_as_they_are_printed(self):
+        items = ITEMS | {"rows": [["Roof", "Lead flashing", "m", 3, 34.15], ["Roof", "Slate hooks", "each", 7, 0.355]]}
+        totals = [
+            {"name": "Works total", "formula": "sum(Works.Amount)"}, {"name": "Discount", "formula": "0 - Works total * Overheads rate"}, {"name": "Net", "formula": "Works total + Discount"},
+            {"name": "VAT", "formula": "Net * VAT rate"}, {"name": "Grand total", "formula": "Net + VAT"},
+        ]
+        tables = [{"name": "Payments", "columns": [{"name": "Due"}, {"name": "Share", "type": "percent"}, {"name": "Amount due", "type": "amount", "unit": "EUR", "formula": "Grand total * Share"}], "rows": [["On signing", "25%"], ["On completion", "75%"]]}]
+        self.create(QUOTE | {"documents": [QUOTE["documents"][0] | {"items": items, "totals": totals, "tables": tables, "facts": []}]}, "cents")
+        sheet = load_workbook(self.directory / "cents.xlsx", data_only=True).worksheets[0]
+        amounts = [cell.value for row in sheet.iter_rows() for cell in row if isinstance(cell.value, (int, float)) and "0.00" in cell.number_format]
+        works, discount, net, tax, total = amounts[-7:-2]
+        self.assertTrue(all(amount == round(amount, 2) or abs(amount - round(amount, 2)) < 1e-9 for amount in amounts if amount != 0.355))
+        self.assertEqual([round(works + discount, 2), round(net + tax, 2)], [round(net, 2), round(total, 2)])
 
     def test_a_count_shows_its_own_decimals_and_money_one_form(self):
         declaration = copy.deepcopy(QUOTE)

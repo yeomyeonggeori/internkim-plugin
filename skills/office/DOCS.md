@@ -229,7 +229,7 @@ A new workbook is declared, never hand-written. The model writes `<title>.workbo
 
 - The document, or else the first view or schedule, opens the workbook, with its sentences and up to six inputs above the figures. Small views stand under it, a wide or long one has a sheet of its own, and the tables follow. A log opens on the log.
 - A table is shown once. A view whose rows name every record is that table, with its inputs in it; a table that only gathers others is a view; a table of one row is a short list of figures, and its columns are names any formula can read.
-- A document is laid out on one grid as wide as its page (`declared/document_page.py`): title and sender, the head, the items in their groups, the steps to the total, tables, notes. It prints on one page when a scale of 75% or more allows it.
+- A document is laid out on one grid as wide as its page (`declared/document_page.py`): title and sender, the head, the items in their groups, the steps to the total, tables, notes. It prints on one page when a scale of 75% or more allows it. Each amount it works out is rounded to the currency's smallest unit in its own cell (`declared/printed_amounts.py`), so the printed lines add up to the printed total.
 - Every sheet is planned for paper (`declared/pages.py`, `declared/page_plan.py`). Of portrait and landscape, wide and narrow margins, natural and tight heads, the plan with the fewest pages that prints at a readable size is taken; columns widen to the page; a table no page can hold breaks between columns and repeats its key, never below 60%; no page cuts a view or a chart.
 - A schedule's details, subtotals and results are told apart by its formulas and never by its labels (`declared/hierarchy.py`).
 
