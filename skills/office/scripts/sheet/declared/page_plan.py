@@ -106,11 +106,13 @@ def column_pages(widths: list[float], title_count: int) -> ColumnPages:
 def paginated(blocks: list[tuple[int, int]], heights: dict[int, float], capacity: float, repeated: float) -> Pages:
     starts, broken, count, used, previous_end = [], [], 1, 0.0, blocks[0][0] - 1
     for first, last in blocks:
-        gap, height = (sum(heights[row] for row in range(*span)) for span in ((previous_end + 1, first), (first, last + 1)))
+        first_of_gap = previous_end + 1
+        gap, height = (sum(heights[row] for row in range(*span)) for span in ((first_of_gap, first), (first, last + 1)))
         previous_end = last
         if used and used + gap + height > capacity:
-            starts.append(first)
-            count, used, gap = count + 1, 0.0, 0.0
+            has_room_for_gap = used + gap <= capacity
+            starts.append(first if has_room_for_gap else first_of_gap)
+            count, used, gap = count + 1, 0.0, 0.0 if has_room_for_gap else gap
         broken += [(first, last)] if used + gap + height > capacity else []
         used += gap
         for row in range(first, last + 1):
@@ -136,5 +138,7 @@ def shaped_plan(shape: PageShape, width: float, pages_wide: int, blocks: list[tu
     natural = at(widest)
     if natural.pages.count == 1 or natural.pages.count > 2 and natural.pages.last_fill > BARELY_USED:
         return natural
-    smaller = (at(widest - step * SCALE_STEP) for step in range(1, int((widest - READABLE_SCALE) / SCALE_STEP) + 1))
-    return next((plan for plan in smaller if plan.pages.count < natural.pages.count), natural)
+    smaller = [at(widest - step * SCALE_STEP) for step in range(1, int((widest - READABLE_SCALE) / SCALE_STEP) + 1)]
+    fewer = next((plan for plan in smaller if plan.pages.count < natural.pages.count), None)
+    whole = next((plan for plan in smaller if plan.scale >= COMFORTABLE_SCALE and plan.pages.count == natural.pages.count and len(plan.pages.broken) < len(natural.pages.broken)), natural)
+    return fewer or whole

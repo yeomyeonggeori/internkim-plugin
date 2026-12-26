@@ -26,6 +26,7 @@ from sheet.workbook_declaration import DECLARATION_INVALID
 
 ROWS_BEFORE_NOTES = 2
 FEWEST_TURNS = 3
+FEWEST_ROWS_LEFT_TO_FILL = 8
 WHOLE_NUMBER = re.compile(r"-?(0|[1-9][0-9]*)")
 
 
@@ -237,11 +238,13 @@ class SourceTable:
 
     @property
     def cells_without_a_value(self) -> list[dict]:
-        return [] if self.is_attached else [
-            {"field": f"{self.sheet}!{self.cell(column.name, position)}", "label": f"{self.record_label(row)} {column.name}".strip()}
-            for column in self.columns if not column.is_computed and not self.is_seldom_given(column)
-            for position, row in enumerate(self.rows) if self.is_awaited(position, column.name) and (position, column.name) not in self.left_empty
-        ]
+        asked = [] if self.is_attached else [column.name for column in self.typed_columns if not self.is_seldom_given(column)]
+        return [blank for name in asked for blank in self.blanks_of(name, [position for position in range(len(self.rows)) if self.is_awaited(position, name) and (position, name) not in self.left_empty])]
+
+    def blanks_of(self, name: str, positions: list[int]) -> list[dict]:
+        if len(positions) == len(self.rows) >= FEWEST_ROWS_LEFT_TO_FILL:
+            return [{"field": f"{self.sheet}!{self.cell(name, 0)}:{self.cell(name, len(self.rows) - 1)}", "label": f"{name} ({self.name})"}]
+        return [{"field": f"{self.sheet}!{self.cell(name, position)}", "label": f"{self.record_label(self.rows[position])} {name}".strip()} for position in positions]
 
     def is_seldom_given(self, column: Column) -> bool:
         index = self.index(column.name)

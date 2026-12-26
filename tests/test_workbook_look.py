@@ -12,7 +12,7 @@ from look.derive import Look
 from look.seeds import seeds_of
 from sheet.cell_room import column_pixels, column_width
 from sheet.column_fit import drawn_line_count
-from sheet.declared.page_plan import SHAPES, page_plan
+from sheet.declared.page_plan import SHAPES, page_plan, paginated
 from sheet.declared.styles import mark_colors, workbook_styles
 from sheet.preview.colors import css_color
 from test_workbook_declaration import DeclaredWorkbookFixture
@@ -164,6 +164,17 @@ class PagePlanTest(unittest.TestCase):
 
         rows_on_a_page = int(SHAPES[0].content[1] // PLAIN_ROW_PIXELS)
         self.assertEqual([pages(count) for count in (rows_on_a_page, rows_on_a_page + 3, rows_on_a_page * 2)], [1, 1, 2])
+
+    def test_a_table_one_row_too_long_stays_whole_beside_the_page_of_its_chart(self):
+        rows_on_a_page = int(SHAPES[0].content[1] // PLAIN_ROW_PIXELS)
+        table, chart = (1, rows_on_a_page + 1), (rows_on_a_page + 2, 2 * rows_on_a_page - 2)
+        plan = page_plan(600, [table, chart], dict.fromkeys(range(1, chart[1] + 1), PLAIN_ROW_PIXELS), shapes=SHAPES[:1])
+        self.assertEqual((plan.pages.count, plan.pages.broken, plan.pages.starts), (2, (), (chart[0],)))
+
+    def test_a_page_breaks_before_the_empty_rows_it_has_no_room_for(self):
+        heights = dict.fromkeys(range(1, 31), 10)
+        starts = [paginated([(1, 10), (13, 22)], heights, capacity, 0).starts for capacity in (100, 120)]
+        self.assertEqual(starts, [(11,), (13,)])
 
 
 if __name__ == "__main__":
