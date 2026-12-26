@@ -18,6 +18,7 @@
   const seriesInks = [2, 3, 4, 5, 6, 7, 8].map((place) => `var(--series-${place})`);
   const restInk = "var(--rest)";
   const endLabelGap = 20;
+  const aboveLabelGap = 14;
   const logoContrastMinimum = 3;
   function slides() {
     return Array.from(document.querySelectorAll("section"));
@@ -606,9 +607,11 @@
   function clearEndLabels(labels) {
     const placed = labels.map((label) => ({ label, box: label.getBoundingClientRect() })).sort((first, second) => first.box.top - second.box.top);
     const meetsNext = placed.map(({ box }, index) => index + 1 < placed.length && placed[index + 1].box.top < box.bottom);
-    placed.forEach(({ label }, index) => {
+    const hasRoomAbove = ({ box }, index) => index === 0 || placed[index - 1].box.bottom < (box.top + box.bottom) / 2 - (box.bottom - box.top) - aboveLabelGap;
+    placed.forEach((one, index) => {
+      const { label } = one;
       if (!meetsNext[index]) return;
-      if (meetsNext[index - 1]) return label.remove();
+      if (meetsNext[index - 1] || !hasRoomAbove(one, index)) return label.remove();
       label.classList.replace("kit-line-end", "kit-line-above");
       label.setAttribute("data-position", "t");
     });
