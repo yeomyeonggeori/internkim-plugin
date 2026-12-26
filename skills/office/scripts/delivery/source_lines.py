@@ -7,7 +7,8 @@ from host import script_host
 from schemas.claims import sentences
 
 
-LINES_MAXIMUM = 250
+LINES_PER_CALL = 250
+CALLS_MAXIMUM = 4
 NAMED_THRESHOLD = 0.5
 NO_LINE = "none"
 REQUEST = "the request"
@@ -34,17 +35,22 @@ def lines_of(text: str) -> list[str]:
 
 
 def lines_differing_from(sources: Sources, claims: list[Claim]) -> dict[Claim, Contradiction]:
-    lines = {f"line{index}": line for index, line in enumerate(source_lines(sources))}
-    if not claims or not 0 < len(lines) <= LINES_MAXIMUM:
-        return {}
-    state = {"lines": {key: {"source": line.source, "text": line.text} for key, line in lines.items()}, "units": {claim_key(index): {"at": claim.at, "text": claim.text} for index, claim in enumerate(claims)}}
-    options = {key: key for key in (NO_LINE, *lines)}
+    lines = source_lines(sources) if claims else []
+    batches = [lines[start:start + LINES_PER_CALL] for start in range(0, len(lines), LINES_PER_CALL)][:CALLS_MAXIMUM]
+    named = [named_line for batch in batches for named_line in lines_named_in(batch, claims)]
+    return {claim: Contradiction(line.text, line.source) for claim, line, _ in sorted(named, key=lambda named_line: named_line[2])}
+
+
+def lines_named_in(lines: list[SourceLine], claims: list[Claim]) -> list[tuple[Claim, SourceLine, float]]:
+    keyed = {f"line{index}": line for index, line in enumerate(lines)}
+    state = {"lines": {key: {"source": line.source, "text": line.text} for key, line in keyed.items()}, "units": {claim_key(index): {"at": claim.at, "text": claim.text} for index, claim in enumerate(claims)}}
+    options = {key: key for key in (NO_LINE, *keyed)}
     answers = script_host.decide(state, {claim_key(index): script_host.choice_question(QUESTION.format(key=claim_key(index)), options) for index in range(len(claims))}).get("answers") or {}
-    named = {claim: named_line(answers.get(claim_key(index))) for index, claim in enumerate(claims)}
-    return {claim: Contradiction(lines[key].text, lines[key].source) for claim, key in named.items() if key in lines}
+    chosen = [(claim, *chosen_line(answers.get(claim_key(index)))) for index, claim in enumerate(claims)]
+    return [(claim, keyed[key], probability) for claim, key, probability in chosen if key in keyed and probability >= NAMED_THRESHOLD]
 
 
-def named_line(answer: object) -> str:
+def chosen_line(answer: object) -> tuple[str, float]:
     given = answer if isinstance(answer, dict) else {}
     choice = str(given.get("choice") or "")
-    return choice if float((given.get("probabilities") or {}).get(choice) or 0.0) >= NAMED_THRESHOLD else NO_LINE
+    return choice, float((given.get("probabilities") or {}).get(choice) or 0.0)

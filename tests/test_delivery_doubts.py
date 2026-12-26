@@ -95,6 +95,11 @@ class MadeFileTest(OfficeTask):
         self.assertIn("the reply names both values and asks which is right", notes[0])
         self.assertIn(GIVEN, notes[0])
 
+    def test_the_line_a_statement_differs_from_is_found_in_a_long_attachment(self):
+        self.work_with(request=["안내문 만들어 줘."], attachments=[{"name": "notes.txt", "text": "\n".join([*(f"{room}호는 비어 있습니다." for room in range(300)), GIVEN])}])
+        with FakeHost(decide=judging({WRONG_DAY: "mistake"}, named={WRONG_DAY: GIVEN})):
+            self.assertIn(f'notes.txt gives "{GIVEN}"', self.doubts(self.merge(notice(WRONG_DAY)))[1])
+
     def test_a_difference_whose_source_value_nobody_can_name_is_raised_as_unsupported(self):
         with FakeHost(decide=judging({WRONG_DAY: "mistake"})):
             self.assertIn("I do not find this", self.doubts(self.merge(notice(WRONG_DAY)))[1])
@@ -264,7 +269,7 @@ class SourcesTest(OfficeTask):
 
 class JudgeTest(unittest.TestCase):
     def test_only_a_claim_at_or_above_the_threshold_is_doubted_as_its_strongest_kind(self):
-        given = [{"source": 0.51, "claim": 0.49}, {"claim": 0.5, "source": 0.5}, {"source": 0.4, "claim": 0.25, "mistake": 0.35}]
+        given = [{"source": 0.31, "claim": 0.69}, {"claim": 0.7, "source": 0.3}, {"source": 0.2, "claim": 0.35, "mistake": 0.45}]
 
         def answer(body: dict) -> dict:
             return {"answers": {name: {"choice": "source", "probabilities": probabilities} for name, probabilities in zip(body["questions"], given)}}

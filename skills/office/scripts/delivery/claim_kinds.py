@@ -7,7 +7,7 @@ from host import script_host
 from schemas.claims import table_of
 
 
-CLAIM_THRESHOLD = 0.5
+CLAIM_THRESHOLD = 0.7
 CLAIMS_PER_CALL = 60
 ATTACHMENTS_MAXIMUM_CHARACTERS = 400_000
 
