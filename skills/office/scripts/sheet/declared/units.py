@@ -7,7 +7,7 @@ from decimal import Context, Decimal
 import re
 
 from charts.numbers import UNICODE_MINUS
-from core.currencies import CURRENCY_SYMBOLS, SYMBOL_LOCALES, WRITTEN_CURRENCIES, currency_code, minor_unit_digits
+from core.currencies import CURRENCY_SYMBOLS, SYMBOL_LOCALES, WON_SUFFIX, WRITTEN_CURRENCIES, currency_code, minor_unit_digits
 from schemas.typed_values import NUMBER_TYPES, parse_number, with_unit
 from sheet.workbook.cell_values import DISPLAYED_NUMBER, MAXIMUM_SIGNIFICANT_DIGITS
 
@@ -20,7 +20,6 @@ NOTHING_DUE = "–"
 OWN_DECIMALS = "[>=1000]#,##0;General"
 SMALLEST_GROUPED = 1000
 WON = "KRW"
-WON_SUFFIX = "원"
 LOCALE_SYMBOL = re.compile(r"\[\$([^\]-]+)-[^\]]*\]")
 LEADING_NUMBER = re.compile(r"-?\d[\d,]*(?:\.\d+)?")
 RATE_UNIT = re.compile(r"(?P<paid>\S+?)\s*(?:/|\bper\b)\s*(?P<each>\S.*)")
