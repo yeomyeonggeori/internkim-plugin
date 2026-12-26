@@ -15,7 +15,7 @@ WHOLE_TEXT_FIELDS = ("type", "text")
 LABELS_SHOWN = 20
 ROWS_SHOWN = 3
 TABLE_PART = re.compile(r"(?P<table>.+)\.(?:rows|columns|total)\[")
-SENTENCE_END = re.compile(r"(?<!^\d\.)(?<!^\d\d\.)(?<=[.!?。])\s+", re.MULTILINE)
+SENTENCE_END = re.compile(r"(?<!^\d\.)(?<!^\d\d\.)(?:(?<=[.!?。])(?<!\d\.)|(?<=\d\.)(?=\s+[^\s\d(]))\s+", re.MULTILINE)
 
 
 def written_claims(schema: DocumentSchema, given: dict) -> list[dict]:

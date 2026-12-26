@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 import json
 import math
@@ -27,6 +28,8 @@ WRONG_SCALE = 10
 HIGHEST = "highest"
 LOWEST = "lowest"
 STATEMENT_WORDS_MINIMUM = 3
+UNITS_PER_CALL = 25
+CALLS_AT_ONCE = 5
 
 
 def text_field(description: str) -> dict:
@@ -73,7 +76,7 @@ FIGURE_SCHEMA = closed({"units": {"type": "array", "items": closed({
 INSTRUCTIONS = (
     "Each unit below stands in a business document written from the attached tables. For every unit, say how each of its figures and rankings would be calculated from a table, so that a program can calculate it and compare. "
     "Do not calculate anything yourself and do not say whether a figure is right. "
-    "Leave out a number that is not calculated from table rows, such as a date, a target, a limit, a name or a figure the request or a note gives, and leave out a figure these fields cannot express or a multiple said to be only nearly, more than or less than reached. "
+    "Leave out a number that is not calculated from table rows, such as a date, a target, a limit, a name or a figure the request or a note gives, and leave out a figure these fields cannot express, such as an average weighted by another column or a cost worked out with a price that stands in no column, or a multiple said to be only nearly, more than or less than reached. "
     "Read at, the place the unit stands in, to know what a bare number measures. Never invent a column or a value the table does not list."
 )
 
@@ -159,6 +162,14 @@ def second_look(first: dict[str, FigureResult], doubted: dict[str, Claim]) -> st
 
 
 def calculated_units(sources: Sources, tables: dict[str, DataTable], units: dict[str, Claim], addition: str) -> dict[str, FigureResult]:
+    keys = list(units)
+    batches = [{key: units[key] for key in keys[start:start + UNITS_PER_CALL]} for start in range(0, len(keys), UNITS_PER_CALL)]
+    with ThreadPoolExecutor(max_workers=CALLS_AT_ONCE) as pool:
+        results = list(pool.map(lambda batch: described_units(sources, tables, batch, addition), batches))
+    return {key: result for batch in results for key, result in batch.items()}
+
+
+def described_units(sources: Sources, tables: dict[str, DataTable], units: dict[str, Claim], addition: str) -> dict[str, FigureResult]:
     shown = {key: ({"at": claim.at} if claim.at else {}) | {"text": claim.text} for key, claim in units.items()}
     prompt = (INSTRUCTIONS + "\nRequest: " + "\n\n".join(sources.request) + "\nTables: " + json.dumps([table.described() for table in tables.values()], ensure_ascii=False)
               + "\nUnits: " + json.dumps(shown, ensure_ascii=False) + addition)
@@ -186,7 +197,7 @@ def figure_calculation(tables: dict[str, DataTable], figure: dict) -> Calculatio
         number, decimals = stated_number(stated)
         result = related(tables[str(figure["table"])], figure)
         is_multiple = figure["relation"] == TIMES_BASE
-        value = result if is_multiple else min(readings(result, figure), key=lambda reading: abs(reading - number))
+        value = result if is_multiple else nearest_reading(number, result, figure)
     except (NotCalculable, KeyError, TypeError, ValueError, ZeroDivisionError):
         return Calculation(statement, stated=stated)
     tolerance = min(rounding_of(decimals), number * MULTIPLE_TOLERANCE) if is_multiple else rounding_of(decimals)
@@ -209,9 +220,10 @@ def stated_number(stated: str) -> tuple[float, int]:
     return abs(float(digits)), len(digits.partition(".")[2])
 
 
-def readings(value: float, figure: dict) -> tuple[float, ...]:
-    unit = abs(float(figure["multiplier"]))
-    return tuple(abs(value) * scale / unit for scale in (1, PERCENT, abs(float(figure["ratePer"]))))
+def nearest_reading(number: float, value: float, figure: dict) -> float:
+    described = abs(float(figure["ratePer"]))
+    scales = (1, PERCENT, described) if number else (described,)
+    return min((abs(value) * scale / abs(float(figure["multiplier"])) for scale in scales), key=lambda reading: abs(reading - number))
 
 
 def is_wrong_scale(number: float, value: float, tolerance: float) -> bool:

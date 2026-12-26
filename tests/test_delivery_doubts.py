@@ -184,6 +184,18 @@ class EditedAndConvertedFileTest(OfficeTask):
         self.assertEqual(len(self.doubts(result)), 2)
         self.assertNotIn(own, notes[0])
 
+    def test_the_old_text_of_the_file_being_changed_contradicts_nothing(self):
+        old, new = "이전일은 2026. 10. 19.(월)입니다.", "이전일은 2026. 10. 20.(화)입니다."
+        self.write_by_script("inbox.docx", old)
+        self.work_with(attachments=[{"name": "inbox.docx", "path": str(self.directory / "inbox.docx"), "text": old}])
+        (self.directory / "memo.docx").write_bytes((self.directory / "inbox.docx").read_bytes())
+        self.write("edit.json", [{"op": "replace_text", "find": old, "replace": new}])
+        with FakeHost(decide=judging({new: "mistake"}, named={new: old})) as host:
+            result = self.office("apply", "memo.docx", "edit.json")
+        self.assertEqual(judged_texts(host), [new])
+        self.assertIn("edited", host.requests_to("decide")[0]["state"]["attachments"][0])
+        self.assertIn("I do not find this", self.doubts(result)[1])
+
     def test_a_converted_file_takes_the_standing_doubts_of_the_file_it_was_made_from(self):
         self.write("memo.md", f"# 이전 안내\n\n{GIVEN} {INVENTED}\n")
         with FakeHost(decide=judging({INVENTED: "claim"})) as host:

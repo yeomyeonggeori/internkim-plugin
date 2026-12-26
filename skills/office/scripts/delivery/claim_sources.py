@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 import json
 from pathlib import Path
 
@@ -14,11 +15,20 @@ RECORD_ANSWER_LIMIT = 4000
 COMPANY_FILE_FIELDS = ("logoImage", "sealImage", "logoPath", "stampPath", "updatedAt", "language")
 
 
-def claim_sources(context: TaskContext, known: dict, held: AttachmentText | None) -> Sources | None:
-    attached = [AttachmentText(attachment.name, attachment_text(attachment), attachment_tables(attachment)) for attachment in context.attachments]
+@dataclass(frozen=True)
+class EditedFile:
+    name: str
+    text: str = ""
+    attachment_path: str = ""
+
+
+def claim_sources(context: TaskContext, known: dict, edited: EditedFile | None) -> Sources | None:
+    edited_path = edited.attachment_path if edited else ""
+    attached = [AttachmentText(attachment.name, attachment_text(attachment), attachment_tables(attachment), bool(edited_path) and attachment.path == edited_path) for attachment in context.attachments]
     if not all(attachment.text.strip() for attachment in attached):
         return None
-    sources = Sources(request=context.request, attachments=(*attached, *([held] if held else [])), runtime_facts=runtime_facts(context, known))
+    earlier = [AttachmentText(edited.name, edited.text, is_edited=True)] if edited and edited.text else []
+    sources = Sources(request=context.request, attachments=(*attached, *earlier), runtime_facts=runtime_facts(context, known))
     return sources if sources.are_shown_whole else None
 
 

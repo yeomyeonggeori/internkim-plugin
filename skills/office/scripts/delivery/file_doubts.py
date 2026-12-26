@@ -4,16 +4,17 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from core.source_snapshot import CLAIMS_DIGEST_KEY, RAISED_KEY, file_digest, read_source, write_source
-from delivery.claim_kinds import AttachmentText
+from delivery.claim_sources import EditedFile
 from delivery.doubts import Doubt, Doubts, Memory, doubts_about
 from delivery.file_units import read_units
 from delivery.units import Units
 from delivery.written_units import TEMPLATE_ROUTES, carried_units, units_in, written_units
 from host import script_host
-from host.task_context import TaskContext
+from host.task_context import Attachment, TaskContext
 
 
 JUDGED_KEY = "isJudged"
+EDITED_KEY = "editedAttachment"
 
 
 @dataclass(frozen=True)
@@ -35,20 +36,26 @@ def raise_doubts(file_path: Path, context: TaskContext, written: Written) -> Dou
     snapshot = read_source(file_path)
     carried, texts_before = carried_units(written.route, file_path, snapshot), written.texts_it_had
     units = written_units(written.route, written.arguments, file_path, texts_before, context)
-    held = held_text(written.origin, texts_before, carried, context)
+    edited = edited_file(written.origin, texts_before, carried, snapshot, context) if texts_before else None
     try:
-        doubts, is_judged = doubts_about(context, units, carried, snapshot, held), True
+        doubts, is_judged = doubts_about(context, units, carried, snapshot, edited), True
     except (script_host.HostFailure, script_host.HostUnavailable):
         doubts, is_judged = Doubts(), False
-    keep_judged(file_path, snapshot, Units.joined([carried, units]), doubts, is_judged)
+    keep_judged(file_path, snapshot | ({EDITED_KEY: edited.attachment_path} if edited else {}), Units.joined([carried, units]), doubts, is_judged)
     return doubts
 
 
-def held_text(origin: Path, texts_before: tuple[str, ...], carried: Units, context: TaskContext) -> AttachmentText | None:
-    if not texts_before or context.is_attached(origin):
-        return None
+def edited_file(origin: Path, texts_before: tuple[str, ...], carried: Units, snapshot: dict, context: TaskContext) -> EditedFile:
+    copied = next((attachment.path for attachment in context.attachments if attachment.is_at(origin) or holds_texts(attachment, origin, texts_before)), "")
+    if copied:
+        return EditedFile(origin.name, attachment_path=copied)
     doubted = {doubt.text for doubt in Memory.read().standing_in(carried)}
-    return AttachmentText(origin.name, "\n".join(text for text in texts_before if text not in doubted))
+    return EditedFile(origin.name, "\n".join(text for text in texts_before if text not in doubted), str(snapshot.get(EDITED_KEY) or ""))
+
+
+def holds_texts(attachment: Attachment, origin: Path, texts: tuple[str, ...]) -> bool:
+    path = Path(attachment.path)
+    return path.suffix.lower() == origin.suffix.lower() and path.is_file() and tuple(read_units(path).texts) == texts
 
 
 def keep_judged(file_path: Path, snapshot: dict, units: Units, doubts: Doubts, is_judged: bool) -> None:

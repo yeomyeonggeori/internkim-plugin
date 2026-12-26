@@ -12,8 +12,9 @@ NAMED_THRESHOLD = 0.5
 NO_LINE = "none"
 REQUEST = "the request"
 COMPANY = "the company profile"
-QUESTION = ("units.{key} was found to differ from what a source gives. Which of lines gives another value for the same thing units.{key} states? "
-            "Choose none when no line speaks of that thing, or when the line and units.{key} agree.")
+QUESTION = ("units.{key} is a statement of a document. Can one of lines not be true together with it, because it gives another value, name, date, status or condition for the very same thing? Choose that line. "
+            "Choose none when every line can be true together with units.{key}: a line that says the same in other words, a line that covers more or less than it, "
+            "a line that only gives figures it is worked out from, unless they come to another result, and a line on another thing.")
 
 
 @dataclass(frozen=True)
@@ -24,7 +25,7 @@ class SourceLine:
 
 def source_lines(sources: Sources) -> list[SourceLine]:
     company = [SourceLine(COMPANY, f"{name}: {value}") for profile in (sources.runtime_facts.get("company") or {}).values() for name, value in profile.items()]
-    named = [(REQUEST, text) for text in sources.request] + [(attachment.name, attachment.text) for attachment in sources.attachments]
+    named = [(REQUEST, text) for text in sources.request] + [(attachment.name, attachment.text) for attachment in sources.attachments if not attachment.is_edited]
     return [SourceLine(source, line) for source, text in named for line in lines_of(text)] + company
 
 

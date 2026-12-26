@@ -7,8 +7,8 @@ import json
 
 from core.source_snapshot import RAISED_KEY
 from deck.deck_decisions import read_state, write_state
-from delivery.claim_kinds import MISTAKE, AttachmentText, Claim, Judgment, Verdict
-from delivery.claim_sources import claim_sources
+from delivery.claim_kinds import MISTAKE, Claim, Judgment, Verdict
+from delivery.claim_sources import EditedFile, claim_sources
 from delivery.settled_claims import settled
 from delivery.source_lines import lines_differing_from
 from delivery.table_kinds import RECORD
@@ -81,11 +81,11 @@ class Memory:
         self.judged |= {doubt.statement: asdict(doubt) for doubt in raised}
 
 
-def doubts_about(context: TaskContext, units: Units, carried: Units, snapshot: dict, held: AttachmentText | None) -> Doubts:
+def doubts_about(context: TaskContext, units: Units, carried: Units, snapshot: dict, edited: EditedFile | None) -> Doubts:
     memory = Memory.read()
     earlier, kinds = memory.standing_in(Units.joined([carried, units])), memory.kinds_of(units)
     fresh = memory.unjudged(units, kinds, snapshot.get(RAISED_KEY) or ())
-    sources = claim_sources(context, snapshot.get("known") or {}, held) if fresh.claims else None
+    sources = claim_sources(context, snapshot.get("known") or {}, edited) if fresh.claims else None
     if sources is None:
         return Doubts(standing=earlier)
     judgment = settled(sources, fresh, kinds)

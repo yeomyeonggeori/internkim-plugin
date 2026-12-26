@@ -80,6 +80,16 @@ class FigureCheckTest(unittest.TestCase):
                 self.assertEqual(status_of({"figures": [unit]}), VERIFIED)
         self.assertEqual(status_of({"figures": [figure("25.6", MISSED_RATE, rate_per=1000)]}, "25.6 missed per 1,000 visits"), VERIFIED)
         self.assertEqual(status_of({"figures": [figure("31.0", MISSED_RATE, rate_per=1000)]}), CONTRADICTED)
+        self.assertEqual(status_of({"figures": [figure("0.0", MISSED_RATE, rate_per=1000)]}), CONTRADICTED)
+
+    def test_a_rate_leaves_out_the_rows_that_lack_what_it_is_divided_by(self):
+        text = "ward,days,falls\nA,1000,3\nB,,5\nC,1000,1\n"
+        sources = Sources(attachments=(AttachmentText("falls.csv", text, (parsed_table("falls.csv", text),)),))
+        rate = {"aggregate": "sum", "column": "falls", "dividedByAggregate": "sum", "dividedByColumn": "days"}
+        for stated, status in (("2.0", VERIFIED), ("4.5", CONTRADICTED)):
+            claim = Claim(path="a", text=f"{stated} falls per 1,000 days")
+            with self.subTest(stated), FakeHost(generate=described({"unit0": {"figures": [figure(stated, rate, rate_per=1000) | {"table": "falls.csv"}]}})):
+                self.assertEqual(status_in(sources, claim), status)
 
     def test_a_calculation_ten_times_off_or_off_by_its_sign_alone_contradicts_nothing(self):
         described_wrongly = (

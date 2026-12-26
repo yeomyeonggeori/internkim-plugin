@@ -25,6 +25,7 @@ ABOUT = ("The sources are request (the requester's own words), attachments (the 
          "Each claim is one value the writer put into a delivered document; at says where it sits. All claims belong to one document, so a claim can be checked against the others. "
          "figures, when a claim has it, says that a program calculated the claim's numbers and rankings from the attached tables and found them right; judge only what else that claim says.")
 CALCULATED = "calculated from the attached tables and right"
+EDITED = "this is the file the writer was asked to change, as it was before; a claim that differs from it is no mistake for that, only when it differs from the request or another source"
 
 SOURCE_KIND = ("says what the request, attachments or runtimeFacts say, in other words or in another language, shortened or merged, with the same values, owners and status; a figure credited to an origin the sources name as its origin is source; "
                "a line that cites the request, the notes or an attachment, or says what they give, leave open or do not hold, is source when that is so; "
@@ -104,6 +105,10 @@ class AttachmentText:
     name: str
     text: str
     tables: tuple = ()
+    is_edited: bool = False
+
+    def to_json(self) -> dict:
+        return {"name": self.name, "text": self.text} | ({"edited": EDITED} if self.is_edited else {})
 
 
 @dataclass(frozen=True)
@@ -154,7 +159,7 @@ def batch_state(sources: Sources, claims: list[Claim]) -> dict:
     state = {"about": ABOUT, "request": "\n\n".join(sources.request), "claims": {claim_key(index): shown(claim) for index, claim in enumerate(claims)}}
     if sources.runtime_facts:
         state["runtimeFacts"] = sources.runtime_facts
-    attachments = [{"name": attachment.name, "text": attachment.text} for attachment in sources.attachments if attachment.text.strip()]
+    attachments = [attachment.to_json() for attachment in sources.attachments if attachment.text.strip()]
     return state | ({"attachments": attachments} if attachments else {})
 
 
