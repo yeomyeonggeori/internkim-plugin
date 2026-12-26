@@ -20,7 +20,7 @@ from sheet.declared.periods import period_labels
 from sheet.declared.plots import ChartSpot, PlacedChart, Plot, Point, Series
 from sheet.declared.source_tables import source_table
 from sheet.declared.styles import ground_tint
-from sheet.declared.units import Unit, given_decimals, number_format, projected_amount_format, projected_decimals, unit_label, written_number
+from sheet.declared.units import Unit, computed_decimals, given_decimals, number_format, projected_amount_format, projected_decimals, unit_label, written_number
 from sheet.declared.view_formulas import excel_text
 
 
@@ -398,6 +398,7 @@ class RuleTest(unittest.TestCase):
         units = (Unit("amount", "KRW"), Unit("quantity", "KRW"), Unit("quantity", "KRW/kg"), Unit("quantity", "kg"))
         self.assertEqual([unit_label(unit, "ko") for unit in units], ["원", "원", "원/kg", "kg"])
         self.assertEqual([unit_label(unit, "en") for unit in units], ["KRW", "KRW", "KRW/kg", "kg"])
+        self.assertEqual([computed_decimals(unit, [Decimal("4.13")]) for unit in units], [0, 0, 0, 2])
 
     def test_an_axis_of_few_whole_counts_steps_by_one(self):
         def steps_by_one(kind, *values):

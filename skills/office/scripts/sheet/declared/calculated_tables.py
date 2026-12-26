@@ -193,15 +193,14 @@ class Calculation:
 
     def round_printed_amounts(self) -> None:
         per_unit = self.columns_per_unit()
-        self.computed = [replace(column, expression=rounded_as_printed(column.expression, self.unit_of(column).currency)) if self.is_printed_amount(column) and column.key not in per_unit else column for column in self.computed]
+        self.computed = [replace(column, expression=rounded_as_printed(column.expression, self.unit_of(column).currency)) if self.is_billed_line(column) and column.key not in per_unit else column for column in self.computed]
 
     def unit_of(self, column: ComputedColumn) -> Unit:
         return self.tables[column.table].named(column.name).unit
 
-    def is_printed_amount(self, column: ComputedColumn) -> bool:
-        table, unit = self.tables[column.table], self.unit_of(column)
-        is_a_line_of_money = table.document is not None or not table.has_one_row and table.named(column.name).adds_up
-        return is_a_line_of_money and unit.currency is not None and not unit.each
+    def is_billed_line(self, column: ComputedColumn) -> bool:
+        unit = self.unit_of(column)
+        return self.tables[column.table].document is not None and unit.currency is not None and not unit.each
 
     def columns_per_unit(self) -> set[tuple[str, str]]:
         found = set()

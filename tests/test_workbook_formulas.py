@@ -68,13 +68,13 @@ class TotalledTest(unittest.TestCase):
         self.assertIsNone(self.total_of("Rent / COUNTIFS(Region, Region)"))
 
 
-    def test_money_on_a_line_is_rounded_in_its_cell_and_a_price_per_piece_is_not(self):
+    def test_money_in_a_table_stays_exact_and_says_when_its_rounded_lines_miss_the_total(self):
         lines = table_of({"name": "Batch"}, {"name": "Pieces", "type": "quantity"}, {"name": "Cost", "type": "amount", "unit": "KRW"}, {"name": "Cost per piece", "formula": "Cost / Pieces"}, {"name": "Pay", "type": "amount", "unit": "KRW", "formula": "Pieces * Rate"}, rows=[["A", 3, 100], ["B", 5, 200]])
         declaration = workbook_of(lines, assumptions=[{"name": "Rate", "value": 47.5, "type": "amount", "unit": "KRW"}], views=[{"title": "Pay", "rows": ["Batch"], "measures": ["Cost per piece", "Pay"], "totals": True}])
         placed = compile_declaration(declaration).views[0]
         pay = [placed.values[(row, placed.last_column)] for row in placed.rows_with_total]
-        self.assertEqual(pay, [143, 238, 381])
-        self.assertNotIn("ROUND", str([content for content in placed.cells.values() if "/" in str(content)]))
+        self.assertEqual(pay, [142.5, 237.5, 380])
+        self.assertEqual([placed.cells[(row, 1)] for row in placed.note_rows], ["Amounts are shown rounded, so the lines may not add up to the total exactly."])
 
     def test_an_amount_read_once_for_each_row_adds_up_and_one_read_twice_does_not(self):
         areas = table_of({"name": "Unit"}, {"name": "Area", "type": "quantity", "unit": "m2"}, rows=[["A", 40], ["B", 60]], name="Areas")
@@ -226,7 +226,7 @@ class WrittenFormulaTest(unittest.TestCase):
         rises = table_of(ITEM, {"name": "Rise", "type": "percent"}, rows=[["Ink", "10%"]], name="Rises")
         rows = [["Pen", 3], ["Ink", 4]]
         cases = {
-            "Quantity * Prices.Price": ("=ROUND(B3*INDEX('Prices'!$B$3:$B$4,MATCH(A3,'Prices'!$A$3:$A$4,0)),2)", [6, 20]),
+            "Quantity * Prices.Price": ("=B3*INDEX('Prices'!$B$3:$B$4,MATCH(A3,'Prices'!$A$3:$A$4,0))", [6, 20]),
             "Quantity * (1 + IFERROR(Rises.Rise, 0))": ("=B3*(1+IFERROR(INDEX('Rises'!$B$3:$B$3,MATCH(A3,'Rises'!$A$3:$A$3,0)),0))", [3, 4.4]),
             "Quantity / sum(Quantity)": ("=B3/SUM('Lines'!$B$3:$B$4)", [3 / 7, 4 / 7]),
             "RANK(Quantity, Quantity)": ("=RANK(B3,'Lines'!$B$3:$B$4)", [2, 1]),
@@ -301,8 +301,8 @@ class WorkedOutTypeTest(unittest.TestCase):
 class MissingValueTest(unittest.TestCase):
     def test_a_missing_input_leaves_what_needs_it_blank_and_the_rest_plain(self):
         formulas, values, table = computed("Quantity * Unit price", ITEM, QUANTITY, PRICE, rows=[["Pen", 3, None], ["Ink", 4, 5]])
-        self.assertEqual((formulas[1], values), ('=IF(COUNT(C4)<1,"",ROUND(B4*C4,2))', [None, 20]))
-        self.assertEqual(computed("Quantity * Unit price", ITEM, QUANTITY, PRICE, rows=[["Ink", 4, 5], ["Pen", 1, 2]])[0][0], "=ROUND(B3*C3,2)")
+        self.assertEqual((formulas[1], values), ('=IF(COUNT(C4)<1,"",B4*C4)', [None, 20]))
+        self.assertEqual(computed("Quantity * Unit price", ITEM, QUANTITY, PRICE, rows=[["Ink", 4, 5], ["Pen", 1, 2]])[0][0], "=B3*C3")
         self.assertEqual(table.partial, set())
 
     def test_a_name_with_no_row_stays_blank_and_is_reported(self):

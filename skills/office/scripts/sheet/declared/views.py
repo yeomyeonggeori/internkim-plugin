@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from openpyxl.utils import get_column_letter
 
@@ -18,11 +18,14 @@ from sheet.declared.units import DAY_FORMAT, NumberFormat, Unit, caption_unit, h
 from sheet.declared.view_formulas import combined_formula, combined_text, criterion, excel_text, given_criterion
 from sheet.declared.view_marks import marks_of
 from sheet.declared.view_plots import plot_of
+from sheet.declared.vocabulary import SUMMED
 
 
 BLANK_MEMBER = {"ko": "(미기재)", "en": "(blank)"}
 STEP_WORDS = {"ko": "항목", "en": "Item"}
 PARTIAL_NOTES = {"ko": ("* 주어진 값만 계산했습니다.", "주어지지 않은 값: {labels}"), "en": ("* Only the values given are counted in.", "Not given: {labels}")}
+
+ROUNDED_NOTES = {"ko": "금액은 반올림해 보여 주므로, 줄을 더한 값이 합계와 조금 다를 수 있습니다.", "en": "Amounts are shown rounded, so the lines may not add up to the total exactly."}
 
 
 @dataclass(frozen=True)
@@ -334,10 +337,24 @@ class ViewContext:
     def finish(self) -> None:
         self.placed.table_place = self.table_place()
         self.placed.marks = marks_of(self, self.rate_marks)
-        if self.placed.partial:
+        for note in [*([self.partial_note()] if self.placed.partial else []), *([ROUNDED_NOTES[self.language]] if self.shows_money_off_its_total else [])]:
             row = self.placed.last_row + 1
             self.placed.note_rows.append(row)
-            self.placed.put(row, self.placed.first_column, self.partial_note())
+            self.placed.put(row, self.placed.first_column, note)
+
+    @property
+    def shows_money_off_its_total(self) -> bool:
+        if self.placed.total_row is None:
+            return False
+        measured = {column: self.measure_at(self.placed.total_row, column) for column in self.placed.base_indexes}
+        return any(self.is_off_its_total(column) for column, measure in measured.items() if measure.unit.money and measure.combine == SUMMED and measure.ratio is None)
+
+    def is_off_its_total(self, column: int) -> bool:
+        def shown(row: int) -> Decimal:
+            value, shown_as = self.placed.values.get((row, column)), self.placed.formats.get((row, column))
+            return Decimal(0) if value is None or shown_as is None else value.quantize(Decimal(1).scaleb(-shown_as.decimals), ROUND_HALF_UP)
+
+        return self.placed.values.get((self.placed.total_row, column)) is not None and sum(map(shown, self.placed.body_rows)) != shown(self.placed.total_row)
 
     def partial_note(self) -> str:
         counted, not_given = PARTIAL_NOTES[self.language]

@@ -7,7 +7,7 @@ from decimal import Context, Decimal
 import re
 
 from charts.numbers import UNICODE_MINUS
-from core.currencies import CURRENCY_SYMBOLS, SYMBOL_LOCALES, WRITTEN_CURRENCIES, currency_code, minor_unit_digits
+from core.currencies import CURRENCY_SYMBOLS, MINOR_UNIT_DIGITS, SYMBOL_LOCALES, WRITTEN_CURRENCIES, currency_code, minor_unit_digits
 from schemas.typed_values import NUMBER_TYPES, parse_number, with_unit
 from sheet.workbook.cell_values import DISPLAYED_NUMBER, MAXIMUM_SIGNIFICANT_DIGITS
 
@@ -19,6 +19,7 @@ UNNOTICED_ROUNDING = Decimal("0.01")
 NOTHING_DUE = "–"
 OWN_DECIMALS = "[>=1000]#,##0;General"
 SMALLEST_GROUPED = 1000
+NAMED_CURRENCIES = frozenset((*CURRENCY_SYMBOLS, *MINOR_UNIT_DIGITS))
 WON = "KRW"
 WON_SUFFIX = "원"
 LOCALE_SYMBOL = re.compile(r"\[\$([^\]-]+)-[^\]]*\]")
@@ -38,8 +39,13 @@ class Unit:
         return self.type in NUMBER_TYPES
 
     @property
+    def money(self) -> str | None:
+        code = currency_code(self.name.partition("/")[0])
+        return code if self.type == "amount" or code in NAMED_CURRENCIES else None
+
+    @property
     def currency(self) -> str | None:
-        return currency_code(self.name.partition("/")[0]) if self.type == "amount" else None
+        return self.money if self.type == "amount" else None
 
     @property
     def each(self) -> str:
@@ -71,6 +77,10 @@ class NumberFormat:
             return OWN_DECIMALS
         shown = f"{self.symbol}{self.digits}{self.suffix}{self.mark}"
         return ";".join(section for section in (shown, f'"{UNICODE_MINUS}"{shown}', self.nothing) if section)
+
+    @property
+    def decimals(self) -> int:
+        return len(self.digits.partition(".")[2])
 
     @property
     def spoken(self) -> str:
@@ -114,6 +124,10 @@ def written_number(text: str) -> tuple[Decimal, Unit | None] | None:
     return parse_number(leading.group(), text), trailing_unit(name)
 
 
+def figures_in(text: str) -> set[tuple[Decimal, Unit | None]]:
+    return {(abs(displayed_value(match)), displayed_unit(match)) for match in DISPLAYED_NUMBER.finditer(text)}
+
+
 def displayed_value(match) -> Decimal:
     value = Decimal(match["digits"].replace(",", "") + (match["fraction"] or ""))
     signed = -value if match["open"] or match["sign"] else value
@@ -146,7 +160,7 @@ def given_decimals(unit: Unit, values: list[Decimal]) -> int:
 def computed_decimals(unit: Unit, values: list[Decimal], given: int = 0) -> int:
     if unit.type == "percent":
         return max(COMPUTED_DECIMALS, given)
-    smallest = minor_unit_digits(unit.currency) if unit.currency else exact_decimals(values)
+    smallest = minor_unit_digits(unit.money) if unit.money else exact_decimals(values)
     is_whole = all(round(value, smallest) == round(value) for value in values) and not telling_decimals(values)
     return given if is_whole else max(given, smallest, telling_decimals(values))
 
@@ -199,8 +213,8 @@ def labelled_format(unit: Unit, decimals: int, language: str) -> NumberFormat:
 
 
 def unit_label(unit: Unit, language: str) -> str:
-    paid, per, each = unit.name.partition("/")
-    return f"{WON_SUFFIX}{per}{each}" if language == "ko" and currency_code(paid) == WON else unit.name
+    _, per, each = unit.name.partition("/")
+    return f"{WON_SUFFIX}{per}{each}" if language == "ko" and unit.money == WON else unit.name
 
 
 def shared_unit(units: Iterable[Unit], runs_down: bool) -> Unit | None:
