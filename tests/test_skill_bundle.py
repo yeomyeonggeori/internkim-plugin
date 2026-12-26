@@ -134,7 +134,7 @@ class PackageFreeCommandTest(unittest.TestCase):
     def test_the_guide_answers_without_the_skill_packages(self):
         with tempfile.TemporaryDirectory() as directory:
             interpreter = bare_interpreter(Path(directory) / "bare")
-            for topic in (["design"], ["check", "slides"]):
+            for topic in (["design"], ["check", "slides"], ["workbook"]):
                 with self.subTest(topic):
                     completed = subprocess.run([str(interpreter), str(OFFICE_SCRIPTS_PATH / "office"), "guide", *topic], capture_output=True, text=True, cwd=directory)
                     self.assertEqual(completed.returncode, 0, completed.stderr[-400:])

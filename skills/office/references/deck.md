@@ -8,7 +8,7 @@ Work in `artifacts/<deck-slug>/`. Run `<skill>/scripts/office guide design`, whi
 
 `outline.json` is the whole deck, in the shape `guide design` gives: per page a title, an optional lead, one body, an optional caveat. The body is one of seven forms, chosen by the kind of thing the page holds. Pass the slide count the user asked for: `office check outline.json --slide-count 10`. The check refuses what a form cannot hold and names the page and the field; fix that field and check again. On InternKim the same command judges the outline's statements against the request: `UNSUPPORTED_CLAIM` names one the request and its attachments do not support.
 
-The first check also chooses the look from the request and the outline and keeps it as `look.json`. Read `references/look.md` and change a value there only when the person asked for a color or a font.
+The first check also chooses the look from the request and the outline and keeps it as `look.json`. Run `office guide look` and change a value there only when the person asked for a color or a font.
 
 When the person hands over a company's .pptx or .potx to make the deck on, add `--template <file>` to that check. The deck then stands on the file's own layouts, logo, colors and fonts, no look is chosen, and the outline is written the same way.
 

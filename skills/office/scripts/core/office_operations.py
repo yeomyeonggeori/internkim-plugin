@@ -15,9 +15,9 @@ from core.office_schema import ListOf, Variant, join_location, require_valid
 
 TARGET_NOT_FOUND = IssueKind("TARGET_NOT_FOUND", ERROR, "an operation names a block, cell, sheet, or slide the file does not have", "read the file again and use an index or name it reports")
 OPERATION_NOT_APPLICABLE = IssueKind("OPERATION_NOT_APPLICABLE", ERROR, "an operation cannot apply to the element it names", "pick an element of the kind the operation edits")
-FILL_IN_LEFT = IssueKind("FILL_IN_LEFT", ERROR, f"an operation copied from a fix still holds a value in angle brackets, such as {VALUE_FILL_IN}, that was left for you to fill in, so nothing was written", "write the real value from the source in its place")
+FILL_IN_LEFT = IssueKind("FILL_IN_LEFT", ERROR, f"an operation copied from a fix still holds a value in angle brackets, such as {VALUE_FILL_IN}, so nothing was written", "write the real value from the source in its place")
 
-OPERATION_REFUSED = IssueKind("OPERATION_REFUSED", WARNING, "a --mode best-effort or stop-on-error batch left out an operation that does not apply and wrote the others", "correct the operation as the message says and apply it in a batch of its own")
+OPERATION_REFUSED = IssueKind("OPERATION_REFUSED", WARNING, "a --mode best-effort or stop-on-error batch left out an operation that does not apply and wrote the others", "correct it as the message says and apply it in a batch of its own")
 
 OPERATION_ISSUE_KINDS = (TARGET_NOT_FOUND, OPERATION_NOT_APPLICABLE, FILL_IN_LEFT, OPERATION_REFUSED)
 

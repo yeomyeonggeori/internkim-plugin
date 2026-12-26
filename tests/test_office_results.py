@@ -280,13 +280,13 @@ class GuideTest(unittest.TestCase):
 
     def test_a_format_named_in_everyday_words_names_the_kind_it_means(self):
         cases = (
-            (["sheet"], "xlsx", "office guide xlsx"),
+            (["spreadsheet"], "xlsx", "office guide xlsx"),
             (["apply", "sheet"], "xlsx", "office guide apply xlsx"),
             (["apply", "spreadsheet"], "xlsx", "office guide apply xlsx"),
             (["check", "excel"], "xlsx", "office guide check xlsx"),
             (["document"], "docx", "office guide docx"),
             (["apply", "word"], "docx", "office guide apply docx"),
-            (["deck"], "slides", "office guide slides"),
+            (["presentation"], "slides", "office guide slides"),
             (["create", "presentation"], "slides", "office guide create slides"),
             (["apply", "deck"], "pptx", "office guide apply pptx"),
             (["render", "slides"], "pptx", "office guide render pptx"),
