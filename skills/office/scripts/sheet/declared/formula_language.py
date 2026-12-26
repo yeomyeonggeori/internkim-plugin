@@ -38,7 +38,8 @@ class SheetParser(Parser):
         raise invalid(f"{self.location}: {message}, in {self.text!r}", self.location)
 
     def refuse_unreadable(self, rest: str):
-        self.fail(NEVER_A_POSITION if rest.lstrip().startswith(CELL_NOTATION) else f"cannot read {rest.lstrip()!r}")
+        unread = rest.lstrip()
+        self.fail(NEVER_A_POSITION if unread.startswith(CELL_NOTATION) else "write a power as POWER(base, exponent)" if unread.startswith("^") else f"cannot read {unread!r}")
 
     def parse(self, reads_condition: bool = False):
         if self.peek() is None:

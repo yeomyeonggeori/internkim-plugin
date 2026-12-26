@@ -15,6 +15,7 @@ from look.plain import plain_look
 from schemas.expression import parse_expression
 from sheet.compile_workbook import compile_declaration
 from sheet.declared.member_order import in_reading_order
+from sheet.declared.particles import with_fitting_particle
 from sheet.declared.periods import period_labels
 from sheet.declared.plots import ChartSpot, PlacedChart, Plot, Point, Series
 from sheet.declared.source_tables import source_table
@@ -299,6 +300,11 @@ class FirstPeriodTest(CompiledOnce):
 
     def test_a_figure_of_the_view_is_read_by_either_name(self):
         self.assertEqual(self.compiled("It runs from {min(Position)} to {max(Position)}.")[0], self.compiled("It runs from {lowest(Position)} to {highest(Position)}.")[0])
+
+    def test_a_korean_particle_fits_the_word_the_slot_says(self):
+        cases = {("도매", "으로 간다"): "로 간다", ("서울", "으로,"): "로,", ("부산", "로"): "으로", ("하우스 블렌드", "은 5일"): "는 5일", ("오픈마켓", "가 앞선다"): "이 앞선다", ("7월", "를"): "을", ("120", "이 남는다"): "이 남는다",
+                 ("38%", "을 넘는다"): "를 넘는다", ("작", "고 싸다"): "고 싸다", ("도매", "이며 끝난다"): "이며 끝난다", ("Seoul", "은 멀다"): "은 멀다", ("도매", "이상이다"): "이상이다", ("도매", " 은행"): " 은행"}
+        self.assertEqual({key: with_fitting_particle(key[1], key[0]) for key in cases}, cases)
 
     def test_two_whole_sentences_and_an_ending_written_twice_read_as_one_text(self):
         cases = 'if(count(Position > 0) = 0, "It never pays back.", "It pays back in " & whereFirst(Position > 0) & ".")'

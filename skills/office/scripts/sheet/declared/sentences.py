@@ -15,6 +15,7 @@ from schemas.expression import Binary, Call, Negate, Number, Path, Scope, Text, 
 from sheet.declared.declared_names import DeclaredNames
 from sheet.declared.formula_language import SENTENCE_FUNCTIONS, SheetParser
 from sheet.declared.measures import Measure
+from sheet.declared.particles import with_fitting_particle
 from sheet.declared.row_formulas import AGGREGATES, rewritten
 from sheet.declared.source_tables import Column, SourceTable, exact_number, invalid
 from sheet.declared.units import DATE, DAY_FORMAT, WON_SUFFIX, NumberFormat, Unit, computed_decimals, given_decimals, labelled_format, names_unit
@@ -102,6 +103,7 @@ class SentenceReader:
             if index % 2:
                 texts[index + 1] = without_repeated_ending(texts[index + 1], endings(self.parsed(piece)))
                 said = self.slot(piece, texts[index + 1])
+                texts[index + 1] = with_fitting_particle(texts[index + 1], said.value)
                 pieces.append(said.text)
                 shown += said.value
             elif piece:
