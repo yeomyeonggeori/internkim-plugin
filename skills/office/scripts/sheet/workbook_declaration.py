@@ -146,8 +146,8 @@ def sentence_lines() -> list[str]:
         "  the first answers the main question, with the figure and, for a change, its direction and size; each says a finding, never that the table shows one",
         "  every figure stands in braces; a typed one is refused, and a sentence without one belongs in notes",
         "  {Target margin}: an assumption; {total(Fare)}, {lowest(Margin)}, {highest(Margin)}, {last(Closing cash)}, {sum(Table.Column)}: a figure; {whereLowest(Margin)}, {whereHighest(Margin)}, {whereFirst(Closing cash < 0)}: the row or period it stands in",
-        "  {count(Margin < Target margin)} of {count()}, {which(Margin < Target margin)}: how many rows meet a comparison, and their names; none in words, not 0: {if(count(Margin < 0) = 0, \"No fare\", count(Margin < 0))}, and the row nearest it",
-        "  a verdict or a direction too: {if(Yield >= Target yield, \"meets\", \"misses\")}, {if(Change < 0, \"down\", \"up\")}",
+        "  {count(Margin < Target margin)} of {count()}, {which(Margin < Target margin)}: how many rows meet a comparison, and which; if none may, two whole sentences: {if(count(Margin < 0) = 0, \"No fare loses.\", count(Margin < 0) & \" fares do.\")}",
+        "  a verdict or direction too: {if(Yield >= Target yield, \"meets\", \"misses\")}, {if(Change < 0, \"down\", \"up\")}",
     ]
 
 

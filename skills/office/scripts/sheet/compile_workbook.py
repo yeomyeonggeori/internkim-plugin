@@ -26,7 +26,7 @@ from sheet.declared.places import FIRST_ROW
 from sheet.declared.plots import ChartSpot, PlacedChart, charts_beside, placed_chart
 from sheet.declared.record_views import MOST_COLUMNS_READ_AT_ONCE, FiguresView, RecordView, shows_each_record, summary_of
 from sheet.declared.schedules import ScheduleContext
-from sheet.declared.sentences import SentenceReader, sentences_of
+from sheet.declared.sentences import SentenceReader, sentences_of, with_flat_slots
 from sheet.declared.source_tables import SourceTable, distinct, invalid, source_table, table_shown_by
 from sheet.declared.typed_twice import input_raised_by, refuse_retyped_records, typed_sums
 from sheet.declared.view_marks import RateMark, rate_mark, table_marks
@@ -65,7 +65,7 @@ class Entry:
 class Compiler:
     def __init__(self, declaration: dict):
         refuse_code_names(declaration)
-        self.declaration = declaration = with_cases(declaration)
+        self.declaration = declaration = with_cases(with_flat_slots(declaration))
         self.language = declaration.get("language") or ("ko" if has_hangul(json.dumps(declaration, ensure_ascii=False)) else "en")
         tables = [source_table(entry, f"declaration.tables[{index}]", self.language) for index, entry in enumerate(declaration.get("tables") or [])]
         documents = [declared_document(entry, f"declaration.documents[{index}]", self.language) for index, entry in enumerate(with_notes_of_the_whole(declaration))]

@@ -108,6 +108,7 @@ class SentenceReader:
                 pieces.append(said.text)
                 shown += said.value
             elif piece:
+                self.refuse_loose_braces(piece)
                 self.refuse_typed_figures(piece)
                 pieces.append(f'"{piece.replace('"', '""')}"')
                 shown += piece
@@ -139,7 +140,10 @@ class SentenceReader:
         return f"{words(comparison.left)} {comparison.operator} {words(comparison.right)}"
 
     def slot(self, text: str, followed_by: str) -> Operand:
-        figure = self.read(self.parsed(text))
+        return self.said(self.parsed(text), followed_by)
+
+    def said(self, expression, followed_by: str) -> Operand:
+        figure = self.read(expression)
         unit_word = figure.number_format.suffix.strip('"/ ') if figure.number_format is not None else ""
         if unit_word and (followed_by.lstrip().startswith(unit_word) or names_unit(CLAUSE_END.split(followed_by)[0], unit_word)):
             figure = replace(figure, number_format=replace(figure.number_format, suffix=""))
@@ -156,8 +160,7 @@ class SentenceReader:
             self.refuse_typed_figures(part.value)
             return Operand(excel_text(part, lambda call: None, str), part.value, None, None)
         if isinstance(part, Binary) and part.operator == "&":
-            left, right = self.worded(part.left), self.worded(part.right)
-            return Operand(f"{left.text}&{right.text}", left.value + right.value, None, None)
+            return self.joined(joined_parts(part))
         if not is_worded(part):
             return self.written_out(self.figure(part))
         tested, *branches = part.arguments
@@ -166,6 +169,15 @@ class SentenceReader:
         met, unmet = (self.worded(branch) for branch in branches)
         condition = excel_text(read, lambda call: None, lambda name: self.operands[name].text)
         return Operand(f"IF({condition},{met.text},{unmet.text})", met.value if is_met else unmet.value, None, None)
+
+    def joined(self, parts: list) -> Operand:
+        read: list[Operand] = []
+        for index, part in enumerate(parts):
+            if isinstance(part, Text) and index and not isinstance(parts[index - 1], Text):
+                part = Text(with_fitting_particle(part.value, read[-1].value))
+            following = parts[index + 1].value if index + 1 < len(parts) and isinstance(parts[index + 1], Text) else ""
+            read.append(self.worded(part) if isinstance(part, Text) else self.said(part, following))
+        return Operand("&".join(operand.text for operand in read), "".join(operand.value for operand in read), None, None)
 
     def figure(self, expression) -> Operand:
         read = rewritten(expression, self.operand_path)
@@ -341,6 +353,10 @@ class SentenceReader:
 
         return [index for index in range(len(self.view.label_texts)) if evaluate(comparison, Scope(value_of=value_at(index)))]
 
+    def refuse_loose_braces(self, text: str) -> None:
+        if "{" in text or "}" in text:
+            raise invalid(f"{self.location}: a brace in {text.strip()!r} is opened or closed without the other", self.location, "write each figure as {total(Amount)}, with one brace before it and one after")
+
     def refuse_typed_figures(self, text: str) -> None:
         for match in TYPED_NUMBER.finditer(text):
             value = Decimal(match.group().replace(",", ""))
@@ -411,6 +427,37 @@ def both_cases(texts: list[str], conditions: list[str], empty: str) -> str:
     fewest = counted[0] if len(counted) == 1 else f"min({', '.join(counted)})"
     pieces = [piece if index % 2 else f'"{piece.replace(QUOTE, "")}"' for index, piece in enumerate(texts) if piece]
     return f'{{if({fewest} = 0, "{empty}", {" & ".join(pieces)})}}'
+
+
+def joined_parts(expression) -> list:
+    if isinstance(expression, Binary) and expression.operator == "&":
+        return joined_parts(expression.left) + joined_parts(expression.right)
+    return [expression]
+
+
+def flat_slots(template: str) -> str:
+    flat, quoted = "", []
+    for character in template:
+        if character == "{":
+            flat += ('" & (' if quoted[-1] else "(") if quoted else character
+            quoted.append(False)
+        elif character == "}" and quoted:
+            quoted.pop()
+            flat += (') & "' if quoted[-1] else ")") if quoted else character
+        else:
+            if character == '"' and quoted:
+                quoted[-1] = not quoted[-1]
+            flat += character
+    return flat
+
+
+def with_flat_slots(declaration: dict) -> dict:
+    def flat(entry: dict) -> dict:
+        says = {"says": [flat_slots(sentence) for sentence in entry["says"]]} if entry.get("says") else {}
+        facts = {"facts": [fact | {"value": flat_slots(fact["value"])} if isinstance(fact.get("value"), str) else fact for fact in entry["facts"]]} if entry.get("facts") else {}
+        return entry | says | facts
+
+    return declaration | {name: [flat(entry) for entry in declaration[name]] for name in ("documents", "views", "schedules") if declaration.get(name)}
 
 
 def call_text(comparison: Binary) -> str:

@@ -11,6 +11,7 @@ from doc_fixture import run_office, write_json
 from render_fixture import can_render
 from core.css_color import tinted
 from core.number_format import displayed
+from core.office_result import OfficeFailure
 from look.plain import plain_look
 from schemas.expression import parse_expression
 from sheet.compile_workbook import compile_declaration
@@ -316,6 +317,13 @@ class FirstPeriodTest(CompiledOnce):
         cases = {("도매", "으로 간다"): "로 간다", ("서울", "으로,"): "로,", ("부산", "로"): "으로", ("하우스 블렌드", "은 5일"): "는 5일", ("오픈마켓", "가 앞선다"): "이 앞선다", ("7월", "를"): "을", ("120", "이 남는다"): "이 남는다",
                  ("38%", "을 넘는다"): "를 넘는다", ("작", "고 싸다"): "고 싸다", ("도매", "이며 끝난다"): "이며 끝난다", ("Seoul", "은 멀다"): "은 멀다", ("도매", "이상이다"): "이상이다", ("도매", " 은행"): " 은행"}
         self.assertEqual({key: with_fitting_particle(key[1], key[0]) for key in cases}, cases)
+
+    def test_a_figure_in_braces_inside_the_words_of_a_case_is_computed_too(self):
+        nested = '{if(count(Position > 0) = 0, "Never above {Target}.", "Above zero {count(Position > 0)} times, up to {highest(Position)}.")}'
+        self.assertEqual(self.compiled(nested)[0], "Above zero 3 times, up to $500.")
+        for loose in ("It ends at {last(Position)}}.", "It ends at {last(Position), or so."):
+            with self.assertRaisesRegex(OfficeFailure, "brace"):
+                self.compiled(loose)
 
     def test_two_whole_sentences_and_an_ending_written_twice_read_as_one_text(self):
         cases = 'if(count(Position > 0) = 0, "It never pays back.", "It pays back in " & whereFirst(Position > 0) & ".")'
