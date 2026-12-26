@@ -11,6 +11,9 @@ import unittest
 import lxml.html
 from PIL import Image
 from pptx import Presentation
+from pptx.dml.color import RGBColor
+from pptx.enum.shapes import MSO_CONNECTOR
+from pptx.util import Pt
 
 from deck_fixture import OFFICE_ENTRY, SCRIPTS_PATH
 from doc_fixture import write_json
@@ -21,6 +24,7 @@ from pptx_edit_fixture import CUSTOM_PART_NAME, UNKNOWN_EXTENSION_URI, build_kor
 sys.path.insert(0, str(SCRIPTS_PATH))
 
 from fonts.measure import font_face  # noqa: E402
+from powerpoint.layout_audit import audit_presentation  # noqa: E402
 
 
 def run_office(arguments, directory):
@@ -393,6 +397,21 @@ class LayoutAuditTest(KoreanDeckFixture):
         self.assertEqual(by_code["OUT_OF_FRAME"]["fix"], [{"op": "set_transform", "slide": 3, "shape": 1, "y": 6858000 - 4572000}])
         self.assertEqual([operation["op"] for operation in by_code["TEXT_OVERLAP"]["fix"]], ["set_transform"])
         self.assertEqual([operation["op"] for operation in by_code["IMAGE_DISTORTED"]["fix"]], ["set_transform"])
+
+    def test_a_line_through_the_letters_is_found_by_how_far_they_reach(self):
+        for written, line_top, has_ground, expected in (("5월 8일", 4850000, False, 1), ("5 8", 4850000, False, 0), ("5월 8일", 5100000, False, 0), ("5월 8일", 4850000, True, 0)):
+            with self.subTest(written=written, line_top=line_top, has_ground=has_ground):
+                presentation = Presentation()
+                shapes = presentation.slides.add_slide(presentation.slide_layouts[6]).shapes
+                shapes.add_connector(MSO_CONNECTOR.STRAIGHT, 1000000, line_top, 7000000, line_top)
+                box = shapes.add_textbox(1000000, 4000000, 6000000, 1200000)
+                run = box.text_frame.paragraphs[0].add_run()
+                run.text, run.font.size, run.font.name = written, Pt(60), "MaruBuri"
+                if has_ground:
+                    box.fill.solid()
+                    box.fill.fore_color.rgb = RGBColor(255, 255, 255)
+                issues = audit_presentation(presentation, [(1, presentation.slides[0])]).issues
+                self.assertEqual([issue.kind.code for issue in issues], ["LINE_THROUGH_TEXT"] * expected)
 
     def test_text_that_grows_past_its_card_is_found(self):
         envelope = self.apply([

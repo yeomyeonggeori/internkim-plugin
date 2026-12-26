@@ -164,7 +164,7 @@ An earlier build let the model write each page as HTML. A small model arranges b
 
 ### How a page is composed
 
-Each form names the arrangements that suit it, in order of preference (`arrangements.py`): three short points stand in columns, long ones in rows. The composer sets every page in every arrangement at five sizes and draws them all in one pass of the renderer, which returns the box of each text and part (`render/page_boxes.mjs`). A candidate fits when it ends above the foot, keeps every word whole, and no two boxes meet.
+Each form names the arrangements that suit it, in order of preference (`arrangements.py`): three short points stand in columns, long ones in rows. The composer sets every page in every arrangement at five sizes and draws them all in one pass of the renderer, which returns the box of each text and part (`render/page_boxes.mjs`). A candidate fits when it ends above the foot, keeps every word whole, no two boxes meet, and no letter reaches a line or another text. How far letters reach is read from the outlines of the font for the very text, since Hangul in a serif goes lower than digits do.
 
 `choice.py` scores what fits. A page earns the share of the body it reaches, loses for ending above the lower third, for a less preferred arrangement and for the smallest size. An arrangement costs more when the page before has it, and more each time the deck has used it, so the sequence is chosen for the whole deck at once. When nothing fits, `PAGE_TOO_FULL` names the page and the text that takes the most lines.
 

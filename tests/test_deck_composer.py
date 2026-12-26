@@ -8,7 +8,7 @@ from deck.compose.arrangements import ARRANGEMENTS, arrangements_for  # noqa: E4
 from deck.compose.choice import Candidate, chosen_candidates  # noqa: E402
 from deck.compose.composer import composed_deck, placed_outline  # noqa: E402
 from deck.compose.forms import Page, outline_of, page_of  # noqa: E402
-from deck.compose.measure import Box, MeasuredPage, measured_pages  # noqa: E402
+from deck.compose.measure import Box, InkedText, MeasuredPage, measured_pages  # noqa: E402
 from deck.compose.outline import count_issues  # noqa: E402
 from deck.compose.sections import Setting, leading_place  # noqa: E402
 from deck.compose.written import with_each_thing_said_once  # noqa: E402
@@ -45,6 +45,13 @@ class ChoiceTest(unittest.TestCase):
         wrapped = MeasuredPage((Box("drawn", 96, 200, 1000, 790), *(Box("cell", 96, 200, 300, 300, "Harbour Electrical", lines=2) for _ in range(2))))
         chosen, = chosen_candidates([[Candidate(Setting("table-beside"), 0, wrapped), candidate("table-full", 1)]])
         self.assertEqual(chosen.setting.arrangement, "table-full")
+
+    def test_letters_that_reach_the_line_under_them_are_a_fault(self):
+        rule = Box("rule", 96, 540, 866, 542)
+        for written, collisions in (("5월 8일", 1), ("5 8", 0)):
+            figure = Box("text", 96, 290, 860, 503, written, inked=(InkedText(written, "MaruBuri", 700, 224, 510, 510),))
+            with self.subTest(written):
+                self.assertEqual(len(MeasuredPage((figure, rule)).collisions), collisions)
 
     def test_a_text_wider_than_its_own_column_is_a_fault(self):
         self.assertTrue(candidate("columns", 0).fits)
