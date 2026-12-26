@@ -1225,7 +1225,7 @@
   }
 
   async function alignMoments(slide, layOut) {
-    const lists = Array.from(slide.querySelectorAll(".step-rows"));
+    const lists = Array.from(slide.querySelectorAll(".step-rows, .step-stacked"));
     if (!lists.length) return;
     lists.forEach((list) => list.style.removeProperty("--when-width"));
     if (layOut) await layOut(slide);

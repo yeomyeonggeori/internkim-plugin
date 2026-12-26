@@ -28,7 +28,7 @@ When the result names no `visualReview`, open `build/review/contact-sheet-01.png
 
 ## Photos and logo
 
-The photos a deck can use are the ones `guide design` lists. A page shows one by naming it: `"photo": "<listed path>"` beside its body; the build crops and places it. A fact about a photo comes only from its title, its summary or the request. The company logo is placed by the build on the cover and the last page. Only when the person asks for photos to be found, `<skill>/scripts/office image "warehouse shelves" images/warehouse.jpg` saves up to three public-domain candidates; keep the one that shows the subject and name its source in `.source`.
+The photos a deck can use are the ones `guide design` lists. A page shows one by naming it: `"photo": "<listed path>"` beside its body; the build crops and places it. A fact about a photo comes only from its title, its summary or the request. The company logo is placed by the build on the cover and the last page. What the person will add by hand, such as a QR code or a signature, is a page's `"space"`: the build leaves a marked square and the result names it, so the reply names it too. Only when the person asks for photos to be found, `<skill>/scripts/office image "warehouse shelves" images/warehouse.jpg` saves up to three public-domain candidates; keep the one that shows the subject and name its source in `.source`.
 
 ## Changing a deck
 

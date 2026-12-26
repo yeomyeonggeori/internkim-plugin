@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from deck.compose.forms import Chart, Page, written_width
+from deck.compose.forms import Chart, Figure, Item, Page, written_width
 
 
 SETTINGS = ("large", "open", "roomy", "regular", "compact")
@@ -10,6 +10,7 @@ SHORT_HEAD, SHORT_TEXT = 30, 150
 MOST_COLUMNS_BESIDE_A_READING = 4
 MOST_LABELS_IN_A_NARROW_CHART = 7
 MOST_COLUMN_LABELS, MOST_COLUMN_SERIES = 8, 2
+LEAD_AND_TWO = 3
 
 
 @dataclass(frozen=True)
@@ -29,12 +30,14 @@ ARRANGEMENTS = {arrangement.name: arrangement for arrangement in (
     Arrangement("one-figure", "figure"),
     Arrangement("lead-figure", "figure"),
     Arrangement("figure-columns", "columns"),
+    Arrangement("figure-rows", "rows"),
     Arrangement("table-full", "table"),
     Arrangement("table-beside", "beside"),
     Arrangement("chart-beside", "beside"),
     Arrangement("chart-over", "chart"),
     Arrangement("step-columns", "columns"),
     Arrangement("step-rows", "rows"),
+    Arrangement("step-stacked", "rows"),
     Arrangement("drawing", "drawing"),
     Arrangement("asks", "asks"),
     Arrangement("ask-rows", "asks"),
@@ -47,6 +50,10 @@ def arrangements_for(page: Page, is_cover: bool) -> tuple[str, ...]:
     return FORM_ARRANGEMENTS[page.form](page)
 
 
+def are_even(parts: tuple[Item, ...] | tuple[Figure, ...]) -> bool:
+    return len({bool(part.text) for part in parts}) == 1
+
+
 def point_arrangements(page: Page) -> tuple[str, ...]:
     points = page.body
     longest_text, longest_head = (max(written_width(getattr(point, name)) for point in points) for name in ("text", "head"))
@@ -54,7 +61,7 @@ def point_arrangements(page: Page) -> tuple[str, ...]:
         return ("names",)
     if page.photo:
         return ("rows",)
-    if not all(point.text for point in points):
+    if not are_even(points):
         return ("stacked",)
     if longest_head > SHORT_HEAD:
         return ("rows", "grid") if len(points) >= 4 else ("rows", "columns")
@@ -68,7 +75,18 @@ def figure_arrangements(page: Page) -> tuple[str, ...]:
         return ("one-figure",)
     if page.photo:
         return ("figure-columns",)
-    return ("lead-figure", "figure-columns") if len(page.body) == 3 else ("figure-columns", "lead-figure")
+    columns = ("figure-columns",) if are_even(page.body) else ()
+    if len(page.body) == LEAD_AND_TWO:
+        return ("lead-figure", *columns, "figure-rows")
+    return (*columns, "figure-rows", "lead-figure")
+
+
+def step_arrangements(page: Page) -> tuple[str, ...]:
+    return ("step-columns", "step-rows" if are_even(page.body) else "step-stacked")
+
+
+def ask_arrangements(page: Page) -> tuple[str, ...]:
+    return ("asks", "ask-rows") if are_even(page.body) and not page.space else ("asks",)
 
 
 def table_arrangements(page: Page) -> tuple[str, ...]:
@@ -87,9 +105,9 @@ FORM_ARRANGEMENTS = {
     "figures": figure_arrangements,
     "table": table_arrangements,
     "chart": chart_arrangements,
-    "steps": lambda page: ("step-columns", "step-rows"),
+    "steps": step_arrangements,
     "drawing": lambda page: ("drawing",),
-    "asks": lambda page: ("asks", "ask-rows"),
+    "asks": ask_arrangements,
 }
 
 

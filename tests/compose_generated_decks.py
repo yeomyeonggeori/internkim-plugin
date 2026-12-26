@@ -11,7 +11,7 @@ from deck.compose.composer import composed_deck  # noqa: E402
 from deck.compose.outline import checked_outline  # noqa: E402
 
 
-REPEATED_BY_CHANCE = ("SAID_TWICE", "TEXTS_UNEVEN")
+REPEATED_BY_CHANCE = ("SAID_TWICE",)
 
 
 def composed_faults(seed: int) -> tuple[list[str], Counter]:

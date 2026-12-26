@@ -42,7 +42,7 @@ class ItemCount:
 
 TEXT_LIMITS = {name: TextLimit(latin) for name, latin in {
     "title": 64, "lead": 170, "meta": 80, "caveat": 170, "notes": 600, "head": 56, "text": 190,
-    "value": 16, "label": 48, "when": 28, "cell": 64, "reading": 200,
+    "value": 16, "label": 48, "when": 28, "cell": 64, "reading": 200, "space": 48,
 }.items()}
 
 WORDS, REQUIRED_WORDS = Text(), Text(non_empty=True)
@@ -115,6 +115,7 @@ PAGE = Record("page", "what one page holds", (
     Field("meta", WORDS, "on the cover, who and when"),
     *(Field(form.name, form.shape, form.shape.label) for form in FORMS.values()),
     Field("photo", WORDS, "a listed path"),
+    Field("space", WORDS, "what a person will add to the page by hand"),
     Field("caveat", WORDS, "a limit, an assumption, how a number was measured"),
     Field("notes", WORDS, "what the speaker says beyond the page"),
 ))
@@ -202,6 +203,7 @@ class Page:
     form: str = ""
     body: Body = None
     photo: str = ""
+    space: str = ""
     caveat: str = ""
     notes: str = ""
 
@@ -251,7 +253,7 @@ def named_forms(fields: dict) -> list[str]:
 def page_of(fields: dict) -> Page:
     form = next(iter(named_forms(fields)), "")
     body = BODY_READERS[form](fields[form]) if form else None
-    return Page(form=form, body=body, **words(fields, "title", "lead", "meta", "photo", "caveat", "notes"))
+    return Page(form=form, body=body, **words(fields, "title", "lead", "meta", "photo", "space", "caveat", "notes"))
 
 
 def outline_of(document: dict) -> Outline:

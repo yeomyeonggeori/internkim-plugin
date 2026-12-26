@@ -53,7 +53,17 @@ def main() -> Result:
     if result.status == "error":
         return result
     keep_built_provenance(request, blanks, result.details or {})
+    result = with_spaces_named(result, request)
     return result if not blanks else blanked_result(result, blanks)
+
+
+def with_spaces_named(result: Result, request: ExportRequest) -> Result:
+    document, _ = read_outline(request.deck.outline_path)
+    spaces = [{"page": number, "for": page["space"]} for number, page in enumerate(document["pages"], start=1) if page.get("space")]
+    if not spaces:
+        return result
+    named = ", ".join(f'{space["for"]} (page {space["page"]})' for space in spaces)
+    return replace(result, summary=f"{result.summary} Left for the person to add by hand: {named}", details=(result.details or {}) | {"spaces": spaces})
 
 
 def blanked_result(result: Result, blanks: list[dict]) -> Result:

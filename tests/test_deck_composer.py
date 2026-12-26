@@ -5,9 +5,10 @@ from generated_outlines import OutlineWriter
 
 from deck.compose.arrangements import ARRANGEMENTS, arrangements_for  # noqa: E402
 from deck.compose.choice import Candidate, chosen_candidates  # noqa: E402
-from deck.compose.forms import outline_of, page_of  # noqa: E402
+from deck.compose.forms import Page, outline_of, page_of  # noqa: E402
 from deck.compose.measure import Box, MeasuredPage  # noqa: E402
-from deck.compose.sections import Setting  # noqa: E402
+from deck.compose.sections import Setting, leading_place  # noqa: E402
+from deck.compose.written import with_each_thing_said_once  # noqa: E402
 
 
 GENERATED_DECKS = (7, 21)
@@ -45,9 +46,24 @@ class ChoiceTest(unittest.TestCase):
         self.assertTrue(candidate("columns", 0).fits)
         self.assertFalse(candidate("columns", 0, text="1,240,000원").fits)
 
-    def test_points_a_blanking_left_uneven_stand_with_each_text_under_its_head(self):
+    def test_points_of_which_some_have_no_text_stand_with_each_text_under_its_head(self):
         points = [{"head": "Bring a coat"}, {"head": "The door", "text": "It opens at nine."}, {"head": "The key", "text": "One person keeps it."}]
         self.assertEqual(arrangements_for(page_of({"title": "The visit", "points": points}), is_cover=False), ("stacked",))
+
+    def test_the_figure_the_title_names_leads_and_the_others_keep_their_order(self):
+        figures = outline_of({"pages": [{"title": "Rent", "figures": [{"value": value, "label": "a plot"} for value in ("£70", "£78", "58")]}]}).pages[0].body
+        for title, place in (("The rent rises to £78 a plot", 1), ("All 58 plots pay it", 2), ("£780 a year in all", 0), ("The rent rises", 0)):
+            with self.subTest(title):
+                self.assertEqual(leading_place(figures, title), place)
+
+    def test_what_the_title_says_is_not_said_again_under_it(self):
+        def settled(page: dict) -> Page:
+            return with_each_thing_said_once(outline_of({"pages": [page]})).pages[0]
+
+        points = settled({"title": "Call 555-0142 with questions", "points": [{"head": "Call 555-0142"}, {"head": "Come on Thursday"}]})
+        self.assertEqual([point.head for point in points.body], ["Come on Thursday"])
+        ask = settled({"title": "Buy the second boat", "lead": "The vote is open.", "asks": [{"head": "Buy the second boat", "text": "It costs £900."}]})
+        self.assertEqual((ask.form, ask.lead), ("", "The vote is open. It costs £900."))
 
     def test_every_form_names_arrangements_that_exist(self):
         for seed in range(30):

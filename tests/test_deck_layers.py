@@ -43,11 +43,10 @@ def leaders(slide: dict) -> list[list[dict]]:
 
 
 class LayerCheckTest(unittest.TestCase):
-    def test_sizes_and_texts_stand_on_every_layer_or_on_none(self):
+    def test_sizes_stand_on_every_layer_or_on_none(self):
         layers = [{"head": "표층", "text": SAID, "size": 4}, {"head": "기층", "text": "자갈이 물을 뺍니다.", "size": 10}]
         self.assertEqual(refused_codes({"layers": layers, "unit": "cm"}), [])
         self.assertEqual(refused_codes({"layers": [layers[0], {"head": "기층", "text": "자갈이 물을 뺍니다."}]}), ["DRAWING_INVALID"])
-        self.assertEqual(refused_codes({"layers": [layers[0], {"head": "기층", "size": 10}]}), ["TEXTS_UNEVEN"])
         self.assertEqual(refused_codes({"layers": layers, "links": [["표층", "기층"]]}), ["DRAWING_INVALID"])
 
     def test_a_blanked_size_leaves_every_layer_without_one(self):

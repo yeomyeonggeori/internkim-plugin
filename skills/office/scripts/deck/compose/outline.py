@@ -11,7 +11,6 @@ from core.figure_phrase import holds_a_number
 from core.office_result import ERROR, Issue, IssueKind
 from core.text_checks import PLACEHOLDER_LEFT, PLACEHOLDER_PATTERN
 from deck.compose.forms import CHART_LABELS, CHART_SERIES, DRAWING_PARTS, FORMS, LAYERS, OUTLINE, TABLE_COLUMNS, TABLE_ROWS, TEXT_LIMITS, Chart, Drawing, Figure, Item, ItemCount, Outline, Page, Table, named_forms, outline_of
-from deck.compose.written import beyond
 from powerpoint.definitions import SLIDE_COUNT_MISMATCH
 
 
@@ -24,17 +23,19 @@ TABLE_INVALID = IssueKind("TABLE_INVALID", ERROR, "a table's rows do not fit its
 CHART_INVALID = IssueKind("CHART_INVALID", ERROR, "a chart's values do not fit its labels", "give each series one number per label, the unit in unit alone")
 CHART_WITHOUT_READING = IssueKind("CHART_WITHOUT_READING", ERROR, "a chart stands without the sentence that says what its shape means", "give reading from the request, or show the values as a table")
 DRAWING_INVALID = IssueKind("DRAWING_INVALID", ERROR, "a drawing is not one of links between names, places at measured distances, or the layers of a thing", 'write "links": [["from", "to"]], or "positions": [{"label": "...", "at": 4.2}] with their "unit", or "layers": [{"head": "...", "text": "...", "size": 4}] with the "unit" of the sizes')
-STEPS_UNEVEN = IssueKind("STEPS_UNEVEN", ERROR, "some steps say when they happen and some do not", "give every step its when, or none: the build numbers steps without one")
-TEXTS_UNEVEN = IssueKind("TEXTS_UNEVEN", ERROR, "some heads of a page have a text and some stand bare", "write what the request says about each one named; where it says nothing, leave out every text of the page, or join the page with another")
+
+
 SAID_TWICE = IssueKind("SAID_TWICE", ERROR, "a page says one thing in two places", "keep one and leave the other out")
 PHOTO_NOT_LISTED = IssueKind("PHOTO_NOT_LISTED", ERROR, "a page names a photo that is not one of the images office guide design lists", "use a path office guide design lists, or leave the photo out")
 PHOTO_NOT_PLACED = IssueKind("PHOTO_NOT_PLACED", ERROR, "a photo stands beside a body that needs the page's whole width", "give the photo to a page of points or figures, or to one with a title and a lead alone")
-OUTLINE_ISSUE_KINDS = (OUTLINE_INVALID, PAGE_HAS_TWO_BODIES, FORM_COUNT, TEXT_TOO_LONG, FIGURE_INVALID, TABLE_INVALID, CHART_INVALID, CHART_WITHOUT_READING, DRAWING_INVALID, STEPS_UNEVEN, TEXTS_UNEVEN, SAID_TWICE, PHOTO_NOT_LISTED, PHOTO_NOT_PLACED)
+SPACE_NOT_PLACED = IssueKind("SPACE_NOT_PLACED", ERROR, "a space to fill by hand stands beside a photo or a body that needs the page's whole width", "give the space to a page of points, figures, steps or asks, or to one with a title and a lead alone")
+OUTLINE_ISSUE_KINDS = (OUTLINE_INVALID, PAGE_HAS_TWO_BODIES, FORM_COUNT, TEXT_TOO_LONG, FIGURE_INVALID, TABLE_INVALID, CHART_INVALID, CHART_WITHOUT_READING, DRAWING_INVALID, SAID_TWICE, PHOTO_NOT_LISTED, PHOTO_NOT_PLACED, SPACE_NOT_PLACED)
 
 PHOTO_FORMS = ("", "points", "figures")
+SPACE_FORMS = (*PHOTO_FORMS, "steps", "asks")
 SEPARATORS = re.compile(r"[\W_]+")
 SHORTEST_REPEATED_VALUE = 2
-RECURRING_FIELDS = ("cell", "value", "when", "notes")
+RECURRING_FIELDS = ("cell", "value", "when", "notes", "space")
 
 
 @dataclass(frozen=True)
@@ -50,7 +51,14 @@ def read_outline(path: Path) -> tuple[dict | None, list[Issue]]:
     except (OSError, json.JSONDecodeError) as reason:
         return None, [OUTLINE_INVALID.issue(f"{path.name} cannot be read: {reason}", path.name)]
     problems = OUTLINE.problems(document, "")
-    return (None, problems) if problems else (document, [])
+    return (None, problems) if problems else (document | {"pages": list(map(with_a_head_over_the_names, document["pages"]))}, [])
+
+
+def with_a_head_over_the_names(page: dict) -> dict:
+    table = page.get("table")
+    if not table or any(len(row) != len(table["columns"]) + 1 for row in table["rows"]):
+        return page
+    return page | {"table": table | {"columns": ["", *table["columns"]]}}
 
 
 def checked_outline(document: dict, listed_photos: set[str], requested_page_count: int | None) -> tuple[Outline, list[Issue]]:
@@ -78,7 +86,7 @@ def page_issues(page: Page, number: int, listed_photos: set[str]) -> list[Issue]
         return refusal(kind, number, page.title, problem, suggestion)
 
     body = BODY_CHECKS[page.form](page.body, refuse) if page.form else []
-    return body + long_texts(page, refuse) + repeated_texts(page, refuse) + photo_issues(page, listed_photos, refuse) + placeholders(page, refuse)
+    return body + long_texts(page, refuse) + repeated_texts(page, refuse) + photo_issues(page, listed_photos, refuse) + space_issues(page, refuse) + placeholders(page, refuse)
 
 
 Refuse = Callable[..., Issue]
@@ -140,31 +148,17 @@ def drawing_problems(drawing: Drawing, refuse: Refuse) -> list[Issue]:
     found = [refuse(DRAWING_INVALID, fault) for fault, is_found in faults.items() if is_found]
     if found or not drawing.layers:
         return found or count_problem("drawing parts", len(drawing.parts), DRAWING_PARTS, refuse)
-    return count_problem("layers", len(drawing.layers), LAYERS, refuse) + uneven_texts("layers", drawing.layers, refuse)
+    return count_problem("layers", len(drawing.layers), LAYERS, refuse)
 
 
 def item_problems(form: str) -> BodyCheck:
-    return lambda items, refuse: count_problem(form, len(items), FORMS[form].count, refuse) + uneven_texts(form, items, refuse)
-
-
-def uneven_texts(form: str, items: tuple[Item, ...], refuse: Refuse) -> list[Issue]:
-    bare = [item.head for item in items if not beyond(item.text, item.head, item.when)]
-    if len(bare) in (0, len(items)):
-        return []
-    return [refuse(TEXTS_UNEVEN, f"has a text that adds to its head on {len(items) - len(bare)} of its {len(items)} {form}, and none on {', '.join(f'"{head}"' for head in bare)}")]
-
-
-def step_problems(steps: tuple[Item, ...], refuse: Refuse) -> list[Issue]:
-    timed = [step for step in steps if step.when]
-    is_uneven = 0 < len(timed) < len(steps)
-    uneven = [refuse(STEPS_UNEVEN, f"gives a when to {len(timed)} of its {len(steps)} steps")] if is_uneven else []
-    return item_problems("steps")(steps, refuse) + uneven
+    return lambda items, refuse: count_problem(form, len(items), FORMS[form].count, refuse)
 
 
 BODY_CHECKS = {
     "points": item_problems("points"),
     "asks": item_problems("asks"),
-    "steps": step_problems,
+    "steps": item_problems("steps"),
     "figures": figure_problems,
     "table": table_problems,
     "chart": chart_problems,
@@ -173,7 +167,7 @@ BODY_CHECKS = {
 
 
 def said_texts(page: Page) -> list[SaidText]:
-    said = [SaidText(name, name, getattr(page, name)) for name in ("title", "lead", "meta", "caveat", "notes")]
+    said = [SaidText(name, name, getattr(page, name)) for name in ("title", "lead", "meta", "space", "caveat", "notes")]
     said += [SaidText(f"{place}[{index}].{name}", name, getattr(part, name)) for place, parts in named_parts(page) for index, part in enumerate(parts) for name in part.__dataclass_fields__ if name in TEXT_LIMITS]
     if isinstance(page.body, Table | Chart | Drawing):
         said.append(SaidText(f"{page.form}.reading", "reading", page.body.reading))
@@ -212,6 +206,12 @@ def photo_issues(page: Page, listed_photos: set[str], refuse: Refuse) -> list[Is
     if page.photo not in listed_photos:
         return [refuse(PHOTO_NOT_LISTED, f"names the photo {page.photo}, which office guide design does not list")]
     return [] if page.form in PHOTO_FORMS else [refuse(PHOTO_NOT_PLACED, f"puts a photo beside its {page.form}")]
+
+
+def space_issues(page: Page, refuse: Refuse) -> list[Issue]:
+    if not page.space or page.form in SPACE_FORMS and not page.photo:
+        return []
+    return [refuse(SPACE_NOT_PLACED, f'leaves a space for "{page.space}" beside its {"photo" if page.photo else page.form}')]
 
 
 def placeholders(page: Page, refuse: Refuse) -> list[Issue]:

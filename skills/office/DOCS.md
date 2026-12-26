@@ -158,8 +158,15 @@ What a reader would otherwise have to work out is settled by code from the value
 
 - A number is written one way through the deck (`number_writing.py`). A column whose cells share a unit carries it in the head, and a compound amount such as 4억 2천만 원 aligns as the number it is.
 - A name that recurs, such as a chart's series and a table's column, is written one way and keeps one color on every page (`named_things.py`).
+- A page's leading figure is the one its title names, set largest and in the accent, since a reader takes the largest number as the answer. The others keep their order.
+- Parts of a page may be unlike: a point, a step or a figure without a text stands beside others that have one, in an arrangement where it is only shorter. A rule that asked for a text everywhere or nowhere lost facts of the request, because the model met it by dropping texts.
+- A bare head that adds no word to its page's title is left out.
 - The accent marks one thing on a page: the leading figure, the highlighted label, the marked row. In a deck whose names carry the colors, the accent stands back.
 - The cover fills with the accent when light text reads on it at 4.5:1 or the accent is bright; a dull accent under dark text looks dirty, so that cover stands on the ink color (`can_fill_a_page`).
+
+### A space to fill by hand
+
+A page may need a thing nobody can draw for it: a QR code, a signature, a photo still to come. `"space"` names it, the composer leaves a marked square beside the page's words, and the result lists it so the reply can say what is left to do.
 
 ### What a drawing can say
 
@@ -167,7 +174,7 @@ A drawing holds an order or a measure, and code places it: links between names, 
 
 ### What the check refuses
 
-The check reads machine values: counts, lengths, whether a chart's values match its labels, whether a sentence or a number stands twice on a page. Each refusal names the page, the field and what to do. Meaning is judged by the decision model alone, against the request and its attachments (`UNSUPPORTED_CLAIM`).
+The check reads machine values: counts, lengths, whether a chart's values match its labels, whether a sentence or a number stands twice on a page. Each refusal names the page, the field and what to do. Meaning is judged by the decision model alone: each statement against the request and its attachments (`UNSUPPORTED_CLAIM`), a chart's title and reading against the chart's own values (`CHART_CONTRADICTED`), a text or a bare head against the title over it (`SAID_TWICE`), and whether a page of words sends the reader to a picture it does not hold (`PICTURE_MISSING`). Each doubt is raised once; the model may keep its sentence.
 
 ### An ornament cannot be written
 

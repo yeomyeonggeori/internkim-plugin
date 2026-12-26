@@ -84,7 +84,7 @@ class MeasuredPage:
         meeting = [(first.text, second.text) for place, first in enumerate(texts) for second in texts[place + 1:] if first.meets(second)]
         marks, photos = ([box for box in self.boxes if box.kind == kind] for kind in ("mark", PHOTO))
         on_marks = [(box.text, "a bar") for box in texts if box.kind == "label" and any(box.meets(mark) for mark in marks)]
-        return (*meeting, *on_marks, *((box.text, "the photo") for box in texts if any(box.meets(photo) for photo in photos)))
+        return (*meeting, *on_marks, *((box.text, "what stands beside it") for box in texts if any(box.meets(photo) for photo in photos)))
 
 
 def deck_language(texts: list[str]) -> str:

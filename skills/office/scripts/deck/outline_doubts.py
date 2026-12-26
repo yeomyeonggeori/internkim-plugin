@@ -1,19 +1,24 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 
 from charts.numbers import chart_number
 from core.office_result import ERROR, Issue, IssueKind
 from deck.compose.forms import Chart, Figure, Item, Outline, Page
 from deck.compose.outline import SAID_TWICE, named_parts, refusal
+from deck.compose.written import HEADS_THAT_MAY_GO, adds_a_word, texts_in
 from deck.deck_decisions import read_state, write_state
 from host import script_host
 from schemas.claims import sentences
 
 
 CHART_CONTRADICTED = IssueKind("CHART_CONTRADICTED", ERROR, "a page says of its chart what the chart's own values do not show", "correct the sentence, or the values where they are the ones that are wrong")
+PICTURE_MISSING = IssueKind("PICTURE_MISSING", ERROR, "a page points at a picture it does not hold", "say in words what the picture would show, or leave the sentence out")
+DOUBT_ISSUE_KINDS = (CHART_CONTRADICTED, PICTURE_MISSING)
+HEADS_ON_THEIR_OWN = (*HEADS_THAT_MAY_GO, "figures")
+SHOWS_SOMETHING = ("chart", "drawing", "table")
 ASKED_FILE = "outline-doubts.json"
 QUESTIONS_PER_CALL = 60
 ABOUT = "said holds sentences of one presentation. A chart holds the values as they are drawn; a title stands over the page, a head is the name of a point on it, and its text is what stands under the head."
@@ -45,6 +50,26 @@ BEYOND_ITS_HEAD = Question(
     },
     "repeats",
     0.85,
+)
+
+
+IN_THE_TITLE = Question(
+    "A reader has read said.{key}.title, the title of a page. The next thing on the page is said.{key}.head, with nothing under it. Does said.{key}.head tell this reader anything new?",
+    {
+        "adds": "it adds something the title does not hold: another fact, a name, a number, a condition, an act to do, or a more exact form of what the title says roughly",
+        "repeats": "it says the title again, whole or in part, in the same or other words, and this reader learns nothing from it",
+    },
+    "repeats",
+    0.95,
+)
+AT_A_PICTURE = Question(
+    "said.{key}.texts are the texts of a page that shows words alone: no photo, no diagram, no map, no chart. Do they send the reader to a picture on this page or in this presentation, as something to look at?",
+    {
+        "none": "no: they may speak of pictures, photos or maps as a subject, as something people make, bring, bought or will see elsewhere",
+        "missing": "yes: they tell the reader to look at, compare or read off a photo, a diagram, a map or a chart, or explain how one is drawn, as if it stood here",
+    },
+    "missing",
+    0.5,
 )
 
 
@@ -88,10 +113,14 @@ def is_refused(answer: object, question: Question) -> bool:
 
 
 def page_doubts(page: Page, number: int) -> Iterator[Doubt]:
+    yield from repeated_lead(page, number)
     if isinstance(page.body, Chart):
         yield from chart_doubts(page, page.body, number)
-    for _, parts in named_parts(page):
+    for form, parts in named_parts(page):
         yield from text_doubts(page, parts, number)
+        yield from repeated_heads(page, form, parts, number)
+    if page.form not in SHOWS_SOMETHING and not page.photo:
+        yield from picture_doubts(page, number)
 
 
 def chart_doubts(page: Page, chart: Chart, number: int) -> Iterator[Doubt]:
@@ -108,10 +137,32 @@ def text_doubts(page: Page, parts: tuple[Item | Figure, ...], number: int) -> It
             yield Doubt({"title": page.title, "head": head, "text": part.text}, BEYOND_ITS_HEAD, refusal(SAID_TWICE, number, page.title, f'says under "{head}" only what that or the title says already: "{part.text}"', advice))
 
 
+def repeated_heads(page: Page, form: str, parts: tuple[Item | Figure, ...], number: int) -> Iterator[Doubt]:
+    for part in parts:
+        head, _ = head_of(part)
+        if form in HEADS_ON_THEIR_OWN and not part.text and stays_on_the_page(part, page.title):
+            problem = f'shows "{head}" with nothing under it, and the title says that already'
+            yield Doubt({"title": page.title, "head": head}, IN_THE_TITLE, refusal(SAID_TWICE, number, page.title, problem, "let the title say what the facts of the page come to together, or write under this one what the title does not hold; keep every fact"))
+
+
+def stays_on_the_page(part: Item | Figure, title: str) -> bool:
+    return isinstance(part, Figure) or adds_a_word(part.head, title)
+
+
+def repeated_lead(page: Page, number: int) -> Iterator[Doubt]:
+    if page.lead:
+        yield Doubt({"title": page.title, "head": page.lead}, IN_THE_TITLE, refusal(SAID_TWICE, number, page.title, f'says in its lead only what the title says: "{page.lead}"', "leave the lead out, or give it what the title cannot hold"))
+
+
+def picture_doubts(page: Page, number: int) -> Iterator[Doubt]:
+    texts = [text for text in texts_in(replace(page, notes="", space="")) if text]
+    yield Doubt({"texts": texts}, AT_A_PICTURE, refusal(PICTURE_MISSING, number, page.title, "sends the reader to a picture, and the page holds words alone"))
+
+
 def head_of(part: Item | Figure) -> tuple[str, str]:
     if isinstance(part, Figure):
         return f"{part.value} {part.label}", "write what the number stands against or was worked out from, or leave the text out"
-    return f"{part.when} {part.head}".strip(), "write what the request says beyond the title and the head, or what follows from it for this audience; where nothing does, leave out every text of the page, or join the page with another"
+    return f"{part.when} {part.head}".strip(), "write what the request says beyond the title and the head, or what follows from it for this audience, or leave this text out"
 
 
 def drawn_values(chart: Chart) -> str:

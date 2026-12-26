@@ -22,8 +22,6 @@ REFUSED = {
     "PAGE_HAS_TWO_BODIES": {"points": POINTS, "figures": FIGURES},
     "FORM_COUNT": {"points": POINTS[:1]},
     "TEXT_TOO_LONG": {"points": [POINTS[0] | {"text": "The roof keeps the rain out. " * 8}, POINTS[1]]},
-    "STEPS_UNEVEN": {"steps": [{"when": "Monday", "head": "Open the weir"}, {"head": "Set the stones"}, {"when": "Friday", "head": "Bag the flour"}]},
-    "TEXTS_UNEVEN": {"points": [POINTS[0], {"head": "The stones are dressed"}]},
     "FIGURE_INVALID": {"figures": [{"value": "Riverside", "label": "where it stands"}, FIGURES[0]]},
     "TABLE_INVALID": {"table": TABLE | {"choice": "Item"}},
     "CHART_INVALID": {"chart": CHART | {"series": [{"name": "Flour", "values": [4, 6]}]}},
@@ -32,10 +30,14 @@ REFUSED = {
     "SAID_TWICE": {"points": POINTS, "lead": "The page"},
     "PHOTO_NOT_LISTED": {"points": POINTS, "photo": "/photos/mill.jpg"},
     "PHOTO_NOT_PLACED": {"table": TABLE, "photo": "/photos/listed.jpg"},
+    "SPACE_NOT_PLACED": {"table": TABLE, "space": "QR code"},
     "PLACEHOLDER_LEFT": {"points": [POINTS[0], POINTS[1] | {"text": "TBD by the trust."}]},
 }
 ACCEPTED = {
     "a figure with a text beside one without": {"figures": [FIGURES[0] | {"text": "Bread for the village school all year."}, FIGURES[1]]},
+    "steps of which one has no date yet": {"steps": [{"when": "Monday", "head": "Open the weir"}, {"when": "Friday", "head": "Set the stones"}, {"head": "Bag the flour"}]},
+    "a point without a text beside others": {"points": [*POINTS, {"head": "Tea is free"}]},
+    "a space beside asks": {"asks": [{"head": "Send the form by Friday"}], "space": "QR code"},
     "steps without a time": {"steps": [{"head": "Open the weir"}, {"head": "Set the stones"}, {"head": "Bag the flour"}]},
     "a recommended column": {"table": {"columns": ["Point", "Water", "Motor"], "rows": [["Noise", "Low", "High"], ["Cost", "£900", "£400"]], "choice": "Water"}},
     "points without texts": {"points": [{"head": "Flour"}, {"head": "Bread"}]},
@@ -88,13 +90,17 @@ class OutlineTest(unittest.TestCase):
                 _, issues = checked_outline(document, set(), None)
                 self.assertEqual([issue.message for issue in issues if issue.kind.code not in REPEATED_BY_CHANCE], [])
 
-    def test_a_text_that_only_says_its_head_counts_as_none(self):
-        for form in ("points", "steps", "asks"):
-            with self.subTest(form):
-                self.assertEqual(codes({form: [*POINTS, {"head": "The weir holds back the river", "text": "The river: the weir holds back."}]}), ["TEXTS_UNEVEN"])
-
     def test_a_row_of_another_length_is_refused(self):
         self.assertEqual(codes({"table": TABLE | {"rows": [["Roof", "£900"], ["Stones"]]}}), ["TABLE_INVALID"])
+
+    def test_a_table_whose_row_names_have_no_head_gets_an_empty_one(self):
+        table = {"columns": ["Water", "Motor"], "rows": [["Noise", "Low", "High"], ["Cost", "£900", "£400"]], "choice": "Water"}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, "outline.json")
+            path.write_text(json.dumps({"pages": [COVER, {"title": "Water costs more", "table": table}]}), encoding="utf-8")
+            document, _ = read_outline(path)
+        self.assertEqual(document["pages"][1]["table"]["columns"], ["", "Water", "Motor"])
+        self.assertEqual(checked_outline(document, set(), None)[1], [])
 
     def test_a_refused_choice_says_what_a_choice_is(self):
         _, issues = checked_outline({"pages": [COVER, {"title": "The page"} | REFUSED["TABLE_INVALID"]]}, set(), None)

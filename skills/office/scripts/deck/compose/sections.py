@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 import html
 import json
+import re
 
 from charts.numbers import chart_number
 from core.figure_phrase import figure_phrase
@@ -67,20 +68,35 @@ def grouped(arrangement: str, parts: list[str], tag: str = "div") -> str:
     return f'<{tag} class="{arrangement} of-{len(parts)}">{"".join(parts)}</{tag}>'
 
 
-def figure_item(figure: Figure, style: str, is_first: bool) -> str:
-    accent = " accent" if is_first else ""
-    return f'<div class="item">{paragraph("label", figure.label)}{value_markup(figure.value, style + accent)}{paragraph("item-text", figure.text)}</div>'
+def figure_item(figure: Figure, style: str) -> str:
+    return f'<div class="item">{paragraph("label", figure.label)}{value_markup(figure.value, style)}{paragraph("item-text", figure.text)}</div>'
 
 
-def figures_markup(figures: tuple[Figure, ...], arrangement: str) -> str:
-    first = figures[0]
+def figure_row(figure: Figure, style: str) -> str:
+    return f'<div class="item"><div class="amount">{value_markup(figure.value, style)}</div><div class="told">{paragraph("figure-name", figure.label)}{paragraph("item-text", figure.text)}</div></div>'
+
+
+def stands_in_title(value: str, title: str) -> bool:
+    phrase = figure_phrase(value)
+    written = r"\s*".join(map(re.escape, f"{phrase.number}{phrase.unit}".split()))
+    return re.search(rf"(?<![\d.,]){written}(?!\d|[.,]\d)", title) is not None
+
+
+def leading_place(figures: tuple[Figure, ...], title: str) -> int:
+    return next((place for place, figure in enumerate(figures) if stands_in_title(figure.value, title)), 0)
+
+
+def figures_markup(figures: tuple[Figure, ...], arrangement: str, title: str) -> str:
+    leading = leading_place(figures, title)
+    first = figures[leading]
     if arrangement == "one-figure":
         meaning = f'<div class="figure-meaning">{paragraph("item-text", first.text)}</div>' if first.text else ""
         return f'<div class="one-figure"><div class="figure-itself">{value_markup(first.value, "figure accent")}{paragraph("figure-name", first.label)}</div>{meaning}</div>'
     if arrangement == "lead-figure":
-        rest = "".join(figure_item(figure, "figure-medium", is_first=False) for figure in figures[1:])
+        rest = "".join(figure_item(figure, "figure-medium") for place, figure in enumerate(figures) if place != leading)
         return f'<div class="lead-figure"><div class="first"><div>{paragraph("figure-name", first.label)}{value_markup(first.value, "figure accent")}</div>{paragraph("item-text", first.text)}</div><div class="rest">{rest}</div></div>'
-    return grouped(arrangement, [figure_item(figure, "figure-medium", index == 0) for index, figure in enumerate(figures)])
+    drawn = figure_row if arrangement == "figure-rows" else figure_item
+    return grouped(arrangement, [drawn(figure, "figure-medium" + (" accent" if place == leading else "")) for place, figure in enumerate(figures)])
 
 
 @dataclass(frozen=True)
@@ -192,7 +208,7 @@ def body_markup(page: Page, number: int, setting: Setting, frame: DeckFrame) -> 
     if page.form == "points":
         return points_markup(page.body, setting.arrangement)
     if page.form == "figures":
-        return figures_markup(page.body, setting.arrangement)
+        return figures_markup(page.body, setting.arrangement, page.title)
     if page.form == "table":
         return with_reading(SetTable(page.body, frame.recurring).markup, page.body.reading, setting.arrangement)
     if page.form == "chart" and setting.chart_kind == AS_TABLE:
@@ -218,9 +234,13 @@ def photo_markup(page: Page, is_measured: bool) -> str:
     return '<div class="photo"></div>' if is_measured else f'<img class="photo" src="{escaped(page.photo)}" alt="">'
 
 
+def space_markup(page: Page) -> str:
+    return f'<div class="space">{paragraph("space-name", page.space)}</div>' if page.space else ""
+
+
 def section_markup(page: Page, number: int, setting: Setting, frame: DeckFrame) -> str:
     arrangement = setting.arrangement
-    names = ["page", f"set-{arrangement}", f"size-{setting.size}", f"group-{frame.grouping}", ground_of(page, arrangement, frame), "with-photo" if page.photo else "", "measured" if setting.is_measured else ""]
+    names = ["page", f"set-{arrangement}", f"size-{setting.size}", f"group-{frame.grouping}", ground_of(page, arrangement, frame), "with-photo" if page.photo else "", "with-space" if page.space else "", "measured" if setting.is_measured else ""]
     is_wordy = arrangement in ("cover", "statement")
     title = f'<h1 data-title class="{"display" if is_wordy else "title"}">{escaped(page.title)}</h1>'
     foot = "" if arrangement == "cover" else f'<div class="kit-foot"><span class="kit-foot-title">{escaped(frame.title)}</span><span class="kit-page-number">{number}</span></div>'
@@ -228,4 +248,4 @@ def section_markup(page: Page, number: int, setting: Setting, frame: DeckFrame) 
     said = f"{paragraph('meta', page.meta)}{title}{paragraph('lead', page.lead)}"
     held = "" if is_wordy else f'<div class="body">{body_markup(page, number, setting, frame)}</div>'
     room = f' style="--room: {setting.room}px"' if setting.room else ""
-    return f'<section class="{" ".join(filter(None, names))}" data-type="{"cover" if arrangement == "cover" else "page"}" data-page="{number}"{room}>{photo_markup(page, setting.is_measured)}{said}{held}{paragraph("caveat", page.caveat)}{foot}{notes}</section>'
+    return f'<section class="{" ".join(filter(None, names))}" data-type="{"cover" if arrangement == "cover" else "page"}" data-page="{number}"{room}>{photo_markup(page, setting.is_measured)}{space_markup(page)}{said}{held}{paragraph("caveat", page.caveat)}{foot}{notes}</section>'

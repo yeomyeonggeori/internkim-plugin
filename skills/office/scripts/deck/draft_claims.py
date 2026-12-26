@@ -12,7 +12,7 @@ from host.task_context import load_task_context
 from schemas.claims import PLACE_SEPARATOR
 
 
-UNSUPPORTED_CLAIM = IssueKind("UNSUPPORTED_CLAIM", ERROR, "the draft holds a statement that neither the request, its attachments nor the facts the system knows support", "take it from what the request or its attachments say, or work it out from their figures; where they say nothing more on that point, leave the point out, or every text of its page")
+UNSUPPORTED_CLAIM = IssueKind("UNSUPPORTED_CLAIM", ERROR, "the draft holds a statement that neither the request, its attachments nor the facts the system knows support", "take it from what the request or its attachments say, or work it out from their figures; where they say nothing on it, leave that sentence out and keep the rest of the page")
 JUDGED_FILE = "draft-claims.json"
 REPORTED_FILE = "draft-claims-reported.json"
 

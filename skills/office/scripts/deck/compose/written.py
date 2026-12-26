@@ -11,6 +11,7 @@ from schemas.claims import sentences
 
 AROUND_A_WORD = re.compile(r"^[^\w£$€₩−-]+|[^\w%]+$")
 LONGEST_ENDING = 3
+HEADS_THAT_MAY_GO = ("points", "asks")
 AS_GIVEN = (Chart, Series, Position)
 NAMED_BY_OTHERS = {Table: ("columns", "mark", "choice"), Page: ("photo", "form"), Layer: ("size",), Drawing: ("cut",)}
 
@@ -78,5 +79,19 @@ def body_said_once(body: object) -> object:
     return tuple(map(without_text_that_adds_no_word, body)) if isinstance(body, tuple) else body
 
 
+def without_heads_of_the_title(page: Page) -> Page:
+    if page.form not in HEADS_THAT_MAY_GO:
+        return page
+    items: tuple[Item, ...] = page.body
+    kept = tuple(item for item in items if item.text or adds_a_word(item.head, page.title))
+    if len(items) == 1 and items[0].text and not adds_a_word(items[0].head, page.title):
+        return replace(page, form="", body=None, lead=" ".join(filter(None, (page.lead, items[0].text))))
+    return replace(page, body=kept or items)
+
+
+def page_said_once(page: Page) -> Page:
+    return without_heads_of_the_title(replace(page, lead=beyond(page.lead, page.title), body=body_said_once(page.body)))
+
+
 def with_each_thing_said_once(outline: Outline) -> Outline:
-    return replace(outline, pages=tuple(replace(page, lead=beyond(page.lead, page.title), body=body_said_once(page.body)) for page in outline.pages))
+    return replace(outline, pages=tuple(map(page_said_once, outline.pages)))
