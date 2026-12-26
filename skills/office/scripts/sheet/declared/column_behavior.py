@@ -8,6 +8,7 @@ from sheet.declared.vocabulary import ADDS_UP, FIXED, RATIO, STANDS_ALONE
 
 
 ADDED_FUNCTIONS = ("sum", "count", "SUMIFS", "SUMIF", "COUNTIFS", "COUNTIF", "SUMPRODUCT")
+FIRST_CRITERION = {"SUMIFS": 2, "COUNTIFS": 1, "SUMIF": 1, "COUNTIF": 1}
 CARRYING_FUNCTIONS = {"if": 1, "IFERROR": 0, "IFS": 0, "min": 0, "max": 0, "round": 0, "floor": 0, "ROUNDUP": 0, "ROUNDDOWN": 0, "CEILING": 0, "FLOOR": 0, "MROUND": 0, "ABS": 0, "INT": 0}
 
 BehaviorOf = Callable[[str], str]
@@ -56,10 +57,17 @@ def behavior_of_operation(symbol: str, left: str, right: str) -> str:
     return RATIO if is_kept else STANDS_ALONE
 
 
+def reads_own(expression, is_own: Callable[[str], bool]) -> bool:
+    return any(isinstance(node, Path) and is_own(node.name) for node in nodes_in(expression))
+
+
 def behavior_of_call(call: Call, inner: Callable, is_own: Callable[[str], bool]) -> str:
     if call.function in ADDED_FUNCTIONS:
-        reads_own = any(isinstance(node, Path) and is_own(node.name) for node in nodes_in(call.arguments[0]))
-        return ADDS_UP if not reads_own else FIXED if call.function in ("sum", "count") else STANDS_ALONE
+        if not reads_own(call.arguments[0], is_own):
+            return ADDS_UP
+        criteria = call.arguments[FIRST_CRITERION[call.function]::2] if call.function in FIRST_CRITERION else ()
+        is_same_in_every_row = call.function != "SUMPRODUCT" and not any(reads_own(criterion, is_own) for criterion in criteria)
+        return FIXED if is_same_in_every_row else STANDS_ALONE
     if call.function not in CARRYING_FUNCTIONS or call.function in ("min", "max") and len(call.arguments) == 1:
         return STANDS_ALONE
     carried = {inner(argument) for argument in call.arguments[CARRYING_FUNCTIONS[call.function]:]}

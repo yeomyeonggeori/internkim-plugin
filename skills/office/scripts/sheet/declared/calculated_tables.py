@@ -9,7 +9,7 @@ import tempfile
 from openpyxl import Workbook
 from openpyxl.utils.datetime import from_excel
 
-from schemas.expression import Call, Path, referenced_paths
+from schemas.expression import Binary, Call, Number, Path, Text, referenced_paths
 from schemas.typed_values import NUMBER_TYPES
 from sheet.declared.assumptions import Assumptions
 from sheet.declared.column_behavior import behavior_of, multiplied_names, nodes_in
@@ -325,7 +325,19 @@ def tuple_of_paths(names: set[str]):
 
 
 def without_fallback(expression):
-    return expression.arguments[0] if isinstance(expression, Call) and expression.function in FALLBACK_FUNCTIONS else expression
+    if not isinstance(expression, Call):
+        return expression
+    if expression.function in FALLBACK_FUNCTIONS:
+        return expression.arguments[0]
+    return guarded_division(expression) or expression
+
+
+def guarded_division(call: Call) -> object | None:
+    if call.function.casefold() != "if" or len(call.arguments) != 3:
+        return None
+    comparison, *results = call.arguments
+    is_zero_test = isinstance(comparison, Binary) and comparison.right == Number(Decimal(0))
+    return next((result for result, other in (results, reversed(results)) if is_zero_test and comparison.left in denominators(result) and isinstance(other, (Number, Text))), None)
 
 
 def without_earlier_rows(expression):
