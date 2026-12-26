@@ -7,15 +7,15 @@ import pypdfium2
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from render_fixture import can_render  # noqa: E402
-from staged_deck_fixture import build_deck, issues_at, run_office, write_staged_deck  # noqa: E402
+from composed_deck_fixture import draw_pages, issues_at, run_office  # noqa: E402
 
 from pdf.drawn_text import undrawn_characters  # noqa: E402
 
 FADED_LINE = "영업이익률 8.4% → 7.1%: 알루미늄 원자재 단가 상승 영향"
 FADED_STYLE = ".faded { opacity: 0.7; margin: 0; } .plain { margin: 0; }"
 FADED_PAGE = (
-    f'<h2>수익성은 원자재 단가에 눌렸습니다</h2><p class="plain">{FADED_LINE}</p><p class="faded">{FADED_LINE}</p>'
-    '<table style="flex: 1"><tr><th>분기</th><th>영업이익률</th></tr><tr><td>2분기</td><td>8.4%</td></tr><tr><td>3분기</td><td>7.1%</td></tr></table>'
+    f'<section><h2>수익성은 원자재 단가에 눌렸습니다</h2><p class="plain">{FADED_LINE}</p><p class="faded">{FADED_LINE}</p>'
+    '<table style="flex: 1"><tr><th>분기</th><th>영업이익률</th></tr><tr><td>2분기</td><td>8.4%</td></tr><tr><td>3분기</td><td>7.1%</td></tr></table></section>'
 )
 
 
@@ -79,12 +79,10 @@ class DrawnTextCheckTest(unittest.TestCase):
 class TranslucentTextInPdfTest(unittest.TestCase):
     def test_text_in_a_translucent_block_draws_every_character_and_stays_faded(self):
         with tempfile.TemporaryDirectory() as directory:
-            deck = write_staged_deck(Path(directory), ["<h1>Quarterly sales review</h1>", FADED_PAGE, "<h2>Thank you</h2>"], FADED_STYLE)
-            envelope = build_deck(deck, extension="pdf")
-            pdf_path = Path(envelope["outputPath"])
+            draw_pages(Path(directory), ["<section><h1>Quarterly sales review</h1></section>", FADED_PAGE, "<section><h2>Thank you</h2></section>"], style=FADED_STYLE)
+            pdf_path = Path(directory) / "build" / "deck.pdf"
             undrawn = undrawn_characters(pdf_path)
             plain, faded = darkest_value_on_line(pdf_path, 1), darkest_value_on_line(pdf_path, 2)
-        self.assertEqual(issues_at(envelope, "TEXT_NOT_DRAWN"), [], envelope["summary"])
         self.assertEqual(undrawn, [])
         self.assertGreater(faded, plain + 20)
 

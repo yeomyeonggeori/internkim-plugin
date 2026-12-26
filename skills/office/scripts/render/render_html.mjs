@@ -19,10 +19,10 @@ import { generatedContentStyle, materializeGeneratedContent } from "./generated_
 import { createInlineStyleFilter } from "./inline_styles.mjs";
 import { createLayout, documentFragmentHtml } from "./layout_shim.mjs";
 import { extractNativeCharts } from "./native_charts.mjs";
-import { extractNativeDrawings } from "./native_drawings.mjs";
 import { attachConnectorShapes, extractNativeConnectors } from "./native_connectors.mjs";
 import { extractNativeTables, hideNativeTables, nativeCellAttribute, nativeTableAttribute } from "./native_tables.mjs";
 import { foldOpacityIntoPaint } from "./pdf_opacity.mjs";
+import { measurePageBoxes } from "./page_boxes.mjs";
 import { measurePageGeometry } from "./page_geometry.mjs";
 import { settlePrintLayout } from "./print_layout.mjs";
 import { createPrintStyles } from "./print_styles.mjs";
@@ -258,7 +258,6 @@ async function writeLayers(request, renderer, layout, inlineStyles, document, pa
   const chartLayouts = extractNativeCharts({ pages });
   const tableLayouts = extractNativeTables({ pages });
   const pageConnectors = extractNativeConnectors({ pages });
-  const drawingLayouts = await extractNativeDrawings({ pages, renderer, directory: request.layers });
   insertMarkerProbes({ ...textAttributes, pages });
   const probeHost = document.getElementById(markerProbeHostId);
   if (probeHost) await layout.layOut(probeHost);
@@ -266,7 +265,7 @@ async function writeLayers(request, renderer, layout, inlineStyles, document, pa
   const textLayout = extractTextLayout({ ...textAttributes, pages });
   const boxLayouts = extractBoxLayout({ ...boxAttributes, pages });
   const connectorLayouts = attachConnectorShapes(pageConnectors, exportedShapeAttribute);
-  const slides = textLayout.slides.map((slide, index) => ({ ...slide, ...boxLayouts[index], ...chartLayouts[index], ...tableLayouts[index], ...connectorLayouts[index], ...drawingLayouts[index] }));
+  const slides = textLayout.slides.map((slide, index) => ({ ...slide, ...boxLayouts[index], ...chartLayouts[index], ...tableLayouts[index], ...connectorLayouts[index] }));
   hideExportedText(textAttributes);
   hideExportedBoxes(boxAttributes);
   hideNativeTables();
@@ -316,6 +315,11 @@ async function main() {
     result.geometry = request.geometry;
     timer.mark("geometry");
   }
+  if (request.boxes) {
+    await fs.writeFile(request.boxes, JSON.stringify(measurePageBoxes(pages)));
+    timer.mark("boxes");
+  }
+  if (!request.png && !request.pdf && !request.layers) return report(result, inlineStyles, timer);
   resampled = await resampleImages(renderer, pages, bytesOf);
   timer.mark("resampled");
   if (request.png) {
@@ -342,10 +346,12 @@ async function main() {
     result.layers = { directory: request.layers, slides: await writeLayers(request, renderer, layout, inlineStyles, document, pages, bytesOf) };
     timer.mark("layers");
   }
-  result.droppedStyles = inlineStyles.dropped();
   if (print) result.print = { undrawn: print.undrawn(), families: print.drawnFamilies() };
-  result.timings = timer.marks;
-  process.stdout.write(`${JSON.stringify(result)}\n`);
+  report(result, inlineStyles, timer);
+}
+
+function report(result, inlineStyles, timer) {
+  process.stdout.write(`${JSON.stringify({ ...result, droppedStyles: inlineStyles.dropped(), timings: timer.marks })}\n`);
 }
 
 main().catch((error) => {

@@ -1,10 +1,15 @@
 # Look
 
-A file's look is decided once, from its subject, and written as eleven values. Code derives every color, size, space and table style from them, so a page or a document only names styles and never sets a color, a font or a size of its own.
+A file's look is eleven values taken from its subject. Code derives every color, size, space and table style from them, so nothing in the file sets a color, a font or a size of its own.
 
-## Write it
+The command that makes a file chooses its look from the request and the file's own headings, and keeps it: `look.json` in a deck's folder, `<title>.look.json` beside any other file. Leave it as it is unless the person asks for a color, a mood or a font, or wants files to match.
 
-`look.json` in a deck's folder, `<title>.look.json` beside any other file. Write the fields in this order:
+## Change it
+
+- A file already made: change the value in its look file and run the same `create` or `merge` again.
+- A new file the person described ("in our green", "set it in Gowun Dodum", "like our last report"): the request reaches the choice, so make the file first and read the look file; change only what does not follow the person's words.
+- On a host that gives the command no model, the result says the look is `plain`: write the look file yourself, every value from three things of the subject's world, and run the command again.
+- Files that belong together: pass one look file to each with `--look`, or copy it into the deck's folder as `look.json`.
 
 ```json
 {
@@ -18,17 +23,9 @@ A file's look is decided once, from its subject, and written as eleven values. C
 }
 ```
 
-- **subject** comes first because the rest is taken from it: its places, materials, tools, uniforms, signs. With the titles covered, a file about a fish market and one about a payments API must not be mistaken for each other.
-- **paper, ink, accent, support** are colors of those three things. Paper is the page, light or dark: its hue is kept and code sets it as pale or as deep as reading needs, stronger in a loud file. Ink is the text, accent the one color kept for what matters most, support a second color for charts. Printed files turn a dark paper into ink on white by themselves.
-- **display** sets titles and large figures, **text** everything else. `office guide look` says what each family is like; add `"figures": "family"` only when numbers should differ from titles.
-- **contrast** is how far titles and figures stand from body text: quiet for a file read at a desk, firm for a meeting, loud for a room.
+- **paper** is the page, light or dark: its hue is kept, and code sets it as pale or as deep as reading needs. **ink** is the text, at 7:1 on paper. **accent** is the one color kept for what matters most, **support** a second color for charts. A printed file turns a dark paper into ink on white by itself.
+- **display** sets titles and large figures, **text** everything else; `<skill>/scripts/office guide look` says what each family is like. A font the person names that the skill does not ship is looked for among the attachments, the data room, its cache and Google Fonts; `REQUESTED_FONT_UNAVAILABLE` says it was not found, and the reply then offers to rebuild when the person attaches the font file.
+- **contrast** is how far titles and figures stand from body text: quiet for a file read at a desk, loud for a room.
 - **reading** is left out, or `"reading": "large"` for readers who see poorly, as many old people do, and for text read off a wall: a printed file's text grows by a third.
-- **corner** and **grouping** say how parts are held together: hairline rules, tinted panels or inverted blocks.
 
-What the person asks for (a color, a mood, a font, "like our last report") overrides everything here. Then the company's brand color, which `office guide look` gives as the accent. Only then the subject.
-
-Some looks turn up whatever the subject is and read as nobody's choice: white with a corporate blue or teal and pale rounded cards; warm cream with a serif and terracotta; near-black with one acid accent. Without a stated preference, do not spend the freedom there; `office check` answers `LOOK_COMMON` when a look is one of them, and the look is then chosen again from other things the subject names. `office guide look` also lists the looks of this person's recent files: a new subject does not repeat one.
-
-## Check it
-
-`office check look.json` refuses colors that do not read against each other and a family the skill does not have, then answers with every color and size it derived. To change the look later, change a value and run the same `create` or `merge` again.
+The command refuses a look whose colors do not read against each other and names the two.

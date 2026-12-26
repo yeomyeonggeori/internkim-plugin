@@ -1,84 +1,58 @@
-# Outline, page and anti-pattern guidance adapted from GenOffice packages/pipelines/src/slides/guides/design.md (Apache-2.0, Copyright 2026 Mainfunc, Inc.); see NOTICE.
+# Outline guidance adapted from GenOffice packages/pipelines/src/slides/guides/design.md (Apache-2.0, Copyright 2026 Mainfunc, Inc.); see NOTICE.
 from __future__ import annotations
 
-from deck.composition import MAXIMUM_PAGES_PER_COMPOSITION
+from deck.compose.forms import CHART_LABELS, CHART_SERIES, FORMS, SHOWS, TABLE_COLUMNS, TABLE_ROWS, TEXT_LIMITS
 from deck.deck_preparation import DeckPreparation, ensure_prepared, prepare_deck
-from deck.outline import PAGE_TYPES
-from look.variables import SLIDE_SPACES
 
 
 DESIGN_TOPIC = "design"
+LIMITED_FIELDS = ("head", "text", "label", "cell", "reading")
 
 OUTLINE_LINES = (
-    "The outline, outline.json: everything the deck says, before any page exists",
-    '  {"core_hook": "one sentence with tension, a number or a counter-intuitive contrast", "pages": [{"title": "...", "type": "cover", "brief": ["Heading: its one sentence", "..."], "figures": [{"label": "what it measures", "value": "64곳", "lead": true}], "drawing": {"shows": "...", "links": [["from", "to"]], "accent": "..."}, "photos": ["<listed path>"], "arrangement": "the shape of the content, then how it stands", "asks": ["..."]}]}',
-    f"  type is {', '.join(PAGE_TYPES)}; the first page is the cover and the last the closing page. Every figure and name comes from the request or its attachments, or is calculated from their figures; leave out what they do not state.",
-    "  title is a sentence that says what the page proves, short enough for two lines (about 40 Korean or 60 Latin characters); the cover's names the subject in a few words.",
-    "  brief is the page's copy: every word it shows besides the title and the figures, one line each, as it will be read, column heads and captions too. A page sets these lines whole or cut and can add none, so write them finished and few. Where a page compares figures, one line gives the change, difference, share or ratio the reader would otherwise work out (80 to 100 is +25%).",
-    "  Where the request asks to teach, explain or advise, a brief gives the accepted practice itself, concrete enough to act on (what to do, when, how to tell), never a line that only announces the topic, and never as a rule, tool or record this company has.",
-    '  figures holds every number the page shows large or charts, its value the whole phrase as it is read, with the unit and the word that qualifies it: "about $61,000", "3.5 hours", "100건 이상", "128,000원". A label is two or three words, since it stands under its bar. A page makes one point: "lead": true marks the figure its title states, the only one set at the largest size, and its chart shows that same thing. A figure of a chart with several series adds "series": "<series name>".',
-    "  arrangement answers first: what shape does this content have? What happens in order goes across the page as steps; one thing against another, on the same points, stands as two sides; things compared on several points are a table; a change, a ranking or parts of a whole, of three values or more, is a chart; two values are two figures beside each other, the later one large; one number that says it all is a figure with its context. Points that share no such relation are rows of text, on at most a third of the pages. Then what leads, what stands beside it, and which page turns to inverse or fill.",
-    '  drawing is there only when the content is one. What leads to what, with a branch or a return, has "links": [["from", "to"], ...]; places or moments at measured distances have "positions": [{"label": "...", "at": "4.2"}, ...] and a "unit"; the build draws both. A thing seen as it is (a seat, an angle, a floor) has "labels", the parts it names, and the page draws it. "accent" is the one part the page is about.',
-    '  asks, on the closing page: the one to three things the audience is asked to decide or do, one short line each, or [] when it is asked for nothing. One is the largest text of its page; two or three are a list. The title says why, never what the asks say.',
+    "outline.json is the whole deck: you say what each page holds, and the build places, sizes and colors it.",
+    '  {"pages": [{"title": "...", "lead": "...", "meta": "..."}, {"title": "...", "points": [...]}, {"title": "...", "chart": {...}}]}',
+    "  Every figure, name and claim comes from the request or its attachments, or is calculated from their figures; leave out what they do not state. Where the request asks to teach, explain or advise, write the accepted practice itself: what to do, when, how to tell.",
+    "  Write for someone who was not in the room. Find what this audience would ask about a page's facts: the title answers it and says what those facts come to together; the body is what the answer rests on, in whole sentences. Each page adds to the pages before it.",
+    "  Raw figures are not yet an answer. Work out the one this audience weighs, such as what it comes to for one person, what is left to pay or how soon it pays back, and show it beside the figures it comes from.",
+    f"  title: a sentence that says what the page proves, at most {TEXT_LIMITS['title']}.",
+    "  lead: optional, one sentence with what the title cannot hold: the period, the basis, the reason.",
+    "  caveat: optional, one sentence: a limit, an assumption, how a number was measured.",
+    "  notes: optional, what the speaker adds, only for a deck presented aloud.",
+    '  The first page is the cover and has no body: title names the subject, lead says what the deck settles, "meta" says who and when.',
+    "  A doubt this audience will raise, or the case where things go worse, gets a page of its own: the lead is the doubt as they would ask it, the title is the answer, and the body is what is done about it.",
+    "  The last page is what they take away: where they decide or act, the asks, with the date and whom to reach; where they learn, the rules to keep; where they are informed, what comes next.",
+    "  space: the name of something this page needs and you cannot draw, for the person to add by hand: a QR code people scan, a signature, a photo still to come. The build leaves a marked square beside points, figures, steps or asks.",
 )
-
-PAGE_LINES = (
-    "The pages, pages/NN.html: one <section> each, written from its outline entry alone and checked before the next is started",
-    "  <h1 data-title></h1> stands empty directly in the <section>: the build writes the entry's title and sets it where every page has it. <span data-figure=\"1\"></span> stays empty: the build writes the entry's first figure with its unit, large when it stands alone and as plain text inside a sentence or a table cell. The build also adds the footer and the page number.",
-    "  Everything on a page is the entry's: its words, whole or cut, its figures, its photos, its one drawing. The check refuses any other word, a part that holds nothing, a ground around a single line, and a line that stands on two pages. Say each thing once: what the figure, the chart or the table shows already goes to the speaker notes, and what stands beside a chart is what it means.",
-    "  The page's own <style> only arranges: display, flex, grid, gap, width, height, margin, position, alignment. The frame holds the margins, so everything starts on the title's left edge; text, color, lines, grounds and their padding are classes, and any other property is refused.",
-    "  The block after the title takes the page's width and the height down to the foot; inside it a chart, a table, a drawing or a photo grows (flex: 1). A page whose parts end early or stand only at the left is refused: use a shape that goes across, or bring in the next fact of the brief.",
-    "  One thing is largest. Give it room: unequal columns (5 to 7, 1 to 2) before equal ones, and few parts before many. The words that explain a number follow right under it. What belongs together stands closer than what does not.",
-    f"  A box is as tall as what it holds. The check refuses a page that repeats the row, column or grid of boxes of the page before it or of {MAXIMUM_PAGES_PER_COMPOSITION} earlier pages.",
-)
-
-STYLE_LINES = (
-    "The classes, with the sizes office check look.json lists",
-    "  shape: <ol class=\"steps\"> goes across, each <li> a heading and a line; the build numbers them large, unless an item opens with its own figure-medium, such as a time (three to five items). <div class=\"sides\"> sets its two parts beside each other, a heading and as many lines in one as in the other, tint, inverse or fill on the one that matters. <figure data-drawing></figure>, left empty, is where the build draws the entry's links or positions, and <ol data-asks></ol>, left empty, where it writes the asks. <svg data-drawing viewBox=\"0 0 640 480\"> draws a thing with labels in plain lines and circles, simple enough to be right: a shape is a line in the ink, accent marks the part the page is about, muted is the floor or a guide, solid fills, and <text x y> writes each label right beside its part",
-    "  text: display (the cover title has it), title, heading, lead, body, small, label (a short line over a title or a column), figure (the one number a page is about), figure-medium (its other numbers). <h1>, <h2>, <p>, <li>, <td> and <figcaption> already have theirs; <strong> is bold",
-    "  color: muted for what is secondary, accent for the one large thing that matters, accent-text and support-text for smaller words",
-    "  ground: panel groups parts the way this look does, tint marks the one part that matters, inverse and fill turn a whole <section> or a block to the ink or the accent color",
-    "  line: rule puts a strong line over a part, hair a thin one, rows divides the items of a <ul> or <div>: each item a heading and one line, which the build sets beside each other across the page",
-    "  table: <table> is styled and its columns of numbers align by themselves; open on the table gives taller rows, total and mark on a <tr> set it apart, number aligns a cell right",
-    f"  space: {', '.join(f'var(--{name}) {pixels}px' for name, pixels in SLIDE_SPACES.items())}",
-)
-
-EXAMPLE_LINES = (
-    "The grammar in two pages, not arrangements to repeat",
-    '  <section><p class="label">Who speaks</p><h1 data-title></h1><p class="rule small">When, and to whom</p><aside class="notes">What the presenter says.</aside></section>',
-    "  A cover is no more than this: the title is read first, then one line. The second page:",
-    "  <section>",
-    "  <style>.whole { display: flex; flex-direction: column; gap: var(--s4); } .whole figure { flex: 1; } .below { display: flex; gap: var(--s6); } .below > * { flex: 1; }</style>",
-    "  <h1 data-title></h1>",
-    '  <div class="whole">',
-    '    <figure data-chart="column" data-labels="Spring, Summer, Autumn, Winter" data-values="12, 19, 16, 9" data-unit="t" data-highlight="Summer"></figure>',
-    '    <div class="below rule"><p>What the highest value comes from.</p><p class="muted">What follows from it, against <span data-figure="5"></span> a year ago.</p></div>',
-    "  </div>",
-    '  <aside class="notes">What the presenter says.</aside>',
-    "  </section>",
-)
-
-ANTI_PATTERNS = (
-    "every page as rows or boxes with a bold subtitle and a sentence, or page after page as one large number beside a chart; a different color per item; a text centred on a page that hangs from the left",
-    "an abbreviation, a label or a word set large in the place of a figure",
-    "one row whose figures mix measures (a share beside a price beside a count); a chart that sets two measures, such as revenue and profit, side by side as bars of one series",
-    "two lines that say the same thing, such as a subtitle restating the chart's caption",
-)
+FORM_LINES = {
+    "points": ('[{"head": "Returns", "text": "Tools go back the same day, so the next booking never waits and nobody has to phone round the village."}]', "things said side by side. head names the point in a few words; text tells it in one or two whole sentences: the fact, then what follows from it for this audience, from what the request gives: how it is done, what it compares with, what comes next. A head that holds the whole fact leaves its text nothing to add. A thing that needs no telling, such as what to bring, is a head alone, also beside points with a text."),
+    "figures": ('[{"value": "about 61%", "label": "seats sold", "text": "Four seats in ten stay empty on an ordinary night."}, {"value": "1,180", "label": "seats in the hall"}]', "amounts this audience weighs: how many, how much, what share. A year, a date, a room or a count of two or three kinds belongs in a sentence. The one the title names is set largest, so the title names the answer and never the old value. value is one number with its unit; label, what it measures; text, only what the number stands against or was worked out from. One figure alone fills its page."),
+    "table": ('{"columns": ["...", "..."], "rows": [["...", "..."]], "total": ["...", "..."], "mark": "...", "choice": "...", "reading": "..."}', f"things compared on the same points, in numbers or words, and every list of amounts: {TABLE_COLUMNS} columns, {TABLE_ROWS} rows. Alternatives to choose among are the columns; the points the choice turns on are the rows, each with what it means for the one who chooses. Write each cell as it is read, with its unit; the build aligns numbers and moves a shared unit into the head. Optional: total, the row that adds up; mark, the first cell of the row the title is about; choice, the head of the column the deck recommends; reading, what the rows add up to."),
+    "chart": (f'{{"shows": "{SHOWS[0]}", "unit": "km", "labels": ["..."], "series": [{{"name": "...", "values": [1, 2, 3]}}], "highlight": "...", "reading": "..."}}', f"{CHART_LABELS} values, in {CHART_SERIES} series, whose shape is the point. shows is change (over time), ranking, or share (parts of a whole). unit stands right after each number. highlight is the label the title is about. reading says in plain words what the shape means for this audience and what the values add up to, the drop, the gap, the share, and repeats none of them. With nothing to add, use a table. Two values are figures."),
+    "steps": ('[{"when": "10 March", "head": "Book the hall", "text": "The deposit comes back until April."}]', "acts or events that follow one another; a start, a length and an end are figures. head is the act; text, who does it, how, or what shows it is done. when is a date, a time or a duration, on each step that has one; the build numbers steps when none has."),
+    "drawing": ('{"links": [["from", "to"]], "accent": "...", "reading": "..."}', 'one of three. links: what leads to what, with a branch or a return. "positions": [{"label": "...", "at": 4.2}] with a "unit": places or moments at measured distances. "layers": [{"head": "...", "text": "...", "size": 4}]: a thing really built in layers, cut open, from the top down, or with "cut": "round" from the outside in; size is a known thickness, with its "unit", on every layer or on none. Four things of one kind are points, never layers. accent is the one part the page is about.'),
+    "asks": ('[{"head": "Approve the move by 14 January", "text": "The hall holds the date until then."}]', "things this audience is asked to decide or do. head is the act itself; text, what it takes: the date, the number to call, the place, the cost, what happens next."),
+}
+CLOSING_LINES = ("Say each thing once on a page, and never the title again under it. Write a name and a number the same way on every page.",)
 
 
 def guide_preamble() -> list[str]:
-    return ["", "Next, run office guide design: it gives the outline, the pages and their classes, and the photos and logo the deck can use."]
+    return ["", "Next, run office guide design: it gives the outline, its seven forms, and the photos and logo the deck can use."]
 
 
 def design_text() -> str:
     ensure_prepared()
     preparation = prepare_deck()
-    sections = (OUTLINE_LINES, PAGE_LINES, STYLE_LINES, EXAMPLE_LINES, anti_pattern_lines(), logo_lines(preparation), image_lines(preparation))
+    sections = (OUTLINE_LINES, form_lines(), CLOSING_LINES, logo_lines(preparation), image_lines(preparation))
     return "\n\n".join("\n".join(section) for section in sections)
 
 
-def anti_pattern_lines() -> list[str]:
-    return ["Avoid", *(f"  {pattern}" for pattern in ANTI_PATTERNS)]
+def form_lines() -> list[str]:
+    most = ", ".join(f"{TEXT_LIMITS[name].latin} or {TEXT_LIMITS[name].korean} in a {name}" for name in LIMITED_FIELDS)
+    lines = [f"One body per page, by the kind of thing it holds. At most, in Latin or Korean characters: {most}. Never leave out a fact of the request to make the parts of a page alike: one may have a text and the next none."]
+    for name, (shape, meaning) in FORM_LINES.items():
+        count = f"{FORMS[name].count} " if FORMS[name].count else ""
+        lines += [f'  "{name}": {shape}', f"    {count}{meaning}"]
+    return lines
 
 
 def logo_lines(preparation: DeckPreparation) -> list[str]:
@@ -86,15 +60,15 @@ def logo_lines(preparation: DeckPreparation) -> list[str]:
     if logo is None:
         return ["Logo: none is known for this company; the deck goes without one."]
     kind = "transparent background" if logo.has_transparency else "its own opaque background"
-    return [f"Logo: {logo.width}x{logo.height}, {kind}. The build places it on the cover and the closing page, in a corner no text covers; write no <img data-logo>."]
+    return [f"Logo: {logo.width}x{logo.height}, {kind}. The build places it on the cover and the closing page, in a corner no text covers."]
 
 
 def image_lines(preparation: DeckPreparation) -> list[str]:
     dropped = [f"  not readable from here, so not listed: {path}" for path in preparation.unreadable_images]
     if not preparation.images:
-        return ["Photos: none. Type, color, charts, tables and drawings carry the pages.", *dropped]
+        return ["Photos: none. The deck goes without them.", *dropped]
     return [
-        "Photos the requester can use: use one large where it shows the deck's subject, on the cover or a content page, each photo once, and skip one that does not. A caption or a fact about a photo comes only from its title, its summary or the request.",
+        'Photos the requester can use: a page shows one with "photo": "<listed path>", the cover, or a page of points or figures. Use one where it shows the deck\'s subject, each photo once, and skip one that does not. A fact about a photo comes only from its title, its summary or the request.',
         *(image_line(image) for image in preparation.images),
         *dropped,
     ]
