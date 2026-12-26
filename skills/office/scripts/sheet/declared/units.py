@@ -199,9 +199,8 @@ def labelled_format(unit: Unit, decimals: int, language: str) -> NumberFormat:
 
 
 def unit_label(unit: Unit, language: str) -> str:
-    if unit.currency != WON or language != "ko":
-        return unit.name
-    return f"{WON_SUFFIX}/{unit.each}" if unit.each else WON_SUFFIX
+    paid, per, each = unit.name.partition("/")
+    return f"{WON_SUFFIX}{per}{each}" if language == "ko" and currency_code(paid) == WON else unit.name
 
 
 def shared_unit(units: Iterable[Unit], runs_down: bool) -> Unit | None:

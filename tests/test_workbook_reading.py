@@ -20,7 +20,7 @@ from sheet.declared.periods import period_labels
 from sheet.declared.plots import ChartSpot, PlacedChart, Plot, Point, Series
 from sheet.declared.source_tables import source_table
 from sheet.declared.styles import ground_tint
-from sheet.declared.units import Unit, given_decimals, number_format, projected_amount_format, projected_decimals, written_number
+from sheet.declared.units import Unit, given_decimals, number_format, projected_amount_format, projected_decimals, unit_label, written_number
 from sheet.declared.view_formulas import excel_text
 
 
@@ -382,6 +382,11 @@ class RuleTest(unittest.TestCase):
         self.assertEqual(written_number("4%"), (Decimal("0.04"), Unit("percent")))
         self.assertEqual(written_number("1,500원"), (Decimal(1500), Unit("amount", "KRW")))
         self.assertEqual(written_number("12 months"), (Decimal(12), Unit("quantity", "months")))
+
+    def test_won_is_written_as_a_korean_reads_it_whatever_type_the_column_has(self):
+        units = (Unit("amount", "KRW"), Unit("quantity", "KRW"), Unit("quantity", "KRW/kg"), Unit("quantity", "kg"))
+        self.assertEqual([unit_label(unit, "ko") for unit in units], ["원", "원", "원/kg", "kg"])
+        self.assertEqual([unit_label(unit, "en") for unit in units], ["KRW", "KRW", "KRW/kg", "kg"])
 
     def test_an_axis_of_few_whole_counts_steps_by_one(self):
         def steps_by_one(kind, *values):
