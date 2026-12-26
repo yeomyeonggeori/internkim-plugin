@@ -18,6 +18,7 @@
   const seriesInks = [2, 3, 4, 5, 6, 7, 8].map((place) => `var(--series-${place})`);
   const restInk = "var(--rest)";
   const endLabelGap = 20;
+  const mostLabelShare = 0.45;
   const aboveLabelGap = 14;
   const logoContrastMinimum = 3;
   function slides() {
@@ -595,6 +596,11 @@
 
 
 
+  function giveLabelsTheirRoom(chart) {
+    const widest = Math.max(...Array.from(chart.querySelectorAll(".kit-row")).map(drawnWidth));
+    chart.style.setProperty("--label-room", `${Math.ceil(Math.min(widest, boxSize(chart).width * mostLabelShare))}px`);
+  }
+
   function keepBarLabelsInside(chart) {
     const area = chart.querySelector(".kit-bar-area");
     if (!area) return;
@@ -644,6 +650,8 @@
     const charts = Array.from(slide.querySelectorAll(".kit-chart-bar"));
     if (!charts.length) return;
     charts.forEach((chart) => chart.querySelector(".kit-bar-area").style.removeProperty("margin-right"));
+    if (layOut) await layOut(slide);
+    charts.forEach(giveLabelsTheirRoom);
     if (layOut) await layOut(slide);
     charts.forEach(keepBarLabelsInside);
     if (layOut) await layOut(slide);
