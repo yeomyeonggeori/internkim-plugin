@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 import json
 import math
 
-from core.figure_phrase import numbers_in
-from delivery.claim_kinds import Claim, Sources, is_statement
+from core.figure_phrase import MINUS_SIGNS, numbers_in
+from delivery.claim_kinds import Claim, Contradiction, Sources
 from delivery.data_tables import AGGREGATES, COMPARISONS, COUNT, NO_DIVISOR, DataTable, NotCalculable, divided, measured
 from host import script_host
 
@@ -26,6 +26,7 @@ PERCENT = 100
 WRONG_SCALE = 10
 HIGHEST = "highest"
 LOWEST = "lowest"
+STATEMENT_WORDS_MINIMUM = 3
 
 
 def text_field(description: str) -> dict:
@@ -80,18 +81,22 @@ INSTRUCTIONS = (
 @dataclass(frozen=True)
 class Calculation:
     statement: str
-    result: str = ""
+    found: str = ""
     is_right: bool = False
     stated: str = ""
     named: tuple[str, ...] = ()
+    table: str = ""
 
     @property
     def is_settled(self) -> bool:
-        return bool(self.result)
+        return bool(self.found)
 
     @property
     def difference(self) -> str:
-        return f"{self.statement} but {self.result}"
+        return f"{self.statement} but the calculation gives {self.found}"
+
+    def given_for(self, text: str) -> str:
+        return f"{self.found} for {self.stated}" if self.stated and len(numbers_in(text)) > 1 else self.found
 
 
 @dataclass(frozen=True)
@@ -100,37 +105,28 @@ class FigureResult:
     calculations: tuple[Calculation, ...] = ()
 
     @property
+    def wrong(self) -> list[Calculation]:
+        return [calculation for calculation in self.calculations if calculation.is_settled and not calculation.is_right]
+
+    @property
     def differences(self) -> list[str]:
-        return [calculation.difference for calculation in self.calculations if calculation.is_settled and not calculation.is_right]
+        return [calculation.difference for calculation in self.wrong]
+
+    def contradiction_of(self, text: str) -> Contradiction:
+        return Contradiction("; ".join(calculation.given_for(text) for calculation in self.wrong), ", ".join(dict.fromkeys(calculation.table for calculation in self.wrong)))
 
 
-@dataclass
-class FigureCheck:
-    results: dict = field(default_factory=dict)
-    cost: float = 0.0
-    calls: int = 0
-
-    def status(self, claim: Claim) -> str:
-        found = self.results.get(claim.path)
-        return found.status if found else UNSETTLED
-
-    def correction(self, claim: Claim) -> str:
-        return "; ".join(self.results[claim.path].differences)
-
-
-def check_figures(sources: Sources, claims: list[Claim]) -> FigureCheck:
-    check = FigureCheck()
-    tables = {table.name: table for attachment in sources.attachments for table in attachment.tables}
+def check_figures(sources: Sources, claims: list[Claim]) -> dict[str, FigureResult]:
+    tables = {table.name: table for table in sources.tables}
     units = {f"unit{index}": claim for index, claim in enumerate(claims) if can_be_calculated(claim.text)}
     if not tables or not units:
-        return check
-    first = calculated_units(check, sources, tables, units, "")
+        return {}
+    first = calculated_units(sources, tables, units, "")
     doubted = {key: units[key] for key, result in first.items() if result.status == CONTRADICTED}
-    second = calculated_units(check, sources, tables, doubted, second_look(first, doubted)) if doubted else {}
+    second = calculated_units(sources, tables, doubted, second_look(first, doubted)) if doubted else {}
     results = {key: agreed_result(result, second.get(key)) if key in doubted else result for key, result in first.items()}
     given = given_numbers(sources)
-    check.results = {units[key].path: whole_result(result, units[key], given) for key, result in results.items()}
-    return check
+    return {units[key].path: whole_result(result, units[key], given) for key, result in results.items()}
 
 
 def whole_result(result: FigureResult, claim: Claim, given: set[str]) -> FigureResult:
@@ -153,7 +149,7 @@ def agreed_result(first: FigureResult, second: FigureResult | None) -> FigureRes
 
 
 def can_be_calculated(text: str) -> bool:
-    return any(character.isdigit() for character in text) or is_statement(text)
+    return any(character.isdigit() for character in text) or len(text.split()) >= STATEMENT_WORDS_MINIMUM
 
 
 def second_look(first: dict[str, FigureResult], doubted: dict[str, Claim]) -> str:
@@ -162,14 +158,12 @@ def second_look(first: dict[str, FigureResult], doubted: dict[str, Claim]) -> st
             + json.dumps(differences, ensure_ascii=False))
 
 
-def calculated_units(check: FigureCheck, sources: Sources, tables: dict[str, DataTable], units: dict[str, Claim], addition: str) -> dict[str, FigureResult]:
+def calculated_units(sources: Sources, tables: dict[str, DataTable], units: dict[str, Claim], addition: str) -> dict[str, FigureResult]:
     shown = {key: ({"at": claim.at} if claim.at else {}) | {"text": claim.text} for key, claim in units.items()}
     prompt = (INSTRUCTIONS + "\nRequest: " + "\n\n".join(sources.request) + "\nTables: " + json.dumps([table.described() for table in tables.values()], ensure_ascii=False)
               + "\nUnits: " + json.dumps(shown, ensure_ascii=False) + addition)
-    answer = script_host.generate(prompt, FIGURE_SCHEMA)
-    check.cost += script_host.cost_of(answer)
-    check.calls += 1
-    described = (answer.get("answer") or {}).get("units") if isinstance(answer.get("answer"), dict) else None
+    answer = script_host.generate(prompt, FIGURE_SCHEMA).get("answer")
+    described = answer.get("units") if isinstance(answer, dict) else None
     if not isinstance(described, list):
         raise script_host.HostFailure(f"figures: the answer {answer!r} does not fit the schema")
     return {str(unit.get("key")): unit_result(tables, unit) for unit in described if isinstance(unit, dict) and str(unit.get("key")) in units}
@@ -198,8 +192,8 @@ def figure_calculation(tables: dict[str, DataTable], figure: dict) -> Calculatio
     tolerance = min(rounding_of(decimals), number * MULTIPLE_TOLERANCE) if is_multiple else rounding_of(decimals)
     if is_wrong_scale(number, value, tolerance):
         return Calculation(statement, stated=stated)
-    shown = f"{value:,.{max(decimals, MULTIPLE_DECIMALS) if is_multiple else decimals}f}"
-    return Calculation(statement, f"the calculation gives {shown}{' times' if is_multiple else ''}", math.isclose(number, value, abs_tol=tolerance), stated, named_values(figure))
+    found = f"{value:.{MULTIPLE_DECIMALS}f} times" if is_multiple else f"{'-' if stated.strip().startswith(MINUS_SIGNS) else ''}{value:,.{decimals}f}"
+    return Calculation(statement, found, math.isclose(number, value, abs_tol=tolerance), stated, named_values(figure), str(figure["table"]))
 
 
 def named_values(figure: dict) -> tuple[str, ...]:
@@ -250,4 +244,4 @@ def ranking_calculation(tables: dict[str, DataTable], ranking: dict) -> Calculat
     except (NotCalculable, KeyError, TypeError, ValueError, StopIteration):
         return Calculation(statement)
     first = (max if place == HIGHEST else min)(groups, key=groups.get)
-    return Calculation(statement, f"{first} is {place} with {plain(groups[first])} and {member} has {plain(value)}", math.isclose(value, groups[first], rel_tol=1e-9))
+    return Calculation(statement, f"{first} is {place} with {plain(groups[first])} and {member} has {plain(value)}", math.isclose(value, groups[first], rel_tol=1e-9), table=str(ranking["table"]))

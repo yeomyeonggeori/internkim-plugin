@@ -12,6 +12,9 @@ LABEL_SEPARATOR = ": "
 LONGEST_NAME = 60
 PLACE_SEPARATOR = " > "
 WHOLE_TEXT_FIELDS = ("type", "text")
+LABELS_SHOWN = 20
+ROWS_SHOWN = 3
+TABLE_PART = re.compile(r"(?P<table>.+)\.(?:rows|columns|total)\[")
 SENTENCE_END = re.compile(r"(?<!^\d\.)(?<!^\d\d\.)(?<=[.!?。])\s+", re.MULTILINE)
 
 
@@ -25,7 +28,7 @@ def record_claims(fields: tuple, record: dict, location: str, names: tuple, lang
         if value is None or field.choices:
             continue
         path = f"{location}.{field.name}" if location else field.name
-        yield from (claim | ({"named": True} if human_label(field) and claim["path"] == path else {}) for claim in field_claims(field, value, record, path, names + human_label(field), language))
+        yield from field_claims(field, value, record, path, names + human_label(field), language)
 
 
 def field_claims(field: SchemaField, value: object, record: dict, path: str, names: tuple, language: str):
@@ -52,13 +55,51 @@ def field_claims(field: SchemaField, value: object, record: dict, path: str, nam
         yield from text_claims(field.type, value, path, names)
 
 
+def written_tables(schema: DocumentSchema, given: dict) -> list[dict]:
+    return list(record_tables(schema.fields, given, "", ()))
+
+
+def record_tables(fields: tuple, record: dict, location: str, names: tuple):
+    for field in fields:
+        value = listed(record.get(field.name))
+        if value and field.type == "list" and field.item == "row":
+            columns = [column.get("name") for column in listed(record.get("columns")) if isinstance(column, dict)]
+            yield described_table(location, PLACE_SEPARATOR.join(names), columns, value)
+        elif field.is_record_list:
+            path = f"{location}.{field.name}" if location else field.name
+            for index, child in enumerate(value):
+                if isinstance(child, dict):
+                    yield from record_tables(field.fields, child, f"{path}[{index}]", names + human_label(field) + heading_of(child))
+
+
+def described_table(path: str, title: str, columns: list, rows: list) -> dict:
+    shown = [[shown_cell(cell) for cell in listed(row)] for row in rows[:LABELS_SHOWN]]
+    return {
+        "path": path,
+        "title": title,
+        "columns": [shown_cell(column) for column in columns],
+        "firstColumn": [row[0] for row in shown if row],
+        "rows": shown[:ROWS_SHOWN],
+        "size": f"{len(rows)} rows x {len(columns)} columns",
+    }
+
+
+def shown_cell(cell: object) -> str:
+    return "" if cell is None else str(cell)
+
+
+def table_of(path: str) -> str:
+    part = TABLE_PART.match(path)
+    return part["table"] if part else ""
+
+
 def text_claims(kind: str, value: object, path: str, names: tuple):
     if kind not in CLAIMED_TYPES or value is None or isinstance(value, bool) or not str(value).strip():
         return
-    pieces, whole = claimed_pieces(kind, value), {"whole": True} if kind in WHOLE_TYPES else {}
+    pieces = claimed_pieces(kind, value)
     place = PLACE_SEPARATOR.join(names) or path.rsplit(".", 1)[-1]
     for index, piece in enumerate(pieces):
-        yield {"path": f"{path}#{index}" if len(pieces) > 1 else path, "at": place, "text": piece} | whole
+        yield {"path": f"{path}#{index}" if len(pieces) > 1 else path, "at": place, "text": piece}
 
 
 def claimed_pieces(kind: str, value: object) -> list[str]:

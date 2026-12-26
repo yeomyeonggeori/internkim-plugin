@@ -7,7 +7,6 @@ from deck.layout_thresholds import LARGE_TEXT_CONTRAST_MINIMUM, TEXT_CONTRAST_MI
 from core.office_commands import EVERY_KIND
 from core.office_result import ERROR, WARNING, IssueKind
 from powerpoint.definitions import CHART_POINT_OUTSIDE_AXIS, CHART_ZERO_MISALIGNED, IMAGE_DISTORTED, SLIDE_COUNT_MISMATCH, review_check
-from deck.draft_claims import UNSUPPORTED_CLAIM
 from deck.outline_doubts import DOUBT_ISSUE_KINDS
 from deck.company_template.kept_file import TEMPLATE_UNREADABLE
 from deck.company_template.template import TEMPLATE_SIDE_EMPTY, TEMPLATE_WITHOUT_FRAME
@@ -48,7 +47,6 @@ CHECK_ISSUE_KINDS = (
     SLIDE_COUNT_MISMATCH,
     PLACEHOLDER_LEFT,
     *TEXT_CHECK_ISSUE_KINDS,
-    UNSUPPORTED_CLAIM,
     *DOUBT_ISSUE_KINDS,
 )
 

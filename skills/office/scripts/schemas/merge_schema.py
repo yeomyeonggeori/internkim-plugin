@@ -6,8 +6,7 @@ from pathlib import Path
 from core.office_arguments import route_arguments
 from core.office_result import WRONG_OUTPUT_FORMAT, OfficeFailure, Result, read_json_file, run_command
 from paperwork.jurisdictions import find_jurisdiction
-from schemas.blank_paths import blanked, replaced_values, replacement_map, withdrawn_marked
-from schemas.claims import written_claims
+from schemas.claims import written_claims, written_tables
 from schemas.document_language import document_language
 from schemas.given_values import blank_fields, empty_optional_fields, normalized_values, validated_values
 from schemas.known_values import load_runtime_context
@@ -22,33 +21,15 @@ OUTPUTS_BY_KIND = {"form": (".pdf",), "document": (".docx", ".pdf", ".html"), "d
 def main() -> Result:
     arguments = route_arguments("merge", "schema")
     schema = load_schema(arguments.template)
-    document = read_json_file(arguments.values)
-    written = given_values_of(schema, document)
-    values = validated_values(schema, blanked(written, arguments.blank, replaced_values(written, replacement_map(arguments.replace or []))))
+    values = validated_values(schema, read_json_file(arguments.values))
     output_path = Path(arguments.output).expanduser()
     require_output_kind(schema, output_path)
     instance = schema_instance(schema, values, output_path)
-    instance.withdrawn = frozenset(path for path in arguments.blank or () if path in written)
     issues, drawn_blanks, look = render(instance, output_path, Path(arguments.look) if arguments.look else None)
     blanks = given_blanks(schema, values) + drawn_blanks + unknown_known_values(instance)
-    blanks = withdrawn_marked(blanks, written_claims(schema, written), arguments.blank, held_blanks(schema, document))
     source_path = write_source(output_path, schema_source(instance, blanks))
     details = {"blanks": blanks, "emptyOptional": empty_optional_fields(schema.fields, values), "source": str(source_path)} | look
     return Result(summary=summary(schema, output_path, blanks), output_path=str(output_path), issues=tuple(issues), details=details)
-
-
-def is_snapshot_of(schema: DocumentSchema, document: object) -> bool:
-    return isinstance(document, dict) and document.get("schema") == schema.name and isinstance(document.get("given"), dict)
-
-
-def given_values_of(schema: DocumentSchema, document: object) -> object:
-    return document["given"] if is_snapshot_of(schema, document) else document
-
-
-def held_blanks(schema: DocumentSchema, document: object) -> list[dict]:
-    if not is_snapshot_of(schema, document) or not isinstance(document.get("blanks"), list):
-        return []
-    return [blank for blank in document["blanks"] if isinstance(blank, dict)]
 
 
 def require_output_kind(schema: DocumentSchema, output_path: Path) -> None:
@@ -84,7 +65,7 @@ def previous_snapshot(output_path: Path, schema: DocumentSchema) -> dict:
 
 def schema_source(instance: Instance, blanks: list[dict]) -> dict:
     return {"schema": instance.schema.name, "given": instance.original, "known": known_snapshot(instance), "blanks": blanks,
-            "claims": written_claims(instance.schema, instance.original)}
+            "claims": written_claims(instance.schema, instance.original), "claimTables": written_tables(instance.schema, instance.original)}
 
 
 def render(instance: Instance, output_path: Path, look: Path | None) -> tuple[list, list, dict]:

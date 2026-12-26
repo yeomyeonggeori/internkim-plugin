@@ -1,23 +1,24 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 import pathlib
 
 from core.office_arguments import route_arguments
-from core.office_result import ERROR, WARNING, Issue, IssueKind, Result, run_command
+from core.office_result import ERROR, Issue, IssueKind, Result, run_command
 from core.office_routing import LOOK_FILE_NAME, OUTLINE_FILE_NAME
 from core.text_checks import text_presence_issues
 from deck.company_template.kept_file import kept_template, keep_template
-from deck.compose.claims import outline_claims
+from deck.compose.claims import outline_claims, outline_tables
 from deck.compose.composer import ComposedDeck, PlacedOutline, composed_deck, placed_outline
 from deck.compose.forms import Outline, outline_of
 from deck.compose.outline import checked_outline, count_issues, long_table_note, page_place, read_outline, slide_count, template_cover_issues
 from deck.compose.written import texts_in
 from deck.deck_look import DeckLook, deck_look
 from deck.deck_preparation import prepare_deck
-from deck.draft_claims import draft_claim_issues
 from deck.outline_doubts import outline_doubt_issues
+from delivery.doubts import doubts_in_draft
+from delivery.units import Units
 
 
 ASSEMBLED_FILE_NAME = "slides.html"
@@ -31,7 +32,6 @@ class DeckRequest:
     requested_slide_count: int | None = None
     required_text: tuple[str, ...] = ()
     forbidden_text: tuple[str, ...] = ()
-    is_blank_remake: bool = False
 
     @property
     def outline_path(self) -> pathlib.Path:
@@ -54,10 +54,6 @@ def has_errors(issues: list[Issue]) -> bool:
     return any(issue.kind.severity == ERROR for issue in issues)
 
 
-def demoted_to_warning(issue: Issue) -> Issue:
-    return replace(issue, kind=replace(issue.kind, severity=WARNING)) if issue.kind.severity == ERROR else issue
-
-
 def refusal_summary(issues: list[Issue]) -> str:
     errors = [issue for issue in issues if issue.kind.severity == ERROR]
     listed = "; ".join(f"{number}. {issue.kind.code}: {issue.message}" for number, issue in enumerate(errors, start=1))
@@ -72,10 +68,6 @@ def stage_result(path: pathlib.Path, issues: list[Issue], ready: str, details: d
 
 def listed_photos() -> set[str]:
     return {image["path"] for image in prepare_deck().images}
-
-
-def in_severity(request: DeckRequest, issues: list[Issue]) -> list[Issue]:
-    return [demoted_to_warning(issue) for issue in issues] if request.is_blank_remake else issues
 
 
 def faulty_pages(outline: Outline, issues: list[Issue]) -> frozenset[int]:
@@ -102,14 +94,15 @@ def check_outline(request: DeckRequest, may_ask: bool) -> DeckCheck:
     if look is None:
         return DeckCheck(stage_result(request.directory / LOOK_FILE_NAME, issues, ""))
     outline, refusals = checked_outline(document, listed_photos())
-    refusals = in_severity(request, refusals + (template_cover_issues(outline) if look.template else []))
+    refusals += template_cover_issues(outline) if look.template else []
     placed = placed_outline(outline, look, request.directory, faulty_pages(outline, refusals))
-    refusals += in_severity(request, count_issues(outline, placed.slides_of_each_page, request.requested_slide_count)) + list(placed.overfull)
+    refusals += count_issues(outline, placed.slides_of_each_page, request.requested_slide_count) + list(placed.overfull)
     composed, left = (None, []) if has_errors(refusals) else composed_deck(placed)
     refusals += left
-    issues += refusals + ([] if request.is_blank_remake else draft_claim_issues(outline_claims(document), may_ask) + outline_doubt_issues(outline, may_ask))
-    issues += text_presence_issues(shown_text(document, composed), request.required_text, request.forbidden_text)
-    return DeckCheck(stage_result(request.outline_path, issues, ready_summary(outline, placed), {"slideCount": slide_count(outline, placed.slides_of_each_page), "look": {"source": look.source, "path": str(kept_template(request.directory) or request.directory / LOOK_FILE_NAME)}}), look, document, composed)
+    issues += refusals + outline_doubt_issues(outline, may_ask) + text_presence_issues(shown_text(document, composed), request.required_text, request.forbidden_text)
+    details = {"slideCount": slide_count(outline, placed.slides_of_each_page), "look": {"source": look.source, "path": str(kept_template(request.directory) or request.directory / LOOK_FILE_NAME)}}
+    doubts = doubts_in_draft(Units.of(outline_claims(document), outline_tables(document))) if may_ask else {}
+    return DeckCheck(stage_result(request.outline_path, issues, ready_summary(outline, placed), details | doubts), look, document, composed)
 
 
 def check_staged_deck(request: DeckRequest) -> DeckCheck:

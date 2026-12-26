@@ -63,6 +63,7 @@ class Result:
     output_path: str | None = None
     issues: tuple[Issue, ...] = ()
     details: dict | None = None
+    texts_before: tuple[str, ...] = ()
 
     @property
     def status(self) -> str:

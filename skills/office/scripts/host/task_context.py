@@ -39,6 +39,9 @@ class TaskContext:
     attachments: tuple = ()
     records: tuple = ()
 
+    def is_attached(self, file_path: Path) -> bool:
+        return file_path.expanduser().resolve() in {Path(attachment.path).resolve() for attachment in self.attachments if attachment.path}
+
     def records_of(self, tool: str) -> list[Record]:
         return [record for record in self.records if record.tool == tool]
 

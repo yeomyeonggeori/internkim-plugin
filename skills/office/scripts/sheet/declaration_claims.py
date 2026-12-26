@@ -4,7 +4,7 @@ from collections.abc import Iterable
 from decimal import Decimal
 import re
 
-from schemas.claims import cell_place, listed, text_claims
+from schemas.claims import cell_place, described_table, listed, text_claims
 from schemas.typed_values import NUMBER_TYPES
 
 
@@ -44,6 +44,18 @@ def document_claims(document: dict, location: str) -> list[dict]:
     return claims + note_claims(document.get("notes"), f"{location}.notes")
 
 
+def declaration_tables(declaration: dict) -> list[dict]:
+    tables = [(f"tables[{index}]", table) for index, table in enumerate(listed(declaration.get("tables")))]
+    for index, document in enumerate(listed(declaration.get("documents"))):
+        tables += [(f"documents[{index}].items", document.get("items") or {})]
+        tables += [(f"documents[{index}].tables[{position}]", table) for position, table in enumerate(listed(document.get("tables")))]
+    return [described_table(path, str(table.get("name") or ""), [column.get("name") for column in typed_columns(table)], listed(table.get("rows"))) for path, table in tables if table.get("rows")]
+
+
+def typed_columns(table: dict) -> list[dict]:
+    return [column for column in listed(table.get("columns")) if isinstance(column, dict) and not column.get("formula")]
+
+
 def note_claims(notes: object, location: str) -> list[dict]:
     return [claim for index, note in enumerate(listed(notes)) for claim in text_claims("text", note, f"{location}[{index}]", ("note",))]
 
@@ -51,18 +63,6 @@ def note_claims(notes: object, location: str) -> list[dict]:
 def mark_claims(mark: dict, location: str, title: str) -> list[dict]:
     limits = [Decimal(number) for number in TYPED_LIMIT.findall(str(mark.get("when") or ""))]
     return list(text_claims("text", mark.get("when"), location, (title, "mark"))) if any(limits) else []
-
-
-def without_withdrawn_lines(declaration: dict) -> dict:
-    kept = with_notes_left(declaration)
-    if declaration.get("documents"):
-        kept["documents"] = [document | with_notes_left(document) for document in listed(declaration["documents"])]
-    kept |= {name: [part | {"marks": [mark for mark in part["marks"] if mark.get("when") is not None]} if part.get("marks") else part for part in listed(declaration.get(name))] for name in MARKED_PARTS if declaration.get(name)}
-    return declaration | kept
-
-
-def with_notes_left(part: dict) -> dict:
-    return {"notes": [note for note in listed(part["notes"]) if note is not None]} if part.get("notes") else {}
 
 
 def assumption_claims(assumption: dict, location: str) -> list[dict]:
@@ -83,7 +83,7 @@ def names_an_input(value: object, names: Iterable[str]) -> bool:
 
 
 def table_cell_claims(table: dict, location: str) -> list[dict]:
-    columns = [column for column in listed(table.get("columns")) if isinstance(column, dict) and not column.get("formula")]
+    columns = typed_columns(table)
     claims = []
     for row_index, row in enumerate(listed(table.get("rows"))):
         for cell_index, cell in enumerate(listed(row)):

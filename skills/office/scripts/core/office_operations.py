@@ -11,6 +11,7 @@ from core.office_commands import BATCH_MODES
 from core.office_outputs import same_kind_output
 from core.office_result import ERROR, FILL_INS, VALUE_FILL_IN, WARNING, Issue, IssueKind, OfficeFailure, Result, read_json_file
 from core.office_schema import ListOf, Variant, join_location, require_valid
+from host import script_host
 
 
 TARGET_NOT_FOUND = IssueKind("TARGET_NOT_FOUND", ERROR, "an operation names a block, cell, sheet, or slide the file does not have", "read the file again and use an index or name it reports")
@@ -210,6 +211,14 @@ def run_apply(arguments, operation_set: OperationSet, load: Callable[[str], obje
     details = {"dryRun": arguments.dry_run, **outcome.details(), **reviewed.details}
     if arguments.dry_run:
         return Result(summary=f"dry run: {outcome.counted()} would apply to {arguments.file}", issues=issues, details=details)
-    output_path = apply_output_path(arguments)
+    output_path, texts_before = apply_output_path(arguments), texts_to_compare(arguments.file)
     saved_issues = save_atomically(lambda temporary_path: save(document, temporary_path), output_path)
-    return Result(summary=f"applied {outcome.counted()} to {output_path}", output_path=output_path, issues=issues + tuple(saved_issues), details=details)
+    return Result(summary=f"applied {outcome.counted()} to {output_path}", output_path=output_path, issues=issues + tuple(saved_issues), details=details, texts_before=texts_before)
+
+
+def texts_to_compare(path: str) -> tuple[str, ...]:
+    if not script_host.is_present():
+        return ()
+    from delivery.file_units import read_units
+
+    return tuple(read_units(Path(path).expanduser()).texts)

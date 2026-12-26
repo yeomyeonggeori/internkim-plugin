@@ -8,11 +8,11 @@ from host_fixture import FakeHost
 SCRIPTS_PATH = Path(__file__).resolve().parents[1] / "skills" / "office" / "scripts"
 sys.path.insert(0, str(SCRIPTS_PATH))
 
-from delivery.claim_kinds import AttachmentText, Claim, Sources  # noqa: E402
-from delivery.claim_rewrites import treat  # noqa: E402
+from delivery.claim_kinds import AttachmentText, Claim, Contradiction, Sources  # noqa: E402
 from delivery.data_tables import parsed_table  # noqa: E402
 from delivery.figure_check import CONTRADICTED, UNSETTLED, VERIFIED, check_figures  # noqa: E402
 from delivery.settled_claims import settled  # noqa: E402
+from delivery.units import Units  # noqa: E402
 
 VISITS = "clinic,day,visits,missed\nNorth,2026-03-02,40,4\nNorth,2026-03-09,60,2\nSouth,2026-03-02,\"1,000\",10\nSouth,2026-04-06,500,25\n"
 SOURCES = Sources(attachments=(AttachmentText("visits.csv", VISITS, (parsed_table("visits.csv", VISITS),)),))
@@ -37,10 +37,15 @@ def described(*answers: dict):
     return answer
 
 
+def status_in(sources: Sources, claim: Claim) -> str:
+    found = check_figures(sources, [claim]).get(claim.path)
+    return found.status if found else UNSETTLED
+
+
 def status_of(unit: dict, text: str = "") -> str:
     claim = Claim(path="a", text=text or " and ".join([*(given["stated"] for given in unit.get("figures", ())), "visits were counted at every clinic."]))
     with FakeHost(generate=described({"unit0": unit})):
-        return check_figures(SOURCES, [claim]).status(claim)
+        return status_in(SOURCES, claim)
 
 
 class FigureCheckTest(unittest.TestCase):
@@ -92,22 +97,22 @@ class FigureCheckTest(unittest.TestCase):
         claim = Claim(path="a", text="North had 1,500 visits")
         wrong, right = {"unit0": {"figures": [figure("1,500")]}}, {"unit0": {"figures": [figure("1,500", filters=(test_on("clinic", "equals", "South"),))]}}
         with FakeHost(generate=described(wrong, wrong)) as host:
-            self.assertEqual(check_figures(SOURCES, [claim]).status(claim), CONTRADICTED)
+            self.assertEqual(status_in(SOURCES, claim), CONTRADICTED)
             self.assertIn("the calculation gives 1,600", host.requests_to("generate")[1]["prompt"])
         with FakeHost(generate=described(wrong, right)):
-            self.assertEqual(check_figures(SOURCES, [claim]).status(claim), VERIFIED)
+            self.assertEqual(status_in(SOURCES, claim), VERIFIED)
 
     def test_two_looks_that_calculate_different_values_settle_nothing(self):
         claim = Claim(path="a", text="4 (13.8%)")
         first, second = ({"unit0": {"figures": [figure("4", filters=(test_on("clinic", "equals", name),))]}} for name in ("North", "South"))
         with FakeHost(generate=described(first, second)):
-            self.assertEqual(check_figures(SOURCES, [claim]).status(claim), UNSETTLED)
+            self.assertEqual(status_in(SOURCES, claim), UNSETTLED)
 
     def test_only_what_both_looks_calculate_is_corrected(self):
         claim = Claim(path="a", text="North had 90 visits and 7 missed")
         visits, missed = figure("90", filters=(test_on("clinic", "equals", "North"),)), figure("7", VISITS_SUM)
         with FakeHost(generate=described({"unit0": {"figures": [visits]}}, {"unit0": {"figures": [visits, missed]}})):
-            self.assertEqual(check_figures(SOURCES, [claim]).correction(claim), "90 is stated but the calculation gives 100")
+            self.assertEqual("; ".join(check_figures(SOURCES, [claim])[claim.path].differences), "90 is stated but the calculation gives 100")
 
     def test_a_statement_is_verified_only_when_each_of_its_numbers_is_accounted_for(self):
         north = figure("100", filters=(test_on("clinic", "equals", "North"),))
@@ -116,7 +121,7 @@ class FigureCheckTest(unittest.TestCase):
         claim = Claim(path="a", text="North had 100 visits against a goal of 120.0")
         given = Sources(request=("Our goal was 120 visits.",), attachments=SOURCES.attachments)
         with FakeHost(generate=described({"unit0": {"figures": [north]}})):
-            self.assertEqual(check_figures(given, [claim]).status(claim), VERIFIED)
+            self.assertEqual(status_in(given, claim), VERIFIED)
 
     def test_a_date_that_selects_the_rows_is_accounted_for(self):
         april = figure("500", filters=(test_on("day", "atLeast", "2026-04-01"),))
@@ -137,7 +142,7 @@ class FigureCheckTest(unittest.TestCase):
                 self.assertEqual(status_of({"figures": [figure(stated, filters=filters, relation="timesBase", base=base)]}, text), status)
         claim = Claim(path="a", text="Visits doubled from the North clinic to the South one")
         with FakeHost(generate=described({"unit0": {"figures": [figure("2", filters=south, relation="timesBase", base=north)]}})):
-            self.assertIn("the calculation gives 15.0 times", check_figures(SOURCES, [claim]).correction(claim))
+            self.assertIn("the calculation gives 15.0 times", "; ".join(check_figures(SOURCES, [claim])[claim.path].differences))
 
     def test_the_highest_group_is_calculated(self):
         ranking = {"table": "visits.csv", "groupColumn": "clinic", "place": "highest", "measure": VISITS_SUM, "filters": []}
@@ -148,49 +153,21 @@ class FigureCheckTest(unittest.TestCase):
         self.assertEqual(status_of({"figures": [figure("7", VISITS_SUM | {"column": "nurses"})]}), UNSETTLED)
         self.assertEqual(status_of({}), UNSETTLED)
 
+    def judged(self, claims: list[Claim], kind_of, described_units: dict):
+        def decide(body: dict) -> dict:
+            return {"answers": {name: {"choice": (kind := kind_of(unit)), "probabilities": {kind: 0.9}} for name, unit in body["state"].get("claims", {}).items()}}
+
+        with FakeHost(decide=decide, generate=described(described_units)):
+            return {verdict.claim.path: verdict for verdict in settled(SOURCES, Units(tuple(claims)), {}).verdicts}
+
     def test_calculated_figures_overrule_a_doubt_and_leave_the_rest_of_the_sentence_to_the_judge(self):
-        kept, invented = Claim(path="a", text="1,600 visits"), Claim(path="b", text="1,600 visits after the merger")
+        claims = [Claim(path="a", text="1,600 visits"), Claim(path="b", text="1,600 visits after the merger")]
+        verdicts = self.judged(claims, lambda unit: "claim" if "figures" not in unit or "merger" in unit["text"] else "source", {"unit0": {"figures": [figure("1,600")]}, "unit1": {"figures": [figure("1,600")]}})
+        self.assertEqual({path: verdict.defect for path, verdict in verdicts.items()}, {"a": "", "b": "claim"})
 
-        def judge_answer(body: dict) -> dict:
-            answers = {}
-            for name, unit in body["state"].get("claims", {}).items():
-                is_claim = "figures" not in unit or "merger" in unit["text"]
-                answers[name] = {"choice": "claim" if is_claim else "source", "probabilities": {"claim": 0.9} if is_claim else {"source": 1.0}}
-            return {"answers": answers}
-
-        def generate_answer(body: dict) -> dict:
-            if "checks" in json.dumps(body["schema"]):
-                return {"answer": {"checks": []}}
-            return described({"unit0": {"figures": [figure("1,600")]}, "unit1": {"figures": [figure("1,600")]}})(body)
-
-        with FakeHost(decide=judge_answer, generate=generate_answer):
-            judgment, _ = settled(SOURCES, [kept, invented])
-        self.assertEqual({verdict.claim.path: verdict.treatment for verdict in judgment.verdicts}, {"a": "", "b": "narrow"})
-
-    def test_a_contradicted_statement_is_corrected_and_blanked_only_when_the_correction_is_wrong_too(self):
-        ranking = {"table": "visits.csv", "groupColumn": "clinic", "place": "highest", "measure": VISITS_SUM, "filters": []}
-
-        def generate_answer(corrected_text: str):
-            def answer(body: dict) -> dict:
-                properties = body["schema"]["properties"]
-                if "text" in properties:
-                    self.assertIn("South is highest with 1,500 and North has 100", body["prompt"])
-                    return {"answer": {"text": corrected_text}}
-                if "checks" in properties:
-                    return {"answer": {"checks": []}}
-                member = "South" if "South saw the most" in body["prompt"] else "North"
-                return described({"unit0": {"rankings": [ranking | {"member": member}]}})(body)
-            return answer
-
-        def corrected_by(text: str):
-            with FakeHost(decide=lambda body: {"answers": {name: {"choice": "derived", "probabilities": {"derived": 1.0}} for name in body["state"]["claims"]}}, generate=generate_answer(text)):
-                judgment, _ = settled(SOURCES, [Claim(path="a", text="North saw the most visits.")])
-                self.assertEqual([verdict.claim.path for verdict in judgment.unsupported()], ["a"])
-                return treat(SOURCES, judgment, recheck=lambda sources, claims: settled(sources, claims)[0])
-
-        right, wrong = corrected_by("South saw the most visits."), corrected_by("North saw the most patients.")
-        self.assertEqual(([claim.text for claim in right.replaced], right.blank), (["South saw the most visits."], []))
-        self.assertEqual((wrong.replaced, [verdict.claim.text for verdict in wrong.blank]), ([], ["North saw the most visits."]))
+    def test_a_figure_contradicted_twice_is_doubted_with_the_value_the_table_gives(self):
+        verdicts = self.judged([Claim(path="a", text="1,900 visits")], lambda unit: "derived", {"unit0": {"figures": [figure("1,900")]}})
+        self.assertEqual((verdicts["a"].defect, verdicts["a"].contradiction), ("mistake", Contradiction("1,600", "visits.csv")))
 
 
 if __name__ == "__main__":

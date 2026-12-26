@@ -11,13 +11,11 @@ from core.source_snapshot import write_source
 from look.choose import FileSubject, look_details, look_for
 from schemas.known_values import load_runtime_context
 from sheet.operations.operation_set import SHEET_OPERATIONS, SheetEditing, save_editing
-from schemas.blank_paths import blanked, replacement_map, withdrawn_marked
-from sheet.declaration_claims import declaration_claims, without_withdrawn_lines
+from sheet.declaration_claims import declaration_claims, declaration_tables
 from sheet.workbook_declaration import DECLARATION_REQUIRED
 
 
-def create_declared(arguments, written, declaration_path):
-    declaration = without_withdrawn_lines(blanked(written, arguments.blank, replacement_map(arguments.replace or [])))
+def create_declared(arguments, declaration: dict) -> Result:
     from sheet.compile_workbook import compile_declaration
     from sheet.declared.chart_look import leave_charts_untitled
     from sheet.declared.pages import set_up_pages
@@ -30,16 +28,16 @@ def create_declared(arguments, written, declaration_path):
     given_look = Path(arguments.look).expanduser() if arguments.look else None
     look = look_for(output_path, subject_of(declaration, output_path), given_look)
     workbook, operations = declared_workbook(compiler, look)
-    blanks = withdrawn_marked(compiler.blanks, declaration_claims(written), arguments.blank, [])
     editing = SheetEditing(workbook, None, package_patches=[leave_charts_untitled])
     apply_batch(SHEET_OPERATIONS, editing, operations)
     finish_charts(workbook, compiler)
     set_up_pages(workbook, compiler, look)
     issues = save_atomically(lambda temporary_path: save_editing(editing, temporary_path), str(output_path))
     contents = shown_contents(str(output_path), compiler)
-    snapshot = {"declaration": declaration_path, "compiled": compiled_ranges(compiler), "blanks": blanks, "claims": declaration_claims(declaration), **contents, "charts": declaration.get("charts") or []}
+    written = {"claims": declaration_claims(declaration), "claimTables": declaration_tables(declaration)}
+    snapshot = {"declaration": str(Path(arguments.source).expanduser().resolve()), "compiled": compiled_ranges(compiler), "blanks": compiler.blanks, **written, **contents, "charts": declaration.get("charts") or []}
     write_source(output_path, snapshot)
-    return Result(summary=created_summary(output_path, blanks, [f"{typed['name']} {' '.join(typed['cells'])}" for page in compiler.pages for typed in page.typed_cells]), output_path=str(output_path), issues=(*compiler.issues, *issues), details={"blanks": blanks, "views": contents["views"], **marked_in_tables(contents["tables"]), "look": look_details(look, output_path, given_look)})
+    return Result(summary=created_summary(output_path, compiler.blanks, [f"{typed['name']} {' '.join(typed['cells'])}" for page in compiler.pages for typed in page.typed_cells]), output_path=str(output_path), issues=(*compiler.issues, *issues), details={"blanks": compiler.blanks, "views": contents["views"], **marked_in_tables(contents["tables"]), "look": look_details(look, output_path, given_look)})
 
 
 def marked_in_tables(tables: list[dict]) -> dict[str, list[dict]]:
@@ -58,20 +56,12 @@ def subject_of(declaration: dict, output_path: Path) -> FileSubject:
     return FileSubject(declaration.get("title") or output_path.stem, tuple([part["title"] for part in parts] + [table["name"] for table in declaration.get("tables") or []]))
 
 
-def declaration_source(arguments) -> tuple[object, str]:
-    path = str(Path(arguments.source).expanduser().resolve())
-    source = read_json_file(arguments.source)
-    if isinstance(source, dict) and isinstance(source.get("declaration"), str) and "kind" not in source:
-        return read_json_file(source["declaration"]), source["declaration"]
-    return source, path
-
-
 def main():
     arguments = route_arguments("create", "xlsx")
-    source, declaration_path = declaration_source(arguments)
+    source = read_json_file(arguments.source)
     if not isinstance(source, dict) or source.get("kind") != "workbook":
         raise OfficeFailure(DECLARATION_REQUIRED.issue(f"{arguments.source} is not a workbook declaration; a new workbook is compiled from one", arguments.source))
-    return create_declared(arguments, source, declaration_path)
+    return create_declared(arguments, source)
 
 
 if __name__ == "__main__":

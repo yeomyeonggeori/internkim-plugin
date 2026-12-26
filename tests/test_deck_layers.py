@@ -7,7 +7,6 @@ from composed_deck_fixture import COVER, build_deck, drawn_layout, write_deck
 from render_fixture import can_render
 
 from core.css_color import contrast_ratio, parse_css_color  # noqa: E402
-from deck.compose.blanks import kept_drawing  # noqa: E402
 from deck.compose.outline import checked_outline  # noqa: E402
 
 
@@ -48,10 +47,6 @@ class LayerCheckTest(unittest.TestCase):
         self.assertEqual(refused_codes({"layers": layers, "unit": "cm"}), [])
         self.assertEqual(refused_codes({"layers": [layers[0], {"head": "기층", "text": "자갈이 물을 뺍니다."}]}), ["DRAWING_INVALID"])
         self.assertEqual(refused_codes({"layers": layers, "links": [["표층", "기층"]]}), ["DRAWING_INVALID"])
-
-    def test_a_blanked_size_leaves_every_layer_without_one(self):
-        kept = kept_drawing({"layers": [{"head": "표층", "size": 4}, {"head": "기층", "size": None}]})
-        self.assertEqual(kept["layers"], [{"head": "표층"}, {"head": "기층"}])
 
 
 @unittest.skipUnless(can_render(), "the renderer is not available")

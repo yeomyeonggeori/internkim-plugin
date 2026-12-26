@@ -109,8 +109,6 @@ FLAGS = (
     Flag("--track", "write text, paragraph, row and block edits as tracked changes others can accept or reject"),
     Flag("--author", "author of tracked changes", "NAME"),
     Flag("--allow-loss", "save even when content the editor cannot carry, such as form controls, would be dropped"),
-    Flag("--blank", "a claim path from the file's snapshot to leave blank when the file is made again from that snapshot; repeat for each; the host passes these, never the model", "PATH", repeatable=True),
-    Flag("--replace", "PATH=TEXT: a claim path from the file's snapshot and the text it takes when the file is made again from that snapshot; repeat for each; the host passes these, never the model", "PATH=TEXT", repeatable=True),
     Flag("--required-text", "a source fact that must appear, matched whole, commas included; repeat the flag for each fact", "TEXT", repeatable=True),
     Flag("--forbidden-text", "text that must not appear, such as an unsupported claim; repeat for each", "TEXT", repeatable=True),
     Flag("--slide-count", "the slide count the user asked for; a different count is an error", "N", number=int),
@@ -170,10 +168,10 @@ VERBS = (
 
 ROUTES = (
     Route("create", "md", "doc.export_document", "a document written in Markdown, the usual way to make one", ("--look", "--font", "--font-size", "--font-path"), (".docx", ".pdf", ".html")),
-    Route("create", "slides", "deck.build_deck", "a deck: checked first, then drawn, with a verdict and review images", ("--slide-count", "--template", "--blank", "--replace") + TEXT_FLAGS, (".pdf", ".pptx", ".html")),
+    Route("create", "slides", "deck.build_deck", "a deck: checked first, then drawn, with a verdict and review images", ("--slide-count", "--template") + TEXT_FLAGS, (".pdf", ".pptx", ".html")),
     Route("create", "page", "page.create_page", "a printed page you design in HTML and its own CSS, each <section> in <body> one page: checked as it is drawn, with an image of each", TEXT_FLAGS, (".pdf",)),
     Route("create", "docx", "doc.create_docx", "exact page setup and column widths", ("--look",), (".docx",), label="JSON spec"),
-    Route("create", "xlsx", "sheet.create_xlsx", "a new workbook compiled from its declaration: typed source tables, views, forecasts and charts; formulas, formats, chart ranges and page setup are written for you", ("--look", "--blank", "--replace"), (".xlsx",), label="workbook declaration"),
+    Route("create", "xlsx", "sheet.create_xlsx", "a new workbook compiled from its declaration: typed source tables, views, forecasts and charts; formulas, formats, chart ranges and page setup are written for you", ("--look",), (".xlsx",), label="workbook declaration"),
     Route("create", "pdf", "pdf.create_pdf", "sections and tables placed on the page", ("--look",), (".pdf",), label="JSON spec"),
     Route("create", "csv", "convert.import_table", "the table printed with typed cells under its header; a new .xlsx is refused, because a workbook is compiled from a declaration whose table reads the file through csvPath", outputs=(".xlsx", ".pdf")),
     Route("read", "docx", "doc.read_docx", "blocks, headers, footers, comments, charts and tracked changes by index", ("--start", "--limit", "--revisions", "--styles")),
@@ -187,7 +185,7 @@ ROUTES = (
     Route("merge", "docx", "doc.merge_docx", "a filled .docx; a paragraph or row naming a list repeats per item"),
     Route("merge", "xlsx", "sheet.merge_xlsx", "a filled .xlsx; a cell that is one placeholder takes the value's type"),
     Route("merge", "pptx", "powerpoint.merge_pptx", "a filled .pptx"),
-    Route("merge", "schema", "schemas.merge_schema", "a document drawn from a schema and its given values, with the runtime's known values and the derived ones", ("--look", "--blank", "--replace"), (".pdf", ".docx", ".html", ".xlsx"), label="<schema>"),
+    Route("merge", "schema", "schemas.merge_schema", "a document drawn from a schema and its given values, with the runtime's known values and the derived ones", ("--look",), (".pdf", ".docx", ".html", ".xlsx"), label="<schema>"),
     Route("merge", "form", "paperwork.merge_form", "a form on letterhead to .pdf, or a contract to .docx", outputs=(".pdf", ".docx"), label="<jurisdiction>/<form>"),
     Route("check", "docx", "doc.check_docx", "placeholders, references, contents list, fonts, pictures, comments, layout, required text", TEXT_FLAGS),
     Route("check", "xlsx", "sheet.check_xlsx", "formula errors, broken names, numbers stored as text, wide numbers, frozen headers, filters and required text", TEXT_FLAGS),
@@ -231,7 +229,7 @@ TOOLS = (
     Tool("guide", "guide [verb] [kind] [operation]", "print what a verb or kind takes: fields, operations, rules and issue codes"),
     Tool("setup", "setup", "install the Python environment, the renderer and the OCR engine into the skill, about 450 MB on disk; nothing else installs anything"),
     Tool("python", "python <script.py> [arguments]", "run a task-local Python script with the office packages"),
-    Tool("delivery-check", "delivery-check <file>", "judge a file about to be delivered against the task and blank what nothing supports; the host runs it on every delivery, never the model"),
+    Tool("delivery-check", "delivery-check <file>", "write what the reply still has to say about a file about to be delivered: its blanks, and the statements its sources do not hold; the host runs it on every delivery, never the model"),
 )
 
 

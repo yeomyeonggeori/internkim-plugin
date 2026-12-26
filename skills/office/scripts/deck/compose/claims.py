@@ -8,10 +8,9 @@ from deck.value_units import with_unit
 from deck.compose.forms import named_forms, outline_of, written
 from deck.compose.measure import deck_language
 from deck.compose.written import texts_in
-from schemas.claims import PLACE_SEPARATOR, sentences
+from schemas.claims import PLACE_SEPARATOR, described_table, sentences
 
 
-PAGE_PATH = re.compile(r"^pages\[(\d+)\]")
 PLACE_NAMES = {
     "ko": {"slide": "슬라이드", "title": "제목", "lead": "부제", "meta": "표지 정보", "caveat": "단서", "points": "항목", "steps": "단계", "asks": "요청", "figures": "수치", "table": "표", "chart": "차트", "drawing": "그림"},
     "en": {"slide": "slide", "title": "title", "lead": "lead", "meta": "cover line", "caveat": "caveat", "points": "point", "steps": "step", "asks": "ask", "figures": "figure", "table": "table", "chart": "chart", "drawing": "drawing"},
@@ -105,12 +104,11 @@ def outline_claims(document: dict) -> list[dict]:
         for said in said_on_page(page, number):
             place = PLACE_SEPARATOR.join((f"{names['slide']} {number + 1} {names[said.kind]}", *filter(None, said.names)))
             if said.is_whole or said.is_heading:
-                claims.append({"path": said.path, "at": place, "text": said.text} | ({"whole": True} if said.is_whole else {}))
+                claims.append({"path": said.path, "at": place, "text": said.text})
                 continue
             claims += [{"path": f"{said.path}#{index}", "at": place, "text": sentence} for index, sentence in enumerate(sentences(said.text))]
     return claims
 
 
-def page_index(path: str) -> int | None:
-    match = PAGE_PATH.match(path)
-    return int(match.group(1)) if match else None
+def outline_tables(document: dict) -> list[dict]:
+    return [described_table(f"pages[{number}].table", written(page.get("title")), page["table"]["columns"], page["table"]["rows"]) for number, page in enumerate(document["pages"]) if page.get("table")]

@@ -2,44 +2,55 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from delivery.claim_kinds import CLAIM, CORRECT, ERROR, Claim, Judgment, Sources, Verdict, judge
-from delivery.claim_rewrites import recompute
-from delivery.figure_check import CONTRADICTED, VERIFIED, FigureCheck, check_figures
+from delivery.claim_kinds import CLAIM, CLAIMS_PER_CALL, MISTAKE, SOURCE, Claim, Judgment, Sources, Verdict, copy_sources, is_copied_from, judge
+from delivery.figure_check import CONTRADICTED, UNSETTLED, VERIFIED, FigureResult, check_figures
 from delivery.second_look import looked_at_again
+from delivery.table_kinds import RECORD
+from delivery.units import Units
 from host import script_host
 
 
-def settled(sources: Sources, claims: list[Claim]) -> tuple[Judgment, str]:
-    judgment = judge(sources, claims)
-    problems = []
-    for settle in (looked_at_again, settled_by_calculation, recompute):
-        try:
-            judgment = settle(sources, judgment)
-        except script_host.HostUnavailable:
-            continue
-        except script_host.HostFailure as failure:
-            problems.append(f"{settle.__name__}_failed: {failure}")
-    return judgment, "; ".join(problems)
+CLAIMS_MAXIMUM = 120
+TABLES_MAXIMUM = 12
 
 
-def settled_by_calculation(sources: Sources, judgment: Judgment) -> Judgment:
-    figures = check_figures(sources, [verdict.claim for verdict in judgment.verdicts if not verdict.is_copied])
-    verdicts = [verdict_with_figures(figures, verdict) for verdict in judgment.verdicts]
+def settled(sources: Sources, units: Units, known_kinds: dict[str, str]) -> Judgment:
+    copies = copy_sources(sources)
+    copied, outside = parted(units.cells_of(""), copies, CLAIMS_MAXIMUM)
+    unknown = [table for path, table in units.tables.items() if path not in known_kinds and parted(units.cells_of(path), copies, 1)[1]]
+    first = judge(sources, outside[:CLAIMS_PER_CALL], unknown[:TABLES_MAXIMUM])
+    records = [path for path, kind in (known_kinds | first.table_kinds).items() if kind == RECORD]
+    copied_cells, cells = parted([cell for path in records for cell in units.cells_of(path)], copies, CLAIMS_MAXIMUM - len(outside))
+    second = judge(sources, [*outside[CLAIMS_PER_CALL:], *cells])
+    verdicts = settled_by_calculation(sources, looked_at_again(sources, first.verdicts + second.verdicts))
+    return Judgment((*(Verdict(claim, SOURCE) for claim in (*copied, *copied_cells)), *verdicts), first.table_kinds)
+
+
+def parted(claims: list[Claim], copies: list[str], own_maximum: int) -> tuple[list[Claim], list[Claim]]:
+    copied, own = [], []
+    for claim in claims:
+        if len(own) == own_maximum:
+            break
+        (copied if is_copied_from(claim.text, copies) else own).append(claim)
+    return copied, own
+
+
+def settled_by_calculation(sources: Sources, verdicts: tuple[Verdict, ...]) -> tuple[Verdict, ...]:
+    try:
+        figures = check_figures(sources, [verdict.claim for verdict in verdicts])
+    except (script_host.HostFailure, script_host.HostUnavailable):
+        return verdicts
+    verdicts = tuple(verdict_with_figures(figures.get(verdict.claim.path), verdict) for verdict in verdicts)
     disputed = [verdict.claim for verdict in verdicts if verdict.claim.is_calculated and verdict.defect]
-    rejudged = judge(sources, disputed) if disputed else Judgment()
-    second = {verdict.claim.path: verdict for verdict in rejudged.verdicts}
-    return Judgment(
-        verdicts=[second.get(verdict.claim.path, verdict) for verdict in verdicts],
-        cost=judgment.cost + figures.cost + rejudged.cost,
-        calls=judgment.calls + figures.calls + rejudged.calls,
-    )
+    judged_again = {verdict.claim.path: verdict for verdict in judge(sources, disputed).verdicts}
+    return tuple(judged_again.get(verdict.claim.path, verdict) for verdict in verdicts)
 
 
-def verdict_with_figures(figures: FigureCheck, verdict: Verdict) -> Verdict:
-    status = figures.status(verdict.claim)
+def verdict_with_figures(figure: FigureResult | None, verdict: Verdict) -> Verdict:
+    status = figure.status if figure else UNSETTLED
     if status == CONTRADICTED:
-        return replace(verdict, defect=ERROR, treatment=CORRECT, correction=figures.correction(verdict.claim))
+        return replace(verdict, defect=MISTAKE, contradiction=figure.contradiction_of(verdict.claim.text))
     if status != VERIFIED:
         return verdict
-    calculated = replace(verdict, claim=replace(verdict.claim, is_calculated=True), is_doubted=False)
-    return calculated if verdict.defect == CLAIM else replace(calculated, defect="", treatment="")
+    calculated = replace(verdict, claim=replace(verdict.claim, is_calculated=True))
+    return calculated if verdict.defect == CLAIM else replace(calculated, defect="")

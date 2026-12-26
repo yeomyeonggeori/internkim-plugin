@@ -7,12 +7,14 @@ from core.office_commands import find_conversion, normalized_extension
 from core.office_inputs import read_text_input
 from core.office_result import OfficeFailure
 from delivery.data_tables import DataTable, parsed_table
-from delivery.file_text import office
+from delivery.file_units import read_units
+from delivery.nested_office import nested_result
 from host.task_context import Attachment
 
 
 PLAIN_TEXT_EXTENSIONS = ("txt", "md", "csv", "tsv", "json")
 TEXT_TARGETS = ("md", "csv")
+SLIDE_EXTENSIONS = ("pptx",)
 DELIMITERS = {"csv": ",", "tsv": "\t"}
 
 
@@ -25,6 +27,8 @@ def attachment_text(attachment: Attachment) -> str:
     extension = normalized_extension(path.suffix)
     if extension in PLAIN_TEXT_EXTENSIONS:
         return plain_text(path)
+    if extension in SLIDE_EXTENSIONS:
+        return slide_text(path)
     target = next((target for target in TEXT_TARGETS if find_conversion(extension, target)), None)
     return converted_text(path, target) if target else ""
 
@@ -51,6 +55,10 @@ def plain_text(path: Path) -> str:
         return ""
 
 
+def slide_text(path: Path) -> str:
+    return "\n".join(f"{claim.at}: {claim.text}" for claim in read_units(path).claims)
+
+
 def converted_text(path: Path, target: str) -> str:
     with tempfile.TemporaryDirectory() as directory:
         files = converted_files(path, target, directory)
@@ -58,7 +66,7 @@ def converted_text(path: Path, target: str) -> str:
 
 
 def converted_files(path: Path, target: str, directory: str) -> list[Path]:
-    result = office("convert", str(path), str(Path(directory) / f"{path.stem}.{target}"))
+    result = nested_result("convert", str(path), str(Path(directory) / f"{path.stem}.{target}"))
     if result.get("status") == "error":
         return []
     return [Path(file) for file in (result.get("details") or {}).get("files") or () if Path(file).is_file()]

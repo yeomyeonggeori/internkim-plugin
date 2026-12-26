@@ -4,7 +4,7 @@ import tempfile
 import unittest
 
 from doc_fixture import write_json
-from schemas.claims import written_claims
+from schemas.claims import table_of, written_claims, written_tables
 from schemas.schema_document import load_schema
 from test_schema_documents import QUOTE_VALUES, run_office_with_context, runtime_context, sample_schema
 
@@ -41,10 +41,10 @@ class WrittenClaimsTest(unittest.TestCase):
     def test_every_value_the_model_wrote_is_a_claim_numbers_included(self):
         claims = written_claims(sample_schema(), {"buyer": "견본상사", "contact": None, "lines": [{"item": "노트북", "quantity": 2, "price": 1000}]})
         self.assertEqual(claims, [
-            {"path": "buyer", "at": "Buyer", "text": "견본상사", "named": True},
+            {"path": "buyer", "at": "Buyer", "text": "견본상사"},
             {"path": "lines[0].item", "at": "Lines", "text": "노트북"},
-            {"path": "lines[0].quantity", "at": "Lines > 노트북", "text": "2", "whole": True},
-            {"path": "lines[0].price", "at": "Lines > 노트북", "text": "1000", "whole": True},
+            {"path": "lines[0].quantity", "at": "Lines > 노트북", "text": "2"},
+            {"path": "lines[0].price", "at": "Lines > 노트북", "text": "1000"},
         ])
 
     def test_a_table_cell_is_placed_by_its_row_and_column(self):
@@ -58,13 +58,16 @@ class WrittenClaimsTest(unittest.TestCase):
             {"type": "table", "columns": [{"name": "항목", "type": "text"}, {"name": "금액", "type": "amount", "unit": "KRW"}], "rows": [["수리", 1350000]]},
             {"type": "fields", "fields": [{"label": "부품", "type": "figure", "value": "12 상자"}]},
         ]}]}
-        claims = [(claim["path"], claim["text"]) for claim in written_claims(load_schema("intl/report"), values) if claim.get("whole")]
-        self.assertEqual(claims, [
-            ("figures[0].figure", "예상 손실: 약 $4,500"),
-            ("sections[0].blocks[0].rows[0][1]", "1,350,000원"),
-            ("sections[0].blocks[1].fields[0].value", "12 상자"),
-        ])
-        self.assertNotIn("KRW", claim_texts(written_claims(load_schema("intl/report"), values)))
+        texts = claim_texts(written_claims(load_schema("intl/report"), values))
+        for shown in ("예상 손실: 약 $4,500", "1,350,000원", "12 상자"):
+            self.assertIn(shown, texts)
+        self.assertNotIn("KRW", texts)
+
+    def test_a_table_of_a_block_is_described_beside_the_claims_of_its_cells(self):
+        table, = written_tables(load_schema("intl/report"), POSTMORTEM)
+        self.assertEqual((table["columns"], table["rows"], table["size"]), (["Time", "Event", "Failed"], [["2026-09-30 14:02", "Alert fired", "120"]], "1 rows x 3 columns"))
+        self.assertIn("Timeline", table["title"])
+        self.assertEqual({table_of(claim["path"]) for claim in written_claims(load_schema("intl/report"), POSTMORTEM) if claim["text"] in ("Event", "Alert fired")}, {table["path"]})
 
     def test_a_paragraph_is_one_claim_per_sentence(self):
         claims = written_claims(load_schema("intl/report"), POSTMORTEM)
@@ -105,10 +108,6 @@ class WrittenClaimsTest(unittest.TestCase):
         self.assertNotIn("SAMPLE-1", texts)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class DeclarationClaimsTest(unittest.TestCase):
     def test_optional_titles_and_text_cells_are_claims_and_a_view_title_charts_name_is_not(self):
         from sheet.declaration_claims import declaration_claims
@@ -135,8 +134,8 @@ class DeclarationClaimsTest(unittest.TestCase):
         shown = [claim["text"] for claim in declaration_claims(declaration)]
         self.assertEqual(shown, ["A-1", "10%", "A-2", "8.25%", "A-3", "7%", "4%"])
 
-    def test_an_assumption_and_a_mark_are_claims_and_a_withdrawn_mark_leaves_the_view(self):
-        from sheet.declaration_claims import declaration_claims, without_withdrawn_lines
+    def test_an_assumption_and_a_mark_are_claims(self):
+        from sheet.declaration_claims import declaration_claims
         declaration = {
             "kind": "workbook",
             "assumptions": [{"name": "Growth", "value": "3%", "note": "As agreed in May"}, {"name": "Rent", "value": None}],
@@ -144,8 +143,6 @@ class DeclarationClaimsTest(unittest.TestCase):
         }
         claims = declaration_claims(declaration)
         self.assertEqual([(claim["path"], claim["text"]) for claim in claims], [("assumptions[0].value", "3%"), ("assumptions[0].note", "As agreed in May"), ("views[0].marks[0].when", "Temperature > 8")])
-        withdrawn = {**declaration, "views": [{**declaration["views"][0], "marks": [{"when": None}]}]}
-        self.assertEqual(without_withdrawn_lines(withdrawn)["views"][0]["marks"], [])
 
     def test_a_zero_for_none_and_a_limit_of_zero_claim_nothing(self):
         from sheet.declaration_claims import declaration_claims
@@ -158,76 +155,5 @@ class DeclarationClaimsTest(unittest.TestCase):
         self.assertEqual([claim["text"] for claim in declaration_claims(declaration)], ["North", "South", "12", "Toll > 10", "Tolls are paid by card."])
 
 
-class BlankedRemergeTest(unittest.TestCase):
-    def merge_twice(self, blanks):
-        directory = tempfile.mkdtemp()
-        write_json(Path(directory, "values.json"), QUOTE_VALUES)
-        write_json(Path(directory, "context.json"), runtime_context())
-        run_office_with_context(["merge", "kr/quote", "values.json", "quote.pdf"], directory, Path(directory, "context.json"))
-        arguments = ["merge", "kr/quote", "quote.pdf.source.json", "quote.pdf"] + [word for path in blanks for word in ("--blank", path)]
-        result = run_office_with_context(arguments, directory, Path(directory, "context.json"))
-        return result, json.loads(Path(directory, "quote.pdf.source.json").read_text(encoding="utf-8"))
-
-    def test_a_file_is_made_again_from_its_snapshot_with_the_named_values_blank(self):
-        result, snapshot = self.merge_twice(["paymentTerms", "items[1].name"])
-        self.assertEqual(result["status"], "ok", result)
-        self.assertIsNone(snapshot["given"]["paymentTerms"])
-        self.assertIsNone(snapshot["given"]["items"][1]["name"])
-        self.assertEqual(snapshot["given"]["recipient"], "견본상사")
-        fields = [blank["field"] for blank in result["details"]["blanks"]]
-        self.assertIn("paymentTerms", fields)
-        self.assertIn("items[1].name", fields)
-        self.assertNotIn("납품 후 30일 이내 현금", [claim["text"] for claim in snapshot["claims"]])
-
-    def test_the_number_and_date_of_the_first_merge_are_kept(self):
-        _, snapshot = self.merge_twice(["paymentTerms"])
-        self.assertEqual(snapshot["known"]["number"], "SAMPLE-1")
-
-
-class BlankPathsTest(unittest.TestCase):
-    def test_a_sentence_path_drops_only_that_sentence_and_several_keep_their_places(self):
-        from schemas.blank_paths import blanked
-        values = {"sections": [{"blocks": [{"type": "paragraph", "text": "One. Two. Three."}]}]}
-        result = blanked(values, ["sections[0].blocks[0].text#0", "sections[0].blocks[0].text#2"])
-        self.assertEqual(result["sections"][0]["blocks"][0]["text"], "Two.")
-        self.assertEqual(values["sections"][0]["blocks"][0]["text"], "One. Two. Three.")
-
-    def test_a_corrected_claim_goes_back_as_the_value_it_was_made_from(self):
-        from schemas.blank_paths import replaced_values
-        values = {"figures": [{"label": "평균", "figure": "6.1시간"}], "rows": [["수리", 1350000]], "sections": [{"text": "One. Two."}]}
-        cases = {
-            ("figures[0].figure", "평균: 6.2시간"): "6.2시간",
-            ("figures[0].figure", "6.2시간이 평균"): None,
-            ("figures[0].figure", "평균: 6.2시간, 다만 하루치 기록이 빠져 있음"): None,
-            ("rows[0][1]", "1,360,000원"): "1,360,000",
-            ("sections[0].text#1", "Three."): "Three.",
-        }
-        for (path, text), value in cases.items():
-            with self.subTest(text):
-                self.assertEqual(replaced_values(values, {path: text}), {path: value})
-
-    def test_a_cell_or_item_path_becomes_null_and_an_unknown_path_changes_nothing(self):
-        from schemas.blank_paths import blanked
-        values = {"rows": [["14:02", "Alert fired"]], "items": [{"text": "Add an alert"}]}
-        result = blanked(values, ["rows[0][1]", "items[0].text", "items[5].text", "missing.path"])
-        self.assertEqual(result, {"rows": [["14:02", None]], "items": [{"text": None}]})
-
-
-class BlankedRecreateTest(unittest.TestCase):
-    def test_a_workbook_is_compiled_again_from_its_snapshot_with_a_text_cell_blank(self):
-        directory = tempfile.mkdtemp()
-        declaration = {
-            "kind": "workbook",
-            "tables": [{"name": "Data", "columns": [{"name": "Region"}, {"name": "Note"}, {"name": "Revenue", "type": "amount", "unit": "KRW"}],
-                        "rows": [["수도권", "목표 초과", 820], ["호남", "집계 지연은 시스템 장애 때문", 230]]}],
-            "views": [{"title": "By region", "rows": ["Region"], "measures": ["Revenue"], "totals": True}],
-        }
-        write_json(Path(directory, "book.workbook.json"), declaration)
-        write_json(Path(directory, "context.json"), runtime_context())
-        run_office_with_context(["create", "book.xlsx", "book.workbook.json"], directory, Path(directory, "context.json"))
-        result = run_office_with_context(["create", "book.xlsx", "book.xlsx.source.json", "--blank", "tables[0].rows[1][1]"], directory, Path(directory, "context.json"))
-        snapshot = json.loads(Path(directory, "book.xlsx.source.json").read_text(encoding="utf-8"))
-        self.assertEqual(result["status"], "ok", result)
-        self.assertIn("tables[0].rows[1][1]", [blank["field"] for blank in result["details"]["blanks"]])
-        self.assertNotIn("집계 지연은 시스템 장애 때문", [claim["text"] for claim in snapshot["claims"]])
-        self.assertTrue(snapshot["declaration"].endswith("book.workbook.json"))
+if __name__ == "__main__":
+    unittest.main()

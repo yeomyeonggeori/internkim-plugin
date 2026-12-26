@@ -1,14 +1,15 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 import subprocess
-import sys
 
 from core.source_snapshot import SOURCE_SUFFIX
-from delivery.claim_check import OFFICE_ENTRY, REMAKE_TIMEOUT_SECONDS, REMAKE_VARIABLE, remake_failure
+from delivery.nested_office import OFFICE_ENTRY, run_nested
 from delivery.review_manifest import Manifest, ManifestError, parse_manifest
+
+
+REBUILD_TIMEOUT_SECONDS = 180
 
 
 class RebuildError(Exception):
@@ -49,9 +50,8 @@ class OfficeDeck:
         return self.rebuilt_manifest()
 
     def run_office(self, words: list[str]) -> str:
-        environment = {**os.environ, REMAKE_VARIABLE: "1"}
-        completed = subprocess.run([sys.executable, str(self.office_entry), *words], capture_output=True, text=True, env=environment, timeout=REMAKE_TIMEOUT_SECONDS)
-        return "" if completed.returncode == 0 else remake_failure(completed)
+        completed = run_nested(words, self.office_entry, REBUILD_TIMEOUT_SECONDS)
+        return "" if completed.returncode == 0 else rebuild_failure(completed)
 
     def rebuilt_manifest(self) -> Manifest:
         snapshot_path = self.file_path.with_name(self.file_path.name + SOURCE_SUFFIX)
@@ -60,6 +60,15 @@ class OfficeDeck:
             raise RebuildError("the rebuilt deck names no visual review")
         self.snapshot = rebuilt
         return self.manifest()
+
+
+def rebuild_failure(completed: subprocess.CompletedProcess) -> str:
+    try:
+        result = json.loads(completed.stdout)
+    except json.JSONDecodeError:
+        return (completed.stderr or completed.stdout or "the office command failed").strip()
+    issues = result.get("issues") or []
+    return "; ".join(str(issue.get("message")) for issue in issues if issue.get("severity") == "error") or str(result.get("summary") or "the office command failed")
 
 
 def with_pages(outline: bytes, replacements: dict[int, str]) -> str:

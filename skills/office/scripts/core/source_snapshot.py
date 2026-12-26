@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,8 @@ SOURCE_SUFFIX = ".source.json"
 DELIVERABLE_EXTENSIONS = (".docx", ".xlsx", ".pptx", ".pdf")
 WRITING_VERBS = ("create", "merge", "convert", "apply")
 CARRYING_VERBS = ("apply",)
+RAISED_KEY = "raisedStatements"
+CLAIMS_DIGEST_KEY = "claimsDigest"
 
 
 def source_path_of(output_path: Path | str) -> Path:
@@ -26,8 +29,14 @@ def read_source(output_path: Path | str) -> dict:
     return source if isinstance(source, dict) else {}
 
 
+def file_digest(file_path: Path) -> str:
+    return hashlib.sha256(file_path.read_bytes()).hexdigest()
+
+
 def write_source(output_path: Path | str, source: dict) -> Path:
     path = source_path_of(output_path)
+    raised_before = {name: value for name, value in read_source(output_path).items() if name == RAISED_KEY}
+    source = raised_before | source
     path.write_text(json.dumps(source, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
     return path
 
