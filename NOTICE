@@ -5,12 +5,12 @@ This product includes material adapted from GenOffice
 licensed under the Apache License, Version 2.0
 (http://www.apache.org/licenses/LICENSE-2.0):
 
-- skills/office/scripts/deck/outline.py: the outline shape and its checks
-  (page types, placeholder copy, first page a cover and last a closing
-  page), adapted from packages/pipelines/src/slides/outline.ts.
-- skills/office/scripts/deck/deck_guide.py: the one-page-per-step workflow
-  and the anti-pattern list, adapted from
+- skills/office/scripts/deck/deck_guide.py: the guidance on writing a
+  deck's outline, adapted from
   packages/pipelines/src/slides/guides/design.md.
+- skills/office/assets/fonts/carlito-go, caladea and liberation: font files
+  taken from packages/ui/src/fonts and apps/docs/src/renderer/fonts, each
+  under its own license, kept beside it.
 
-These files were modified: rewritten in Python and restated for the kit's
-HTML pages, native charts, photos and logo.
+These files were modified: the guidance is rewritten in Python for an outline
+that code lays out, and the fonts are stored as WOFF2.
