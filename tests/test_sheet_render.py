@@ -11,7 +11,9 @@ from sheet_fixture import SCRIPTS_PATH, run_office, run_office_python
 
 sys.path.insert(0, str(SCRIPTS_PATH))
 
+from charts.svg import ChartModel, ChartSeries  # noqa: E402
 from core.number_format import displayed  # noqa: E402
+from sheet.preview.charts import unit_with_room  # noqa: E402
 from render.office_preview import pixels  # noqa: E402
 from core.page_sizes import DEFAULT_PAPER  # noqa: E402
 from core.units import inches_to_pixels  # noqa: E402
@@ -107,6 +109,13 @@ class SheetPreviewTest(unittest.TestCase):
         for forbidden in ("<style", "<script", "::before", "counter("):
             self.assertNotIn(forbidden, self.html)
         self.assertTrue(all(Path(font["path"]).is_file() for font in self.envelope["details"]["previewFonts"]))
+
+
+class AxisRoomTest(unittest.TestCase):
+    def test_a_low_chart_carries_fewer_axis_numbers(self):
+        model = ChartModel(categories=("Q1", "Q2"), series=(ChartSeries("Cash", (-9e6, 24e6), "line"),))
+        tall, low = (unit_with_room(model, (None, None), height) for height in (400, 160))
+        self.assertEqual((tall, low), (5e6, 2e7))
 
 
 class NumberFormatTest(unittest.TestCase):

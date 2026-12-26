@@ -8,7 +8,7 @@ from openpyxl.utils import range_boundaries
 
 from charts.kinds import PERCENT_GROUPING, STACKED_GROUPINGS, plot_kind
 from charts.look import GENERAL_FORMAT, LABEL_FLAGS, ChartLook, LabelLook, TextLook, document_look
-from charts.svg import ChartModel, ChartSeries, chart_svg, nice_step
+from charts.svg import MOST_GRID_LINES, ChartModel, ChartSeries, chart_svg, nice_step, plotted_values
 from fonts.preview import DEFAULT_FAMILY
 from sheet.operations.charts import REVERSED_ORIENTATION
 from render.office_preview import data_uri, pixels, style_attribute
@@ -23,6 +23,8 @@ VISIBLE_PIXELS = 0.5
 THEME_TITLE_FONT = "+mj-lt"
 SLOT_DRAWN_AS = {drawn: slot for slot, drawn in DRAWN_SLOTS.items()}
 WHOLE_PERCENT = 100000
+PIXELS_AROUND_THE_PLOT, PIXELS_PER_AXIS_LABEL, FEWEST_AXIS_LABELS = 75, 18, 3
+JUST_OVER = 1.01
 DRAWN_PLOT_KINDS = ("column", "bar", "line", "area", "pie", "doughnut", "scatter")
 
 
@@ -94,6 +96,7 @@ def chart_html(chart, box: Box, values_workbook, palette: tuple, preview, scale:
     look = own_look(chart, chart_look(chart, model, palette), palette, scale)
     if takes_title_font(chart.title):
         look = replace(look, title=replace(look.title, family=title_family))
+    look = replace(look, major_unit=look.major_unit or unit_with_room(model, look.value_limits, box.height / scale))
     return f"<div{style_attribute(absolute(box))}>{chart_svg(model, box.width, box.height, look, DEFAULT_FAMILY)}</div>"
 
 
@@ -170,6 +173,18 @@ def chart_look(chart, model: ChartModel, palette: tuple) -> ChartLook:
     look = replace(look, reversed_categories=is_reversed(getattr(chart, "x_axis", None)), major_unit=getattr(value_axis, "majorUnit", None), axis_format=own_format(value_axis) or look.axis_format, secondary_format=written_format(further_axes[0]) if further_axes else None)
     look = replace(look, value_limits=automatic_line_limits(model, look.major_unit))
     return replace(look, gap_width=gap_width) if gap_width is not None else look
+
+
+def unit_with_room(model: ChartModel, limits: tuple[float | None, float | None], height: float) -> float | None:
+    low, high = limits
+    values = [0.0, *plotted_values(model, list(model.series))] if low is None else [low, high]
+    span = max(values) - min(values)
+    if not span or any(series.kind != "line" for series in model.series):
+        return None
+    step, most_labels = nice_step(span), max(floor((height - PIXELS_AROUND_THE_PLOT) / PIXELS_PER_AXIS_LABEL), FEWEST_AXIS_LABELS)
+    while ceil(max(values) / step) - floor(min(values) / step) + 1 > most_labels:
+        step = nice_step(step * MOST_GRID_LINES * JUST_OVER)
+    return step
 
 
 # Microsoft support article 214075, how chart axis limits are calculated: an axis leaves zero when its values differ by less than a sixth of the highest
