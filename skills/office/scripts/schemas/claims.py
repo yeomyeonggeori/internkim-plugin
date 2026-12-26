@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 
+from schemas.document_language import document_language
 from schemas.schema_document import DocumentSchema, SchemaField
 from schemas.typed_values import FIGURE_TYPE, MOMENT_TYPE, NUMBER_TYPES, format_number_value, numeric_value
 
@@ -15,7 +16,7 @@ SENTENCE_END = re.compile(r"(?<!^\d\.)(?<!^\d\d\.)(?<=[.!?。])\s+", re.MULTILIN
 
 
 def written_claims(schema: DocumentSchema, given: dict) -> list[dict]:
-    return list(record_claims(schema.fields, given, "", (), given.get("language") or schema.language))
+    return list(record_claims(schema.fields, given, "", (), document_language(schema, given)))
 
 
 def record_claims(fields: tuple, record: dict, location: str, names: tuple, language: str):

@@ -16,6 +16,7 @@ from task_context_fixture import environment_with_context, write_context_at
 from core.office_result import OfficeFailure
 from doc.blocks.markdown import parse_markdown
 from doc.blocks.steps import Steps
+from schemas.document_language import document_language
 from schemas.document_layout import MarkdownDocument, column_header
 from schemas.expression import Scope, evaluate, parse_expression
 from schemas.given_values import blank_fields, input_json_schema, normalized_values, validated_values
@@ -378,6 +379,12 @@ class ReportMergeTest(unittest.TestCase):
         self.assertEqual([(step.when, step.text) for step in steps.entries], [
             ("14:02", "Alert fired"), ("September 30, 2026 14:20", "Traffic moved — Owner Riley Sample"), ("the first week of October", "Review — Due 9 October"), ("Due October 16, 2026", "Write it up"), ("November 14 – November 15", "Read it out"), ("", "Report sent"),
         ])
+
+    def test_a_report_that_names_no_language_is_labelled_in_the_one_it_is_written_in(self):
+        report = {"title": "Roof repair", "sections": [{"heading": "Work", "blocks": [{"type": "paragraph", "text": "The slates over the porch are loose, says 이샘플."}]}]}
+        korean = {"title": "지붕 수리", "sections": [{"heading": "내용", "blocks": [{"type": "paragraph", "text": "현관 위 기와가 헐겁습니다."}]}]}
+        schema = load_schema("intl/report")
+        self.assertEqual([document_language(schema, given) for given in (report, korean, {**korean, "language": "en"}, {})], ["en", "ko", "en", "ko"])
 
     def test_a_currency_heads_its_column_as_the_reader_writes_it(self):
         for language, unit, head in (("ko", "KRW", "Cost (원)"), ("en", "KRW", "Cost (KRW)"), ("en", "USD", "Cost ($)"), ("en", "CHF", "Cost (CHF)")):

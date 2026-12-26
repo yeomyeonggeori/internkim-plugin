@@ -7,8 +7,9 @@ from docx.document import Document
 from docx.oxml.ns import qn
 
 from core.page_sizes import Paper
+from core.text_script import is_east_asian_text
 from doc.blocks.composition import Section, is_letter, running_title
-from doc.blocks.design import Design, Page, is_east_asian_text
+from doc.blocks.design import Design, Page
 from doc.blocks.pdf import CHOSEN_FAMILY, markdown_source_text
 from doc.blocks.word_styles import has_look
 from doc.blocks.writing_grid import is_a_sheet_to_fill

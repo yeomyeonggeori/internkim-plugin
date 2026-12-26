@@ -5,6 +5,7 @@ HANGUL_RANGES = ((0x1100, 0x11FF), (0x3130, 0x318F), (0xAC00, 0xD7AF))
 NO_BREAK_SPACE = "\N{NO-BREAK SPACE}"
 EAST_ASIAN_LANGUAGES = ("ko", "ja", "zh")
 HANDLE_MARKS = "@_"
+EAST_ASIAN_SHARE = 0.2
 EAST_ASIAN_RANGES = ((0x1100, 0x11FF), (0x2E80, 0x9FFF), (0xAC00, 0xD7AF), (0xF900, 0xFAFF), (0xFF00, 0xFFEF))
 
 
@@ -19,6 +20,11 @@ def is_hangul(character: str) -> bool:
 
 def is_east_asian(character: str) -> bool:
     return in_ranges(character, EAST_ASIAN_RANGES)
+
+
+def is_east_asian_text(text: str) -> bool:
+    letters = [character for character in text if character.isalpha()]
+    return not letters or sum(map(is_east_asian, letters)) >= len(letters) * EAST_ASIAN_SHARE
 
 
 def is_ideograph(character: str) -> bool:

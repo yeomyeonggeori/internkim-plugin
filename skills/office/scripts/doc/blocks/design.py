@@ -7,7 +7,6 @@ from balance.measure import Body
 from balance.rhythm import Rhythm
 from balance.tokens import BODY_BOTTOM_MARGIN_MILLIMETERS, BODY_SIDE_MARGIN_MILLIMETERS, BODY_TOP_MARGIN_MILLIMETERS
 from core.page_sizes import DEFAULT_PAPER, Paper
-from core.text_script import is_east_asian
 from core.units import MILLIMETRES_PER_INCH, POINTS_PER_INCH
 from fonts.measure import FontFace, text_width_points
 from fonts.registry import BOLD_WEIGHT, MONOSPACE, REGULAR_WEIGHT, default_family, resolved_face
@@ -31,7 +30,6 @@ WRITING_WIDTH = 34.0
 WRITING_WIDTH_MINIMUM = 15.0
 HANGING_INDENT = 34.0
 HANGING_MEASURE_MINIMUM = 100.0
-EAST_ASIAN_SHARE = 0.2
 
 
 @dataclass(frozen=True)
@@ -288,8 +286,3 @@ class Design:
 
 def length_declarations(prefix: str, lengths: dict[str, float], unit: str) -> dict[str, str]:
     return {f"{prefix}-{name.replace('_', '-')}": f"{value:.4g}{unit}" for name, value in lengths.items()}
-
-
-def is_east_asian_text(text: str) -> bool:
-    letters = [character for character in text if character.isalpha()]
-    return not letters or sum(map(is_east_asian, letters)) >= len(letters) * EAST_ASIAN_SHARE
