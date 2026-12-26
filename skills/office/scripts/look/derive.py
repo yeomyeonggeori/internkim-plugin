@@ -1,13 +1,13 @@
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from functools import cached_property
 
 from core.css_color import relative_luminance
 from core.office_theme import THEME_SLOTS
 from fonts.registry import bundled_family
 from look.palette import print_palette, screen_palette
-from look.seeds import LARGE_READING, REGULAR_READING, Seeds
+from look.seeds import AT_A_DESK, IN_A_ROOM, LARGE_READING, ON_A_LOOP, REGULAR_READING, Seeds
 
 
 HEAVIEST_WEIGHT = 800
@@ -16,7 +16,6 @@ QUIET = "quiet"
 THEME_COLORS = dict(zip(THEME_SLOTS, ("paper", "ink", "surface", "muted", "accent", "support", "accent-soft", "negative", "support-tint", "line", "accent-text", "muted")))
 
 
-SMALLEST_SLIDE_TEXT = 20
 SETTING_SCALES = {"large": 1.4, "open": 1.2, "roomy": 1.1, "regular": 1.0, "compact": 0.86}
 
 
@@ -34,7 +33,7 @@ class SlideSizes:
     label: int = 20
 
     def in_setting(self, setting: str) -> SlideSizes:
-        return SlideSizes(**{name: max(SMALLEST_SLIDE_TEXT, even(pixels * SETTING_SCALES[setting])) for name, pixels in asdict(self).items()})
+        return SlideSizes(**{name: max(self.small, even(pixels * SETTING_SCALES[setting])) for name, pixels in asdict(self).items()})
 
 
 def even(pixels: float) -> int:
@@ -60,7 +59,11 @@ class PrintSizes:
     label: float = 8
 
 
-SLIDE_SIZES = {"quiet": SlideSizes(104, 50, 34, 120, 60), "firm": SlideSizes(128, 58, 38, 160, 72), "loud": SlideSizes(168, 66, 40, 224, 84)}
+SIZES_AT_A_DESK = {"quiet": SlideSizes(104, 50, 34, 120, 60), "firm": SlideSizes(128, 58, 38, 160, 72), "loud": SlideSizes(168, 66, 40, 224, 84)}
+SIZES_IN_A_ROOM = {contrast: replace(sizes, small=24) for contrast, sizes in SIZES_AT_A_DESK.items()}
+TEXT_ON_A_LOOP = {"lead": 56, "body": 50, "table": 50, "small": 44, "label": 44}
+SIZES_ON_A_LOOP = {"quiet": SlideSizes(120, 76, 60, 200, 112, **TEXT_ON_A_LOOP), "firm": SlideSizes(140, 80, 64, 230, 120, **TEXT_ON_A_LOOP), "loud": SlideSizes(168, 84, 68, 260, 132, **TEXT_ON_A_LOOP)}
+SLIDE_SIZES = {AT_A_DESK: SIZES_AT_A_DESK, IN_A_ROOM: SIZES_IN_A_ROOM, ON_A_LOOP: SIZES_ON_A_LOOP}
 LARGE_TEXT = {"figure": 26, "lead": 16, "subheading": 14.5, "body": 14, "table": 13, "unit": 12, "caption": 12, "kind": 11, "label": 11}
 PRINT_SIZES = {
     REGULAR_READING: {"quiet": PrintSizes(24, 13), "firm": PrintSizes(28, 14), "loud": PrintSizes(34, 15)},
@@ -88,8 +91,12 @@ class Look:
         return relative_luminance(self.seeds.paper) < relative_luminance(self.seeds.ink)
 
     @property
+    def shown(self) -> str:
+        return self.seeds.shown or IN_A_ROOM
+
+    @property
     def slide_sizes(self) -> SlideSizes:
-        return SLIDE_SIZES[self.seeds.contrast]
+        return SLIDE_SIZES[self.shown][self.seeds.contrast]
 
     @property
     def print_sizes(self) -> PrintSizes:

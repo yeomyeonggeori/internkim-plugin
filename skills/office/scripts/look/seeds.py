@@ -25,6 +25,8 @@ GROUPINGS = ("rule", "tint", "block")
 DENSITIES = ("airy", "regular", "compact")
 REGULAR_READING, LARGE_READING = "regular", "large"
 READINGS = (REGULAR_READING, LARGE_READING)
+AT_A_DESK, IN_A_ROOM, ON_A_LOOP = "desk", "room", "loop"
+SHOWINGS = (AT_A_DESK, IN_A_ROOM, ON_A_LOOP)
 
 LOOK_SEEDS = Record("look", "what a file looks like, decided once from its subject; code derives every other color, size and space", (
     Field("subject", Text(non_empty=True), "three things a person in this subject's world sees every day, in a phrase each", required=True),
@@ -40,6 +42,7 @@ LOOK_SEEDS = Record("look", "what a file looks like, decided once from its subje
     Field("grouping", Choice(GROUPINGS), "what holds parts together: hairline rules, tinted panels or inverted blocks", required=True),
     Field("density", Choice(DENSITIES), "how open a printed document is set", required=True),
     Field("reading", Choice(READINGS), "the size of a printed document's text: large only for readers who see poorly, as many old people do, or who read it off a wall; readers who are busy, new to the subject or to be spared effort get regular"),
+    Field("shown", Choice(SHOWINGS), "how a deck is read: desk by one person with nobody speaking, room on a screen while someone speaks, loop in passing on a screen that runs by itself"),
 ))
 
 LOOK_INVALID = IssueKind("LOOK_INVALID", ERROR, "the look is not one the skill can read", "write the look file as references/look.md shows, colors as #RRGGBB and the other fields with the words listed")
@@ -63,6 +66,7 @@ class Seeds:
     grouping: str
     density: str
     reading: str = REGULAR_READING
+    shown: str = ""
 
     def to_json(self) -> dict[str, str]:
         written = {name: f"#{getattr(self, name)}" if name in COLOR_FIELDS and getattr(self, name) else getattr(self, name) for name in self.__dataclass_fields__}

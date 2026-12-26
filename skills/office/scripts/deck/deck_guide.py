@@ -21,6 +21,8 @@ OUTLINE_LINES = (
     '  The first page is the cover and has no body: title names the subject, lead says what the deck settles, "meta" says who and when.',
     "  A doubt this audience will raise, or the case where things go worse, gets a page of its own: the lead is the doubt as they would ask it, the title is the answer, and the body is what is done about it.",
     "  The last page is what they take away: where they decide or act, the asks, with the date and whom to reach; where they learn, the rules to keep; where they are informed, what comes next.",
+    '  "seconds": 20 beside "pages" says how long each slide stays, only where the request does: the deck then moves on by itself.',
+    "  A deck that loops by itself on a screen is read from far away by people who walk past. Its page is a title and two to four heads of a few words; a text stands only under the head that needs it, for an exception, a date or whom to ask. The build sets everything large, leaves out the foot and lets the show run.",
     "  space: the name of something this page needs and you cannot draw, for the person to add by hand: a QR code people scan, a signature, a photo still to come. The build leaves a marked square beside points, figures, steps or asks.",
 )
 FORM_LINES = {

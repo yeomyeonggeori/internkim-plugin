@@ -28,6 +28,7 @@ class DeckFrame:
     recurring: dict[str, int] = field(default_factory=dict)
     can_stand_on_the_accent: bool = True
     template: Template | None = None
+    has_foot: bool = True
 
     @property
     def accent_belongs_to_a_name(self) -> bool:
@@ -278,22 +279,22 @@ class Surround:
     foot: str
 
 
-def template_surround(page: Page, number: int, arrangement: str, template: Template) -> Surround:
+def template_surround(page: Page, number: int, arrangement: str, template: Template, has_foot: bool) -> Surround:
     name = template.page_name(arrangement, page.holds_more_than_words)
     held = template.pages[name]
-    return Surround(f"in-template on-{name}", template_said(page, name, held, template), template_foot(name, number, held))
+    return Surround(f"in-template on-{name}", template_said(page, name, held, template), template_foot(name, number, held) if has_foot else "")
 
 
 def own_surround(page: Page, number: int, arrangement: str, frame: DeckFrame) -> Surround:
     sign = f' <span class="part-sign">{escaped(page.part_sign)}</span>' if page.part_sign else ""
     title = f'<h1 data-title class="{"display" if arrangement in WORDY else "title"}">{escaped(page.title)}{sign}</h1>'
     foot = f'<div class="kit-foot"><span class="kit-foot-title">{escaped(frame.title)}</span><span class="kit-page-number">{number}</span></div>'
-    return Surround(ground_of(page, arrangement, frame), f"{paragraph('meta', page.meta)}{title}{paragraph('lead', page.lead)}", "" if arrangement == COVER else foot)
+    return Surround(ground_of(page, arrangement, frame), f"{paragraph('meta', page.meta)}{title}{paragraph('lead', page.lead)}", foot if frame.has_foot and arrangement != COVER else "")
 
 
 def section_markup(page: Page, number: int, setting: Setting, frame: DeckFrame) -> str:
     arrangement = setting.arrangement
-    around = template_surround(page, number, arrangement, frame.template) if frame.template else own_surround(page, number, arrangement, frame)
+    around = template_surround(page, number, arrangement, frame.template, frame.has_foot) if frame.template else own_surround(page, number, arrangement, frame)
     names = ["page", f"set-{arrangement}", f"size-{setting.size}", f"group-{frame.grouping}", around.classes, "with-photo" if page.photo else "", "with-space" if page.space else "", "measured" if setting.is_measured else ""]
     notes = f'<aside class="notes">{escaped(page.notes)}</aside>' if page.notes else ""
     held = "" if arrangement in WORDY else f'<div class="body">{body_markup(page, number, setting, frame)}</div>'

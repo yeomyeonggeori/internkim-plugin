@@ -14,6 +14,7 @@ COMPOSER_STYLESHEET = KIT_PATH / "compose.css"
 ALONE_SCALES = {"large": 2.0, "open": 2.0, "roomy": 1.75, "regular": 1.5, "compact": 1.0}
 DISPLAY_SCALES = {"large": 1.2, "open": 1.2, "roomy": 1.0, "regular": 0.8, "compact": 0.55}
 GAP, PADDING = 48, 22
+LINE, LINE_CHARACTERS = 1180, 30
 CELL_PADDINGS = {"large": 20, "open": 16, "roomy": 16, "regular": 12, "compact": 8}
 TITLE_LEAD = 8
 
@@ -32,10 +33,11 @@ def ground_rules(look: DeckLook) -> list[str]:
 def size_rule(look: Look, setting: str) -> str:
     sizes, sized = look.slide_sizes, look.slide_sizes.in_setting(setting)
     midway = (sized.figure + sized.figure_medium) // 2
+    below_the_title = max(sizes.label, sizes.title - TITLE_LEAD)
     declared = {
-        "item-head": min(sized.heading, sizes.title - TITLE_LEAD), "item-text": sized.body, "cell": sized.table, "note": sized.small, "number": sized.figure_medium, "reading": sized.lead,
+        "item-head": min(sized.heading, below_the_title), "item-text": sized.body, "cell": sized.table, "note": sized.small, "number": sized.figure_medium, "reading": sized.lead,
         "number-of-two": midway if setting == SETTINGS[-1] else sized.figure, "number-of-three": midway, "number-lead": midway if setting == SETTINGS[-1] else sizes.figure, "number-alone": round(sizes.figure * ALONE_SCALES[setting]),
-        "ask": min(even((sized.heading + sizes.title) / 2), sizes.title - TITLE_LEAD), "display": even(sizes.display * DISPLAY_SCALES[setting]), "gap": spaced(GAP, setting), "pad": spaced(PADDING, setting), "cell-pad": CELL_PADDINGS[setting],
+        "ask": min(even((sized.heading + sizes.title) / 2), below_the_title), "display": even(sizes.display * DISPLAY_SCALES[setting]), "line-width": max(LINE, LINE_CHARACTERS * sized.body), "gap": spaced(GAP, setting), "pad": spaced(PADDING, setting), "cell-pad": CELL_PADDINGS[setting],
     }
     return rule(f"section.size-{setting}", {name: f"{pixels}px" for name, pixels in declared.items()})
 

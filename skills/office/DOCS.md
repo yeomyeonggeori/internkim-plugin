@@ -145,6 +145,7 @@ A deck is one file the model writes, `outline.json`. It says what each page hold
 | Step | Who | Where |
 | --- | --- | --- |
 | Say what every page holds | the model | `outline.json` |
+| Say how the deck is read: at a desk, in a room, or from far away on a loop | the decision model, given the request | `deck/showing.py`, kept as `shown` in `look.json` |
 | Choose colors, typefaces and scale | the look call that serves documents and workbooks, given the request and the outline's titles | `look/choose.py`, kept as `look.json` |
 | Arrange, size and color each page | code | `deck/compose/` |
 | Judge each statement against the request | the decision model | `deck/draft_claims.py` |
@@ -168,6 +169,20 @@ What a reader would otherwise have to work out is settled by code from the value
 - The names beside a ranking's bars stand whole on one line, in a column measured for the longest. A chart whose names would take almost half its width is set another way.
 - The accent marks one thing on a page: the leading figure, the highlighted label, the marked row. In a deck whose names carry the colors, the accent stands back.
 - The cover fills with the accent when light text reads on it at 4.5:1 or the accent is bright; a dull accent under dark text looks dirty, so that cover stands on the ink color (`can_fill_a_page`).
+
+### How far away it is read
+
+How a deck is read is a fact of the request, so it is asked once, before the look, and kept with it. A template deck is asked too: its `look.json` holds the answer beside the colors read from the template.
+
+| `shown` | Smallest text | Foot | Show |
+| --- | --- | --- | --- |
+| `desk` | 13 pt | title and page number | a presenter's |
+| `room` | 14 pt | title and page number | a presenter's |
+| `loop` | 26 pt | none | runs by itself and starts over |
+
+On a loop every size is larger, so a page that says too much fits no arrangement and `PAGE_TOO_FULL` says that the deck is read from far away. The foot goes because nobody who walks past needs a page number.
+
+A looping deck is saved as a kiosk show whose slides move on after the time it takes to read them twice, 8 to 40 seconds (`self_running.py`). `"seconds"` in the outline states the time where the request does, and also moves a deck on that someone speaks to. For a file handed over, the edit `set_show` does the same.
 
 ### A table longer than its page
 
@@ -219,7 +234,7 @@ Colors are the theme's scheme colors and typefaces its theme fonts, so a person 
 
 A photo is a picture that holds the whole image and is cropped to its frame, so a person can move it, change the crop or put another in its place. The logo is one too, grouped with its white plate when it stands on one. Behind them the page's ground is a plain fill. An image is written upright, whichever way the camera was held, at twice the size it is drawn. The logo stands in the first corner clear of text and pictures, or on a photo with a plate under it; a page with no such corner carries no logo.
 
-No text is smaller than 12 points.
+No text is smaller than 13 points except the foot, at 12.
 
 ### The visual review
 

@@ -22,6 +22,7 @@ from deck.review.deck_review import review_deck
 from deck.review.evidence import clear_stale_render_evidence
 from deck.review.geometry_checks import GEOMETRY_FILE_NAME
 from deck.review.visual_review import write_visual_review
+from deck.self_running import Show, show_of, write_show
 from deck.source_preflight import read_checked_source
 from host import script_host
 from pdf.drawn_text import text_not_drawn_issues
@@ -110,7 +111,8 @@ def write_derived_outputs(request: ExportRequest, html_output_path: pathlib.Path
     pptx_details = None
     if "pptx" in request.formats:
         outline = check.composed.outline
-        pptx_details, pptx_issues = write_pptx(request, [page.notes for page in outline.pages], deck_theme(check.look, outline.title), check.composed.template_pages)
+        show = show_of(outline, check.document.get("seconds"), check.look.runs_by_itself)
+        pptx_details, pptx_issues = write_pptx(request, [page.notes for page in outline.pages], deck_theme(check.look, outline.title), check.composed.template_pages, show)
         issues.extend(pptx_issues)
     review = review_deck(request.source_path, request.deck_name, request.review_path)
     issues.extend(review.issues)
@@ -158,7 +160,7 @@ def render_deck(request: ExportRequest, html_output_path: pathlib.Path, frame: P
     return list(render_issues(rendered, str(html_output_path)))
 
 
-def write_pptx(request: ExportRequest, notes: list[str], theme: DeckTheme, template_pages: list[tuple[str, Page]] = ()) -> tuple[dict, list[Issue]]:
+def write_pptx(request: ExportRequest, notes: list[str], theme: DeckTheme, template_pages: list[tuple[str, Page]] = (), show: Show | None = None) -> tuple[dict, list[Issue]]:
     pptx_path = request.output_path(".pptx")
     layers_path = text_layers_path(request.review_path)
     layers = read_text_layers(request.review_path, len(notes))
@@ -166,9 +168,11 @@ def write_pptx(request: ExportRequest, notes: list[str], theme: DeckTheme, templ
         raise OfficeFailure(RENDER_FAILED.issue(f"{pptx_path.name} was not written: the renderer left no editable layer for each of the {len(notes)} slides", str(layers_path)))
     written = write_editable_pptx(layers, notes, pptx_path, theme)
     if theme.template:
-        write_on_template(pptx_path, theme.template, template_pages)
+        write_on_template(pptx_path, theme.template, template_pages, has_foot=not (show and show.loops))
         written = replace(written, embedded_typefaces=())
-    return editable_pptx_details(written, layers_path), editable_pptx_issues(written, pptx_path) + presentation_chart_issues(Presentation(str(pptx_path)))
+    if show:
+        write_show(pptx_path, show)
+    return editable_pptx_details(written, layers_path) | ({"show": show.to_json()} if show else {}), editable_pptx_issues(written, pptx_path) + presentation_chart_issues(Presentation(str(pptx_path)))
 
 
 def editable_pptx_details(written: EditablePptx, layers_path: pathlib.Path) -> dict:

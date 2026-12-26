@@ -119,7 +119,10 @@ PAGE = Record("page", "what one page holds", (
     Field("caveat", WORDS, "a limit, an assumption, how a number was measured"),
     Field("notes", WORDS, "what the speaker says beyond the page"),
 ))
-OUTLINE = Record("outline", "the whole deck", (Field("pages", ListOf(PAGE, non_empty=True), "the pages in order", required=True),))
+OUTLINE = Record("outline", "the whole deck", (
+    Field("pages", ListOf(PAGE, non_empty=True), "the pages in order", required=True),
+    Field("seconds", Number(minimum=1), "how long each slide stays before the show moves on by itself"),
+))
 
 
 @dataclass(frozen=True)
