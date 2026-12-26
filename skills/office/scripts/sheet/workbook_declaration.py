@@ -75,7 +75,7 @@ DECLARED_DOCUMENT = Record("document", "a sheet a person sends or prints, such a
     Field("groupBy", Text(non_empty=True), "a text column of items that heads the groups, each with its subtotal"),
     Field("totals", ListOf(TOTAL_STEP), "from the items to the grand total"),
     Field("tables", ListOf(DECLARED_TABLE), "tables under the totals, such as a payment plan"),
-    Field("notes", ListOf(Text(non_empty=True)), "terms the request gives for its reader that stand nowhere else on it; never how it calculates"),
+    Field("notes", ListOf(Text(non_empty=True)), "terms the request gives for its reader that stand nowhere else on it; never how it calculates or where to change it, which the workbook says itself"),
 ))
 
 DECLARED_ASSUMPTION = Record("assumption", "one input a person may change; formulas read it by name", (
