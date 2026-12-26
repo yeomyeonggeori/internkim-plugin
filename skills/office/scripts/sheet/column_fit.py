@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 from functools import partial
@@ -12,6 +12,7 @@ from openpyxl.utils import get_column_letter
 from core.number_format import displayed
 from fonts.preview import keeps_named_widths
 from sheet.cell_room import CELL_PADDING_PIXELS, MAXIMUM_DIGIT_PIXELS, column_pixels, column_width, drawn_pixels, font_request
+from sheet.cell_lines import wrapped_lines
 from sheet.workbook.display_width import display_width
 
 
@@ -29,9 +30,6 @@ WIDEST_STAND_IN_SHARE = 1.08
 WHOLE_PIXEL_SHARE = 1.04
 
 
-Measure = Callable[[str], float]
-
-
 def text_characters(text: str) -> float:
     return max(display_width(text), drawn_pixels(font_request(DEFAULT_FONT), text) / MAXIMUM_DIGIT_PIXELS)
 
@@ -45,36 +43,9 @@ def header_floor(text: str) -> int:
 
 def narrowest_width(text: str, lines: int) -> int:
     width = max((ceil(text_characters(word)) for word in str(text).split()), default=0)
-    while len(wrapped_lines(text, width)) > lines:
+    while len(wrapped_lines(text, width, text_characters)) > lines:
         width += 1
     return width
-
-
-def wrapped_lines(text: str, capacity: float, measure: Measure = text_characters) -> list[str]:
-    return [line for paragraph in str(text).split("\n") for line in paragraph_lines(paragraph, max(capacity, 1), measure)]
-
-
-def paragraph_lines(paragraph: str, capacity: float, measure: Measure) -> list[str]:
-    lines = [""]
-    for piece in (piece for word in paragraph.split(" ") for piece in pieces_within(word, capacity, measure)):
-        joined = f"{lines[-1]} {piece}" if lines[-1] else piece
-        if lines[-1] and measure(joined) > capacity:
-            lines.append(piece)
-        else:
-            lines[-1] = joined
-    return lines
-
-
-def pieces_within(word: str, capacity: float, measure: Measure) -> list[str]:
-    if measure(word) <= capacity:
-        return [word]
-    pieces, current = [], ""
-    for character in word:
-        if current and measure(current + character) > capacity:
-            pieces.append(current)
-            current = ""
-        current += character
-    return pieces + [current]
 
 
 def width_clear_of_the_next(cell, width: float) -> float:
@@ -170,7 +141,7 @@ def fit_row_height(sheet, cells: tuple, spans: dict[int, int]) -> None:
         if not isinstance(cell.value, str) or is_formula(cell.value) or not cell.alignment.wrap_text:
             continue
         capacity = sum(column_width(sheet, cell.column + offset) for offset in range(spans.get(cell.column, 1))) - padding(cell.alignment.indent)
-        needed = max(needed, len(wrapped_lines(cell.value, capacity * DEFAULT_FONT.size / cell.font.size)))
+        needed = max(needed, len(wrapped_lines(cell.value, capacity * DEFAULT_FONT.size / cell.font.size, text_characters)))
     if needed > 1:
         sheet.row_dimensions[cells[0].row].height = LINE_POINTS * needed + 3
 

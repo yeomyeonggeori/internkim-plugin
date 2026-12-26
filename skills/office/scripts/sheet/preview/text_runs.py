@@ -5,11 +5,10 @@ from dataclasses import dataclass
 
 from core.excel_limits import MAXIMUM_COLUMN
 from core.number_format import displayed
-from sheet.cell_room import CELL_PADDING_PIXELS, drawn_pixels, font_request, on_one_line
+from sheet.cell_room import CELL_PADDING_PIXELS, INDENT_PIXELS, drawn_pixels, font_request, on_one_line
 from sheet.operations.fitting import is_drawn_at_size
 
 
-INDENT_PIXELS = 9
 VISIBLE_PIXELS = 0.5
 SPILL_SIDES = {None: "left", "general": "left", "left": "left", "center": "center", "right": "right"}
 

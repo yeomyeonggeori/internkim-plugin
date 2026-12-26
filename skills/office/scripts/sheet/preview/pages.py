@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 import datetime
 import re
@@ -14,7 +15,8 @@ from render.office_preview import PageGeometry, Preview, escaped, page_section, 
 from core.units import emu_to_pixels, inches_to_pixels, millimetres_to_pixels, points_to_pixels
 from fonts.registry import OFFICE_KOREAN_FAMILY
 from fonts.preview import FontRegistry, FontRequest, css_font_family, draws_scripts_apart, script_font_family, script_runs
-from sheet.cell_room import CELL_PADDING_PIXELS, column_pixels, default_column_width, font_request, is_general, on_one_line, raised_row_points, row_points
+from sheet.cell_lines import cell_lines, drawn_points
+from sheet.cell_room import CELL_PADDING_PIXELS, INDENT_PIXELS, column_pixels, default_column_width, font_request, is_general, on_one_line, raised_row_points, row_points
 from sheet.operations.formatting import STACKED_ROTATION, rotation_degrees
 from core.office_result import Issue
 from sheet.sheet_definitions import READABLE_PRINT_POINTS, SHEET_PRINTS_SMALL, SHEET_PRINTS_WIDE
@@ -23,7 +25,7 @@ from sheet.operations.charts import DEFAULT_ANCHOR_GAP, anchor_cell
 from sheet.preview.colors import css_color, theme_family, theme_palette
 from sheet.preview.conditional import ConditionalStyles
 from sheet.preview.charts import chart_html, chart_kind, chart_title, drawing_box, image_html, is_whole
-from sheet.preview.text_runs import INDENT_PIXELS, VISIBLE_PIXELS, TextRun, text_runs
+from sheet.preview.text_runs import VISIBLE_PIXELS, TextRun, is_text, text_runs
 from core.page_sizes import DEFAULT_PAPER, PAPER_BY_SPREADSHEET_CODE
 
 
@@ -133,36 +135,18 @@ class SheetPreviewer:
         if bounds is None:
             return None
         merges, covered = merge_maps(worksheet)
-        runs = {(run.row, run.column): run for run in text_runs(worksheet, sheet_values, covered, sheet_column_pixels(worksheet)) if not row_hidden(worksheet, run.row)}
+        width_of = sheet_column_pixels(worksheet)
+        runs = {(run.row, run.column): run for run in text_runs(worksheet, sheet_values, covered, width_of) if not row_hidden(worksheet, run.row)}
         min_column, min_row, max_column, max_row = bounds if worksheet.print_area else reached_bounds(bounds, runs)
         column_settings = column_dimension_map(worksheet)
         columns = [column for column in range(min_column, max_column + 1) if not column_settings.get(column, {}).get("hidden")]
         rows = [row for row in range(min_row, max_row + 1) if not row_hidden(worksheet, row)]
         widths = {column: column_pixels(column_settings.get(column, {}).get("width") or default_column_width(worksheet)) for column in columns}
         # Excel's row AutoFit ignores merged cells (Microsoft support, "Change the column width or row height in Excel")
-        heights = {row: self.row_height(worksheet, sheet_values, row, [column for column in columns if (row, column) not in covered or (row, column) in merges], widths, merges) for row in rows}
+        held = {cells[0].row: cells for cells in sheet_values.iter_rows()}
+        heights = {row: row_height(worksheet, row, held.get(row, ()), covered, width_of) for row in rows}
         printed_runs = {(row, column): run for (row, column), run in runs.items() if row in heights and column in widths}
         return SheetFrame(worksheet, sheet_values, columns, rows, widths, heights, merges, covered, printed_runs, range(bounds[0], bounds[2] + 1), print_title_rows(worksheet, rows), print_title_columns(worksheet, columns))
-
-    def row_height(self, worksheet, sheet_values, row: int, columns: list[int], widths: dict, merged: dict) -> float:
-        dimension = worksheet.row_dimensions.get(row) if hasattr(worksheet.row_dimensions, "get") else None
-        if dimension is not None and dimension.height:
-            return points_to_pixels(dimension.height)
-        tallest = max((worksheet.cell(row=row, column=column).font.sz or DEFAULT_FONT.sz for column in columns if sheet_values.cell(row=row, column=column).value is not None), default=DEFAULT_FONT.sz)
-        default = points_to_pixels(raised_row_points(worksheet, tallest))
-        wrapped = [column for column in columns if worksheet.cell(row=row, column=column).alignment.wrap_text and (row, column) not in merged and sheet_values.cell(row=row, column=column).value is not None]
-        if not wrapped:
-            return default
-        return max(default, *(self.wrapped_height(worksheet, sheet_values, row, column, widths[column]) for column in wrapped))
-
-    def wrapped_height(self, worksheet, sheet_values, row: int, column: int, width: float) -> float:
-        cell = worksheet.cell(row=row, column=column)
-        text = displayed(sheet_values.cell(row=row, column=column).value, cell.number_format).text
-        request = font_request(cell.font)
-        lines = 0
-        for paragraph in text.split("\n"):
-            lines += max(1, int(self.fonts.width(request, paragraph) // max(width - 2 * CELL_PADDING_PIXELS, 1)) + 1)
-        return lines * self.fonts.line_height(request) + 2
 
     def page_html(self, page_number: int, page_count: int, geometry: PageGeometry, columns: list[int], rows: list[int], scale: float, frame: SheetFrame) -> str:
         grid = self.grid_html(frame, columns, rows, scale)
@@ -246,8 +230,13 @@ class SheetPreviewer:
         alignment = cell.alignment
         turned = rotation_style(alignment.textRotation)
         horizontal = alignment.horizontal or ("right" if text.is_number else "center" if isinstance(value, bool) else "left")
-        wraps = bool(alignment.wrap_text)
-        content = stacked(text.text) if alignment.textRotation == STACKED_ROTATION else text.text if wraps else on_one_line(text.text)
+        wraps = bool(alignment.wrap_text) and isinstance(value, str)
+        if alignment.textRotation == STACKED_ROTATION:
+            content = stacked(text.text)
+        elif wraps:
+            content = text.text if turned else "\n".join(cell_lines(replace(font_request(font), bold=is_bold), text.text, width / scale, alignment.indent))
+        else:
+            content = on_one_line(text.text)
         room = max(width - 2 * CELL_PADDING_PIXELS * scale, 1)
         if alignment.shrink_to_fit and not wraps and not turned:
             request = self.shrunk(request, content, room)
@@ -265,7 +254,7 @@ class SheetPreviewer:
             "padding-left": pixels((CELL_PADDING_PIXELS + INDENT_PIXELS * (alignment.indent or 0)) * scale) if alignment.indent else None,
             "box-sizing": "border-box",
             "overflow": "visible" if is_slanted(alignment.textRotation) else "hidden",
-            "white-space": "pre-wrap" if wraps else "pre",
+            "white-space": "pre",
             "font-family": css_font_family(request.latin, request.east_asia),
             "font-size": pixels(points_to_pixels(request.size)),
             "font-weight": "700" if is_bold else None,
@@ -434,6 +423,21 @@ def pixels_between(frame: SheetFrame, first: int, second: int) -> float:
 def holds_cells_or_text(frame: SheetFrame, columns: list[int], rows: list[int]) -> bool:
     body = [column for column in columns if column not in frame.title_columns] or columns
     return any(column in frame.filled_columns for column in body) or any(run.row in rows and run.is_seen_in(body) for run in frame.runs.values())
+
+
+def row_height(worksheet, row: int, held: Iterable, covered: set[tuple[int, int]], width_of: Callable[[int], float]) -> float:
+    dimension = worksheet.row_dimensions.get(row) if hasattr(worksheet.row_dimensions, "get") else None
+    if dimension is not None and dimension.height:
+        return points_to_pixels(dimension.height)
+    shown = [cell for cell in held if cell.value is not None and width_of(cell.column)]
+    points = [cell_points(worksheet, cell, width_of(cell.column), (row, cell.column) in covered) for cell in shown]
+    return points_to_pixels(max(points, default=raised_row_points(worksheet, DEFAULT_FONT.sz)))
+
+
+def cell_points(worksheet, held, width: float, is_merged: bool) -> float:
+    cell = worksheet.cell(row=held.row, column=held.column)
+    wraps = cell.alignment.wrap_text and is_text(held) and not is_merged
+    return drawn_points(worksheet, cell, displayed(held.value, cell.number_format).text if wraps else None, width)
 
 
 def reached_bounds(bounds: tuple[int, int, int, int], runs: dict[tuple[int, int], TextRun]) -> tuple[int, int, int, int]:

@@ -4,6 +4,7 @@ from __future__ import annotations
 # Excel specifications and limits (Microsoft Support, "Excel specifications and limits")
 MAXIMUM_ROW = 1048576
 MAXIMUM_COLUMN = 16384
+MAXIMUM_ROW_POINTS = 409
 MAXIMUM_SHEET_NAME_LENGTH = 31
 FORBIDDEN_SHEET_NAME_CHARACTERS = frozenset("[]:*?/\\")
 CELL_TEXT_LIMIT = 32767
