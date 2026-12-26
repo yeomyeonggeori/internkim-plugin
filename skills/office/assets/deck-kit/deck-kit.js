@@ -458,7 +458,7 @@
     if (layOut) await layOut(slide);
   }
 
-  const headingSelector = "h1, h3";
+  const headingSelector = "h1, h3, section:not(.set-cover, .set-statement) > .lead";
   const tightGap = 8;
   function wordBoxes(target) {
     const words = [];

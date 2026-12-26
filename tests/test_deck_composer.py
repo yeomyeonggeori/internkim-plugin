@@ -71,6 +71,16 @@ class ChoiceTest(unittest.TestCase):
             with self.subTest(title):
                 self.assertEqual(leading_place(figures, title), place)
 
+    def test_the_figure_the_title_names_first_leads_however_its_decimals_are_written(self):
+        for values, title, place in ((("214", "61", "28.5%"), "61 of 214 customers still call version 2", 1), (("£2.30", "10.0 pts", "£23.00"), "Extra survivors cost £23 each", 2)):
+            figures = outline_of({"pages": [{"title": title, "figures": [{"value": value, "label": "a count"} for value in values]}]}).pages[0].body
+            with self.subTest(title):
+                self.assertEqual(leading_place(figures, title), place)
+
+    def test_pages_that_are_one_sentence_share_a_size(self):
+        short, long = [[Candidate(Setting("statement", size), 0, MeasuredPage((Box("title", 96, 100, 1500, 700),))) for size in sizes] for sizes in (("open", "roomy", "regular"), ("regular", "compact"))]
+        self.assertEqual({chosen.setting.size for chosen in chosen_candidates([short, long, short])}, {"regular"})
+
     def test_a_unit_written_shorter_still_names_the_leading_figure_and_one_digit_does_not(self):
         figures = outline_of({"pages": [{"title": "Rent", "figures": [{"value": value, "label": "a plot"} for value in ("£70", "5 yrs", "2.4 yrs")]}]}).pages[0].body
         self.assertEqual([leading_place(figures, title) for title in ("It pays back in 2.4 years", "It opens on 5 May")], [2, 0])

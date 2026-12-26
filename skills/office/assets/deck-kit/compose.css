@@ -130,9 +130,9 @@ figcaption { font-size: var(--size-small); line-height: 1.45; color: var(--muted
 
 .set-cover, .set-statement { justify-content: flex-end; }
 .measured:is(.set-cover, .set-statement) { justify-content: flex-start; }
-.measured > .meta { margin-bottom: 48px; }
-.page:not(.measured) > .meta { margin-bottom: auto; }
-.meta { font-size: var(--size-small); font-weight: var(--strong-weight); letter-spacing: 0.04em; }
+.meta { margin-bottom: 14px; font-size: var(--size-small); font-weight: var(--strong-weight); letter-spacing: 0.04em; }
+:is(.set-cover, .set-statement) > .meta { margin-bottom: auto; }
+.measured:is(.set-cover, .set-statement) > .meta { margin-bottom: 48px; }
 :is(.set-cover, .set-statement) > .lead { margin-top: 32px; padding-top: 28px; border-top: 2px solid var(--ink); max-width: none; font-size: var(--size-lead); color: var(--ink); }
 
 figure[data-drawing] { position: relative; display: block; flex: 1 1 0; width: 100%; min-height: 240px; }

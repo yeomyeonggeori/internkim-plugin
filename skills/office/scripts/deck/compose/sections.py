@@ -7,7 +7,7 @@ import json
 import re
 
 from charts.numbers import chart_number
-from core.figure_phrase import figure_phrase
+from core.figure_phrase import DIGITS, NUMBER, FigurePhrase, figure_phrase, written_value
 from deck.company_template.template import COVER, Template, TemplatePage, TextPlace
 from deck.compose.forms import CUTS, Chart, Drawing, Figure, Item, Layer, Page, Table
 from deck.value_units import with_unit
@@ -80,16 +80,25 @@ def figure_row(figure: Figure, style: str) -> str:
     return f'<div class="item"><div class="amount">{value_markup(figure.value, style)}</div><div class="told">{paragraph("figure-name", figure.label)}{paragraph("item-text", figure.text)}</div></div>'
 
 
-def stands_in_title(written: str, title: str) -> bool:
-    spaced = r"\s*".join(map(re.escape, written.split()))
-    return re.search(rf"(?<![\d.,]){spaced}(?!\d|[.,]\d)", title) is not None
+def same_number(number: str) -> str:
+    return re.sub(DIGITS, lambda digits: written_value(digits[0]), without_spaces(number))
+
+
+def without_spaces(text: str) -> str:
+    return "".join(text.split())
+
+
+def place_in_title(phrase: FigurePhrase, title: str) -> tuple[bool, int] | None:
+    named = [number for number in NUMBER.finditer(title) if same_number(number[0]) == same_number(phrase.number)]
+    with_unit = next((number.start() for number in named if without_spaces(title[number.end():]).startswith(without_spaces(phrase.unit))), None)
+    if with_unit is not None:
+        return False, with_unit
+    return (True, named[0].start()) if named and sum(map(str.isdigit, phrase.number)) > 1 else None
 
 
 def leading_place(figures: tuple[Figure, ...], title: str) -> int:
-    phrases = [figure_phrase(figure.value) for figure in figures]
-    with_units = (place for place, phrase in enumerate(phrases) if stands_in_title(f"{phrase.number}{phrase.unit}", title))
-    telling_numbers = (place for place, phrase in enumerate(phrases) if sum(map(str.isdigit, phrase.number)) > 1 and stands_in_title(phrase.number, title))
-    return next(with_units, next(telling_numbers, 0))
+    places = [(place_in_title(figure_phrase(figure.value), title), place) for place, figure in enumerate(figures)]
+    return min(((found, place) for found, place in places if found is not None), default=(None, 0))[1]
 
 
 def figures_markup(figures: tuple[Figure, ...], arrangement: str, title: str) -> str:

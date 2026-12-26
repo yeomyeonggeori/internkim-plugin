@@ -172,10 +172,11 @@ What a reader would otherwise have to work out is settled by code from the value
 
 - A number is written one way through the deck (`number_writing.py`). A column whose cells share a unit carries it in the head, and a compound amount such as 4억 2천만 원 aligns as the number it is.
 - A name that recurs, such as a chart's series and a table's column, is written one way and keeps one color on every page (`named_things.py`).
-- A page's leading figure is the one its title names, set largest and in the accent, since a reader takes the largest number as the answer. The others keep their order.
+- A page's leading figure is the one its title names first, compared by value so that £23 finds £23.00, set largest and in the accent, since a reader takes the largest number as the answer. The others keep their order.
 - Parts of a page may be unlike: a point, a step or a figure without a text stands beside others that have one, in an arrangement where it is only shorter. A rule that asked for a text everywhere or nowhere lost facts of the request, because the model met it by dropping texts.
 - A bare head that adds no word to its page's title is left out.
 - A point left alone, after a head that only repeated the title is gone, is set as large as a single ask.
+- Pages that are one sentence, such as the questions of a quiz, share the largest size that all of them fit in.
 - Four or more short names stand in two columns. The column of heads beside their texts grows as far as it makes the rows shorter.
 - The names beside a ranking's bars stand whole on one line, in a column measured for the longest. A chart whose names would take almost half its width is set another way.
 - A name on a chart's axis wraps only at a space, so 2025-10 is set smaller before it is cut. The shares of a ring stand in the list beside it and nowhere else, in the file as on the page.
