@@ -6,9 +6,10 @@ from generated_outlines import OutlineWriter
 
 from deck.compose.arrangements import ARRANGEMENTS, arrangements_for  # noqa: E402
 from deck.compose.choice import Candidate, chosen_candidates  # noqa: E402
-from deck.compose.composer import composed_deck  # noqa: E402
+from deck.compose.composer import composed_deck, placed_outline  # noqa: E402
 from deck.compose.forms import Page, outline_of, page_of  # noqa: E402
 from deck.compose.measure import Box, MeasuredPage  # noqa: E402
+from deck.compose.outline import count_issues  # noqa: E402
 from deck.compose.sections import Setting, leading_place  # noqa: E402
 from deck.compose.written import with_each_thing_said_once  # noqa: E402
 
@@ -85,7 +86,7 @@ class PlacedPagesTest(unittest.TestCase):
         chart = {"shows": "change", "unit": "£", "labels": ["2023", "2024", "2025", "2026"], "series": series, "reading": "One hall pulls away."}
         figures = [{"value": "102,000 kWh", "label": "saved a year", "text": "The lamps burn from nine in the morning until the last visitor has left, on every day but Christmas, in all six of the galleries on both floors of the museum."}]
         outline = outline_of({"pages": [{"title": "The halls"}, {"title": "One hall pulls away", "chart": chart}, {"title": "The lamps cost less", "figures": figures}]})
-        cls.deck, cls.issues = composed_deck(outline, OutlineWriter(1).look(), Path.cwd())
+        cls.deck, cls.issues = composed_deck(placed_outline(outline, OutlineWriter(1).look(), Path.cwd()))
 
     def test_the_values_at_the_ends_of_close_lines_keep_clear_of_each_other(self):
         self.assertEqual(self.issues, [])
@@ -95,6 +96,38 @@ class PlacedPagesTest(unittest.TestCase):
         lines = {start: box.lines for box in self.deck.measured[2].boxes for start in ("102,000", "The lamps burn") if box.text.startswith(start)}
         self.assertEqual(lines["102,000"], 1)
         self.assertGreater(lines["The lamps burn"], 1)
+
+
+class LongTableTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        rows = [[f"Branch {place}", f"{place * 731:,}", f"£{place * 5120:,}"] for place in range(1, 25)]
+        table = {"columns": ["Branch", "Visitors", "Income"], "rows": rows, "total": ["Every branch of the library", "219,300", "£1,536,000"], "mark": "Branch 9", "reading": "The later branches earn more."}
+        cls.outline = outline_of({"pages": [{"title": "The branches"}, {"title": "Income grew", "table": table, "caveat": "Loans are not counted.", "notes": "Start with the ninth."}, {"title": "What is next"}]})
+        cls.placed = placed_outline(cls.outline, OutlineWriter(1).look(), Path.cwd())
+        cls.deck, cls.issues = composed_deck(cls.placed)
+        cls.parts = [page for page, number in zip(cls.deck.outline.pages, cls.deck.page_numbers) if number == 2]
+        cls.measured = [held for held, number in zip(cls.deck.measured, cls.deck.page_numbers) if number == 2]
+
+    def test_every_row_stands_once_and_the_last_slide_closes_the_table(self):
+        self.assertEqual(self.issues, [])
+        self.assertGreater(len(self.parts), 1)
+        self.assertEqual([place for page in self.parts for place in page.body.shown_places], list(range(25)))
+        self.assertGreater(len(self.parts[-1].body.shown_places), 1)
+        self.assertEqual([bool(page.caveat and page.body.reading) for page in self.parts], [False] * (len(self.parts) - 1) + [True])
+        self.assertEqual([bool(page.notes) for page in self.parts], [True] + [False] * (len(self.parts) - 1))
+
+    def test_the_slides_repeat_the_title_and_the_head_in_the_same_places(self):
+        heads = {tuple((box.text, box.left, box.top, box.right) for box in held.boxes if box.kind == "cell")[:3] for held in self.measured}
+        self.assertEqual(len(heads), 1)
+        self.assertEqual([page.written_title for page in self.parts], [f"Income grew ({number}/{len(self.parts)})" for number in range(1, len(self.parts) + 1)])
+
+    def test_the_slides_count_and_the_check_says_what_to_do(self):
+        count = 2 + len(self.parts)
+        self.assertEqual(count_issues(self.outline, self.placed.slides_of_each_page, count), [])
+        issue, = count_issues(self.outline, self.placed.slides_of_each_page, 3)
+        self.assertIn(f"3 pages make {count} slides, but 3 were requested", issue.message)
+        self.assertIn("keep the rows the title needs", issue.suggestion)
 
 
 class GeneratedDeckTest(unittest.TestCase):

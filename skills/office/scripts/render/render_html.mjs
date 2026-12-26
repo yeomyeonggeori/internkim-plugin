@@ -14,7 +14,7 @@ import { exportedAfterShapeAttribute, exportedBeforeShapeAttribute, exportedShap
 import { writeContactSheets } from "./contact_sheets.mjs";
 import { readFontMetrics } from "./font_metrics.mjs";
 import { resampleImages } from "./image_resampling.mjs";
-import { dataURIBytes, imageSize } from "./image_size.mjs";
+import { dataURIBytes, imageSize, isVectorImage } from "./image_size.mjs";
 import { generatedContentStyle, materializeGeneratedContent } from "./generated_content.mjs";
 import { createInlineStyleFilter } from "./inline_styles.mjs";
 import { createLayout, documentFragmentHtml } from "./layout_shim.mjs";
@@ -253,6 +253,14 @@ async function writePdf(pdfPath, layout, inlineStyles, pages, css, fonts, images
   await fs.writeFile(pdfPath, pdf);
 }
 
+async function writePictures(directory, boxLayouts, bytesOf) {
+  const pictures = boxLayouts.flatMap((slide) => slide.shapes).filter((shape) => shape.geometry === "picture");
+  const names = new Map([...new Set(pictures.map((picture) => picture.source))].map((source, index) => [source, `picture.${index + 1}`]));
+  await fs.mkdir(directory, { recursive: true });
+  await Promise.all(Array.from(names, ([source, name]) => fs.writeFile(path.join(directory, name), bytesOf(source))));
+  pictures.forEach((picture) => Object.assign(picture, { source: names.get(picture.source) }));
+}
+
 async function writeLayers(request, renderer, layout, inlineStyles, document, pages, bytesOf) {
   for (const page of pages) await layout.layOut(page);
   const chartLayouts = extractNativeCharts({ pages });
@@ -263,7 +271,8 @@ async function writeLayers(request, renderer, layout, inlineStyles, document, pa
   if (probeHost) await layout.layOut(probeHost);
   for (const page of pages) await layout.layOut(page);
   const textLayout = extractTextLayout({ ...textAttributes, pages });
-  const boxLayouts = extractBoxLayout({ ...boxAttributes, pages });
+  const boxLayouts = extractBoxLayout({ ...boxAttributes, isRasterImage: (source) => Boolean(bytesOf(source)) && !isVectorImage(bytesOf(source)), pages });
+  await writePictures(request.layers, boxLayouts, bytesOf);
   const connectorLayouts = attachConnectorShapes(pageConnectors, exportedShapeAttribute);
   const slides = textLayout.slides.map((slide, index) => ({ ...slide, ...boxLayouts[index], ...chartLayouts[index], ...tableLayouts[index], ...connectorLayouts[index] }));
   hideExportedText(textAttributes);

@@ -164,6 +164,14 @@ What a reader would otherwise have to work out is settled by code from the value
 - The accent marks one thing on a page: the leading figure, the highlighted label, the marked row. In a deck whose names carry the colors, the accent stands back.
 - The cover fills with the accent when light text reads on it at 4.5:1 or the accent is bright; a dull accent under dark text looks dirty, so that cover stands on the ink color (`can_fill_a_page`).
 
+### A table longer than its page
+
+A table takes up to forty rows. One that fits no arrangement at any size goes on over as many slides as it needs, at the size that needs the fewest (`long_tables.py`). Each slide repeats the title, the lead and the head, and says which part it is: (2/3). The rows are shared so the slides are about equally full, the total never stands with fewer than one row over it, and the reading and the caveat close the last slide.
+
+Every slide holds the whole table and folds the rows shown elsewhere to no height, so the columns, their units and their decimals are the same on all of them. The PowerPoint tables hold only the rows that show.
+
+`--slide-count` counts slides. When a long table makes the outline miss the count, `SLIDE_COUNT_MISMATCH` names the table, says how many slides it takes and how many pages would fit. Without a count, the check's summary says that there are more slides than pages.
+
 ### A space to fill by hand
 
 A page may need a thing nobody can draw for it: a QR code, a signature, a photo still to come. `"space"` names it, the composer leaves a marked square beside the page's words, and the result lists it so the reply can say what is left to do.
@@ -198,11 +206,15 @@ The composer sets the seven forms inside that rectangle, on a page 900 px high a
 
 A theme font the skill does not ship is measured with a stand-in. Korean office fonts run wider than Pretendard, by 4% for Noto Sans KR and 9% for Nanum Gothic on one sentence, so the stand-in is set 0.05 em looser in the PDF and the images. The PPTX carries no such spacing.
 
-`TEMPLATE_WITHOUT_FRAME` refuses a file with no titled layout or no room under the title. A company whose design lives in its slides and leaves the master bare gets a bare deck: nothing in the file says which of those shapes are design.
+`TEMPLATE_WITHOUT_FRAME` refuses a file with no titled layout or no room under the title. A company whose design lives in its slides and leaves the master bare gets a bare deck: nothing in the file says which of those shapes are design. `TEMPLATE_SIDE_EMPTY` lets the deck through and has the person told: a file made for 4:3 and widened keeps its places where they were, so more than a quarter of every slide stays empty. The places are the company's, so the skill does not move them.
 
 ### The PPTX
 
-Colors are the theme's scheme colors and typefaces its theme fonts, so a person who changes the theme in PowerPoint restyles the deck. The title is the layout's title placeholder, and the footer and slide number are fields. Tables, charts and text are native. A drawing's boxes are shapes and its links are connectors, joined to the boxes they run between. No text is smaller than 12 points.
+Colors are the theme's scheme colors and typefaces its theme fonts, so a person who changes the theme in PowerPoint restyles the deck. The title is the layout's title placeholder, and the footer and slide number are fields. Tables, charts and text are native. A drawing's boxes are shapes and its links are connectors, joined to the boxes they run between.
+
+A photo is a picture that holds the whole image and is cropped to its frame, so a person can move it, change the crop or put another in its place. The logo is one too, grouped with its white plate when it stands on one. Behind them the page's ground is a plain fill. An image is written upright, whichever way the camera was held, at twice the size it is drawn. The logo stands in the first corner clear of text and pictures, or on a photo with a plate under it; a page with no such corner carries no logo.
+
+No text is smaller than 12 points.
 
 ### The visual review
 

@@ -8,6 +8,7 @@ from pptx import Presentation
 from core.office_result import Issue, OfficeFailure, Result
 from deck.check_deck import DeckCheck, DeckRequest, check_staged_deck
 from deck.company_template.written_slides import write_on_template
+from deck.compose.composer import ComposedDeck
 from deck.compose.forms import Page
 from deck.deck_definitions import FONT_NOT_EMBEDDED, TEXT_KEPT_AS_PICTURE
 from deck.deck_html import EXCLUDED_STYLES, SPEAKER_NOTES_HIDDEN_STYLE, deck_html_text
@@ -72,7 +73,7 @@ def export_deck(request: ExportRequest) -> Result:
         summary=f"{acceptance.verdict}. {build_summary(request, derived)}",
         output_path=deliverable_path(request),
         issues=tuple(issues),
-        details=build_details(request, derived) | {"acceptance": acceptance.to_json()} | visual_review_details(request, check.document, issues),
+        details=build_details(request, derived) | spaces_to_fill(check.composed) | {"acceptance": acceptance.to_json()} | visual_review_details(request, check, issues),
     )
 
 
@@ -80,10 +81,15 @@ def host_reviews_renders() -> bool:
     return script_host.is_present()
 
 
-def visual_review_details(request: ExportRequest, document: dict, issues: list[Issue]) -> dict[str, str]:
+def spaces_to_fill(composed: ComposedDeck) -> dict[str, list[dict]]:
+    spaces = [{"page": number, "for": page.space} for number, page in enumerate(composed.outline.pages, start=1) if page.space]
+    return {"spaces": spaces} if spaces else {}
+
+
+def visual_review_details(request: ExportRequest, check: DeckCheck, issues: list[Issue]) -> dict[str, str]:
     if not host_reviews_renders():
         return {}
-    return {"visualReview": str(write_visual_review(request, document, issues))}
+    return {"visualReview": str(write_visual_review(request, check.document, check.composed.page_numbers, issues))}
 
 
 def remove_previous_outputs(request: ExportRequest) -> None:
@@ -169,6 +175,7 @@ def editable_pptx_details(written: EditablePptx, layers_path: pathlib.Path) -> d
     return {
         "textBoxes": written.text_box_count,
         "shapes": written.shape_count,
+        "pictures": written.picture_count,
         "connectors": written.connector_count,
         "charts": written.chart_count,
         "tables": written.table_count,

@@ -4,7 +4,7 @@ import base64
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from core.office_result import ERROR, IssueKind
+from core.office_result import ERROR, WARNING, IssueKind
 from core.units import EMU_PER_POINT
 from deck.page_frame import PAGE_HEIGHT, PageFrame, PixelBox
 from fonts.registry import BOLD_WEIGHT, REGULAR_WEIGHT, ResolvedFace, resolved_face
@@ -18,6 +18,10 @@ ALIGNMENTS = {"ctr": "center", "r": "right"}
 TEMPLATE_WITHOUT_FRAME = IssueKind(
     "TEMPLATE_WITHOUT_FRAME", ERROR, "the template has no layout with a title and room under it, so its master cannot carry a deck",
     "delete template.pptx from the deck's folder, build the deck in the skill's own look, and tell the person why",
+)
+TEMPLATE_SIDE_EMPTY = IssueKind(
+    "TEMPLATE_SIDE_EMPTY", WARNING, "the template's layouts leave one side of every slide empty, as when a file made for 4:3 was widened",
+    "deliver the deck, and tell the person that the template's layouts need to be stretched to its slide",
 )
 
 

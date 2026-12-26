@@ -103,7 +103,7 @@ FORMS = {form.name: form for form in (
     Form("asks", ListOf(POINT), ItemCount(1, 3, "ask for what this audience can decide now")),
 )}
 TABLE_COLUMNS = ItemCount(2, 6, "keep the columns the title needs")
-TABLE_ROWS = ItemCount(2, 10, "keep the rows the title needs, or split the page by group")
+TABLE_ROWS = ItemCount(2, 40, "keep the rows the title needs, or split the page by group")
 CHART_LABELS = ItemCount(3, 12, "two values are figures; more than twelve are a table")
 CHART_SERIES = ItemCount(1, 4, "chart the ones the title is about and join the rest as one")
 DRAWING_PARTS = ItemCount(2, 9, "keep the parts the title is about")
@@ -137,6 +137,21 @@ class Figure:
 
 
 @dataclass(frozen=True)
+class TablePart:
+    number: int
+    count: int
+    places: range
+
+    @property
+    def sign(self) -> str:
+        return f"({self.number}/{self.count})"
+
+    @property
+    def is_last(self) -> bool:
+        return self.number == self.count
+
+
+@dataclass(frozen=True)
 class Table:
     columns: tuple[str, ...]
     rows: tuple[tuple[str, ...], ...]
@@ -144,10 +159,15 @@ class Table:
     mark: str = ""
     choice: str = ""
     reading: str = ""
+    part: TablePart | None = None
 
     @property
     def every_row(self) -> tuple[tuple[str, ...], ...]:
         return (*self.rows, self.total) if self.total else self.rows
+
+    @property
+    def shown_places(self) -> range:
+        return self.part.places if self.part else range(len(self.every_row))
 
 
 @dataclass(frozen=True)
@@ -206,6 +226,14 @@ class Page:
     space: str = ""
     caveat: str = ""
     notes: str = ""
+
+    @property
+    def part_sign(self) -> str:
+        return self.body.part.sign if isinstance(self.body, Table) and self.body.part else ""
+
+    @property
+    def written_title(self) -> str:
+        return " ".join(filter(None, (self.title, self.part_sign)))
 
     @property
     def holds_more_than_words(self) -> bool:

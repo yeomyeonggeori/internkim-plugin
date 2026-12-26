@@ -282,20 +282,16 @@ export function createLayout({ window, document, renderer, styleTexts, viewport,
     return isLowered && measured.children.length === 1 && !measured.runs.length ? measured.children[0] : measured;
   }
 
-  // @takumi-rs/core 2.14 measures the text of a list item from the edge of its padding and draws it inside.
-  function runsInsidePadding(measured, element, layout) {
-    if (displayOf(element) !== "list-item" || !measured.runs.length) return measured;
-    const style = styles.getComputedStyle(element);
-    const [left, top] = [parseFloat(style.paddingLeft) || 0, parseFloat(style.paddingTop) || 0];
-    const content = contentRect(element, layout.boxes.get(element));
-    const [firstLeft, firstTop] = [Math.min(...measured.runs.map((run) => run.x)), Math.min(...measured.runs.map((run) => run.y))];
-    const [across, down] = [firstLeft < content.left - left / 2 ? left : 0, firstTop < content.top - top / 2 ? top : 0];
-    return across || down ? { ...measured, runs: measured.runs.map((run) => ({ ...run, x: run.x + across, y: run.y + down })) } : measured;
+  // @takumi-rs/core 2.14 measures the text a box holds from the corner of its content, and draws it inside the border and the padding.
+  function runsInsideContent(measured, element, margins) {
+    const content = contentRect(element, { left: margins.left, top: margins.top, right: 0, bottom: 0 });
+    return { ...measured, runs: measured.runs.map((run) => ({ ...run, x: run.x + content.left, y: run.y + content.top })) };
   }
 
   function mapElement(outer, element, layout, isInlineLevel = false) {
     if (isHidden(element)) return;
-    layout.boxes.set(element, rectFromMeasured(outer, isInlineLevel ? marginsOf(element) : noInset));
+    const margins = isInlineLevel ? marginsOf(element) : noInset;
+    layout.boxes.set(element, rectFromMeasured(outer, margins));
     if (isInlineLevel && !outer.children.length && !outer.runs.length) return mapSealedBox(element, layout);
     const measured = contentOf(outer, element);
     const { entries, ownsText } = boxEntries(element);
@@ -304,7 +300,7 @@ export function createLayout({ window, document, renderer, styleTexts, viewport,
       layout.unmapped.push(`${describeElement(element)}: predicted ${entries.length} boxes, measured ${children.length}`);
       return;
     }
-    if (ownsText) assignRuns(runsInsidePadding(measured, element, layout), inlineTextNodes(Array.from(element.childNodes)), layout, element);
+    if (ownsText) assignRuns(measured === outer ? runsInsideContent(measured, element, margins) : measured, inlineTextNodes(Array.from(element.childNodes)), layout, element);
     entries.forEach((entry, index) => {
       if (entry.element) mapElement(children[index], entry.element, layout, entry.isInlineLevel);
       else mapAnonymous(children[index], entry.anonymous, layout, element);

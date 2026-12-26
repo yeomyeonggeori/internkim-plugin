@@ -8,6 +8,7 @@ import unittest
 from unittest import mock
 
 from PIL import Image
+from pptx import Presentation
 import pypdfium2
 
 from composed_deck_fixture import ASKS, COVER, POINTS, build_deck, draw_pages, write_deck
@@ -76,7 +77,7 @@ class LogoAndPhotoRenderTest(unittest.TestCase):
     def test_the_build_places_the_logo_on_the_cover_and_the_closing_page_only(self):
         pages = self.pages([COVER, POINTS, ASKS])
         self.assertEqual([has_color_near(page, LOGO_COLOR, WHOLE_PAGE) for page in pages], [True, False, True])
-        self.assertTrue(has_color_near(pages[0], LOGO_COLOR, BOTTOM_LEFT))
+        self.assertTrue(has_color_near(pages[0], LOGO_COLOR, BOTTOM_RIGHT))
 
     def test_a_one_page_deck_carries_the_logo_once(self):
         pages = self.pages([COVER])
@@ -93,8 +94,8 @@ class LogoAndPhotoRenderTest(unittest.TestCase):
 
     def test_a_logo_on_a_dark_page_sits_on_a_white_plate(self):
         pages = self.pages([COVER | {"title": "Dark cover"}], DARK_LOOK)
-        self.assertTrue(has_color_near(pages[0], (255, 255, 255), BOTTOM_LEFT))
-        self.assertTrue(has_color_near(pages[0], LOGO_COLOR, BOTTOM_LEFT))
+        self.assertTrue(has_color_near(pages[0], (255, 255, 255), BOTTOM_RIGHT))
+        self.assertTrue(has_color_near(pages[0], LOGO_COLOR, BOTTOM_RIGHT))
 
     def test_a_listed_photo_is_drawn_in_its_frame(self):
         (self.directory / "images").mkdir()
@@ -102,6 +103,23 @@ class LogoAndPhotoRenderTest(unittest.TestCase):
         Image.new("RGB", (800, 1200), PHOTO_COLOR).save(photo_path)
         envelope = built_pdf(self.directory, [COVER | {"photo": photo_path}, POINTS], images=[photo_path])
         self.assertTrue(has_color_near(pages_of(envelope["outputPath"])[0], PHOTO_COLOR, (1000, 100, 1500, 800)))
+
+    def test_the_photo_and_the_logo_are_pictures_of_their_own_in_the_pptx(self):
+        photo_path = self.directory / "photo.jpg"
+        held_sideways = Image.Exif()
+        held_sideways[0x0112] = 6
+        Image.new("RGB", (1200, 800), PHOTO_COLOR).save(photo_path, exif=held_sideways)
+        context_path = company_context(self.directory, [str(photo_path)])
+        deck_path = write_deck(self.directory, [COVER | {"photo": str(photo_path)}, POINTS, ASKS])
+        envelope = build_deck(deck_path, environment={**os.environ, CONTEXT_VARIABLE: str(context_path)})
+        slides = Presentation(envelope["outputPath"]).slides
+        named = [[shape.name for shape in slide.shapes if shape.name in ("Photo", "Logo", "Hybrid Background")] for slide in slides]
+        self.assertEqual(named, [["Photo", "Logo"], [], ["Logo"]])
+        photo = next(shape for shape in slides[0].shapes if shape.name == "Photo")
+        width, height = photo.image.size
+        self.assertLess(width, height)
+        drawn = width * (1 - photo.crop_left - photo.crop_right) / (height * (1 - photo.crop_top - photo.crop_bottom))
+        self.assertAlmostEqual(drawn, photo.width / photo.height, places=2)
 
 
 if __name__ == "__main__":

@@ -7,12 +7,12 @@ from pptx import Presentation
 
 from core.office_result import Issue, OfficeFailure
 from core.text_script import has_east_asian
-from deck.company_template.colors import accents_on, ink_on, paper_under_the_body, scheme_colors, scheme_names
+from deck.company_template.colors import accents_on, ink_on, is_plain_between, paper_under_the_body, scheme_colors, scheme_names
 from deck.company_template.frame import page_frame
 from deck.company_template.layouts import COVER_TITLE, SAID_KINDS, TITLE, chosen_layouts
 from deck.company_template.places import text_place
 from deck.company_template.probes import placeholder_in, remove_slides, text_of
-from deck.company_template.template import COVER, PAGE, STATEMENT, TEMPLATE_WITHOUT_FRAME, SlideMeasure, Template, TemplatePage, TextPlace
+from deck.company_template.template import COVER, PAGE, STATEMENT, TEMPLATE_SIDE_EMPTY, TEMPLATE_WITHOUT_FRAME, SlideMeasure, Template, TemplatePage, TextPlace
 from fonts.registry import resolved_face
 from look.seeds import Seeds
 from powerpoint.check_pptx import SLIDE_SELECTOR, preview_fonts
@@ -22,6 +22,7 @@ from render.renderer import RENDER_FAILED, RenderFailed, RendererUnavailable, dr
 
 
 STAND_IN_TRACKING = 0.05
+EMPTY_SIDE_SHARE, UNEVEN = 0.2, 2
 
 
 def read_template(path: Path, sample: str) -> tuple[Template | None, list[Issue]]:
@@ -40,7 +41,19 @@ def read_template(path: Path, sample: str) -> tuple[Template | None, list[Issue]
     grounds = drawn_grounds(presentation, list(slides))
     colors = scheme_colors(contexts[PAGE])
     seeds = template_seeds(paper_under_the_body(grounds[PAGE], frame), colors, pages[PAGE].title, body_font(contexts[PAGE], pages[PAGE].title, measure, sample))
-    return Template(path, measure, pages, grounds, frame, seeds, scheme_names(colors), widening(pages, sample)), []
+    return Template(path, measure, pages, grounds, frame, seeds, scheme_names(colors), widening(pages, sample)), empty_side_issues(path, pages, grounds, measure)
+
+
+def empty_side_issues(path: Path, pages: dict[str, TemplatePage], grounds: dict[str, bytes], measure: SlideMeasure) -> list[Issue]:
+    boxes = [place.box for page in pages.values() for place in page.places.values()]
+    left, right = min(box.left for box in boxes), max(box.right for box in boxes)
+    before, after = left, measure.pixels_wide - right
+    side = (0, left) if before > after else (right, measure.pixels_wide)
+    is_uneven = max(before, after) >= max(EMPTY_SIDE_SHARE * measure.pixels_wide, UNEVEN * min(before, after))
+    if not is_uneven or not all(is_plain_between(ground, *(edge / measure.pixels_wide for edge in side)) for ground in grounds.values()):
+        return []
+    share = round(100 * max(before, after) / measure.pixels_wide)
+    return [TEMPLATE_SIDE_EMPTY.issue(f"the layouts of {path.name} hold nothing in the {'left' if before > after else 'right'} {share}% of the slide", path.name)]
 
 
 def template_page(name: str, slide, context: SlideContext, measure: SlideMeasure, sample: str) -> TemplatePage:

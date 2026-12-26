@@ -5,15 +5,12 @@ from pathlib import Path
 
 from pptx import Presentation
 from pptx.oxml.ns import qn
-from pptx.util import Emu
 
 from deck.company_template.layouts import COVER_TITLE, SAID_KINDS, TITLE
 from deck.company_template.places import write_texts
 from deck.company_template.probes import placeholder_in, remove_slides
 from deck.company_template.template import Template, TemplatePage, TextPlace
 from deck.compose.forms import Page
-from deck.deck_photos import focal_point
-from deck.page_frame import PixelBox
 from powerpoint.model.relationships import partname_template, relationship_ids, rewrite_relationship_ids
 from powerpoint.model.shape_kinds import non_visual_properties, placeholder_of
 from powerpoint.operations.footers import footer_shape
@@ -33,8 +30,6 @@ def write_on_template(built_path: Path, template: Template, pages: list[tuple[st
         slide = target.slides.add_slide(layouts[held.layout_part])
         fill_places(slide, page, held, template)
         carry_drawn_shapes(drawn, slide)
-        if page.photo:
-            place_photo(slide, page.photo, template)
         if page.notes:
             slide.notes_slide.notes_text_frame.text = page.notes
     target.core_properties.title = pages[0][1].title
@@ -43,7 +38,7 @@ def write_on_template(built_path: Path, template: Template, pages: list[tuple[st
 
 def fill_places(slide, page: Page, held: TemplatePage, template: Template) -> None:
     title, said = placeholder_in(slide, (TITLE, COVER_TITLE)), placeholder_in(slide, SAID_KINDS) if held.said else None
-    fill(title, held.title, (page.title,), template)
+    fill(title, held.title, (page.written_title,), template)
     if said is not None and page.said_beside_the_title:
         fill(said, held.said, page.said_beside_the_title, template)
     for shape in list(slide.placeholders):
@@ -97,17 +92,3 @@ def named_in(package, part):
         if not relationship.is_external:
             named_in(package, relationship.target_part)
     return part
-
-
-def place_photo(slide, path: str, template: Template) -> None:
-    box, emu = template.frame.photo, 1 / template.measure.pixels_per_emu
-    picture = slide.shapes.add_picture(path, *(Emu(round(value * emu)) for value in (box.left, box.top, box.width, box.height)))
-    crop_to(picture, box, focal_point(Path(path)))
-
-
-def crop_to(picture, box: PixelBox, focus: tuple[int, int]) -> None:
-    wide, tall = picture.image.size
-    scale = max(box.width / wide, box.height / tall)
-    across, down = 1 - box.width / (wide * scale), 1 - box.height / (tall * scale)
-    picture.crop_left, picture.crop_right = across * focus[0] / 100, across * (1 - focus[0] / 100)
-    picture.crop_top, picture.crop_bottom = down * focus[1] / 100, down * (1 - focus[1] / 100)
