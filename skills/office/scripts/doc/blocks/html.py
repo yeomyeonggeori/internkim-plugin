@@ -12,7 +12,7 @@ from core.units import millimetres_to_pixels
 from doc.blocks.charts import Chart
 from doc.blocks.composition import Caption, FieldStrip, FigureRow, Kind, Lead, Section, Title
 from doc.blocks.design import BULLETS, POINTS_PER_MILLIMETRE, SECTION_VOICES, Design
-from doc.blocks.grids import field_grid, figure_grid, number_width, rows_kept_together, table_grid, unit_gap, when_width, with_shared_edges
+from doc.blocks.grids import field_grid, figure_grid, is_kept_whole, number_width, table_grid, unit_gap, when_width, with_shared_edges
 from doc.blocks.latex_math import LatexNotReadable, latex_html
 from doc.blocks.markdown import CodeBlock, Equation, Image, ListItem, PageBreak, Paragraph, Quote, Table, ThematicBreak, inline_segments, link_parts, math_latex
 from doc.blocks.spacing import space_above
@@ -89,13 +89,9 @@ def group_html(blocks: list, design: Design, space: float, starts_page: bool) ->
 
 def is_kept_together(blocks: list, design: Design) -> bool:
     first = blocks[0]
-    if isinstance(first, (ListItem, CodeBlock)) or any(row_count(block) > rows_kept_together(design, block) for block in blocks):
+    if isinstance(first, (ListItem, CodeBlock)) or not all(is_kept_whole(design, block) for block in blocks):
         return False
     return len(blocks) > 1 or not isinstance(first, FLOWING)
-
-
-def row_count(block) -> int:
-    return len(block.rows) if isinstance(block, Table) else len(block.entries) if isinstance(block, Steps) else 1
 
 
 def block_indent(blocks: list, design: Design) -> float:
@@ -194,7 +190,7 @@ def words_html(words: str, has_gap: bool = False) -> str:
 
 def table_html(table: Table, design: Design, above: str = "") -> str:
     widths = table_grid(design, table).widths
-    header, *body = (row_html(row, "td" if index else "th", voice, alignments, widths) for index, (row, voice, alignments) in enumerate(zip(table.rows, table.row_voices(), table.row_alignments())))
+    header, *body = (row_html(row, "td" if index else "th", f"{voice} group-end" if index in table.group_ends else voice, alignments, widths) for index, (row, voice, alignments) in enumerate(zip(table.rows, table.row_voices(), table.row_alignments())))
     return f'<table{WRITE_IN_CLASS if table.write_in_columns else ""}{above}><thead>{header}</thead><tbody>{"".join(body)}</tbody></table>'
 
 

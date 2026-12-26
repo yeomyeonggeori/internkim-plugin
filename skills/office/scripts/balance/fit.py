@@ -7,22 +7,32 @@ from balance.rhythm import Rhythm
 from balance.tokens import LOOSEN_LIMIT, SEARCH_STEPS, SPARSE_LAST_PAGE_FILL
 
 Draw = Callable[[Rhythm], list[PageMeasure]]
+TIGHTEST = Rhythm(1.0)
 
 
-def fit_rhythm(draw: Draw, belongs_on_one_page: bool = False) -> Rhythm:
+def fit_rhythm(draw: Draw, belongs_on_one_page: bool = False, kept_free: float = 0.0) -> Rhythm:
     pages = draw(Rhythm())
-    is_sparse = len(pages) > 1 and pages[-1].fill < SPARSE_LAST_PAGE_FILL
+    if len(pages) == 1:
+        return Rhythm() if leaves_free(pages, kept_free) else tightened(draw, 1, kept_free) or Rhythm()
+    is_sparse = pages[-1].fill < SPARSE_LAST_PAGE_FILL
     if not is_sparse and not (belongs_on_one_page and len(pages) == 2):
         return Rhythm()
-    return tightened(draw, len(pages)) or is_sparse and loosened(draw, len(pages)) or Rhythm()
+    return tightened(draw, len(pages) - 1, kept_free) or is_sparse and loosened(draw, len(pages)) or Rhythm()
 
 
-def tightened(draw: Draw, page_count: int) -> Rhythm | None:
-    def removes_the_last_page(tightness: float) -> bool:
-        return len(draw(Rhythm(tightness))) < page_count
+def leaves_free(pages: list[PageMeasure], share: float) -> bool:
+    return pages[-1].fill <= 1 - share
 
-    smallest = smallest_accepted(removes_the_last_page, 1.0)
-    return None if smallest is None else Rhythm(smallest)
+
+def tightened(draw: Draw, page_count: int, kept_free: float) -> Rhythm | None:
+    def fits(tightness: float) -> bool:
+        pages = draw(Rhythm(tightness))
+        return len(pages) <= page_count and leaves_free(pages, kept_free)
+
+    tightest = draw(TIGHTEST)
+    if len(tightest) > page_count:
+        return None
+    return Rhythm(smallest_accepted(fits, TIGHTEST.tightness)) if leaves_free(tightest, kept_free) else TIGHTEST
 
 
 def loosened(draw: Draw, page_count: int) -> Rhythm | None:
@@ -30,14 +40,11 @@ def loosened(draw: Draw, page_count: int) -> Rhythm | None:
         pages = draw(Rhythm(-looseness))
         return len(pages) == page_count and pages[-1].fill >= SPARSE_LAST_PAGE_FILL
 
-    smallest = smallest_accepted(fills_the_last_page, LOOSEN_LIMIT)
-    return None if smallest is None else Rhythm(-smallest)
+    return Rhythm(-smallest_accepted(fills_the_last_page, LOOSEN_LIMIT)) if fills_the_last_page(LOOSEN_LIMIT) else None
 
 
-def smallest_accepted(accepts: Callable[[float], bool], largest: float) -> float | None:
-    if not accepts(largest):
-        return None
-    low, high = 0.0, largest
+def smallest_accepted(accepts: Callable[[float], bool], accepted: float) -> float:
+    low, high = 0.0, accepted
     for _ in range(SEARCH_STEPS):
         middle = (low + high) / 2
         low, high = (low, middle) if accepts(middle) else (middle, high)

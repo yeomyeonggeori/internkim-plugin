@@ -25,7 +25,6 @@ LATIN_LEADING = 1.5
 WRITING_ROW = 11.0
 WRITING_ROW_MINIMUM = 7.0
 SHEET_MARGIN, SHEET_FOOT = 16.0, 20.0
-ROWS_LEFT_FOR_A_HEADING = 3
 WRITING_WIDTH = 34.0
 WRITING_WIDTH_MINIMUM = 15.0
 HANGING_INDENT = 34.0
@@ -216,10 +215,6 @@ class Design:
     @property
     def writing_row(self) -> float:
         return min(WRITING_ROW, max(WRITING_ROW_MINIMUM, WRITING_ROW * self.rhythm.space))
-
-    @property
-    def writing_rows_on_a_page(self) -> int:
-        return int((self.page.height - self.page.top - self.page.bottom) / self.writing_row) - ROWS_LEFT_FOR_A_HEADING
 
     @property
     def inside_writing_row(self) -> float:

@@ -23,6 +23,9 @@ from core.office_result import Issue, Result, run_command
 from look.choose import look_details
 
 
+KEPT_FREE_FOR_OTHER_VIEWERS = 0.04
+
+
 def main() -> Result:
     arguments = route_arguments("create", "md")
     markdown_path = Path(arguments.source)
@@ -64,7 +67,7 @@ def write_docx(blocks: list, output_path: Path, source_directory: Path, design: 
         word_document(blocks, design.at(rhythm), source_directory)[0].save(output_path)
         return measure_docx(output_path)
 
-    rhythm, fit_issues = fitted_rhythm(blocks, design, draw_at)
+    rhythm, fit_issues = fitted_rhythm(blocks, design, draw_at, KEPT_FREE_FOR_OTHER_VIEWERS)
     document, issues = word_document(blocks, design.at(rhythm), source_directory)
     save_document(document, output_path)
     return [*issues, *fit_issues]

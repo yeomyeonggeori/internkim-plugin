@@ -45,6 +45,7 @@ class Table:
     write_in_columns: tuple[int, ...] = ()
     columns_with_words: tuple[int, ...] = ()
     takes_full_width: bool = False
+    group_ends: tuple[int, ...] = ()
 
     def row_voices(self) -> list[str]:
         last = len(self.rows) - 1

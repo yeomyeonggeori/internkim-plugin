@@ -8,7 +8,6 @@ from core.units import MILLIMETRES_PER_INCH, TWIPS_PER_INCH
 
 
 PLAIN_CELL_MARGINS = {"top": 1.0, "left": 1.8, "bottom": 1.0, "right": 1.8}
-KEPT_TOGETHER_ROWS_MAXIMUM = 12
 TABLE_PROPERTIES_AFTER_INDENT = ("w:tblBorders", "w:shd", "w:tblLayout", "w:tblCellMar", "w:tblLook")
 TABLE_PROPERTIES_AFTER_BORDERS = ("w:shd", "w:tblLayout", "w:tblCellMar", "w:tblLook")
 TABLE_PROPERTIES_AFTER_MARGINS = ("w:tblLook", "w:tblCaption", "w:tblDescription")
@@ -57,17 +56,19 @@ def repeat_header_row(table) -> None:
     table.rows[0]._tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))
 
 
-def keep_rows_together(table, maximum: int = KEPT_TOGETHER_ROWS_MAXIMUM) -> None:
+def keep_rows_together(table, is_kept_whole: bool) -> None:
     rows = list(table.rows)
     for row in rows:
         row._tr.get_or_add_trPr().insert(0, OxmlElement("w:cantSplit"))
-    for row in rows[:-1] if len(rows) <= maximum else rows[:1]:
+    for row in rows[:-1] if is_kept_whole else rows[:1]:
         for cell in row.cells:
             for paragraph in cell.paragraphs:
                 paragraph.paragraph_format.keep_with_next = True
 
 
 def set_cell_margins(cell, **millimetres: float) -> None:
+    if not millimetres:
+        return
     properties = cell._tc.get_or_add_tcPr()
     properties.insert_element_before(margins_element("w:tcMar", millimetres), *CELL_PROPERTIES_AFTER_MARGINS)
 

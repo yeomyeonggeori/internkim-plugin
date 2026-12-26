@@ -81,6 +81,14 @@ class FitRhythmTest(unittest.TestCase):
         self.assertGreaterEqual(draw(rhythm)[-1].fill, 0.3)
         self.assertGreater(rhythm.tightness, -0.3)
 
+    def test_a_full_single_page_is_tightened_until_the_share_asked_for_is_free(self):
+        def draw(candidate: Rhythm):
+            return [page(1, 0.99 - slack * candidate.tightness)]
+
+        for slack, expected in ((0.1, 0.96), (0.01, 0.98)):
+            with self.subTest(slack=slack):
+                self.assertAlmostEqual(draw(fit_rhythm(draw, kept_free=0.04))[0].fill, expected, delta=0.004)
+
     def test_an_overflow_no_rhythm_can_settle_stays_neutral(self):
         self.assertEqual(fit_rhythm(lambda candidate: [page(1, 1.0), page(2, 0.1)]), Rhythm())
 

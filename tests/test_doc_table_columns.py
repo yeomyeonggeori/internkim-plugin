@@ -3,12 +3,14 @@ import tempfile
 import unittest
 
 from docx import Document
+from docx.oxml.ns import qn
 from pypdf import PdfReader
 
 from doc_fixture import run_office, write_json
+from balance.rhythm import Rhythm
 from doc.blocks.composition import aligned
 from doc.blocks.design import POINTS_PER_MILLIMETRE, WIDTHS, WRITING_ROW, WRITING_WIDTH_MINIMUM, Design
-from doc.blocks.grids import table_grid, widest
+from doc.blocks.grids import is_kept_whole, table_grid, widest
 from doc.blocks.markdown import Table
 from doc.model.table_columns import BLANK_IN_A_PHRASE, cell_figure, with_figures_aligned
 from look.plain import plain_look
@@ -73,7 +75,7 @@ class ColumnWidthTest(unittest.TestCase):
 
     def test_a_mark_inside_a_phrase_is_drawn_long_enough_to_write_on(self):
         table = aligned(Table([["Dose", "Time", "Given by"], ["1", "___ h ___ min", "nurse"], ["2", "___ h ___ min", "___"]]))
-        self.assertEqual((table.write_in_columns, table.rows[1][1], table.rows[2][2]), ((1,), f"{BLANK_IN_A_PHRASE} h {BLANK_IN_A_PHRASE} min", "___"))
+        self.assertEqual((table.write_in_columns, table.rows[1][1], table.rows[2][2]), ((1,), f"{BLANK_IN_A_PHRASE} h {BLANK_IN_A_PHRASE} min", ""))
         dose, time, given = table_grid(DESIGN, table).widths
         self.assertGreater(widest(DESIGN, "cell", BLANK_IN_A_PHRASE), 10 * POINTS_PER_MILLIMETRE)
         self.assertLess(dose + time + given, TEXT_WIDTH)
@@ -87,6 +89,18 @@ class ColumnWidthTest(unittest.TestCase):
     def test_a_blank_beside_filled_cells_is_a_missing_value_and_no_place_to_write(self):
         table = aligned(Table([["Task", "Owner"], ["Count", "Jordan Example"], ["Report", "___"]]))
         self.assertEqual((table.write_in_columns, table.rows[2]), ((), ["Report", "___"]))
+
+    def test_a_column_of_marks_is_empty_whatever_ends_them_and_a_lone_mark_among_facts_is_an_empty_cell(self):
+        signed = aligned(Table([["Day", "Turn", "Signed"], ["Mon", "a", "___."], ["Tue", "b", "___"]]))
+        compared = aligned(Table([["", "Now", "Offer"], ["Price", "31", "27"], ["Least order", "___", "40"]]))
+        self.assertEqual([row[2] for row in signed.rows[1:]], ["", ""])
+        self.assertEqual((compared.rows[2], compared.write_in_columns), (["Least order", "", "40"], ()))
+
+    def test_a_table_is_kept_whole_only_while_moving_it_leaves_the_page_before_it_filled(self):
+        sheet = {count: aligned(Table([["Day", "Read"], *([str(day), "___"] for day in range(count))])) for count in (10, 16, 21)}
+        long_cells = aligned(Table([["Step", "What"], *([str(step), "word " * 160] for step in range(9))]))
+        self.assertEqual([is_kept_whole(DESIGN, table) for table in (*sheet.values(), long_cells)], [True, False, False, False])
+        self.assertTrue(is_kept_whole(DESIGN.at(Rhythm(1.0)), sheet[21]))
 
     def test_no_table_is_wider_than_the_page_text(self):
         for rows in ((("a", "b"),), (("word " * 40, "b", "c", "d"), ("word " * 40, "___", "___", "___")), (("word " * 40, "word " * 40),), (("unbreakable" * 19, "x"),), (("", ""),)):
@@ -115,6 +129,7 @@ class WrittenTableTest(unittest.TestCase):
         header, *rows = self.table_of("table.md").rows
         self.assertIsNone(header.height)
         self.assertEqual({(round(row.height.mm), row.cells[1].text) for row in rows}, {(WRITING_ROW, "")})
+        self.assertEqual({margin.get(qn("w:w")) for row in rows for cell in row.cells for side in ("top", "bottom") for margin in cell._tc.tcPr.findall(f"{qn('w:tcMar')}/{qn(f'w:{side}')}")}, {"0"})
         run_office(["create", "table.html", "table.md"], self.directory)
         self.assertIn('<table class="write-in"', (self.directory / "table.html").read_text(encoding="utf-8"))
 

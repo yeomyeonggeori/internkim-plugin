@@ -12,7 +12,7 @@ from doc.blocks.markdown import CodeBlock, Equation, Heading, Image, ListItem, P
 from doc.blocks.stationery import LetterheadBlock, SignatureBlock
 from doc.blocks.steps import Step, Steps
 from doc.blocks.writing_grid import crossed
-from doc.model.table_columns import cell_figure, columns_with_words, ready_to_write_in, with_figures_aligned, with_room_to_write, write_in_columns
+from doc.model.table_columns import cell_figure, columns_with_words, ready_to_write_in, with_figures_aligned, with_room_to_write, without_missing_values, write_in_columns
 from schemas.text_blanks import display_width
 
 
@@ -29,7 +29,7 @@ COUNTING_WORDS = 2
 SUMMED_ROWS_MINIMUM = 3
 SUMMED_COLUMNS_MINIMUM = 2
 FIELD_PAIR = re.compile(r"\*\*(?P<label>[^*\n]+?)\s*(?:[:：]\*\*|\*\*\s*[:：])[ \t]*(?P<value>[^\n]*)")
-FIELD_SEPARATOR = re.compile(r"\s*[\n·|/,]\s*(?=\*\*)")
+FIELD_SEPARATOR = re.compile(r"(?:\s*[\n·|/,]\s*|[ \t]{2,})(?=\*\*)")
 PLAIN_FIELD_PAIR = re.compile(r"(?P<label>[^:：*\n]{1,24}?)\s*[:：][ \t]+(?P<value>\S[^\n]*)")
 ORDINAL = re.compile(r"(\d+)[.)]\s+")
 ENUMERATION_LETTER = re.compile(r"(\w)[.)]\s")
@@ -154,6 +154,7 @@ def aligned(table: Table) -> Table:
     has_total = len(rows) > 2 and (is_bold_row(rows[-1]) or not is_one_of_a_series(rows) and sums_the_rows_above(rows))
     rows = [[strip_inline_markers(cell) if index == 0 or (has_total and index == len(rows) - 1) else cell for cell in row] for index, row in enumerate(rows)]
     to_write_in = write_in_columns(rows)
+    rows = without_missing_values(rows, to_write_in)
     rows = [rows[0], *([(ready_to_write_in(cell) if index in to_write_in else cell) for index, cell in enumerate(row)] for row in rows[1:])]
     given = (*table.alignments, *[""] * (width - len(table.alignments)))
     return replace(table, rows=rows, write_in_columns=to_write_in, alignments=with_figures_aligned(rows, given), columns_with_words=columns_with_words(rows, given), has_total=has_total)

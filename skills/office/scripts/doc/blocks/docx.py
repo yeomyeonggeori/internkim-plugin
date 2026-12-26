@@ -19,7 +19,7 @@ from core.office_theme import HYPERLINK_COLOR
 from doc.blocks.charts import Chart
 from doc.blocks.composition import Caption, FieldStrip, FigureRow, Kind, Lead, Section, Title, document_title, introduces, running_kind, running_title
 from doc.blocks.design import POINTS_PER_MILLIMETRE, WIDTHS, Design, Page
-from doc.blocks.grids import field_grid, figure_grid, number_width, rows_kept_together, table_grid, unit_gap, when_width, with_shared_edges
+from doc.blocks.grids import field_grid, figure_grid, is_kept_whole, number_width, table_grid, unit_gap, when_width, with_shared_edges
 from doc.blocks.latex_math import OMML_NAMESPACE, LatexNotReadable, latex_omml
 from doc.blocks.markdown import CodeBlock, Equation, Image, ListItem, PageBreak, Paragraph, Quote, Table, ThematicBreak, inline_segments, link_parts, local_image_problem, math_latex, strip_inline_markers
 from doc.blocks.spacing import space_above
@@ -27,7 +27,7 @@ from doc.blocks.stationery import LetterheadBlock, SignatureBlock
 from doc.blocks.stationery_docx import add_letterhead, add_signature
 from doc.blocks.steps import Steps
 from doc.blocks.unbroken import unbroken
-from doc.blocks.word_styles import BODY_STYLE, CELL_STYLES, FIELD_TABLE, FIGURE_TABLE, LOOK_TABLE, STEP_STYLE, cell_borders_xml, color_attributes, elements, has_look, table_borders_xml, twips, write_look
+from doc.blocks.word_styles import BODY_STYLE, CELL_STYLES, FIELD_TABLE, FIGURE_TABLE, LOOK_TABLE, STEP_STYLE, cell_borders_xml, color_attributes, elements, group_end_xml, has_look, table_borders_xml, twips, write_look
 from doc.doc_definitions import IMAGE_UNAVAILABLE
 from doc.model.charts import add_chart_part, drawing_run, next_drawing_id, specification
 from doc.model.defaults import CODE_FONT, name_fonts, set_theme_font_language
@@ -223,13 +223,13 @@ def add_list_item(writer: WordWriter, item: ListItem) -> None:
 
 def add_steps(writer: WordWriter, steps: Steps) -> None:
     width, indent = when_width(writer.design, steps), writer.design.indent * POINTS_PER_MILLIMETRE if writer.has_look else 0.0
-    is_kept_whole = len(steps.entries) <= rows_kept_together(writer.design, steps)
+    stays_whole = is_kept_whole(writer.design, steps)
     for index, step in enumerate(steps.entries):
         paragraph = writer.paragraph(STEP_STYLE)
         shape = paragraph.paragraph_format
         shape.left_indent, shape.first_line_indent = Pt(indent + width), Pt(-width)
         shape.tab_stops.add_tab_stop(Pt(indent + width))
-        shape.keep_with_next = is_kept_whole and index < len(steps.entries) - 1 or None
+        shape.keep_with_next = stays_whole and index < len(steps.entries) - 1 or None
         when = strip_inline_markers(step.when)
         add_inline_runs(writer, paragraph, f"{f'**{when}**' if when else ''}\t{step.text}")
 
@@ -302,28 +302,38 @@ def add_table(writer: WordWriter, block: Table) -> None:
         return
     grid = table_grid(writer.design, block)
     table = add_grid(writer, LOOK_TABLE, len(block.rows), grid.widths, grid.indent)
-    for row, texts, voice, alignments in zip(table.rows, block.rows, block.row_voices(), block.row_alignments()):
+    for index, (row, texts, voice, alignments) in enumerate(zip(table.rows, block.rows, block.row_voices(), block.row_alignments())):
         for cell, text, alignment in zip(row.cells, texts, alignments):
             add_inline_runs(writer, styled_cell(writer, cell, CELL_STYLES[voice]), text)
             cell.paragraphs[0].alignment = ALIGNMENTS.get(alignment)
             if writer.has_look and voice != "cell":
                 insert_in_order(cell._tc.get_or_add_tcPr(), cell_borders_xml(writer.design, voice), CELL_PROPERTIES_AFTER_BORDERS)
-        if voice != "header" and block.write_in_columns:
-            leave_room_to_write(row, writer.design.writing_row)
+            if index in block.group_ends:
+                insert_in_order(cell._tc.get_or_add_tcPr(), group_end_xml(writer.design), CELL_PROPERTIES_AFTER_BORDERS)
+        is_to_write_in = voice != "header" and bool(block.write_in_columns)
+        if is_to_write_in:
+            leave_room_to_write(row, writer.design)
+        for cell, margins in zip(row.cells, cell_margins(writer.has_look, is_to_write_in, len(row.cells))):
+            set_cell_margins(cell, **margins)
     if writer.has_look:
         show_conditions(table, has_total=block.has_total)
-        for row in table.rows:
-            set_cell_margins(row.cells[0], left=0)
     else:
         format_plain_table(table)
     repeat_header_row(table)
-    keep_rows_together(table, rows_kept_together(writer.design, block))
+    keep_rows_together(table, is_kept_whole(writer.design, block))
 
 
-def leave_room_to_write(row, height: float) -> None:
-    row.height, row.height_rule = Mm(height), WD_ROW_HEIGHT_RULE.AT_LEAST
+def cell_margins(has_look: bool, is_to_write_in: bool, count: int) -> list[dict[str, float]]:
+    upright = {"top": 0, "bottom": 0} if is_to_write_in else {}
+    return [upright | ({"left": 0} if has_look and index == 0 else {}) for index in range(count)]
+
+
+def leave_room_to_write(row, design: Design) -> None:
+    row.height, row.height_rule = Mm(design.writing_row), WD_ROW_HEIGHT_RULE.AT_LEAST
     for cell in row.cells:
         cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
+        shape = cell.paragraphs[0].paragraph_format
+        shape.space_before = shape.space_after = Mm(design.spaces.inside_row)
 
 
 def add_grid(writer: WordWriter, style: str, row_count: int, widths: tuple[float, ...], indent: float, hides_top: bool = False, hides_bottom: bool = False):

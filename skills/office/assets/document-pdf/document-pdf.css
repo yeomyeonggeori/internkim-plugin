@@ -31,6 +31,7 @@ th:first-child, td:first-child { padding-left: 0; }
 th { vertical-align: bottom; border-bottom: var(--rule-strong) solid var(--ink); }
 td { border-bottom: var(--rule-hairline) solid var(--line); }
 .write-in td { min-height: var(--writing-row); padding-top: var(--inside-writing-row); padding-bottom: calc(var(--inside-writing-row) - var(--rule-hairline)); }
+td.group-end { border-bottom: var(--rule-strong) solid var(--muted); }
 td.total { border-top: var(--rule-strong) solid var(--ink); border-bottom: 0; }
 tr { break-inside: avoid; }
 blockquote { background: var(--surface); border-radius: var(--corner); padding: var(--inside-callout) var(--width-callout); }

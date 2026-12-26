@@ -10,8 +10,7 @@ from doc.blocks.design import BOLD, POINTS_PER_MILLIMETRE, SECTION_VOICES, VOICE
 from doc.blocks.latex_math import text_with_math_drawn
 from doc.blocks.markdown import Table, inline_segments, link_parts, strip_inline_markers
 from doc.blocks.steps import Steps
-from doc.model.table_columns import cell_figure, holds_a_mark, holds_figures
-from doc.model.tables import KEPT_TOGETHER_ROWS_MAXIMUM
+from doc.model.table_columns import cell_figure, columns_to_tick, holds_a_mark, holds_figures
 
 
 FIRST_COLUMN_MINIMUM = 34.0
@@ -25,6 +24,8 @@ FIGURE_SIZE_MINIMUM = 13.0
 FIGURE_SIZE_STEP = 0.5
 WRAPPED_LINES = 1.5
 MEASURING_SLACK = 1.5
+ROWS_KEPT_WHOLE = 12
+HEIGHT_KEPT_WHOLE = 0.7
 
 
 @dataclass(frozen=True)
@@ -83,8 +84,24 @@ def field_grid(design: Design, strip: FieldStrip) -> FieldGrid:
     return FieldGrid(tuple((pair,) for pair in pairs), (label, available - label), True)
 
 
-def rows_kept_together(design: Design, block) -> int:
-    return design.writing_rows_on_a_page if isinstance(block, Table) and block.write_in_columns else KEPT_TOGETHER_ROWS_MAXIMUM
+def is_kept_whole(design: Design, block) -> bool:
+    if isinstance(block, Steps):
+        return len(block.entries) <= ROWS_KEPT_WHOLE
+    if not isinstance(block, Table):
+        return True
+    is_short = bool(block.write_in_columns) or len(block.rows) <= ROWS_KEPT_WHOLE
+    return is_short and table_height(design, block) <= design.page.body.height * HEIGHT_KEPT_WHOLE
+
+
+def table_height(design: Design, table: Table) -> float:
+    widths = table_grid(design, table).widths
+    writing_row = design.writing_row * POINTS_PER_MILLIMETRE if table.write_in_columns else 0.0
+    return sum(max(text_height(design, voice, row, widths), 0.0 if voice == "header" else writing_row) for voice, row in zip(table.row_voices(), table.rows))
+
+
+def text_height(design: Design, voice: str, row: list[str], widths: tuple[float, ...]) -> float:
+    lines = max(sum(ceil(line_width(design, voice, line) / (width - column_gap(index))) or 1 for line in cell.split("\n")) for index, (cell, width) in enumerate(zip(row, widths)))
+    return lines * design.voice_size(VOICES[voice]) * design.voice_leading(VOICES[voice]) + 2 * design.spaces.inside_row * POINTS_PER_MILLIMETRE
 
 
 def when_width(design: Design, steps: Steps) -> float:
@@ -183,7 +200,8 @@ def minimum_width(design: Design, table: Table, index: int) -> float:
 
 
 def columns_open_to_write(table: Table) -> list[int]:
-    return [index for index in table.write_in_columns if not all(holds_a_mark(row[index]) for row in table.rows[1:])]
+    leading = [table.rows[1], *(table.rows[end + 1] for end in table.group_ends)] if table.group_ends else table.rows[1:]
+    return [index for index in table.write_in_columns if not all(holds_a_mark(row[index]) for row in leading)]
 
 
 def label_width(design: Design, table: Table, index: int) -> float:
@@ -230,7 +248,7 @@ def stays_on_one_line(table: Table, index: int, cell: str) -> bool:
 
 def stretched(widths: list[float], table: Table, available: float) -> list[float]:
     open_columns = columns_open_to_write(table)
-    widened = open_columns or [index for index in range(len(widths)) if not is_figure_column(table, index)] or range(len(widths))
+    widened = open_columns and [*open_columns, *columns_to_tick(table.rows)] or [index for index in range(len(widths)) if not is_figure_column(table, index)] or range(len(widths))
     if sum(widths) < available * STRETCHED_SHARE and not open_columns:
         return widths
     spare = (available - sum(widths)) / len(widened)

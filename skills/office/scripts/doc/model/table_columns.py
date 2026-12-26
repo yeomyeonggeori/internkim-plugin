@@ -10,11 +10,13 @@ ASIDE = re.compile(r"\s*\([^()]*\)$")
 EMPHASIS_MARKS = "*`"
 NO_VALUE = frozenset(("", "-", "–", "—"))
 WRITE_IN_MARK = re.compile(r"_{3,}")
-WRITE_IN_LINE = re.compile(rf"(?P<label>(?:(?!{WRITE_IN_MARK.pattern}).)*?)\s*{WRITE_IN_MARK.pattern}")
+WRITE_IN_LINE = re.compile(rf"(?P<label>(?:(?!{WRITE_IN_MARK.pattern}).)*?)\s*{WRITE_IN_MARK.pattern}[\s.,;:]*")
+BOXES_TO_TICK = frozenset("☐□")
 BLANK_IN_A_PHRASE = "_" * 7
 SHORT_MARK = re.compile(r"(?<!_)_{3,9}(?!_)")
 BLANK_IN_A_LINE = "_" * 14
 UNIT_WIDTH_MAXIMUM = 12
+LABEL_AND_VALUE = 2
 
 
 def plain(cell: str) -> str:
@@ -66,6 +68,28 @@ def write_in_columns(rows: list[list[str]]) -> tuple[int, ...]:
 
 def asks_for_writing(cells: list[str]) -> bool:
     return bool(cells) and all(holds_a_mark(cell) for cell in cells)
+
+
+def columns_to_tick(rows: list[list[str]]) -> tuple[int, ...]:
+    return tuple(index for index in range(len(rows[0])) if all(index < len(row) and row[index].strip() in BOXES_TO_TICK for row in rows[1:]))
+
+
+def columns_to_fill(rows: list[list[str]]) -> tuple[int, ...]:
+    return (*write_in_columns(rows), *columns_to_tick(rows))
+
+
+def name_of(cell: str) -> str:
+    return WRITE_IN_MARK.split(cell, maxsplit=1)[0].strip() or WRITE_IN_MARK.sub("", cell).strip()
+
+
+def without_missing_values(rows: list[list[str]], to_write_in: tuple[int, ...]) -> list[list[str]]:
+    if len(rows[0]) <= LABEL_AND_VALUE:
+        return rows
+    return [rows[0], *(["" if index not in to_write_in and is_a_bare_mark(cell) else cell for index, cell in enumerate(row)] for row in rows[1:])]
+
+
+def is_a_bare_mark(cell: str) -> bool:
+    return holds_a_mark(cell) and is_write_in(cell) and not ready_to_write_in(cell).strip()
 
 
 def with_figures_aligned(rows: list[list[str]], alignments: tuple[str, ...]) -> tuple[str, ...]:

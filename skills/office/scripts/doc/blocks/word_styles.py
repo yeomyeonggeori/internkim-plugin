@@ -212,6 +212,10 @@ def cell_borders_xml(design: Design, voice: str) -> str:
     return f'<w:tcBorders>{border_xml(design, "top", RULES.strong, "ink")}<w:bottom w:val="nil"/></w:tcBorders>'
 
 
+def group_end_xml(design: Design) -> str:
+    return f'<w:tcBorders>{border_xml(design, "bottom", RULES.strong, "muted")}</w:tcBorders>'
+
+
 def table_style_xml(name: str, table: str, conditions: str = "") -> str:
     return f'<w:style w:type="table" w:styleId="{name.replace(" ", "")}"><w:name w:val="{name}"/><w:basedOn w:val="TableNormal"/><w:uiPriority w:val="59"/><w:qFormat/><w:tblPr>{table}</w:tblPr>{conditions}</w:style>'
 

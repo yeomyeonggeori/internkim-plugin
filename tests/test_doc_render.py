@@ -373,7 +373,7 @@ for name, is_kept in (("묶은표.docx", True), ("풀린표.docx", False)):
     for number, row in enumerate(table.rows):
         row.cells[0].text, row.cells[1].text = f"지점 {number}" if number else "지점", str(number)
     format_plain_table(table)
-    keep_rows_together(table)
+    keep_rows_together(table, is_kept_whole=True)
     if not is_kept:
         for keep in table._tbl.xpath(".//w:keepNext"):
             keep.getparent().remove(keep)
@@ -393,7 +393,7 @@ document.add_paragraph("시각은 모두 현지 시각이다.").paragraph_format
 table = document.add_table(rows=9, cols=2)
 for number, row in enumerate(table.rows):
     row.cells[0].text, row.cells[1].text = f"14:0{number}", f"순서 {number}"
-keep_rows_together(table)
+keep_rows_together(table, is_kept_whole=True)
 document.save("소개된표.docx")
 """
 

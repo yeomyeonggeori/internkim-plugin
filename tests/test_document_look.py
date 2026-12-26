@@ -152,7 +152,26 @@ class CompositionTest(unittest.TestCase):
         dated = re.sub(r"^\| (\d) \|", r"| Day \1 ___/___ |", written_log(3), flags=re.MULTILINE)
         between = re.sub(r"^\| (\w+) \|", r"| \1 | ___ |", written_log(3), flags=re.MULTILINE).replace("|---|", "|---|---|", 1)
         self.assertEqual([row[:3] for row in composition_of(between)[0].rows[1:4]], [["1", "", "a"], ["", "", "b"], ["", "", "c"]])
+        first_only = re.sub(r"^\| (Day \d) \S+ \| ([bc])", r"| \1 | \2", dated, flags=re.MULTILINE)
+        self.assertEqual(composition_of(first_only)[0].rows, composition_of(dated)[0].rows)
         self.assertEqual([row[0] for row in composition_of(dated)[0].rows[1:5]], [f"Day 1 {'_' * 7}/{'_' * 7}", "", "", f"Day 2 {'_' * 7}/{'_' * 7}"])
+
+    def test_a_stronger_line_ends_each_day_of_a_log(self):
+        logs = {
+            "days named": (written_log(3), (3, 6, 9)),
+            "days to write in": (re.sub(r"^\| \d \|", "| ___ |", written_log(3), flags=re.MULTILINE), (3, 6, 9)),
+            "boxes to tick": (written_log(3).replace("| ___ | ___ | ___ |", "| ☐ | ☐ | ___ |"), (3, 6, 9)),
+            "two things a day": (written_log(2), (2, 4, 6)),
+            "one line a day": (written_log(1), ()),
+            "no turns": (re.sub(r"\| [abc] \|", lambda turn, count=iter(range(99)): f"| {next(count)} |", written_log(3)), ()),
+        }
+        for reason, (markdown, ends) in logs.items():
+            with self.subTest(reason):
+                self.assertEqual(composition_of(markdown)[0].group_ends, ends)
+
+    def test_labels_on_one_line_are_read_apart(self):
+        strip = composition_of("# A\n\n**Clinic:** ___  **Week of:** ___ to ___  **Fridge:** 2\n\n## B\n")[1]
+        self.assertEqual([pair.label for pair in strip.pairs], ["Clinic", "Week of", "Fridge"])
 
     def test_a_step_does_not_say_again_when_it_happens(self):
         steps = composition_of("```steps\n8 May | 8 May: the pump is changed\n9 May | 9 Mayors come\n9:00 | Doors open at 9:00\n```\n")[0]
@@ -360,7 +379,8 @@ class WrittenLookTest(unittest.TestCase):
         (self.directory / "sheet.md").write_text(f"# Cold room\n\nWrite all four down.\n\n| Day | Check | Now | Min | Max | By |\n|---|---|---|---|---|---|\n{rows}\n## Too warm\n\n{steps}", encoding="utf-8")
         write_json(self.directory / f"sheet{LOOK_SUFFIX}", SEEDS)
         run_office(["create", "sheet.docx", "sheet.md"], self.directory)
-        self.assertEqual(len(measure_docx(self.directory / "sheet.docx")), 1)
+        pages = measure_docx(self.directory / "sheet.docx")
+        self.assertEqual(([page.fill <= 0.96 for page in pages], len(pages)), ([True], 1))
         (self.directory / "long.md").write_text((self.directory / "sheet.md").read_text(encoding="utf-8") + steps * 3, encoding="utf-8")
         told = run_office(["create", "long.docx", "long.md", "--look", f"sheet{LOOK_SUFFIX}"], self.directory)
         self.assertEqual([issue["code"] for issue in told["issues"]], ["SHEET_RUNS_OVER"])
