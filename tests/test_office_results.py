@@ -280,13 +280,13 @@ class GuideTest(unittest.TestCase):
 
     def test_a_format_named_in_everyday_words_names_the_kind_it_means(self):
         cases = (
-            (["sheet"], "xlsx", "office guide xlsx"),
+            (["spreadsheet"], "xlsx", "office guide xlsx"),
             (["apply", "sheet"], "xlsx", "office guide apply xlsx"),
             (["apply", "spreadsheet"], "xlsx", "office guide apply xlsx"),
             (["check", "excel"], "xlsx", "office guide check xlsx"),
             (["document"], "docx", "office guide docx"),
             (["apply", "word"], "docx", "office guide apply docx"),
-            (["deck"], "slides", "office guide slides"),
+            (["presentation"], "slides", "office guide slides"),
             (["create", "presentation"], "slides", "office guide create slides"),
             (["apply", "deck"], "pptx", "office guide apply pptx"),
             (["render", "slides"], "pptx", "office guide render pptx"),
@@ -400,7 +400,7 @@ class DeckReviewResultTest(unittest.TestCase):
             deck_path = Path(temporary_directory)
             (deck_path / "slides.html").write_text(
                 "<section><h2>개요</h2><ul><li>하나</li><li>둘</li></ul></section>"
-                "<section><h2>승인을 요청드립니다</h2><p>본문</p></section>",
+                "<section><h2>승인을 요청드립니다</h2><p>본문 ✅</p></section>",
                 encoding="utf-8",
             )
             review_path = deck_path / "review"
@@ -408,7 +408,7 @@ class DeckReviewResultTest(unittest.TestCase):
             report = json.loads((review_path / "slide-review.json").read_text(encoding="utf-8"))
         codes = {issue.kind.code for issue in result.issues}
         self.assertEqual({issue.message for issue in result.issues}, {warning for slide in report["slides"] for warning in slide["warnings"]} | set(report["warnings"]))
-        self.assertIn("MISSING_SPEAKER_NOTES", codes)
+        self.assertIn("EMOJI_ICON", codes)
         self.assertEqual(codes & {"MISSING_SLIDE_ROLE", "WEAK_VISUAL_IDENTITY", "RAW_TABLE", "BARE_LIST", "MISSING_REQUIRED_TEXT"}, set())
         self.assertFalse(any(re.match(r"^[a-z]+[A-Z]\w*: ", issue.message) for issue in result.issues))
         self.assertNotIn("visualQualityScore", report)

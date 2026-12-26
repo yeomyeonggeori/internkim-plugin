@@ -6,8 +6,7 @@ import sys
 import tempfile
 import unittest
 
-from free_deck_fixture import write_free_deck
-
+from composed_deck_fixture import COVER, POINTS, write_deck
 from doc_fixture import OFFICE_ENTRY, run_office, write_json
 from render_fixture import can_render
 from task_context_fixture import environment_with_context, register_record, write_context_at
@@ -59,7 +58,7 @@ class ProvenanceTest(unittest.TestCase):
 
     @unittest.skipUnless(can_render(), "needs the deck renderer")
     def test_a_deck_built_as_pptx_leaves_a_snapshot_beside_the_pdf_it_also_writes(self):
-        write_free_deck(self.directory, ["<h2>배송이 빨라집니다</h2><p>주문 후 하루 안에 도착합니다.</p>"])
+        write_deck(self.directory, [COVER, POINTS])
         result = run_office(["create", "build/deck.pptx", "."], self.directory)
         self.assertNotEqual(result["status"], "error", result)
         for name in ("deck.pptx", "deck.pdf"):

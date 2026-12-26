@@ -4,6 +4,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 
 
+WORD_COMPATIBILITY_MODE = "15"
 SETTINGS_ORDER_TAIL = (
     "updateFields",
     "hdrShapeDefaults", "footnotePr", "endnotePr", "compat", "docVars", "rsids", "mathPr", "attachedSchema",
@@ -20,6 +21,11 @@ def request_field_update(document) -> None:
         update_fields = OxmlElement("w:updateFields")
         insert_setting(settings, update_fields)
     update_fields.set(qn("w:val"), "true")
+
+
+def set_current_compatibility(document) -> None:
+    mode = next(setting for setting in document.settings.element.iter(qn("w:compatSetting")) if setting.get(qn("w:name")) == "compatibilityMode")
+    mode.set(qn("w:val"), WORD_COMPATIBILITY_MODE)
 
 
 def insert_setting(settings, element) -> None:

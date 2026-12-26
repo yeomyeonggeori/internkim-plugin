@@ -15,7 +15,10 @@ from test_deck_pptx_editing import KoreanDeckFixture, codes, run_office
 SCRIPTS_PATH = Path(__file__).resolve().parents[1] / "skills" / "office" / "scripts"
 sys.path.insert(0, str(SCRIPTS_PATH))
 
+from deck.deck_look import as_deck_look  # noqa: E402
 from deck.pptx_export.editable import read_text_layers, write_editable_pptx  # noqa: E402
+from deck.pptx_export.theme import deck_theme  # noqa: E402
+from look.plain import plain_look  # noqa: E402
 from png_fixture import write_png  # noqa: E402
 
 
@@ -127,6 +130,20 @@ class ShowTest(KoreanDeckFixture):
         root = slide_xml(self.directory / "deck.pptx", 5)
         self.assertEqual([etree.QName(child).localname for child in root], ["cSld", "clrMapOvr", "transition", "extLst"])
 
+    def test_a_show_runs_by_itself_until_it_is_given_back(self):
+        self.apply([{"op": "set_transition", "slide": 2, "kind": "fade"}, {"op": "set_show", "loop": True, "advanceAfter": 12}])
+        running = self.read()
+        self.assertTrue(running["loops"])
+        self.assertEqual({slide["transition"]["advanceAfter"] for slide in running["slides"]}, {12.0})
+        self.assertEqual(running["slides"][1]["transition"]["kind"], "fade")
+        self.apply([{"op": "set_show", "loop": False}])
+        given_back = self.read()
+        self.assertNotIn("loops", given_back)
+        self.assertFalse(any("advanceAfter" in slide.get("transition", {}) for slide in given_back["slides"]))
+
+    def test_a_show_that_loops_has_to_know_how_long_a_slide_stays(self):
+        self.assertEqual(codes(self.apply([{"op": "set_show", "loop": True}])), ["MISSING_FIELD"])
+
     def test_entrance_animations_follow_the_powerpoint_timeline(self):
         label, body = (self.slide(2)["shapes"][index]["id"] for index in (2, 3))
         envelope = self.apply([
@@ -198,7 +215,7 @@ class FooterTest(KoreanDeckFixture):
         layers.mkdir(parents=True)
         (layers / "layout.json").write_text(json.dumps({"language": "ko", "slides": [{"width": 1600, "height": 900, "visibleText": "", "pictureTexts": [], "blocks": [], "shapes": [], "boxesKeptAsPicture": 0}]}), encoding="utf-8")
         write_png(layers / "background.001.png", 32, 18, [[(255, 255, 255, 255)] * 32 for _ in range(18)])
-        write_editable_pptx(read_text_layers(directory / "review", 1), [""], directory / "built.pptx")
+        write_editable_pptx(read_text_layers(directory / "review", 1), [""], directory / "built.pptx", deck_theme(as_deck_look(plain_look()), "Deck"))
         (directory / "ops.json").write_text(json.dumps([{"op": "set_header_footer", "slideNumber": True, "date": "2026년 10월"}]), encoding="utf-8")
         envelope = run_office(["apply", "built.pptx", "ops.json"], directory)
         self.assertEqual(envelope["status"], "ok", envelope)

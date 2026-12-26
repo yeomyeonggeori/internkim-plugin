@@ -1,3 +1,4 @@
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -79,6 +80,18 @@ class AxisTitleDrawingTest(unittest.TestCase):
         self.assertIn(">분기</text>", svg)
         self.assertIn('<g transform="rotate(-90', svg)
         self.assertIn(">억 원</text></g>", svg)
+
+    def test_large_numbers_on_an_axis_are_shortened_as_the_charts_language_writes_them(self):
+        for name, value, shown in (("매출", 30000.0, ">3만<"), ("Revenue", 30000.0, ">30,000<"), ("Revenue", 3000000.0, ">3M<")):
+            with self.subTest(name=name, value=value):
+                model = ChartModel(("1", "2"), (ChartSeries(name, (value / 3, value), "column"),))
+                self.assertIn(shown, chart_svg(model, 400, 300, ChartLook(series_colors=("#1F4E79",), slice_colors=("#1F4E79",), axis_format=None), "Pretendard"))
+
+    def test_bars_of_a_group_are_as_wide_and_as_far_apart_as_the_file_says(self):
+        model = ChartModel(("1",), (ChartSeries("a", (1.0,), "column"), ChartSeries("b", (1.0,), "column")))
+        look = ChartLook(series_colors=("#111111", "#222222"), slice_colors=("#111111",), gap_width=88, overlap=-14, plot_shares=(0, 0, 1, 1))
+        first, second = re.findall(r'<rect x="([\d.]+)" y="[\d.]+" width="([\d.]+)" height="[\d.]+" fill="#(?:111111|222222)"/>', chart_svg(model, 302, 300, look, "Pretendard"))[:2]
+        self.assertEqual([float(value) for value in (*first, *second)], [44.0, 100.0, 158.0, 100.0])
 
     def test_a_pie_has_no_axis_to_title(self):
         model = ChartModel(("가", "나"), (ChartSeries("비중", (1.0, 2.0), "pie"),), axis_titles=("분기", ""))

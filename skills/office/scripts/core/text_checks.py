@@ -22,7 +22,7 @@ def text_presence_issues(visible_text: str, required_text: list[str] | tuple[str
 
 
 def comparable(text: str) -> str:
-    return re.sub(r"\s+", " ", text).strip().casefold()
+    return re.sub(r"\s+", " ", text).replace("−", "-").strip().casefold()
 
 
 def appears(value: str, searched: str) -> bool:

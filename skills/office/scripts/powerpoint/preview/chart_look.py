@@ -3,14 +3,16 @@ from __future__ import annotations
 from pptx.oxml.ns import qn
 
 from charts.kinds import PERCENT_GROUPING, STACKED_GROUPINGS, plot_kind
-from charts.look import DEFAULT_GAP_WIDTH, DEFAULT_HOLE_PERCENT, DEFAULT_TITLE_SIZE, GENERAL_FORMAT, GRID_COLOR, ChartLook, LabelLook, PointLabel, TextLook
+from charts.look import DEFAULT_GAP_WIDTH, DEFAULT_HOLE_PERCENT, DEFAULT_TITLE_SIZE, GENERAL_FORMAT, GRID_COLOR, ChartLook, LabelLook, PointLabel, Shares, TextLook
 from charts.svg import ChartModel, ChartSeries
 from core.office_theme import ACCENT_SLOTS, OFFICE_THEME
+from fonts.measure import font_face
 from powerpoint.preview.paint import point_pixels
-from powerpoint.model.style import resolve_color, theme_slot_color
+from powerpoint.model.style import TRUE_VALUES, Styled, resolve_color, resolve_typeface, theme_slot_color
 
 
 HORIZONTAL_POSITIONS = {"b", "t"}
+MANUAL_LAYOUT = "c:layout/c:manualLayout"
 
 
 def chart_model(chart, details: dict) -> ChartModel:
@@ -84,12 +86,22 @@ def chart_look(chart, context) -> ChartLook:
         axis_line=solid_color(context, category_axis.find(qn("c:spPr")) if category_axis is not None else None, "a:ln"),
         reversed_categories=setting(category_axis, "c:scaling/c:orientation", "minMax") == "maxMin",
         gap_width=int(setting(plot, "c:gapWidth", str(DEFAULT_GAP_WIDTH))),
+        overlap=int(setting(plot, "c:overlap", "0")),
+        legend_text=text_look(context, space.find(f"{qn('c:chart')}/{qn('c:legend')}/{qn('c:txPr')}"), base_text),
         hole_percent=int(setting(plot, "c:holeSize", str(DEFAULT_HOLE_PERCENT))),
         value_limits=axis_limits(value_axis),
         major_unit=number_setting(value_axis, "c:majorUnit"),
         secondary_limits=axis_limits(secondary_axis),
         horizontal_limits=axis_limits(plot_value_axis(plot_area, plot, HORIZONTAL_POSITIONS)),
+        plot_shares=placed_shares(plot_area) if setting(plot_area, f"{MANUAL_LAYOUT}/c:layoutTarget", "outer") == "inner" else None,
+        legend_shares=placed_shares(space.find(f"{qn('c:chart')}/{qn('c:legend')}")),
+        every_category_shown=setting(category_axis, "c:tickLblSkip", "") == "1",
     )
+
+
+def placed_shares(part) -> Shares | None:
+    shares = [number_setting(part, f"{MANUAL_LAYOUT}/c:{name}") for name in ("x", "y", "w", "h")]
+    return tuple(shares) if None not in shares else None
 
 
 def is_shown(axis) -> bool:
@@ -157,10 +169,22 @@ def point_colors(context, series) -> dict[int, str]:
 
 def text_look(context, text_properties, fallback: TextLook) -> TextLook:
     defaults = text_properties.find(f".//{qn('a:defRPr')}") if text_properties is not None else None
-    if defaults is None:
-        return fallback
-    size = defaults.get("sz")
-    return TextLook(color=solid_color(context, defaults) or fallback.color, size=point_pixels(int(size) / 100) if size else fallback.size)
+    return fallback if defaults is None else written_look(context, defaults, fallback)
+
+
+def written_look(context, properties, fallback: TextLook) -> TextLook:
+    size, bold = properties.get("sz"), properties.get("b")
+    return TextLook(
+        color=solid_color(context, properties) or fallback.color,
+        size=point_pixels(int(size) / 100) if size else fallback.size,
+        bold=fallback.bold if bold is None else bold in TRUE_VALUES,
+        family=named_family(context, properties) or fallback.family,
+    )
+
+
+def named_family(context, properties) -> str:
+    named = properties.find(qn("a:latin"))
+    return font_face(resolve_typeface(context, Styled(named.get("typeface"), "chart"), "").value, False).family if named is not None else ""
 
 
 def label_look(context, labels, base_text: TextLook) -> LabelLook | None:
@@ -192,10 +216,7 @@ def flag(element, path: str, fallback: bool) -> bool:
 
 def rich_text_look(context, element, fallback: TextLook) -> TextLook:
     properties = element.find(f"{qn('c:tx')}//{qn('a:rPr')}")
-    if properties is None:
-        return fallback
-    size = properties.get("sz")
-    return TextLook(color=solid_color(context, properties) or fallback.color, size=point_pixels(int(size) / 100) if size else fallback.size)
+    return fallback if properties is None else written_look(context, properties, fallback)
 
 
 def legend_position(space) -> str | None:

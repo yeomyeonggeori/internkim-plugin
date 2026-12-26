@@ -139,3 +139,11 @@ def hex_oklch(hex_value: str) -> tuple[float, float, float]:
     a = 1.9779984951 * long_cone - 2.4285922050 * medium_cone + 0.4505937099 * short_cone
     b = 0.0259040371 * long_cone + 0.7827717662 * medium_cone - 0.8086757660 * short_cone
     return lightness, math.hypot(a, b), math.degrees(math.atan2(b, a)) % 360
+
+
+def tinted(hex_color: str, tint: float) -> str:
+    red, green, blue = (int(hex_color[index:index + 2], 16) / 255 for index in (0, 2, 4))
+    hue, lightness, saturation = colorsys.rgb_to_hls(red, green, blue)
+    lightness = lightness * (1 + tint) if tint < 0 else lightness * (1 - tint) + tint
+    red, green, blue = colorsys.hls_to_rgb(hue, max(0.0, min(1.0, lightness)), saturation)
+    return "".join(f"{round(channel * 255):02X}" for channel in (red, green, blue))

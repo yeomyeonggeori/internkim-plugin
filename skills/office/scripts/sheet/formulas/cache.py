@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from openpyxl.worksheet.formula import ArrayFormula
 
+from sheet.formulas.chart_values import store_chart_values
 from sheet.formulas.dynamic_arrays import cell_element, dynamic_array_cell_metadata, mark_array_formula
-from sheet.formulas.functions import is_dynamic_array_formula
+from sheet.formulas.functions import spills
 from core.office_result import Issue
 from sheet.sheet_definitions import CIRCULAR_REFERENCE, FORMULA_NOT_EVALUATED
 from sheet.workbook.package import Package, main_tag, read_package, worksheet_parts, write_package
@@ -13,16 +16,16 @@ from sheet.formulas.evaluation import NUMBER, CachedValue, Evaluation, clear_arr
 LISTED_CELL_LIMIT = 20
 
 
-def save_workbook_with_values(workbook, path: str) -> Evaluation:
+def save_workbook_with_values(workbook, path: str, kept_values: Callable[[Evaluation], dict] = lambda evaluation: {}) -> Evaluation:
     restore_dynamic_arrays(workbook)
     workbook.save(path)
-    return store_formula_values(path)
+    return store_formula_values(path, kept_values)
 
 
 def restore_dynamic_arrays(workbook) -> None:
     for worksheet in workbook.worksheets:
         for cell in list(worksheet._cells.values()):
-            if isinstance(cell.value, ArrayFormula) and is_dynamic_array_formula(cell.value.text or ""):
+            if isinstance(cell.value, ArrayFormula) and spills(cell.value.text or "", is_array_formula=True):
                 clear_previous_spill(worksheet, cell)
 
 
@@ -36,11 +39,13 @@ def cache_formula_values(path: str) -> list[Issue]:
     return evaluation_issues(store_formula_values(path))
 
 
-def store_formula_values(path: str) -> Evaluation:
+def store_formula_values(path: str, kept_values: Callable[[Evaluation], dict] = lambda evaluation: {}) -> Evaluation:
     evaluation = evaluate_workbook(path, writes_dynamic_arrays=True)
+    evaluation.values |= kept_values(evaluation)
     package = read_package(path)
     store_values(package, evaluation)
     write_package(package, path)
+    store_chart_values(path)
     return evaluation
 
 
@@ -51,7 +56,7 @@ def evaluation_issues(evaluation: Evaluation) -> list[Issue]:
         issues.append(CIRCULAR_REFERENCE.issue(f"{len(cells)} formula cells read their own value: {listed(cells)}", cells[0]))
     if evaluation.not_evaluated:
         cells = cell_labels(evaluation.not_evaluated)
-        issues.append(FORMULA_NOT_EVALUATED.issue(f"{len(cells)} formula cells have no computed value: {listed(cells)}", cells[0]))
+        issues.append(FORMULA_NOT_EVALUATED.issue(f"{len(cells)} formula cells are kept as written and not computed here; Excel computes them when it opens the file: {listed(cells)}", cells[0]))
     return issues
 
 

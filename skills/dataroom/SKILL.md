@@ -27,13 +27,13 @@ and intended audience do not determine where it belongs.
    with its title and text or factual summary. It makes one decision-model
    request against the requester's available company categories. Keep `X` when
    context is insufficient. Never invent missing facts.
-2. For an export, run `python3 SKILL_DIR/scripts/dataroom.py ingest <dir> <file>
+2. For an export, run `python3 <skill>/scripts/dataroom.py ingest <dir> <file>
    --category <code> --title <title> --summary <fact> --date <YYYY-MM-DD>`.
    The helper files the original as `<parent>/<category>/<name>.<id>.<extension>`,
    the same path the record uses, hashes it, writes its `<file>.md` sidecar,
    derives `<name>.<id>.content.txt` beside it and regenerates catalogs. Inspect
    its skipped derivations. Its packages come from
-   `python3 SKILL_DIR/scripts/skill_runtime.py setup`, which InternKim's host
+   `python3 <skill>/scripts/skill_runtime.py setup`, which InternKim's host
    install runs; the helper names that command when they are missing.
 3. Register with `company_document_register`, keeping that category, title,
    factual summary, date and hash. Use `supersedesHint` for a replacement.
@@ -55,7 +55,7 @@ Answer from summaries where possible. Download `content.txt` before the
 original when it can answer. Access is enforced by the record and file store.
 
 For an export, start with `company.json` and `INDEX.md`, then run
-`python3 SKILL_DIR/scripts/dataroom.py search <dir> <query> [--path <category-path>]`.
+`python3 <skill>/scripts/dataroom.py search <dir> <query> [--path <category-path>]`.
 Run `check <dir>` after filing and `index <dir>` to rebuild stale catalogs.
 `init <dir> --slug <slug> --name en=<name>` creates an empty template.
 A tree from an earlier schema is filed again into a new one; do not convert

@@ -14,6 +14,7 @@ from openpyxl.worksheet.formula import ArrayFormula
 from core.office_operations import OPERATION_NOT_APPLICABLE, Change
 from core.office_result import OfficeFailure
 from sheet.workbook.access import column_index, parse_cell, parse_range, resolve_sheet, sheet_of
+from sheet.workbook.moved_rules import paste_rules
 from sheet.workbook.snapshot import computed_values
 
 
@@ -78,6 +79,9 @@ def plan_fill_range(workbook, operation: dict, location: str) -> Change:
                 stepped = series_value(source.value, steps, step) if series else None
                 if stepped is not None:
                     target.value = stepped
+        first = (min_row, min_column, min_row, max_column) if downward else (min_row, min_column, max_row, min_column)
+        for steps in range(1, (max_row - min_row if downward else max_column - min_column) + 1):
+            paste_rules(worksheet, worksheet, first, (steps, 0) if downward else (0, steps))
         kind = "a series" if series else "copies"
         return f"filled {worksheet.title}!{operation['range'].upper()} {'down' if downward else 'right'} with {kind} of its first {'row' if downward else 'column'}"
     return change
@@ -97,6 +101,8 @@ def plan_copy_range(workbook, operation: dict, location: str) -> Change:
         for source in snapshot:
             source.paste_into(target_sheet.cell(row=source.row + row_offset, column=source.column + column_offset), paste)
         copy_merges(source_sheet, target_sheet, (min_row, min_column, max_row, max_column), row_offset, column_offset)
+        if paste != "values":
+            paste_rules(source_sheet, target_sheet, (min_row, min_column, max_row, max_column), (row_offset, column_offset))
         destination = range_label((top, left, max_row + row_offset, max_column + column_offset))
         return f"copied {paste} of {source_sheet.title}!{operation['range'].upper()} to {target_sheet.title}!{destination}"
     return change

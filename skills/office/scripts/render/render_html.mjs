@@ -8,28 +8,32 @@ import { Renderer } from "@takumi-rs/core";
 import { fromHtml } from "@takumi-rs/helpers/html";
 import { render as renderPdf } from "takumi-pdf";
 import { createBackdropSampler, hiddenTextStyle } from "./backdrop_pixels.mjs";
+import { familyNames, withUnshrinkingFlex } from "./css_parse.mjs";
 import { snapBorderWidths } from "./border_widths.mjs";
+import { chartHeights } from "./chart_room.mjs";
 import { exportedAfterShapeAttribute, exportedBeforeShapeAttribute, exportedShapeAttribute, extractBoxLayout, hideExportedBoxes } from "./box_layout.mjs";
 import { writeContactSheets } from "./contact_sheets.mjs";
 import { readFontMetrics } from "./font_metrics.mjs";
 import { resampleImages } from "./image_resampling.mjs";
-import { dataURIBytes, imageSize } from "./image_size.mjs";
+import { dataURIBytes, imageSize, isVectorImage } from "./image_size.mjs";
 import { generatedContentStyle, materializeGeneratedContent } from "./generated_content.mjs";
 import { createInlineStyleFilter } from "./inline_styles.mjs";
 import { createLayout, documentFragmentHtml } from "./layout_shim.mjs";
 import { extractNativeCharts } from "./native_charts.mjs";
-import { extractNativeIcons } from "./native_icons.mjs";
 import { attachConnectorShapes, extractNativeConnectors } from "./native_connectors.mjs";
 import { extractNativeTables, hideNativeTables, nativeCellAttribute, nativeTableAttribute } from "./native_tables.mjs";
 import { foldOpacityIntoPaint } from "./pdf_opacity.mjs";
+import { measurePageBoxes } from "./page_boxes.mjs";
 import { measurePageGeometry } from "./page_geometry.mjs";
 import { settlePrintLayout } from "./print_layout.mjs";
+import { slantedFaces } from "./slanted_faces.mjs";
 import { createPrintStyles } from "./print_styles.mjs";
 import { analyzePagePixels } from "./page_pixels.mjs";
+import { textRoom } from "./text_room.mjs";
 import { exportedListAttribute, exportedTextAttribute, extractTextLayout, hideExportedText, insertMarkerProbes, markerProbeAttribute, markerProbeHostId } from "./text_layout.mjs";
 
 const pageAttribute = "data-render-page";
-const pdfPageStyle = `[${pageAttribute}] { break-after: page; overflow: hidden; margin: 0 !important; } [${pageAttribute}="last"] { break-after: auto; }`;
+const chartRoomKeptFree = 16;
 const resetStyle = "html, body { margin: 0 !important; padding: 0 !important; }";
 const textAttributes = { exportedTextAttribute, exportedListAttribute, markerProbeAttribute, markerProbeHostId, nativeCellAttribute };
 const boxAttributes = { exportedShapeAttribute, exportedBeforeShapeAttribute, exportedAfterShapeAttribute, nativeTableAttribute };
@@ -48,7 +52,7 @@ function createTimer() {
 function collectStyles(document, excludedSelector) {
   return Array.from(document.querySelectorAll("style"))
     .filter((style) => !excludedSelector || !style.matches(excludedSelector))
-    .map((style) => style.textContent);
+    .map((style) => withUnshrinkingFlex(style.textContent));
 }
 
 async function loadFonts(fontRequests) {
@@ -56,10 +60,6 @@ async function loadFonts(fontRequests) {
     const data = await fs.readFile(font.path);
     return { ...font, data, metrics: readFontMetrics(data) };
   }));
-}
-
-function unquote(name) {
-  return name.trim().replace(/^["']|["']$/g, "").toLowerCase();
 }
 
 function registeredFamily(fonts, name) {
@@ -85,8 +85,7 @@ function registeredFont(font) {
 
 function fontChooser(fonts) {
   return (familyList, weight) => {
-    const families = String(familyList).split(",").map(unquote);
-    const family = families.map((name) => registeredFamily(fonts, name)).find(Boolean) || fonts[0]?.family.toLowerCase();
+    const family = familyNames(String(familyList)).map((name) => registeredFamily(fonts, name)).find(Boolean) || fonts[0]?.family.toLowerCase();
     const candidates = fonts.filter((font) => font.family.toLowerCase() === family);
     if (!candidates.length) return null;
     return candidates.reduce((best, font) => (Math.abs(font.weight - weight) < Math.abs(best.weight - weight) ? font : best)).metrics;
@@ -206,28 +205,46 @@ function printOptions(document, print) {
   return { metadata: { title: document.title || print.title }, uncoveredText: "placeholder", ...(lang ? { lang } : {}) };
 }
 
+function hideDrawnText(pages) {
+  const texts = pages.flatMap((page) => Array.from(page.querySelectorAll("svg text"))).map((text) => ({ text, visibility: text.getAttribute("visibility") }));
+  texts.forEach(({ text }) => text.setAttribute("visibility", "hidden"));
+  return () => texts.forEach(({ text, visibility }) => (visibility === null ? text.removeAttribute("visibility") : text.setAttribute("visibility", visibility)));
+}
+
 async function backdropSamplers(renderer, layout, inlineStyles, pages, css, images) {
+  const showDrawnText = hideDrawnText(pages);
   const samplers = [];
   for (const page of pages) {
     const { node, size, options } = await pageDrawing(layout, inlineStyles, page, [...css, hiddenTextStyle], images);
     samplers.push(createBackdropSampler(await renderer.render(node, { ...options, format: "raw" }), size));
   }
+  showDrawnText();
   return samplers;
+}
+
+function sheetHolding(sizes) {
+  return { width: Math.max(...sizes.map((size) => size.width)), height: Math.max(...sizes.map((size) => size.height)) };
+}
+
+function pdfPageStyle(sizes, sheet) {
+  const pageStyles = sizes.map((size, index) => `[${pageAttribute}="${index}"] { margin: ${sheet.height - size.height}px 0 0 !important; break-after: ${index === sizes.length - 1 ? "auto" : "page"}; }`);
+  return [`[${pageAttribute}] { overflow: hidden; }`, ...pageStyles].join(" ");
 }
 
 async function writePdf(pdfPath, layout, inlineStyles, pages, css, fonts, images, options) {
   const restoreOpacity = foldOpacityIntoPaint(pages, layout.styles);
   await inlineStyles.prepare(pages);
-  pages.forEach((page, index) => page.setAttribute(pageAttribute, index === pages.length - 1 ? "last" : "page"));
-  const size = layout.sizeOf(pages[0]);
+  pages.forEach((page, index) => page.setAttribute(pageAttribute, String(index)));
+  const sizes = pages.map(layout.sizeOf);
+  const sheet = sheetHolding(sizes);
   const html = inlineStyles.filterHtml(documentFragmentHtml(pages));
   pages.forEach((page) => page.removeAttribute(pageAttribute));
   restoreOpacity();
   const pdf = await renderPdf(html, {
-    size: { width: size.width, height: size.height },
+    size: sheet,
     margin: 0,
     fonts: everyWeight(fonts).map(registeredFont),
-    css: [...css, resetStyle, pdfPageStyle],
+    css: [...css, resetStyle, pdfPageStyle(sizes, sheet)],
     images,
     ...options,
   });
@@ -235,20 +252,28 @@ async function writePdf(pdfPath, layout, inlineStyles, pages, css, fonts, images
   await fs.writeFile(pdfPath, pdf);
 }
 
+async function writePictures(directory, boxLayouts, bytesOf) {
+  const pictures = boxLayouts.flatMap((slide) => slide.shapes).filter((shape) => shape.geometry === "picture");
+  const names = new Map([...new Set(pictures.map((picture) => picture.source))].map((source, index) => [source, `picture.${index + 1}`]));
+  await fs.mkdir(directory, { recursive: true });
+  await Promise.all(Array.from(names, ([source, name]) => fs.writeFile(path.join(directory, name), bytesOf(source))));
+  pictures.forEach((picture) => Object.assign(picture, { source: names.get(picture.source) }));
+}
+
 async function writeLayers(request, renderer, layout, inlineStyles, document, pages, bytesOf) {
   for (const page of pages) await layout.layOut(page);
   const chartLayouts = extractNativeCharts({ pages });
   const tableLayouts = extractNativeTables({ pages });
   const pageConnectors = extractNativeConnectors({ pages });
-  const iconLayouts = await extractNativeIcons({ pages, renderer, directory: request.layers });
   insertMarkerProbes({ ...textAttributes, pages });
   const probeHost = document.getElementById(markerProbeHostId);
   if (probeHost) await layout.layOut(probeHost);
   for (const page of pages) await layout.layOut(page);
   const textLayout = extractTextLayout({ ...textAttributes, pages });
-  const boxLayouts = extractBoxLayout({ ...boxAttributes, pages });
+  const boxLayouts = extractBoxLayout({ ...boxAttributes, isRasterImage: (source) => Boolean(bytesOf(source)) && !isVectorImage(bytesOf(source)), pages });
+  await writePictures(request.layers, boxLayouts, bytesOf);
   const connectorLayouts = attachConnectorShapes(pageConnectors, exportedShapeAttribute);
-  const slides = textLayout.slides.map((slide, index) => ({ ...slide, ...boxLayouts[index], ...chartLayouts[index], ...tableLayouts[index], ...connectorLayouts[index], ...iconLayouts[index] }));
+  const slides = textLayout.slides.map((slide, index) => ({ ...slide, ...boxLayouts[index], ...chartLayouts[index], ...tableLayouts[index], ...connectorLayouts[index] }));
   hideExportedText(textAttributes);
   hideExportedBoxes(boxAttributes);
   hideNativeTables();
@@ -289,6 +314,10 @@ async function main() {
   const unmapped = [];
   for (const page of pages) unmapped.push(...(await layout.layOut(page)).unmapped);
   timer.mark("laidOut");
+  if (request.chartHeights) {
+    await fs.writeFile(request.chartHeights, JSON.stringify(await chartHeights(pages, layout, chartRoomKeptFree)));
+    return report({ pages: [], unmapped }, inlineStyles, timer);
+  }
   const picturesOn = (elements) => [...imagesOf(elements, bytesOf), ...(print ? print.images() : [])];
   const result = { pages: pages.map((page, index) => ({ index: index + 1, ...layout.sizeOf(page) })), unmapped };
   if (request.geometry) {
@@ -298,6 +327,15 @@ async function main() {
     result.geometry = request.geometry;
     timer.mark("geometry");
   }
+  if (request.textRoom) {
+    await fs.writeFile(request.textRoom, JSON.stringify(await textRoom(pages, layout, request.geometryThresholds)));
+    timer.mark("textRoom");
+  }
+  if (request.boxes) {
+    await fs.writeFile(request.boxes, JSON.stringify(measurePageBoxes(pages)));
+    timer.mark("boxes");
+  }
+  if (!request.png && !request.pdf && !request.layers) return report(result, inlineStyles, timer);
   resampled = await resampleImages(renderer, pages, bytesOf);
   timer.mark("resampled");
   if (request.png) {
@@ -316,7 +354,8 @@ async function main() {
     }
   }
   if (request.pdf) {
-    await writePdf(request.pdf, layout, inlineStyles, pages, css, fonts, picturesOn(pages), printOptions(document, request.print));
+    const pdfFonts = [...fonts, ...(await slantedFaces(pages, layout.styles, fonts, request.fontMaking))];
+    await writePdf(request.pdf, layout, inlineStyles, pages, css, pdfFonts, picturesOn(pages), printOptions(document, request.print));
     result.pdf = request.pdf;
     timer.mark("pdf");
   }
@@ -324,10 +363,12 @@ async function main() {
     result.layers = { directory: request.layers, slides: await writeLayers(request, renderer, layout, inlineStyles, document, pages, bytesOf) };
     timer.mark("layers");
   }
-  result.droppedStyles = inlineStyles.dropped();
   if (print) result.print = { undrawn: print.undrawn(), families: print.drawnFamilies() };
-  result.timings = timer.marks;
-  process.stdout.write(`${JSON.stringify(result)}\n`);
+  report(result, inlineStyles, timer);
+}
+
+function report(result, inlineStyles, timer) {
+  process.stdout.write(`${JSON.stringify({ ...result, droppedStyles: inlineStyles.dropped(), timings: timer.marks })}\n`);
 }
 
 main().catch((error) => {

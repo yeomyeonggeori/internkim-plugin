@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 
-from free_deck_fixture import build_pptx, write_free_deck
+from composed_deck_fixture import build_deck, write_deck
 from render_fixture import can_render
 
 
@@ -25,6 +25,11 @@ from powerpoint.chart_audit import chart_issues  # noqa: E402
 C = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
 YEARS = ("2023", "2024", "2025", "2026")
 REVENUE_AND_LOSS = [("매출", (8.2, 19.5, 36.8, 61.0), False), ("영업이익", (-12.4, -7.1, -1.9, 4.3), True)]
+
+LOSS_PAGE = {
+    "title": "영업이익은 2026년에 흑자로 돌아섭니다",
+    "chart": {"shows": "change", "unit": "억원", "labels": list(YEARS), "series": [{"values": [-12.4, -7.1, -1.9, 4.3]}], "reading": "네 해 만에 손실이 이익으로 바뀝니다."},
+}
 
 
 def set_limits(axis, minimum: float, maximum: float) -> None:
@@ -88,18 +93,15 @@ class ChartAxisAuditTest(unittest.TestCase):
         return {(issue["code"], issue["location"]) for issue in json.loads(completed.stdout)["issues"]}
 
     @unittest.skipUnless(can_render(), "needs bun, or node 18 or newer")
-    def test_a_built_deck_with_a_loss_making_combo_writes_axes_that_hold_it(self):
-        figure = (
-            '<figure data-chart="combo" data-labels="2023, 2024, 2025, 2026" data-series="매출: 820, 1950, 3680, 6100; 영업이익: -12.4, -7.1, -1.9, 4.3" data-unit="백만원, 억원">'
-            "<figcaption>연도별 매출과 영업이익 · 자료: 재무팀</figcaption></figure>"
-        )
+    def test_a_built_deck_with_a_loss_making_column_writes_an_axis_that_holds_it(self):
         with tempfile.TemporaryDirectory() as directory:
-            deck_path = write_free_deck(Path(directory), [f"<h2>영업이익은 2026년에 흑자로 돌아섭니다</h2>{figure}"])
-            envelope = build_pptx(deck_path)
+            deck_path = write_deck(Path(directory), [LOSS_PAGE])
+            envelope = build_deck(deck_path)
             presentation = Presentation(str(deck_path / "build" / "deck.pptx"))
-        chart_space = next(shape for shape in presentation.slides[0].shapes if shape.has_chart).chart._chartSpace
-        self.assertEqual(len(chart_space.findall(f".//{C}valAx")), 2)
-        self.assertEqual(codes(chart_issues(chart_space, "slide 1", "chart")), [])
+        chart = next(shape for shape in presentation.slides[0].shapes if shape.has_chart).chart
+        self.assertEqual(chart.chart_type, XL_CHART_TYPE.COLUMN_CLUSTERED)
+        self.assertLessEqual(chart.value_axis.minimum_scale, -12.4)
+        self.assertEqual(codes(chart_issues(chart._chartSpace, "slide 1", "chart")), [])
         self.assertEqual({issue["code"] for issue in envelope["issues"]} & {"CHART_POINT_OUTSIDE_AXIS", "CHART_ZERO_MISALIGNED"}, set())
 
 

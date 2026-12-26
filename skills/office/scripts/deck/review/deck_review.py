@@ -24,7 +24,7 @@ def review_deck(source_path: pathlib.Path, deck_name: str, review_directory_path
     slide_count = max(len(slide_sources), len(image_paths))
     slide_texts = read_slide_texts(source_text, slide_count)
     slides = review_slides(image_paths, read_page_pixels(review_directory_path), slide_texts, read_geometry(review_directory_path))
-    deck_warnings = content_warnings(slide_sources, slide_texts)
+    deck_warnings = content_warnings(slide_texts)
     issues = located_issues(slides) + deck_warnings
     report = {"source": source_path.name, "deckName": deck_name, "slideCount": slide_count, "renderedSlideCount": len(image_paths), "contactSheets": read_contact_sheets(review_directory_path), "warnings": [warning.message for warning in deck_warnings], "slides": [with_messages(slide) for slide in slides]}
     review_directory_path.mkdir(parents=True, exist_ok=True)

@@ -5,6 +5,8 @@ import re
 from core.office_theme import THEME_SLOTS
 
 
+# ECMA-376 Part 1, 20.1.10.46 ST_SchemeColorVal: under the default color map a drawing names the theme's text and background colors tx1, tx2, bg1 and bg2
+DRAWN_SLOTS = {"dk1": "tx1", "dk2": "tx2", "lt1": "bg1", "lt2": "bg2"}
 THEME_COLOR = re.compile(r"(?P<slot>[A-Za-z]+[0-9]?)(?:\s*(?P<sign>[+-])\s*(?P<percent>[0-9]{1,3})%)?")
 
 

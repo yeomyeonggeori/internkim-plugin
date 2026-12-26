@@ -2,8 +2,6 @@ import { renderedFamilyResolver } from "./text_layout.mjs";
 
 export const nativeChartAttribute = "data-native-chart";
 
-export const nativeChartOf = (figure) => figure.querySelector(`[${nativeChartAttribute}]`) || figure;
-
 export function extractNativeCharts({ pages }) {
   const familyOf = renderedFamilyResolver();
   const round = (value) => Math.round(value * 100) / 100;
@@ -36,26 +34,47 @@ export function extractNativeCharts({ pages }) {
       }),
     );
 
-  const pointLabelsOf = (chart) =>
+  const pointLabelsOf = (chart, origin) =>
     Array.from(chart.querySelectorAll("[data-series][data-point]")).map((label) => ({
       series: Number(label.getAttribute("data-series")),
       point: Number(label.getAttribute("data-point")),
       position: label.getAttribute("data-position") || "",
       text: textStyleOf(label),
+      box: boxOf(drawnRect(label), origin),
     }));
+
+  const drawnRect = (label) => {
+    const range = document.createRange();
+    range.selectNodeContents(label);
+    const rects = Array.from(range.getClientRects());
+    const edge = (side, furthest) => furthest(...rects.map((rect) => rect[side]));
+    return { left: edge("left", Math.min), top: edge("top", Math.min), right: edge("right", Math.max), bottom: edge("bottom", Math.max) };
+  };
+
+  const boxOf = (rect, origin) => ({ left: round(rect.left - origin.left), top: round(rect.top - origin.top), right: round(rect.right - origin.left), bottom: round(rect.bottom - origin.top) });
+
+  const shareOf = (chart, part) => {
+    if (!part) return null;
+    const [whole, inner] = [chart.getBoundingClientRect(), part.getBoundingClientRect()];
+    const share = (value) => Math.round(value * 10000) / 10000;
+    return { left: share((inner.left - whole.left) / whole.width), top: share((inner.top - whole.top) / whole.height), width: share(inner.width / whole.width), height: share(inner.height / whole.height) };
+  };
 
   const ringOf = (chart) => chart.querySelector(".kit-donut-ring");
 
   const describe = (chart, origin) => {
     const { colors, text, ...data } = chart.nativeChart;
     const ring = ringOf(chart);
+    const legend = ring ? null : shareOf(chart, chart.querySelector(".kit-legend"));
     const rect = (ring || chart).getBoundingClientRect();
     return {
       ...data,
-      box: { left: round(rect.left - origin.left), top: round(rect.top - origin.top), right: round(rect.right - origin.left), bottom: round(rect.bottom - origin.top) },
+      box: boxOf(rect, origin),
       colors: resolveColors(chart, colors || {}),
       text: { base: textStyleOf(chart), ...textStylesOf(chart, text) },
-      pointLabels: pointLabelsOf(chart),
+      plot: ring ? null : shareOf(chart, chart.querySelector(".kit-plot-area, .kit-bar-area")),
+      legend,
+      pointLabels: pointLabelsOf(chart, origin),
     };
   };
 

@@ -1,0 +1,104 @@
+{
+ "kind": "workbook",
+ "title": "Wedding guest list",
+ "language": "en",
+ "tables": [
+  {
+   "name": "Meals",
+   "columns": [
+    {
+     "name": "Meal"
+    },
+    {
+     "name": "Price per plate",
+     "type": "amount",
+     "unit": "EUR"
+    }
+   ],
+   "rows": [
+    [
+     "Fish",
+     46
+    ],
+    [
+     "Vegetarian",
+     38
+    ],
+    [
+     "Child",
+     18
+    ]
+   ]
+  },
+  {
+   "name": "Guests",
+   "blankRows": 60,
+   "columns": [
+    {
+     "name": "Guest"
+    },
+    {
+     "name": "Side"
+    },
+    {
+     "name": "Reply"
+    },
+    {
+     "name": "Meal"
+    },
+    {
+     "name": "Table",
+     "type": "quantity"
+    },
+    {
+     "name": "Coming",
+     "formula": "if(Reply = \"Yes\", 1, 0)",
+     "type": "quantity"
+    },
+    {
+     "name": "Catering cost",
+     "formula": "Coming * Meals.Price per plate"
+    }
+   ],
+   "rows": [
+    [
+     "Robin Sample",
+     "Bride",
+     "Yes",
+     "Fish",
+     1
+    ],
+    [
+     "Alex Example",
+     "Groom",
+     "Yes",
+     "Vegetarian",
+     1
+    ],
+    [
+     "Jamie Placeholder",
+     "Groom",
+     "No",
+     "Fish",
+     null
+    ]
+   ]
+  }
+ ],
+ "views": [
+  {
+   "title": "Wedding guest list",
+   "rows": [
+    "Meal"
+   ],
+   "measures": [
+    "Coming",
+    "Catering cost"
+   ],
+   "totals": true,
+   "says": [
+    "{total(Coming)} guests have said yes so far; catering for them comes to {total(Catering cost)}."
+   ]
+  }
+ ]
+}

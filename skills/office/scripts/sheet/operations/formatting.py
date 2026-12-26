@@ -8,6 +8,8 @@ from openpyxl.utils import get_column_letter
 from core.office_operations import OPERATION_NOT_APPLICABLE, Change
 from core.office_result import OfficeFailure
 from core.office_schema import color_problem
+from sheet.declared import styles
+from sheet.sheet_definitions import CELL_STYLES
 from sheet.workbook.access import cell_rows, column_index, parse_range, resolve_sheet, sheet_of
 from sheet.operations.structure import isolate_column
 from sheet.workbook.theme_colors import theme_reference
@@ -50,6 +52,8 @@ def rotation_degrees(excel_value: int) -> int:
 def plan_format_range(workbook, operation: dict, location: str) -> Change:
     worksheet = sheet_of(workbook, operation, location)
     bounds = parse_range(operation["range"], f"{location}.range")
+    if "style" in operation and CELL_STYLES[operation["style"]] not in workbook.named_styles:
+        raise OfficeFailure(OPERATION_NOT_APPLICABLE.issue(f"{location}.style: this workbook has no styles of ours to follow", f"{location}.style", "copy the look of its own cells, or name fonts and colors when the person asks for them"))
 
     def change() -> str:
         rows = [list(row) for row in cell_rows(worksheet, bounds)]
@@ -63,6 +67,8 @@ def plan_format_range(workbook, operation: dict, location: str) -> Change:
 
 
 def apply_format(cell, operation: dict) -> None:
+    if "style" in operation:
+        styles.dress(cell, CELL_STYLES[operation["style"]], cell.alignment.horizontal or "left", wraps=bool(cell.alignment.wrap_text))
     if "numberFormat" in operation:
         cell.number_format = operation["numberFormat"]
     if any(name in operation for name in FONT_FIELDS):

@@ -49,6 +49,10 @@ def heading_level(paragraph: Paragraph) -> int | None:
     return int(match.group(1)) if match else None
 
 
+def has_title(document) -> bool:
+    return any(heading_level(paragraph) == 0 for paragraph in document.paragraphs)
+
+
 def is_list_item(paragraph: Paragraph) -> bool:
     style_name = paragraph.style.name if paragraph.style is not None else ""
     return style_name.startswith("List") or paragraph._p.pPr is not None and paragraph._p.pPr.numPr is not None

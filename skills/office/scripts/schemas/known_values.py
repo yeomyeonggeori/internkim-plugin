@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from core.office_result import ERROR, IssueKind, OfficeFailure
+from core.text_script import reads_as_a_name
 from host.task_context import TaskContext, load_task_context
 
 
@@ -52,7 +53,7 @@ class RuntimeContext:
         if name == "today":
             return self.today
         if name == "requester":
-            return self.requester_name
+            return self.requester_name if reads_as_a_name(self.requester_name, language) else ""
         if name == "requesterEmail":
             return self.requester_email
         if name == "document.number":

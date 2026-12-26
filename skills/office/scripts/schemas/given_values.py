@@ -5,7 +5,7 @@ import json
 from core.office_result import INVALID_VALUE, UNKNOWN_FIELD, WRONG_TYPE, Issue, OfficeFailure
 from core.office_schema import closest_name
 from schemas.schema_document import DocumentSchema, SchemaField
-from schemas.typed_values import DATE_SHAPES, NUMBER_TYPES, format_date, parse_number
+from schemas.typed_values import DATE_SHAPES, FIGURE_TYPE, MOMENT_TYPE, NUMBER_TYPES, format_date, parse_number, stated_figure
 
 
 TEXT_TYPES = ("text", "person", "organization")
@@ -33,6 +33,8 @@ def described(field: SchemaField, schema: dict) -> dict:
     words = [field.label] if field.label != field.name else []
     if field.type == "date":
         words.append("YYYY-MM-DD")
+    if field.type == MOMENT_TYPE:
+        words.append("YYYY-MM-DD, MM-DD without a year, HH:MM or start/end; otherwise the request's own words")
     if field.unit and field.type in NUMBER_TYPES:
         words.append(f"in {field.unit}")
     if field.description:
@@ -110,6 +112,8 @@ def scalar_issues(value_type: str, choices: tuple, value: object, location: str)
             parse_number(value, location)
         elif value_type == "date":
             format_date(value, "en", location)
+        elif value_type == FIGURE_TYPE:
+            stated_figure(value, location)
         elif not isinstance(value, str):
             return [WRONG_TYPE.issue(f"{location}: expected text, got {json.dumps(value)}", location)]
     except OfficeFailure as failure:
@@ -152,7 +156,7 @@ def blank_fields(schema_fields: tuple, values: dict, location: str = "") -> list
 
 def empty_optional_fields(schema_fields: tuple, values: dict, location: str = "") -> list[dict]:
     empty = []
-    for field in schema_fields:
+    for field in (field for field in schema_fields if not field.has_fallback):
         value = values.get(field.name)
         path = f"{location}.{field.name}" if location else field.name
         if value in (None, "", []) and field.optional:

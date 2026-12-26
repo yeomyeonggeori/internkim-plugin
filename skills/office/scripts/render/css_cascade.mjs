@@ -29,7 +29,7 @@ pre, code, kbd, samp { font-family: monospace; } pre { white-space: pre; }
 const properties = {
   display: ["inline", false], position: ["static", false], "z-index": ["auto", false], visibility: ["visible", true],
   opacity: ["1", false], color: ["rgb(0, 0, 0)", true], "-webkit-text-fill-color": ["currentcolor", true],
-  "font-family": ["sans-serif", true], "font-size": ["16px", true], "font-weight": ["400", true], "font-style": ["normal", true],
+  "font-family": ["sans-serif", true], "font-size": ["16px", true], "font-weight": ["400", true], "font-style": ["normal", true], "font-kerning": ["auto", true],
   "line-height": ["normal", true], "letter-spacing": ["normal", true], "text-align": ["start", true], "text-transform": ["none", true],
   "text-decoration-line": ["none", false], "text-shadow": ["none", true], "vertical-align": ["baseline", false],
   "white-space": ["normal", true], "word-break": ["normal", true], "writing-mode": ["horizontal-tb", true],
@@ -37,7 +37,7 @@ const properties = {
   "background-color": ["rgba(0, 0, 0, 0)", false], "background-image": ["none", false], "background-size": ["auto", false], "background-repeat": ["repeat", false], "background-clip": ["border-box", false],
   "-webkit-background-clip": ["border-box", false], "box-shadow": ["none", false], filter: ["none", false], "backdrop-filter": ["none", false],
   "mix-blend-mode": ["normal", false], "clip-path": ["none", false], "mask-image": ["none", false], "-webkit-mask-image": ["none", false],
-  perspective: ["none", false], transform: ["none", false], isolation: ["auto", false], "object-fit": ["fill", false],
+  perspective: ["none", false], transform: ["none", false], isolation: ["auto", false], "object-fit": ["fill", false], "object-position": ["50% 50%", false],
   "overflow-x": ["visible", false], "overflow-y": ["visible", false], "box-sizing": ["content-box", false], content: ["normal", false],
   "outline-style": ["none", false], "outline-width": ["medium", false], "outline-color": ["currentcolor", false],
   "border-collapse": ["separate", true], width: ["auto", false], height: ["auto", false], "max-width": ["none", false], "max-height": ["none", false],

@@ -25,7 +25,6 @@ class Instance:
     derived: dict = field(default_factory=dict)
     rows: dict = field(default_factory=dict)
     original: dict = field(default_factory=dict)
-    withdrawn: frozenset = frozenset()
 
     def scope(self, row: dict | None = None) -> Scope:
         return Scope(lambda name: self.value(name, row), self.list_values, self.rounded or (lambda value: value), self.words or (lambda value: grouped(value)))
@@ -36,7 +35,7 @@ class Instance:
             return row[rest]
         if row is not None and name in row:
             return row[name]
-        if name in self.given:
+        if self.given.get(name) is not None or name in self.given and head not in self.known:
             return self.given[name]
         if name in self.derived:
             return self.derived[name]
@@ -87,7 +86,7 @@ class Instance:
                 if child is not None:
                     return child.optional
         given = self.schema.field(name)
-        return bool(given and given.optional) and name not in self.withdrawn
+        return bool(given and given.optional)
 
 
 def navigate(value, path: str):

@@ -220,10 +220,10 @@ def instance_of(content: bytes, weight: int) -> bytes:
 def unavailable_note(name: str, tried: list[str]) -> str:
     return (
         f"The font {name} you asked for was not available: no attached file, data-room font or bundled font is named {name}, and it is not on Google Fonts. "
-        f"I tried {', '.join(tried)}. The deck is set in Paperlogy. Attach the {name} font file and I will rebuild the same deck with it."
+        f"I tried {', '.join(tried)}. A shipped font stands in for it. Attach the {name} font file and I will rebuild the same file with it."
     )
 
 
 def forbidden_note(name: str, source: FontSource) -> str:
     where = f" at {source.url}" if source.url else ""
-    return f"The font {name} was found{where}, but its license flags do not allow embedding it in a PowerPoint file, so the deck is set in Paperlogy. Attach a copy that allows embedding and I will rebuild the same deck with it."
+    return f"The font {name} was found{where}, but its license flags do not allow embedding it, so a shipped font stands in for it. Attach a copy that allows embedding and I will rebuild the same file with it."

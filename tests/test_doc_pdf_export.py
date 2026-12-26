@@ -39,7 +39,7 @@ class DocumentPdfTest(unittest.TestCase):
     def test_no_heading_is_left_alone_at_the_bottom_of_a_page(self):
         sentence = "본 절은 사업 추진 현황과 향후 계획을 설명하며, 각 항목의 근거 자료와 일정, 담당 조직을 함께 정리한다. "
         sections = [f"## {number}. 추진 항목 {number}\n\n{sentence * (2 + number * 7 % 9)}\n" for number in range(1, 31)]
-        (self.directory / "긴보고서.md").write_text("# 하반기 사업 보고서\n\n" + "\n".join(sections), encoding="utf-8")
+        (self.directory / "긴보고서.md").write_text("# 하반기 사업 보고서\n\n서른 개 항목의 현황과 계획입니다.\n\n" + "\n".join(sections), encoding="utf-8")
         self.assertEqual(export_pdf("긴보고서.md", self.directory)["status"], "ok")
         code = (
             "import json, pypdfium2\n"
@@ -50,8 +50,15 @@ class DocumentPdfTest(unittest.TestCase):
         pages = json.loads(completed.stdout)
         self.assertGreater(len(pages), 3)
         for number, lines in enumerate(pages[:-1], start=1):
-            body = lines[:-1] if lines[-1].replace(" ", "") == f"{number}/{len(pages)}" else lines
-            self.assertNotRegex(body[-1], r"^\d+\. 추진 항목 \d+$", f"page {number} ends with a heading")
+            body = [line for line in lines if line.replace(" ", "") != f"{number}/{len(pages)}" and line != "하반기 사업 보고서"]
+            self.assertNotRegex(body[-1], r"^(\d+ ?)?추진 항목 \d+$", f"page {number} ends with a heading")
+
+    @unittest.skipUnless(shutil.which("bun"), "bun is not installed")
+    def test_a_heading_with_a_chart_under_it_stays_on_its_page(self):
+        chart = "```chart\ntype: column\nlabels: 봄, 여름\nvalues: 3, 5\n```\n"
+        (self.directory / "차트.md").write_text(f"# 계절별 방문\n\n여름 방문이 봄보다 많습니다.\n\n## 첫째\n\n{chart}\n## 둘째\n\n{chart}\n## 셋째\n\n{chart}", encoding="utf-8")
+        self.assertEqual(export_pdf("차트.md", self.directory)["status"], "ok")
+        self.assertEqual(run_office(["check", "차트.pdf"], self.directory)["details"]["pageCount"], 2)
 
     @unittest.skipUnless(shutil.which("bun"), "bun is not installed")
     def test_a_character_no_font_draws_is_named(self):

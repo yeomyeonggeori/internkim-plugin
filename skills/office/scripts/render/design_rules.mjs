@@ -1,3 +1,5 @@
+import { labelSize } from "./drawing_labels.mjs";
+
 export function parseColor(text) {
   const value = String(text).trim();
   const hex = /^#([0-9a-fA-F]{3,8})$/.exec(value);
@@ -12,6 +14,8 @@ export function parseColor(text) {
   return { red, green, blue, alpha };
 }
 
+const hexOf = (color) => `#${["red", "green", "blue"].map((channel) => Math.round(color[channel]).toString(16).padStart(2, "0")).join("").toUpperCase()}`;
+
 const isVisibleColor = (color) => Boolean(color) && color.alpha > 0;
 
 const pixels = (value) => parseFloat(value) || 0;
@@ -22,7 +26,8 @@ const tableParts = new Set(["TABLE", "THEAD", "TBODY", "TFOOT", "TR", "TD", "TH"
 
 import { measureInkBoxes } from "./ink_boxes.mjs";
 import { measureBrokenWords, measureLineRunts, notesSelector } from "./inline_text.mjs";
-import { nativeChartOf } from "./native_charts.mjs";
+
+const frameSelector = ".kit-foot";
 
 const sameColor = (first, second) => ["red", "green", "blue"].every((channel) => Math.abs(first[channel] - second[channel]) < 2);
 
@@ -70,13 +75,13 @@ function boxReader(page, tools) {
     return isFilled(element) || hasFullBorder(style);
   };
 
-  const shownParts = () => tools.elementsOf(page).slice(1).filter((element) => !element.closest(notesSelector));
+  const shownParts = () => tools.elementsOf(page).slice(1).filter((element) => !element.closest(`${notesSelector}, ${frameSelector}`));
 
   return { styleOf, rectOf, backgroundOf, isPainted, readsAsBox, isCard, shownParts };
 }
 
 export function measureDesignRules(page, rules, tools) {
-  const { describe, elementsOf, ownTextRects, descendantTextRects, slideSize, backgroundShareOfSlide, paintsAbove } = tools;
+  const { describe, elementsOf, ownTextRects, descendantTextRects, backgroundShareOfSlide, paintsAbove } = tools;
   const { styleOf, rectOf, backgroundOf, isPainted, readsAsBox, isCard, shownParts } = boxReader(page, tools);
   const finding = (element, detail) => ({ ...describe(element), detail });
   const fontSize = (element) => pixels(styleOf(element).fontSize);
@@ -101,38 +106,11 @@ export function measureDesignRules(page, rules, tools) {
 
   const isRule = (rect, ruleMaximum) => Math.min(rect.width, rect.height) <= ruleMaximum;
 
-  const fillingBoxes = (ruleMaximum) => drawnBoxes(readsAsBox).filter((rect) => !isRule(rect, ruleMaximum));
-
-  const fillingRects = (ruleMaximum) => [...shownParts().flatMap((element) => ownTextRects(element)), ...fillingBoxes(ruleMaximum)];
-
-  const contentRects = (container) => [
-    ...descendantTextRects(container),
-    ...Array.from(container.querySelectorAll("img, svg, canvas, video, figure, table")).map(rectOf),
-  ].filter((rect) => rect.width > 0 && rect.height > 0);
-
-  const innerBox = (element) => {
-    const style = styleOf(element);
-    const rect = rectOf(element);
-    const top = rect.top + pixels(style.borderTopWidth) + pixels(style.paddingTop);
-    const bottom = rect.bottom - pixels(style.borderBottomWidth) - pixels(style.paddingBottom);
-    return { top, height: Math.max(0, bottom - top) };
-  };
-
   const spansWithin = (rects, frame) =>
     rects
       .map((rect) => ({ top: Math.max(0, rect.top - frame.top), bottom: Math.min(frame.height, rect.bottom - frame.top) }))
       .filter((span) => span.bottom > span.top)
       .sort((first, second) => first.top - second.top);
-
-  const emptyGaps = (rects, frame) => {
-    const gaps = [];
-    let reached = 0;
-    for (const span of [...spansWithin(rects, frame), { top: frame.height, bottom: frame.height }]) {
-      if (span.top > reached) gaps.push(span.top - reached);
-      reached = Math.max(reached, span.bottom);
-    }
-    return gaps;
-  };
 
   const widestEmptyBand = (rects, frame) => {
     const spans = spansWithin(rects, frame);
@@ -146,32 +124,15 @@ export function measureDesignRules(page, rules, tools) {
     return widest;
   };
 
-  const innerBottomOf = (element) => {
+  const paintedColors = (element) => {
     const style = styleOf(element);
-    return rectOf(element).bottom - pixels(style.borderBottomWidth) - pixels(style.paddingBottom);
-  };
-
-  const setHeightOf = (element) => (/px$/.test(styleOf(element).height) ? pixels(styleOf(element).height) : null);
-
-  const boxBoundingTheContent = (contentEnd, frame) =>
-    shownParts().find((element) => setHeightOf(element) !== null && Math.abs(innerBottomOf(element) - frame.top - contentEnd) <= 2 && rectOf(element).bottom - frame.top < frame.height - 2);
-
-  const describeBoundingBox = (box, frame) =>
-    `; it all sits in ${describe(box).selector}, whose height is set to ${Math.round(setHeightOf(box))}px, so its content ends at ${Math.round(innerBottomOf(box) - frame.top)}px and nothing inside it reaches lower until that box is taller`;
-
-  const describeBand = (band, height) => {
-    const share = `${Math.round(((band.bottom - band.top) / height) * 100)}%`;
-    if (band.bottom >= height) return `everything drawn ends ${Math.round(band.top)}px down the ${Math.round(height)}px page, so its lowest ${Math.round(band.bottom - band.top)}px (${share}) hold nothing`;
-    return `nothing is drawn from ${Math.round(band.top)}px to ${Math.round(band.bottom)}px down the ${Math.round(height)}px page, a ${Math.round(band.bottom - band.top)}px band (${share}) empty across its whole width`;
+    const borders = sides.filter((side, index) => borderWidths(style)[index] > 0).map((side) => style[`border${side}Color`]);
+    const drawn = element.closest("svg") ? ["fill", "stroke", "stop-color"].map((name) => element.getAttribute(name) || "") : [];
+    const text = ownTextRects(element).length > 0 ? [style.color] : [];
+    return [...text, style.backgroundColor, ...borders, ...drawn].map(parseColor).filter(Boolean);
   };
 
   const measures = {
-    canvasFill: ({ tolerance }) => {
-      const rect = rectOf(page);
-      const isWrong = Math.abs(rect.width - slideSize.width) > tolerance || Math.abs(rect.height - slideSize.height) > tolerance;
-      return isWrong ? [finding(page, `drawn ${Math.round(rect.width)}x${Math.round(rect.height)}px on a ${slideSize.width}x${slideSize.height}px canvas`)] : [];
-    },
-
     oneSidedAccentBar: ({ minimumWidth, ratio, stripMaximum, stripShareOfEdge }) => {
       const bordered = elementsOf(page).slice(1).flatMap((element) => {
         const style = styleOf(element);
@@ -197,53 +158,56 @@ export function measureDesignRules(page, rules, tools) {
 
     brokenWord: (threshold) => measureBrokenWords(page, { describe, elementsOf }, threshold),
 
-    chartCollapsed: ({ minimumHeight, minimumWidth }) =>
-      Array.from(page.querySelectorAll("figure[data-chart]")).flatMap((figure) => {
-        const box = rectOf(nativeChartOf(figure));
-        return box.height < minimumHeight || box.width < minimumWidth ? [finding(figure, `a chart drawn ${Math.round(box.width)}x${Math.round(box.height)}px, too small to show its marks`)] : [];
-      }),
-
-    lowerBand: ({ maximumImbalance, pageTypes }) => {
-      if (!pageTypes.includes(page.dataset.type || "")) return [];
-      const pageRect = rectOf(page);
-      const shown = shownParts();
-      const textRects = shown.flatMap((element) => ownTextRects(element));
-      const mediaRects = shown.filter((element) => element.matches("img, canvas, video, figure, table")).map(rectOf);
-      const drawn = [...textRects, ...mediaRects].filter((rect) => rect.width > 0 && rect.height > 0);
-      if (drawn.length === 0) return [];
-      const top = Math.max(0, Math.min(...drawn.map((rect) => rect.top - pageRect.top)));
-      const lowest = Math.min(pageRect.height, Math.max(...drawn.map((rect) => rect.bottom - pageRect.top)));
-      const band = pageRect.height - lowest;
-      const boxesEnd = Math.max(lowest, ...drawnBoxes().map((rect) => rect.bottom - pageRect.top));
-      const isBandBoxed = boxesEnd - lowest > band / 2;
-      return band - top > maximumImbalance && isBandBoxed ? [finding(page, `the last text or picture ends ${Math.round(lowest)}px down the ${Math.round(pageRect.height)}px page, so the ${Math.round(band)}px under it hold nothing to read, against ${Math.round(top)}px above the first`)] : [];
-    },
-
-    verticalFill: ({ maximumEmptyShare, ruleMaximum, pageTypes }) => {
-      if (!pageTypes.includes(page.dataset.type || "")) return [];
-      const frame = rectOf(page);
-      const band = widestEmptyBand(fillingRects(ruleMaximum), frame);
-      if (!band || band.bottom - band.top <= frame.height * maximumEmptyShare) return [];
-      const box = band.bottom >= frame.height ? boxBoundingTheContent(band.top, frame) : undefined;
-      return [finding(page, describeBand(band, frame.height) + (box ? describeBoundingBox(box, frame) : ""))];
-    },
-
-    cardFill: ({ maximumEmptyShare, minimumEmptyHeight, minimumGap, pageTypes }) => {
-      if (!pageTypes.includes(page.dataset.type || "")) return [];
-      const pageArea = areaOf(rectOf(page));
-      return shownParts()
-        .filter((element) => isCard(element) && !styleOf(element).backgroundImage.includes("url(") && areaOf(rectOf(element)) < pageArea * backgroundShareOfSlide)
-        .flatMap((card) => {
-          const inner = innerBox(card);
-          if (inner.height <= 0) return [];
-          const gaps = emptyGaps(contentRects(card), inner).filter((gap) => gap >= minimumGap);
-          const empty = gaps.reduce((sum, gap) => sum + gap, 0);
-          if (empty < minimumEmptyHeight || empty <= inner.height * maximumEmptyShare) return [];
-          return [finding(card, `nothing is drawn across ${Math.round(empty)}px (${Math.round((empty / inner.height) * 100)}%) of its ${Math.round(inner.height)}px inner height, in gaps of ${gaps.map((gap) => `${Math.round(gap)}px`).join(", ")} above, between and below what it holds`)];
-        });
+    lookColors: ({ allowed, tolerance }) => {
+      const known = allowed.map((color) => parseColor(`#${color}`));
+      const isKnown = (color) => known.some((one) => ["red", "green", "blue"].every((channel) => Math.abs(one[channel] - color[channel]) <= tolerance));
+      return elementsOf(page).filter((element) => !element.closest(`[data-native-chart], .kit-logo, ${notesSelector}`)).flatMap((element) => {
+        const outside = paintedColors(element).filter((color) => isVisibleColor(color) && !isKnown(color));
+        return outside.length ? [finding(element, `painted ${[...new Set(outside.map(hexOf))].join(", ")}`)] : [];
+      });
     },
 
     inkBoxes: (threshold) => measureInkBoxes(page, { describe, elementsOf, ownTextRects, isPainted, paintsAbove }, threshold),
+
+    emptyPaint: ({ minimumArea }) => {
+      const holdsSomething = (element) => descendantTextRects(element).length > 0 || Boolean(element.querySelector("img, svg, canvas, video, table, figure")) || element.matches("img, svg, canvas, video, hr, td, th, col, input");
+      const isWriteInLine = (element) => !isVisibleColor(backgroundOf(element)) && borderWidths(styleOf(element)).filter((width) => width >= 0.5).length === 1;
+      const paintsNothing = (style) => !isVisibleColor(parseColor(style.backgroundColor)) && (!style.backgroundImage || style.backgroundImage === "none") && !borderWidths(style).some((width) => width >= 0.5);
+      const emptyBoxes = shownParts().filter((element) => !element.closest("svg, figure[data-chart], table") && isPainted(element) && !holdsSomething(element) && !isWriteInLine(element) && areaOf(rectOf(element)) >= minimumArea);
+      const ornaments = shownParts().flatMap((element) => ["::before", "::after"].filter((side) => {
+        const style = getComputedStyle(element, side);
+        return /^["']\s*["']$/.test(style.content || "") && style.display !== "none" && !paintsNothing(style);
+      }).map((side) => finding(element, `its ${side} is painted and holds no word`)));
+      return [...emptyBoxes.map((element) => finding(element, "painted, with nothing in it")), ...ornaments];
+    },
+
+    marginOverrun: ({ tolerance }) => {
+      const frame = rectOf(page);
+      const foot = frame.bottom - pixels(styleOf(page).paddingBottom);
+      const isPlaced = (element) => {
+        for (let current = element; current && current !== page; current = current.parentElement) if (["absolute", "fixed"].includes(styleOf(current).position)) return true;
+        return false;
+      };
+      const over = shownParts().filter((element) => (isPainted(element) || ownTextRects(element).length > 0) && !isPlaced(element) && rectOf(element).bottom > foot + tolerance && rectOf(element).bottom < frame.bottom - 1);
+      const outermost = over.filter((element) => !over.some((other) => other !== element && other.contains(element)));
+      return outermost.map((element) => finding(element, `ends ${Math.round(rectOf(element).bottom - foot)}px inside the page's bottom margin`));
+    },
+
+    sharedColumns: ({ minimumRows, tolerance }) => {
+      const columnsOf = (row) => {
+        const cells = Array.from(row.children).filter((cell) => !cell.closest("aside") && styleOf(cell).position !== "absolute").map(rectOf).filter((rect) => rect.width > 0 && rect.height > 0).sort((first, second) => first.left - second.left);
+        const isAcross = cells.length > 1 && cells.every((cell, index) => index === 0 || cell.left >= cells[index - 1].right - tolerance);
+        return isAcross && Math.max(...cells.map((cell) => cell.top)) < Math.min(...cells.map((cell) => cell.bottom)) ? cells.map((cell) => cell.left) : null;
+      };
+      return shownParts().filter((list) => !list.closest("table, svg, figure") && list.children.length >= minimumRows).flatMap((list) => {
+        const rows = Array.from(list.children).map((row) => (descendantTextRects(row).length > 0 ? columnsOf(row) : null));
+        const tops = Array.from(list.children).map((row) => rectOf(row).top);
+        const isStacked = tops.every((top, index) => index === 0 || top > tops[index - 1] + tolerance);
+        if (!isStacked || rows.some((row) => !row || row.length !== rows[0].length)) return [];
+        const drift = Math.max(...rows[0].map((_, column) => Math.max(...rows.map((row) => row[column])) - Math.min(...rows.map((row) => row[column]))));
+        return drift > tolerance ? [finding(list, `the same column starts up to ${Math.round(drift)}px apart from row to row`)] : [];
+      });
+    },
 
     lineRunt: (threshold) => measureLineRunts(page, { describe, elementsOf }, threshold),
 
@@ -266,15 +230,17 @@ export function measureDesignRules(page, rules, tools) {
     },
 
     textSize: ({ bodyMinimum, captionMinimum, bodyCharacters, bodyWords }) => {
-      const isSetByItsHost = (element) => element.closest("svg, figure[data-chart], [data-native-chart], sup, sub");
+      const isSetByItsHost = (element) => element.closest("figure[data-chart], [data-native-chart], sup, sub");
       const ownText = (element) => Array.from(element.childNodes).filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => node.textContent.trim()).join(" ").trim();
       const isBody = (element) => {
         const text = ownText(element);
         return ["LI", "TD", "DD", "BLOCKQUOTE"].includes(element.tagName.toUpperCase()) || text.length >= bodyCharacters || text.split(/\s+/).length >= bodyWords;
       };
-      return textElements().filter((element) => !isSetByItsHost(element)).flatMap((element) => {
+      const labels = Array.from(page.querySelectorAll("svg text, svg tspan")).filter(ownText);
+      return [...textElements().filter((element) => !element.closest("svg")), ...labels].filter((element) => !isSetByItsHost(element)).flatMap((element) => {
         const minimum = isBody(element) ? bodyMinimum : captionMinimum;
-        return fontSize(element) < minimum - 0.01 ? [finding(element, `${Math.round(fontSize(element) * 10) / 10}px, under ${minimum}px for ${isBody(element) ? "body text" : "a caption or label"}`)] : [];
+        const size = element.closest("svg") ? labelSize(element) : fontSize(element);
+        return size < minimum - 0.01 ? [finding(element, `${Math.round(size * 10) / 10}px, under ${Math.round(minimum * 10) / 10}px for ${isBody(element) ? "body text" : "a caption or label"}`)] : [];
       });
     },
   };
@@ -283,48 +249,3 @@ export function measureDesignRules(page, rules, tools) {
   const superseded = new Set(rules.filter((rule) => findings.some((found) => found.code === rule.code)).flatMap((rule) => rule.supersedes || []));
   return findings.filter((found) => !superseded.has(found.code));
 }
-
-const isNear = (first, second, tolerance) => Math.abs(first - second) <= tolerance * Math.max(first, second);
-
-const distinctPositions = (values, tolerance) =>
-  [...values].sort((first, second) => first - second).reduce((kept, value) => (kept.length && value - kept[kept.length - 1] <= tolerance ? kept : [...kept, value]), []);
-
-const equalSizeGroups = (cards, sizeTolerance) =>
-  cards.reduce((groups, card) => {
-    const group = groups.find(([first]) => isNear(first.rect.width, card.rect.width, sizeTolerance) && isNear(first.rect.height, card.rect.height, sizeTolerance));
-    if (group) group.push(card);
-    else groups.push([card]);
-    return groups;
-  }, []);
-
-const groupArea = (cards) => {
-  const left = Math.min(...cards.map((card) => card.rect.left));
-  const top = Math.min(...cards.map((card) => card.rect.top));
-  const right = Math.max(...cards.map((card) => card.rect.right));
-  const bottom = Math.max(...cards.map((card) => card.rect.bottom));
-  return (right - left) * (bottom - top);
-};
-
-const arrangementOf = (cards, alignmentTolerance) => {
-  const rows = distinctPositions(cards.map((card) => card.rect.top), alignmentTolerance).length;
-  const columns = distinctPositions(cards.map((card) => card.rect.left), alignmentTolerance).length;
-  if (rows === 1) return { arrangement: "row", rows, columns };
-  if (columns === 1) return { arrangement: "column", rows, columns };
-  return rows * columns === cards.length ? { arrangement: "grid", rows, columns } : null;
-};
-
-export function measureComposition(page, threshold, tools) {
-  const { minimumShareOfPage, sizeTolerance, alignmentTolerance } = threshold;
-  const { rectOf, isCard, shownParts } = boxReader(page, tools);
-  const pageArea = areaOf(rectOf(page));
-  const cards = shownParts().filter(isCard).map((element) => ({ element, rect: rectOf(element) }));
-  const arranged = equalSizeGroups(cards, sizeTolerance)
-    .filter((group) => group.length >= 2 && groupArea(group) >= pageArea * minimumShareOfPage)
-    .map((group) => ({ group, area: groupArea(group), shape: arrangementOf(group, alignmentTolerance) }))
-    .filter(({ shape }) => shape !== null)
-    .sort((first, second) => second.area - first.area);
-  if (arranged.length === 0) return null;
-  const { group, shape } = arranged[0];
-  return { ...shape, count: group.length, ...tools.describe(group[0].element) };
-}
-

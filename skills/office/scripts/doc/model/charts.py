@@ -15,6 +15,9 @@ from charts.combo import CHART_NAMESPACE, category_chart_data, combo_axis_ranges
 from charts.kinds import COMBO_CHART_KIND, OFFICE_CHART_KINDS, ROUND_CHART_KINDS, document_kind, drawn_kind, is_stacked_kind, office_chart_type, plot_kind
 from charts.look import DOCUMENT_GAP_WIDTH, ChartLook, document_look
 from charts.svg import ChartModel, ChartSeries
+from doc.model.chart_paint import is_painted, paint_chart, text_scale_of
+from doc.model.theme import theme_colors
+from look.charts import chart_in_look, theme_palette
 
 
 RELATIONSHIP_NAMESPACE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -38,6 +41,7 @@ class ChartSpecification:
     value_axes: tuple[AxisLimits, ...] | None = None
     value_labels: bool | None = None
     reversed_categories: bool | None = None
+    text_scale: float = 1.0
 
     @property
     def shows_values(self) -> bool:
@@ -80,6 +84,9 @@ class ChartSpecification:
             secondary_axis=self.uses_secondary_axis,
         )
 
+    def look_in(self, palette: dict[str, str]) -> ChartLook:
+        return chart_in_look(self.look(()), palette, len(self.categories) if self.kind in ROUND_CHART_KINDS else 0, self.text_scale)
+
     def look(self, colors: tuple[str, ...]) -> ChartLook:
         look = document_look(colors, len(self.series), self.kind in ROUND_CHART_KINDS, is_stacked_kind(self.kind), self.shows_legend, "value" if self.shows_values else None)
         primary, secondary = (*self.axis_limits(), AUTOMATIC_AXIS, AUTOMATIC_AXIS)[:2]
@@ -109,7 +116,7 @@ def series_kind(kind: str, is_line: bool) -> str:
     return drawn_kind(kind)
 
 
-def specification(operation: dict) -> ChartSpecification:
+def specification(operation: dict, text_scale: float = 1.0) -> ChartSpecification:
     return ChartSpecification(
         kind=operation["type"],
         categories=tuple(str(category) for category in operation["categories"]),
@@ -117,10 +124,11 @@ def specification(operation: dict) -> ChartSpecification:
         title=operation.get("title") or "",
         legend=operation.get("legend"),
         secondary_axis=operation.get("secondaryAxis"),
+        text_scale=text_scale,
     )
 
 
-def chart_space(specification: ChartSpecification):
+def chart_space(specification: ChartSpecification, palette: dict[str, str] | None = None):
     if specification.kind != COMBO_CHART_KIND:
         root = parse_chart_xml(category_chart_data(specification.categories, list(specification.series)).xml_bytes(office_chart_type(specification.kind)))
     else:
@@ -135,6 +143,9 @@ def chart_space(specification: ChartSpecification):
         chart.legend.include_in_layout = False
     if drawn_kind(specification.kind) in BAR_KINDS:
         set_bars(chart, specification)
+    if palette is not None:
+        paint_chart(chart, specification.kind, palette, specification.text_scale)
+        return root
     for size in root.iter("{http://schemas.openxmlformats.org/drawingml/2006/main}defRPr"):
         size.set("sz", CHART_TEXT_SIZE)
     return root
@@ -167,12 +178,12 @@ def workbook_blob(specification: ChartSpecification) -> bytes:
     return category_chart_data(specification.categories, list(specification.series)).xlsx_blob
 
 
-def add_chart_part(document, specification: ChartSpecification) -> str:
+def add_chart_part(document, specification: ChartSpecification, takes_look: bool = False) -> str:
     package = document.part.package
     chart_part = Part(package.next_partname("/word/charts/chart%d.xml"), CONTENT_TYPE.DML_CHART, b"", package)
     workbook_part = Part(package.next_partname("/word/embeddings/Microsoft_Excel_Worksheet%d.xlsx"), CONTENT_TYPE.SML_SHEET, workbook_blob(specification), package)
     workbook_relationship = chart_part.relate_to(workbook_part, RELATIONSHIP_TYPE.PACKAGE)
-    chart_part._blob = chart_blob(chart_space(specification), workbook_relationship)
+    chart_part._blob = chart_blob(chart_space(specification, theme_palette(theme_colors(document.part)) if takes_look else None), workbook_relationship)
     return document.part.relate_to(chart_part, RELATIONSHIP_TYPE.CHART)
 
 
@@ -182,8 +193,9 @@ def rewrite_chart_part(chart_part, specification: ChartSpecification) -> None:
         package = chart_part.package
         workbook_part = Part(package.next_partname("/word/embeddings/Microsoft_Excel_Worksheet%d.xlsx"), CONTENT_TYPE.SML_SHEET, b"", package)
         workbook_relationship = chart_part.relate_to(workbook_part, RELATIONSHIP_TYPE.PACKAGE)
+    palette = theme_palette(theme_colors(chart_part.package.main_document_part)) if is_painted(etree.fromstring(chart_part.blob)) else None
     chart_part.rels[workbook_relationship].target_part._blob = workbook_blob(specification)
-    chart_part._blob = chart_blob(chart_space(specification), workbook_relationship)
+    chart_part._blob = chart_blob(chart_space(specification, palette), workbook_relationship)
 
 
 def drawing_run(relationship_id: str, width_emu: int, height_emu: int, drawing_id: int, name: str):
@@ -233,7 +245,7 @@ def read_specification(chart_part) -> ChartSpecification:
     title = "".join(text.text or "" for text in root.iterfind(f".//{{{CHART_NAMESPACE}}}title//{{http://schemas.openxmlformats.org/drawingml/2006/main}}t"))
     legend = root.find(f".//{{{CHART_NAMESPACE}}}legend") is not None
     secondary = len(root.findall(f".//{{{CHART_NAMESPACE}}}valAx")) > 1
-    return ChartSpecification(combined, categories, tuple(series), title, legend, secondary if combined == COMBO_CHART_KIND else None, plotted_axis_limits(root, plot_charts), labels_bar_values(plot_charts), reverses_categories(root))
+    return ChartSpecification(combined, categories, tuple(series), title, legend, secondary if combined == COMBO_CHART_KIND else None, plotted_axis_limits(root, plot_charts), labels_bar_values(plot_charts), reverses_categories(root), text_scale_of(root))
 
 
 def labels_bar_values(plot_charts: list) -> bool:

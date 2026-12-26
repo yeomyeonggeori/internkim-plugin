@@ -7,13 +7,13 @@ from pptx.oxml.ns import qn
 
 from powerpoint.preview.paint import element, pixels, point_pixels
 from powerpoint.model.style import paragraph_chain, resolve_color, run_style
-from powerpoint.model.text_measure import autofit_scale, line_spacing, paragraph_spacing, paragraph_value
-from core.text_script import has_east_asian, is_east_asian
-from core.units import DEFAULT_TEXT_INSETS
-from fonts.measure import font_face, line_height_points
+from powerpoint.model.body_layout import BodyLayout
+from powerpoint.model.line_box import IN_POINTS, centred_baseline, exact_baseline
+from powerpoint.model.text_measure import line_spacing, paragraph_spacing, paragraph_value
+from core.text_script import is_east_asian
+from fonts.measure import baseline_lift_points, font_face, line_height_points
 
 
-CELL_MARGINS = {"lIns": "marL", "rIns": "marR", "tIns": "marT", "bIns": "marB"}
 ALIGNMENTS = {"l": "left", "ctr": "center", "r": "right", "just": "justify", "dist": "justify"}
 ANCHORS = {"t": "flex-start", "ctr": "center", "b": "flex-end"}
 BULLET_TAGS = (qn("a:buNone"), qn("a:buChar"), qn("a:buAutoNum"), qn("a:buBlip"))
@@ -32,36 +32,12 @@ NON_BREAKING_SPACE = " "
 
 
 @dataclass(frozen=True)
-class BodyLayout:
-    insets: dict
-    anchor: str
-    wraps: bool
-    font_scale: float
-    spacing_reduction: float
-
-
-@dataclass(frozen=True)
 class TextPaint:
     context: object
     shape_element: object
     faces: set
     color_override: str | None = None
     bold_by_default: bool = False
-
-
-def body_layout(context, shape_element, body, inherited_bodies: list, cell_properties=None) -> BodyLayout:
-    candidates = [body.find(qn("a:bodyPr")), *(inherited.find(qn("a:bodyPr")) for inherited in inherited_bodies)]
-    candidates = [candidate for candidate in candidates if candidate is not None]
-
-    def attribute(name: str, default: str) -> str:
-        return next((candidate.get(name) for candidate in candidates if candidate.get(name) is not None), default)
-    insets = {name: int(attribute(name, str(default))) for name, default in DEFAULT_TEXT_INSETS.items()}
-    anchor = attribute("anchor", "t")
-    if cell_properties is not None:
-        insets = {inset: int(cell_properties.get(margin, str(DEFAULT_TEXT_INSETS[inset]))) for inset, margin in CELL_MARGINS.items()}
-        anchor = cell_properties.get("anchor", "t")
-    font_scale, spacing_reduction = autofit_scale(candidates[0]) if candidates else (1.0, 0.0)
-    return BodyLayout(insets, anchor, attribute("wrap", "square") != "none", font_scale, spacing_reduction)
 
 
 def body_html(paint: TextPaint, body, layout: BodyLayout) -> str:
@@ -90,6 +66,7 @@ def paragraph_html(paint: TextPaint, paragraph, layout: BodyLayout, counters: di
     indent = paragraph_value(chain, "indent", 0)
     properties = {
         "position": "relative",
+        "top": f"{point_pixels(drop_to_baseline(paint, paragraph, line_spacing(chain, layout.spacing_reduction), layout))}px",
         "text-align": ALIGNMENTS.get(paragraph_text_attribute(chain, "algn", "l"), "left"),
         "padding-left": f"{pixels(margin)}px",
         "margin-top": f"{point_pixels(paragraph_spacing(chain, 'a:spcBef', first_size))}px",
@@ -104,6 +81,19 @@ def paragraph_html(paint: TextPaint, paragraph, layout: BodyLayout, counters: di
     elif indent > 0:
         properties["text-indent"] = f"{pixels(indent)}px"
     return element("div", properties, spans)
+
+
+def drop_to_baseline(paint: TextPaint, paragraph, spacing: tuple[str, float], layout: BodyLayout) -> float:
+    mode, line_height = spacing
+    runs = [run for run in paragraph if run.tag in TEXT_TAGS and run.findtext(qn("a:t"))]
+    if mode != IN_POINTS or not runs:
+        return 0
+    return exact_baseline(line_height) - centred_baseline(line_height, max(run_lift(paint, paragraph, run, layout) for run in runs))
+
+
+def run_lift(paint: TextPaint, paragraph, run, layout: BodyLayout) -> float:
+    text, style = run.findtext(qn("a:t")), run_style(paint.context, paint.shape_element, paragraph, run.find(qn("a:rPr")))
+    return max(baseline_lift_points(font_face(style.font_for(segment).value, style.bold.value), style.size.value * layout.font_scale, segment) for segment in script_segments(text))
 
 
 def paragraph_text_attribute(chain: list, name: str, default: str) -> str:
@@ -143,17 +133,16 @@ def script_segments(text: str) -> list[str]:
 
 def segment_html(paint: TextPaint, text: str, style, run_properties, layout: BodyLayout, spacing: tuple[str, float]) -> str:
     bold = style.bold.value or paint.bold_by_default and (run_properties is None or run_properties.get("b") is None)
-    east_asian = has_east_asian(text)
-    face = font_face(style.font_for(text).value, bold, east_asian)
+    face = font_face(style.font_for(text).value, bold)
     paint.faces.add((style.font_for(text).value, face))
     size = style.size.value * layout.font_scale
     mode, amount = spacing
-    line_height = amount if mode == "points" else line_height_points(face, size) * amount
+    line_height = amount if mode == IN_POINTS else line_height_points(face, size, text) * amount
     color = style.color.value
     if paint.color_override and (run_properties is None or run_properties.find(qn("a:solidFill")) is None):
         color = paint.color_override
     properties = {
-        "font-family": f"'{face.family}'",
+        "font-family": face.css_families,
         "font-size": f"{point_pixels(size)}px",
         "font-weight": "700" if bold else "400",
         "font-style": "italic" if style.italic.value else None,
@@ -185,15 +174,15 @@ def bullet_html(paint: TextPaint, marker: str, paragraph, chain: list, layout: B
     style = run_style(paint.context, paint.shape_element, paragraph, first.find(qn("a:rPr")) if first is not None else None)
     color_element = next((child.find(qn("a:buClr")) for child in (entry.paragraph_properties for entry in chain) if child.find(qn("a:buClr")) is not None), None)
     color = resolve_color(paint.context, color_element[0]) if color_element is not None and len(color_element) else style.color.value
-    face = font_face(style.latin_font.value, style.bold.value, False)
+    face = font_face(style.latin_font.value, style.bold.value)
     size = style.size.value * layout.font_scale
     properties = {
         "position": "absolute",
         "left": f"{pixels(left)}px",
         "top": "0px",
-        "font-family": f"'{face.family}'",
+        "font-family": face.css_families,
         "font-size": f"{point_pixels(size)}px",
-        "line-height": f"{point_pixels(line_height_points(face, size))}px",
+        "line-height": f"{point_pixels(line_height_points(face, size, marker))}px",
         "color": color or "#000000",
     }
     return element("span", properties, html.escape(marker))

@@ -4,8 +4,7 @@ from dataclasses import dataclass, field
 
 from charts.kinds import DOCUMENT_CHART_KINDS, ROUND_CHART_KINDS, kit_document_kind, single_slice_problem
 from charts.numbers import chart_number, split_chart_list
-from doc.doc_definitions import CHART_BLOCK_INVALID, CHART_KEYS
-from core.office_result import OfficeFailure
+from doc.doc_definitions import CHART_KEYS
 
 
 TRUE_WORDS = ("yes", "true", "on")
@@ -109,12 +108,3 @@ def chart_fence(specification: dict) -> str:
 
 def number_text(value: float) -> str:
     return str(int(value)) if float(value).is_integer() else f"{value:g}"
-
-
-def require_valid_charts(blocks: list, source_name: str) -> None:
-    issues = [
-        CHART_BLOCK_INVALID.issue(f"{source_name} line {block.line}: {problem}", f"{source_name}:{block.line}")
-        for block in blocks if isinstance(block, Chart) for problem in block.problems
-    ]
-    if issues:
-        raise OfficeFailure(*issues)

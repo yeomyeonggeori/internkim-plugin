@@ -1,0 +1,145 @@
+{
+ "kind": "workbook",
+ "title": "Invoice 2027-0412",
+ "language": "en",
+ "assumptions": [
+  {
+   "name": "Sales tax",
+   "value": "8%",
+   "type": "percent"
+  },
+  {
+   "name": "Wellness plan discount",
+   "value": "10%",
+   "type": "percent"
+  }
+ ],
+ "documents": [
+  {
+   "title": "Invoice 2027-0412",
+   "facts": [
+    {
+     "name": "Bill to",
+     "value": "Morgan Sample"
+    },
+    {
+     "name": "Patient",
+     "value": "Biscuit, beagle, 6 years"
+    },
+    {
+     "name": "Visit",
+     "value": "2027-04-12"
+    },
+    {
+     "name": "Due",
+     "value": "2027-04-26"
+    },
+    {
+     "name": "Clinic",
+     "value": "Example Lane Veterinary · billing@example.com"
+    },
+    {
+     "name": "Amount due",
+     "value": "{Amount due}"
+    }
+   ],
+   "items": {
+    "name": "Charges",
+    "columns": [
+     {
+      "name": "Kind"
+     },
+     {
+      "name": "Charge"
+     },
+     {
+      "name": "Quantity",
+      "type": "quantity"
+     },
+     {
+      "name": "Unit price",
+      "type": "amount",
+      "unit": "USD"
+     },
+     {
+      "name": "Amount",
+      "formula": "Quantity * Unit price"
+     },
+     {
+      "name": "Tax",
+      "formula": "if(Kind = \"Medicines and food\", Amount * Sales tax, 0)",
+      "type": "amount",
+      "unit": "USD"
+     }
+    ],
+    "rows": [
+     [
+      "Consultation and procedures",
+      "Annual examination",
+      1,
+      68
+     ],
+     [
+      "Consultation and procedures",
+      "Dental scale and polish",
+      1,
+      240
+     ],
+     [
+      "Consultation and procedures",
+      "Anaesthesia, 45 minutes",
+      1,
+      95
+     ],
+     [
+      "Laboratory",
+      "Pre-anaesthetic blood panel",
+      1,
+      82
+     ],
+     [
+      "Laboratory",
+      "Urinalysis",
+      1,
+      38
+     ],
+     [
+      "Medicines and food",
+      "Pain relief tablets, 14",
+      1,
+      26.5
+     ],
+     [
+      "Medicines and food",
+      "Dental diet, 3 kg bag",
+      2,
+      31
+     ]
+    ]
+   },
+   "groupBy": "Kind",
+   "totals": [
+    {
+     "name": "Charges before discount",
+     "formula": "sum(Charges.Amount)"
+    },
+    {
+     "name": "Wellness plan",
+     "formula": "-Charges before discount * Wellness plan discount"
+    },
+    {
+     "name": "Sales tax on medicines and food",
+     "formula": "sum(Charges.Tax)"
+    },
+    {
+     "name": "Amount due",
+     "formula": "Charges before discount + Wellness plan + Sales tax on medicines and food"
+    }
+   ],
+   "notes": [
+    "Sales tax applies to medicines and food only.",
+    "Payment is due within 14 days of the visit."
+   ]
+  }
+ ]
+}

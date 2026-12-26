@@ -2,8 +2,8 @@
   "name": "intl/report",
   "kind": "document",
   "language": "ko",
-  "summary": "a report, status update, memo or minutes-like note; the runtime writes its author and date",
-  "guidance": "Choose the sections and block kinds the request's content needs. Every item, row and field comes from the request or its attachments; a section, item or paragraph the request gives no content for is left out, never filled in.",
+  "summary": "a report, status update, memo or minutes-like note; the runtime writes its date",
+  "guidance": "Choose the sections and block kinds the request's content needs. Every item, row and field comes from the request or its attachments; a section, item or paragraph the request gives no content for is left out, never filled in. When the request names the headings, write those, in its order and words, and no other: summary, figures and the lines under the title are the summary.",
   "fields": [
     {
       "name": "language",
@@ -12,7 +12,8 @@
         "ko",
         "en"
       ],
-      "optional": true
+      "optional": true,
+      "hasFallback": true
     },
     {
       "name": "title",
@@ -21,15 +22,47 @@
     {
       "name": "period",
       "label": "기간",
-      "type": "date",
+      "type": "moment",
       "optional": true,
-      "description": "the period the report covers, as start/end such as 2026-09-28/2026-10-02"
+      "description": "the time the report looks back on; none when it looks back on none"
     },
     {
       "name": "recipient",
       "label": "수신",
       "type": "text",
       "optional": true
+    },
+    {
+      "name": "author",
+      "label": "작성자",
+      "type": "person",
+      "optional": true,
+      "description": "who the document is from, only when the request names them"
+    },
+    {
+      "name": "summary",
+      "type": "text",
+      "optional": true,
+      "description": "one or two sentences with what a reader needs first, set large under the title: the outcome, or what is proposed, what it costs and the decision wanted; only what the request states"
+    },
+    {
+      "name": "figures",
+      "label": "figures",
+      "type": "list",
+      "optional": true,
+      "description": "one to four numbers the document turns on that the summary does not already say, set large under the title; none when it says the ones the outcome rests on, and no lesser number in their place",
+      "fields": [
+        {
+          "name": "label",
+          "type": "text",
+          "description": "what the number counts"
+        },
+        {
+          "name": "figure",
+          "type": "figure",
+          "description": "one number as the request writes it, with its unit and any word such as about: about €4,500, 12건, 3.8%; what it counts stands only in the label"
+        }
+      ]
     },
     {
       "name": "sections",
@@ -62,7 +95,7 @@
               "name": "text",
               "type": "text",
               "optional": true,
-              "description": "paragraph: prose that restates or connects what the request says; no fact the request does not state"
+              "description": "paragraph: prose that tells this reader what the facts come to for them, never the items or table beside it over again; a figure may be worked out from the request's own, nothing else is added"
             },
             {
               "name": "items",
@@ -73,13 +106,13 @@
                 {
                   "name": "text",
                   "type": "text",
-                  "description": "the item in the request's words, without the date, owner, due date, amount or status, which have their own fields"
+                  "description": "the item in the request's words, its numbers included; when, owner, due and status go in their own fields and are not said here"
                 },
                 {
-                  "name": "date",
-                  "type": "date",
+                  "name": "when",
+                  "type": "moment",
                   "optional": true,
-                  "description": "when it happened or happens"
+                  "description": "when it happened or happens: a date, a time or a period, never how long something lasts; stands in a column of its own"
                 },
                 {
                   "name": "owner",
@@ -89,35 +122,9 @@
                 },
                 {
                   "name": "due",
-                  "type": "date",
+                  "type": "moment",
                   "optional": true,
                   "description": "due date; null when the item needs one the request does not give; leave it out when none applies"
-                },
-                {
-                  "name": "quantity",
-                  "type": "quantity",
-                  "optional": true
-                },
-                {
-                  "name": "unit",
-                  "type": "text",
-                  "optional": true
-                },
-                {
-                  "name": "amount",
-                  "type": "amount",
-                  "optional": true
-                },
-                {
-                  "name": "currency",
-                  "type": "text",
-                  "optional": true,
-                  "description": "KRW, USD and so on"
-                },
-                {
-                  "name": "percent",
-                  "type": "percent",
-                  "optional": true
                 },
                 {
                   "name": "status",
@@ -155,7 +162,7 @@
                 },
                 {
                   "name": "unit",
-                  "type": "text",
+                  "type": "unit",
                   "optional": true,
                   "description": "currency code for amount, counted unit for quantity"
                 },
@@ -197,20 +204,13 @@
                     "person",
                     "organization",
                     "date",
-                    "amount",
-                    "quantity",
-                    "percent"
+                    "figure"
                   ]
                 },
                 {
                   "name": "value",
                   "type": "cell",
-                  "description": "null when the request does not give it"
-                },
-                {
-                  "name": "unit",
-                  "type": "text",
-                  "optional": true
+                  "description": "a figure as the request writes it, with its unit; null when the request does not give it"
                 }
               ]
             },
@@ -258,7 +258,6 @@
     }
   ],
   "known": {
-    "author": "requester",
     "date": "today"
   },
   "layout": {
@@ -267,6 +266,12 @@
         "type": "heading",
         "text": "{title}",
         "level": 1
+      },
+      {
+        "type": "lines",
+        "lines": [
+          "{summary}"
+        ]
       },
       {
         "type": "labeled",
@@ -300,6 +305,10 @@
             "value": "{date}"
           }
         ]
+      },
+      {
+        "type": "figures",
+        "field": "figures"
       },
       {
         "type": "sections",

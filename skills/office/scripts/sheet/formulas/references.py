@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import re
 from typing import Callable
 
-from openpyxl.formula.tokenizer import Token, Tokenizer
+from openpyxl.formula.tokenizer import Token, Tokenizer, TokenizerError
 from openpyxl.utils import column_index_from_string, get_column_letter
 from core.excel_limits import MAXIMUM_COLUMN, MAXIMUM_ROW
 
@@ -140,7 +140,17 @@ class Part:
     rest: str
 
 
+def three_dimensional_parts(value: str) -> tuple[str, str, str] | None:
+    prefix, rest = split_sheet_prefix(value)
+    if prefix is None:
+        return None
+    titles = unquote_sheet_name(prefix).split(":")
+    return (titles[0], titles[1], rest) if len(titles) == 2 and "[" not in prefix else None
+
+
 def reference_parts(value: str) -> list[Part] | None:
+    if three_dimensional_parts(value) is not None:
+        return None
     pieces = split_outside_quotes(value, ":")
     parts = [Part(*split_sheet_prefix(piece)) for piece in pieces]
     if any(part.prefix is not None and part.prefix.startswith("[") for part in parts):
@@ -239,10 +249,24 @@ def deleted_sheet_reference(value: str, deleted: str) -> str:
     return REFERENCE_ERROR if any(same_sheet(name, deleted) for name in referenced_sheet_names(value)) else value
 
 
-def rewrite_formula(formula: str, rewrite_reference: Callable[[str], str]) -> str:
+def tokenized(formula: str) -> Tokenizer | None:
     if not formula.startswith("="):
+        return None
+    try:
+        return Tokenizer(formula)
+    except (TokenizerError, IndexError):
+        return None
+
+
+def tokens_of(formula: str) -> list[Token]:
+    tokenizer = tokenized(formula)
+    return tokenizer.items if tokenizer is not None else []
+
+
+def rewrite_formula(formula: str, rewrite_reference: Callable[[str], str]) -> str:
+    tokenizer = tokenized(formula)
+    if tokenizer is None:
         return formula
-    tokenizer = Tokenizer(formula)
     changed = False
     for token in tokenizer.items:
         if token.type != Token.OPERAND or token.subtype != Token.RANGE:
@@ -255,34 +279,15 @@ def rewrite_formula(formula: str, rewrite_reference: Callable[[str], str]) -> st
 
 
 def formula_references(formula: str) -> list[str]:
-    if not formula.startswith("="):
-        return []
-    return [token.value for token in Tokenizer(formula).items if token.type == Token.OPERAND and token.subtype == Token.RANGE]
-
-
-def referenced_names(formula: str) -> list[str]:
-    return [reference for reference in formula_references(formula) if is_bare_name(reference)]
+    return [token.value for token in tokens_of(formula) if token.type == Token.OPERAND and token.subtype == Token.RANGE]
 
 
 def is_bare_name(reference: str) -> bool:
     if "!" in reference or "[" in reference or ":" in reference:
         return False
-    return parse_end(reference) is None
-
-
-def formula_has_error_operand(formula: str) -> bool:
-    if not formula.startswith("="):
-        return False
-    return any(is_error_operand(token) for token in Tokenizer(formula).items)
-
-
-def is_error_operand(token: Token) -> bool:
-    if token.type != Token.OPERAND:
-        return False
-    return token.subtype == Token.ERROR or (token.subtype == Token.RANGE and token.value.endswith(REFERENCE_ERROR))
+    end = parse_end(reference)
+    return end is None or end.row is None or end.column is None
 
 
 def formula_function_names(formula: str) -> list[str]:
-    if not formula.startswith("="):
-        return []
-    return [token.value[:-1].upper() for token in Tokenizer(formula).items if token.type == Token.FUNC and token.subtype == Token.OPEN]
+    return [token.value[:-1].upper() for token in tokens_of(formula) if token.type == Token.FUNC and token.subtype == Token.OPEN]

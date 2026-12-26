@@ -13,18 +13,19 @@ from docx import Document
 from openpyxl import Workbook
 from pypdf import PdfReader
 
+from bundle_fixture import shipped_faces, shipped_font_names
 from render_fixture import can_render
 
 SCRIPTS_PATH = Path(__file__).resolve().parents[1] / "skills" / "office" / "scripts"
 OFFICE_ENTRY = SCRIPTS_PATH / "office"
 sys.path.insert(0, str(SCRIPTS_PATH))
 
-from staged_deck_fixture import write_staged_deck  # noqa: E402
-from fonts.registry import FAMILIES, resolved_face  # noqa: E402
+from composed_deck_fixture import write_deck  # noqa: E402
+from fonts.registry import resolved_face  # noqa: E402
 
 KOREAN_TEXT = "일금 일백만원整 다람쥐 헌 쳇바퀴에 타고파"
-DECK_PAGE = f'<h1>{KOREAN_TEXT}</h1><p style="font-size: 32px">본문 문장입니다.</p>'
-DECK_STYLE = "section { justify-content: center; font-family: system-ui, sans-serif; } h1 { font-size: 72px; }"
+KOREAN_COVER = {"title": KOREAN_TEXT, "lead": "본문 문장입니다."}
+ENGLISH_COVER = {"title": "Quarterly planning takes a whole morning", "lead": "Two dispatchers start at six."}
 
 
 def fontconfig_without_fonts(directory: Path) -> Path:
@@ -49,8 +50,8 @@ def embedded_font_names(pdf_path: Path) -> set[str]:
 
 def pptx_families(pptx_path: Path) -> set[str]:
     with ZipFile(pptx_path) as package:
-        slides = [package.read(name).decode("utf-8") for name in package.namelist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", name)]
-    return {resolved_face(name).family.name for slide in slides for name in re.findall(r'<a:latin typeface="([^"+][^"]*)"', slide)}
+        parts = [package.read(name).decode("utf-8") for name in package.namelist() if re.fullmatch(r"ppt/(?:slides/slide\d+|theme/theme1)\.xml", name)]
+    return {resolved_face(name).family.name for part in parts for name in re.findall(r'<a:latin typeface="([^"+][^"]*)"', part)}
 
 
 def pdf_text(pdf_path: Path) -> str:
@@ -73,22 +74,22 @@ class HostWithoutFontsTest(unittest.TestCase):
     def assert_bundled_pdf(self, pdf_path: Path, text: str) -> None:
         names = embedded_font_names(pdf_path)
         self.assertTrue(names)
-        self.assertEqual({name for name in names if resolved_face(name).is_substitute}, set())
-        self.assertIn(text, pdf_text(pdf_path).replace("\n", " "))
+        self.assertLessEqual(names, shipped_font_names())
+        self.assertIn(text, " ".join(pdf_text(pdf_path).split()))
 
     def assert_bundled_preview(self, envelope: dict) -> None:
         paths = {Path(font["path"]) for font in envelope["details"]["previewFonts"]}
         self.assertTrue(paths)
-        self.assertLessEqual(paths, {family.path(face) for family in FAMILIES for face in family.faces})
+        self.assertLessEqual(paths, shipped_faces())
         self.assertTrue(envelope["details"]["pages"])
 
     def test_a_deck_draws_korean_with_bundled_fonts(self):
-        write_staged_deck(self.directory, [DECK_PAGE], DECK_STYLE)
+        write_deck(self.directory, [KOREAN_COVER])
         envelope = self.run_office("create", "build/deck.pdf", ".")
         self.assert_bundled_pdf(self.directory / envelope["outputPath"], KOREAN_TEXT)
 
     def test_a_deck_is_laid_out_in_the_typeface_its_pptx_names(self):
-        write_staged_deck(self.directory, ["<h1>Quarterly planning takes a whole morning</h1><p>Two dispatchers start at six.</p>"], "")
+        write_deck(self.directory, [ENGLISH_COVER])
         self.run_office("create", "build/deck.pptx", ".")
         drawn = {resolved_face(name).family.name for name in embedded_font_names(self.directory / "build" / "deck.pdf")}
         self.assertEqual(drawn, pptx_families(self.directory / "build" / "deck.pptx"))

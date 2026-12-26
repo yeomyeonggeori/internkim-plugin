@@ -111,6 +111,6 @@ change without one never reaches anyone who already installed.
 
 ## License
 
-[Apache-2.0](LICENSE), except the Paperlogy fonts under
-`skills/office/assets/fonts/paperlogy/`, which are under the
-[SIL Open Font License 1.1](skills/office/assets/fonts/paperlogy/OFL-1.1.txt).
+[Apache-2.0](LICENSE), except the fonts under
+`skills/office/assets/fonts/`. Each folder there carries its fonts' license:
+the SIL Open Font License 1.1, or Apache-2.0 for Caladea.

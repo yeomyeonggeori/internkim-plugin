@@ -55,15 +55,15 @@ def measure_pdf(path: Path, body: Body | None = None, password: str | None = Non
 def measure_page(page, number: int, fixed_body: Body | None) -> PageMeasure:
     _, page_height = page.get_size()
     body = fixed_body or skill_body(page_height)
-    intervals = [(page_height - top, page_height - bottom, kind) for kind, bottom, top in object_bounds(page)]
-    inside = sorted((top, bottom, kind) for top, bottom, kind in intervals if bottom <= body.bottom + 0.5)
+    inside = sorted((top, bottom, kind) for kind, top, bottom in placed_objects(page) if bottom <= body.bottom + 0.5)
     if not inside:
         return PageMeasure(number, body.height, 0.0, 0, 0.0)
     return PageMeasure(number, body.height, max(bottom for _, bottom, _ in inside) - body.top, count_lines(inside), widest_gap(inside))
 
 
-def object_bounds(page) -> list[tuple[int, float, float]]:
-    return [(obj.type, obj.get_bounds()[1], obj.get_bounds()[3]) for obj in page.get_objects()]
+def placed_objects(page) -> list[tuple[int, float, float]]:
+    _, height = page.get_size()
+    return [(drawn.type, height - top, height - bottom) for drawn in page.get_objects() for _, bottom, _, top in (drawn.get_bounds(),)]
 
 
 def count_lines(intervals: list[tuple[float, float, int]]) -> int:

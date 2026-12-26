@@ -6,6 +6,7 @@ import pathlib
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 
 from fonts.registry import renderer_fonts
@@ -23,7 +24,6 @@ NODE_MAJOR_VERSION_MINIMUM = 18
 DEFAULT_VIEWPORT = (1600, 900)
 PIXELS_FILE_NAME = "pixels.json"
 CONTACT_SHEETS_FILE_NAME = "contact-sheets.json"
-PAGE_NUMBER_FOOTER = '<div style="display:flex;width:100%;justify-content:center;font-size:8pt;color:#6e7781"><span class="pageNumber"></span>&nbsp;/&nbsp;<span class="totalPages"></span></div>'
 
 RUNTIME_REQUIREMENT = f"bun, or node {NODE_MAJOR_VERSION_MINIMUM} or newer"
 RUNTIME_MISSING = f"neither bun nor node {NODE_MAJOR_VERSION_MINIMUM} or newer is installed"
@@ -73,6 +73,9 @@ class RenderRequest:
     png_prefix: str = "page"
     pdf_path: pathlib.Path | None = None
     geometry_path: pathlib.Path | None = None
+    boxes_path: pathlib.Path | None = None
+    chart_heights_path: pathlib.Path | None = None
+    text_room_path: pathlib.Path | None = None
     layers_directory: pathlib.Path | None = None
     pixels_path: pathlib.Path | None = None
     contact_sheet_directory: pathlib.Path | None = None
@@ -94,7 +97,9 @@ class DocumentPdfRequest:
     size: str | dict = "a4"
     landscape: bool = False
     margin: dict = field(default_factory=dict)
-    footer: str | None = PAGE_NUMBER_FOOTER
+    language: str = "ko-KR"
+    header: str | None = None
+    footer: str | None = None
 
 
 @dataclass(frozen=True)
@@ -196,10 +201,11 @@ def request_json(request: RenderRequest, scratch: pathlib.Path) -> dict:
         "scriptSelector": request.script_selector,
         "excludeStyles": request.excluded_styles,
         "extraCss": list(request.extra_css),
+        "fontMaking": {"python": sys.executable, "directory": str(scratch)},
     }
     if request.png_directory:
         payload["png"] = {"directory": str(request.png_directory), "prefix": request.png_prefix}
-    optional_paths = {"pdf": request.pdf_path, "geometry": request.geometry_path, "layers": request.layers_directory, "pixels": request.pixels_path, "contactSheets": request.contact_sheet_directory}
+    optional_paths = {"pdf": request.pdf_path, "geometry": request.geometry_path, "boxes": request.boxes_path, "chartHeights": request.chart_heights_path, "textRoom": request.text_room_path, "layers": request.layers_directory, "pixels": request.pixels_path, "contactSheets": request.contact_sheet_directory}
     payload.update({name: str(path) for name, path in optional_paths.items() if path})
     if request.geometry_thresholds:
         payload["geometryThresholds"] = request.geometry_thresholds
@@ -213,7 +219,12 @@ def request_json(request: RenderRequest, scratch: pathlib.Path) -> dict:
 def render_html(request: RenderRequest) -> RenderedPages:
     if not request.html_path.exists():
         raise OfficeFailure(INPUT_NOT_FOUND.issue(f"{request.html_path} does not exist", str(request.html_path)))
-    return rendered_pages(run_entry(ENTRY_SCRIPT_NAME, lambda scratch: request_json(request, scratch)))
+    rendered = rendered_pages(run_entry(ENTRY_SCRIPT_NAME, lambda scratch: request_json(request, scratch)))
+    if rendered.pdf_path and len(set(rendered.page_sizes)) > 1:
+        from render.pdf_pages import cut_to_page_sizes
+
+        cut_to_page_sizes(rendered.pdf_path, rendered.page_sizes)
+    return rendered
 
 
 def run_entry(entry_script_name: str, payload_for) -> dict:
@@ -256,6 +267,8 @@ def document_payload(request: DocumentPdfRequest, scratch: pathlib.Path) -> dict
         "size": request.size,
         "landscape": request.landscape,
         "margin": request.margin,
+        "language": request.language,
+        "header": request.header,
         "footer": request.footer,
         "fontFamilies": list(dict.fromkeys(font.family for font in request.fonts)),
         "fonts": [font_request(font, scratch) for font in request.fonts],

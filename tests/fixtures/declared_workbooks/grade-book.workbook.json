@@ -1,0 +1,218 @@
+{
+ "kind": "workbook",
+ "title": "Year 9 chemistry, term grades",
+ "language": "en",
+ "tables": [
+  {
+   "name": "Assessments",
+   "columns": [
+    {
+     "name": "Assessment"
+    },
+    {
+     "name": "Out of",
+     "type": "quantity"
+    },
+    {
+     "name": "Weight",
+     "type": "percent"
+    }
+   ],
+   "rows": [
+    [
+     "Lab report",
+     40,
+     "25%"
+    ],
+    [
+     "Mid-term test",
+     60,
+     "30%"
+    ],
+    [
+     "Final exam",
+     100,
+     "45%"
+    ]
+   ]
+  },
+  {
+   "name": "Grade bands",
+   "columns": [
+    {
+     "name": "From",
+     "type": "percent"
+    },
+    {
+     "name": "Grade"
+    }
+   ],
+   "rows": [
+    [
+     "0%",
+     "E"
+    ],
+    [
+     "40%",
+     "D"
+    ],
+    [
+     "55%",
+     "C"
+    ],
+    [
+     "70%",
+     "B"
+    ],
+    [
+     "85%",
+     "A"
+    ]
+   ]
+  },
+  {
+   "name": "Marks",
+   "columns": [
+    {
+     "name": "Student"
+    },
+    {
+     "name": "Assessment"
+    },
+    {
+     "name": "Mark",
+     "type": "quantity"
+    },
+    {
+     "name": "Weighted",
+     "formula": "Mark / Assessments.Out of * Assessments.Weight",
+     "type": "percent"
+    }
+   ],
+   "rows": [
+    [
+     "Ada Sample",
+     "Lab report",
+     34
+    ],
+    [
+     "Ada Sample",
+     "Mid-term test",
+     51
+    ],
+    [
+     "Ada Sample",
+     "Final exam",
+     88
+    ],
+    [
+     "Ben Example",
+     "Lab report",
+     22
+    ],
+    [
+     "Ben Example",
+     "Mid-term test",
+     30
+    ],
+    [
+     "Ben Example",
+     "Final exam",
+     47
+    ],
+    [
+     "Cy Placeholder",
+     "Lab report",
+     31
+    ],
+    [
+     "Cy Placeholder",
+     "Mid-term test",
+     44
+    ],
+    [
+     "Cy Placeholder",
+     "Final exam",
+     63
+    ],
+    [
+     "Di Demo",
+     "Lab report",
+     15
+    ],
+    [
+     "Di Demo",
+     "Mid-term test",
+     21
+    ],
+    [
+     "Di Demo",
+     "Final exam",
+     35
+    ]
+   ]
+  },
+  {
+   "name": "Students",
+   "columns": [
+    {
+     "name": "Student"
+    },
+    {
+     "name": "Term mark",
+     "formula": "sum(Marks.Weighted)",
+     "type": "percent"
+    },
+    {
+     "name": "Grade",
+     "formula": "LOOKUP(Term mark, Grade bands.From, Grade bands.Grade)",
+     "type": "text"
+    }
+   ],
+   "rows": [
+    [
+     "Ada Sample"
+    ],
+    [
+     "Ben Example"
+    ],
+    [
+     "Cy Placeholder"
+    ],
+    [
+     "Di Demo"
+    ]
+   ]
+  }
+ ],
+ "assumptions": [
+  {
+   "name": "Pass mark",
+   "value": "40%",
+   "type": "percent"
+  }
+ ],
+ "views": [
+  {
+   "title": "Year 9 chemistry, term grades",
+   "table": "Students",
+   "rows": [
+    "Student"
+   ],
+   "measures": [
+    "Term mark",
+    "Grade"
+   ],
+   "marks": [
+    {
+     "when": "Term mark < Pass mark",
+     "means": "problem"
+    }
+   ],
+   "says": [
+    "{count(Term mark < Pass mark)} of {count()} students are below the {Pass mark} pass mark: {which(Term mark < Pass mark)}.",
+    "The highest term mark is {highest(Term mark)}, by {whereHighest(Term mark)}."
+   ]
+  }
+ ]
+}

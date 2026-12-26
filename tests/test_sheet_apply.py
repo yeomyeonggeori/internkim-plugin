@@ -322,6 +322,15 @@ class CellAndStyleTest(WorkbookEditTest):
         self.assertEqual(type(chart).__name__, "LineChart")
         self.assertEqual(chart.series[0].val.numRef.f, "'Sales'!$B$2:$B$4")
 
+    def test_a_chart_carries_the_names_and_values_it_draws_and_follows_an_edit(self):
+        self.edit([{"op": "add_chart", "sheet": "Sales", "type": "bar", "range": "A1:B4", "anchor": "G20"}])
+        self.edit([{"op": "set_cell", "sheet": "Sales", "cell": "B2", "value": 99}])
+        sales = load_workbook(self.directory / "fixture.xlsx")["Sales"]
+        for chart in sales._charts:
+            series = chart.series[0]
+            self.assertEqual([point.v for point in series.cat.strRef.strCache.pt], [sales.cell(row, 1).value for row in (2, 3, 4)])
+            self.assertEqual([float(point.v) for point in series.val.numRef.numCache.pt], [99, *(sales.cell(row, 2).value for row in (3, 4))])
+
     def test_a_chart_needs_a_header_row_and_a_series_column(self):
         envelope = self.apply([{"op": "add_chart", "sheet": "Sales", "type": "bar", "range": "A1:A4"}], name="fixture.xlsx")
         self.assertEqual([issue["code"] for issue in envelope["issues"]], ["OPERATION_NOT_APPLICABLE"])

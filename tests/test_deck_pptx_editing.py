@@ -11,6 +11,9 @@ import unittest
 import lxml.html
 from PIL import Image
 from pptx import Presentation
+from pptx.dml.color import RGBColor
+from pptx.enum.shapes import MSO_CONNECTOR
+from pptx.util import Pt
 
 from deck_fixture import OFFICE_ENTRY, SCRIPTS_PATH
 from doc_fixture import write_json
@@ -21,6 +24,7 @@ from pptx_edit_fixture import CUSTOM_PART_NAME, UNKNOWN_EXTENSION_URI, build_kor
 sys.path.insert(0, str(SCRIPTS_PATH))
 
 from fonts.measure import font_face  # noqa: E402
+from powerpoint.layout_audit import audit_presentation  # noqa: E402
 
 
 def run_office(arguments, directory):
@@ -267,6 +271,13 @@ class SlideOperationTest(KoreanDeckFixture):
         added = details["slides"][1]
         self.assertEqual((added["layout"], added["shapes"][0]["text"], added["shapes"][1]["text"]), ("Title and Content", "요약", "매출 성장\n비용 절감"))
 
+    def test_the_text_of_an_added_slide_is_set_as_on_the_slides_of_its_layout(self):
+        self.apply([{"op": "add_slide", "layout": "Title and Content", "title": "지난달", "body": "첫 줄\n둘째 줄\n셋째 줄"}])
+        self.apply([{"op": "set_paragraph", "slide": 6, "shape": 1, "spaceAfter": 12}, {"op": "set_text_style", "slide": 6, "shape": 1, "size": 17, "color": "1F3A5F"}, {"op": "set_text_style", "slide": 6, "shape": 1, "paragraph": 0, "size": 24}])
+        self.apply([{"op": "add_slide", "layout": "Title and Content", "after": 1, "title": "이번 달", "body": "새 줄\n다음 줄"}])
+        paragraphs = self.presentation().slides[1].placeholders[1].text_frame.paragraphs
+        self.assertEqual([(paragraph.text, paragraph.space_after.pt, paragraph.runs[0].font.size.pt, str(paragraph.runs[0].font.color.rgb)) for paragraph in paragraphs], [("새 줄", 12, 17, "1F3A5F"), ("다음 줄", 12, 17, "1F3A5F")])
+
     def test_an_unknown_layout_suggests_the_closest_name(self):
         envelope = self.apply([{"op": "add_slide", "layout": "Title Onl"}])
         self.assertEqual(envelope["issues"][0]["suggestion"], "did you mean 'Title Only'?")
@@ -387,6 +398,36 @@ class LayoutAuditTest(KoreanDeckFixture):
         self.assertEqual([operation["op"] for operation in by_code["TEXT_OVERLAP"]["fix"]], ["set_transform"])
         self.assertEqual([operation["op"] for operation in by_code["IMAGE_DISTORTED"]["fix"]], ["set_transform"])
 
+    def test_a_line_through_the_letters_is_found_by_how_far_they_reach(self):
+        for written, line_top, has_ground, expected in (("5월 8일", 4850000, False, 1), ("5 8", 4850000, False, 0), ("5월 8일", 5100000, False, 0), ("5월 8일", 4850000, True, 0)):
+            with self.subTest(written=written, line_top=line_top, has_ground=has_ground):
+                presentation = Presentation()
+                shapes = presentation.slides.add_slide(presentation.slide_layouts[6]).shapes
+                shapes.add_connector(MSO_CONNECTOR.STRAIGHT, 1000000, line_top, 7000000, line_top)
+                box = shapes.add_textbox(1000000, 4000000, 6000000, 1200000)
+                run = box.text_frame.paragraphs[0].add_run()
+                run.text, run.font.size, run.font.name = written, Pt(60), "MaruBuri"
+                if has_ground:
+                    box.fill.solid()
+                    box.fill.fore_color.rgb = RGBColor(255, 255, 255)
+                issues = audit_presentation(presentation, [(1, presentation.slides[0])]).issues
+                self.assertEqual([issue.kind.code for issue in issues], ["LINE_THROUGH_TEXT"] * expected)
+
+    def test_texts_meet_where_their_letters_do(self):
+        for lower_top, has_ground, expected in ((4500000, False, 0), (4200000, False, 1), (4500000, True, 1)):
+            with self.subTest(lower_top=lower_top, has_ground=has_ground):
+                presentation = Presentation()
+                shapes = presentation.slides.add_slide(presentation.slide_layouts[6]).shapes
+                for top in (4000000, lower_top):
+                    box = shapes.add_textbox(1000000, top, 6000000, 700000)
+                    run = box.text_frame.paragraphs[0].add_run()
+                    run.text, run.font.size, run.font.name = "28%", Pt(28), "Pretendard"
+                if has_ground:
+                    box.fill.solid()
+                    box.fill.fore_color.rgb = RGBColor(255, 255, 255)
+                issues = audit_presentation(presentation, [(1, presentation.slides[0])]).issues
+                self.assertEqual([issue.kind.code for issue in issues], ["TEXT_OVERLAP"] * expected)
+
     def test_text_that_grows_past_its_card_is_found(self):
         envelope = self.apply([
             {"op": "set_text", "slide": 2, "shape": 2, "text": "3분기 매출 128억 원, 전년 동기 대비 23% 성장하며 분기 최고치를 다시 경신"},
@@ -472,7 +513,7 @@ class PreviewTest(KoreanDeckFixture):
         label = next(span for span in self.section(document, 2).iter("span") if span.text == "매출")
         style = self.styled(label)
         self.assertEqual((style["font-size"], style["font-weight"], style["color"]), ("32.0px", "700", "#FFFFFF"))
-        self.assertEqual(style["font-family"], f"'{font_face('맑은 고딕', True, True).family}'")
+        self.assertEqual(style["font-family"], font_face("맑은 고딕", True).css_families)
         box = self.styled(label.getparent().getparent().getparent())
         self.assertEqual((box["left"], box["top"], box["width"]), ("80.0px", "208.0px", "320.0px"))
 

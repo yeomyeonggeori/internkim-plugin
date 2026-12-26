@@ -7,6 +7,8 @@ import re
 import shutil
 import subprocess
 import sys
+import time
+import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,6 +22,8 @@ SERVER_FILE_PATH = REPOSITORY_PATH / "mcp.json"
 REGISTRY_LISTING_PATH = REPOSITORY_PATH / "server.json"
 LICENSE_PATH = REPOSITORY_PATH / "LICENSE"
 SERVED_TOOL_CATALOG_URL = "https://raw.githubusercontent.com/yeomyeonggeori/internkim/main/pkg/capabilityprotocol/generated/capability-tools.json"
+BUSY_SERVER_STATUSES = {429, 500, 502, 503, 504}
+WAITS_BETWEEN_FETCHES = (2, 10, 30)
 TOOL_REFERENCES_KEY = "kim.intern.tool-references"
 
 TEXT_SUFFIXES = {".md", ".txt", ".json", ".yaml", ".yml"}
@@ -243,10 +247,25 @@ def is_served_by_the_server(tool: dict) -> bool:
     return tool.get("answeredBy") != "local" and "resultContract" in tool and tool.get("modelVisibility") == "visible"
 
 
+def may_answer_later(error: urllib.error.URLError) -> bool:
+    return not isinstance(error, urllib.error.HTTPError) or error.code in BUSY_SERVER_STATUSES
+
+
+def fetched_json(url: str) -> dict:
+    for wait in (*WAITS_BETWEEN_FETCHES, None):
+        try:
+            with urllib.request.urlopen(url, timeout=30) as response:
+                return json.load(response)
+        except urllib.error.URLError as error:
+            if wait is None or not may_answer_later(error):
+                raise
+            print(f"{url}: {error}; asked again in {wait} seconds", file=sys.stderr)
+        time.sleep(wait)
+
+
 @functools.cache
 def served_tool_names() -> frozenset[str]:
-    with urllib.request.urlopen(SERVED_TOOL_CATALOG_URL, timeout=30) as response:
-        catalog = json.load(response)
+    catalog = fetched_json(SERVED_TOOL_CATALOG_URL)
     served = frozenset(tool["name"] for tool in catalog["tools"] if is_served_by_the_server(tool))
     if not served:
         raise SystemExit(f"{SERVED_TOOL_CATALOG_URL} names no tool the server serves, so it is not the catalog")

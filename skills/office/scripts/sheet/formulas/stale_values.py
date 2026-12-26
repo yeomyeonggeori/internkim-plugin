@@ -17,6 +17,9 @@ LISTED_CELL_LIMIT = 20
 EXAMPLE_LIMIT = 3
 RELATIVE_TOLERANCE = 1e-9
 ABSOLUTE_TOLERANCE = 1e-9
+MOMENTS = (datetime.date, datetime.time, datetime.timedelta)
+# openpyxl rounds the moments it reads to a millisecond
+MILLISECOND_IN_DAYS = 1 / (24 * 60 * 60 * 1000)
 
 
 def stale_cached_value_issues(path: str, evaluation: Evaluation) -> list[Issue]:
@@ -38,7 +41,8 @@ def agrees(stored: object, computed: CachedValue) -> bool:
     if stored is None:
         return computed.cell_type == ERROR or (computed.cell_type == TEXT and computed.text == "")
     if computed.cell_type == NUMBER:
-        return is_number(stored) and math.isclose(serial_number(stored), float(computed.text), rel_tol=RELATIVE_TOLERANCE, abs_tol=ABSOLUTE_TOLERANCE)
+        tolerance = MILLISECOND_IN_DAYS if isinstance(stored, MOMENTS) else ABSOLUTE_TOLERANCE
+        return is_number(stored) and math.isclose(serial_number(stored), float(computed.text), rel_tol=RELATIVE_TOLERANCE, abs_tol=tolerance)
     if computed.cell_type == BOOLEAN:
         return isinstance(stored, bool) and stored == (computed.text == "1")
     if computed.cell_type in (TEXT, ERROR):
@@ -47,11 +51,11 @@ def agrees(stored: object, computed: CachedValue) -> bool:
 
 
 def is_number(value: object) -> bool:
-    return isinstance(value, (int, float, datetime.date, datetime.datetime)) and not isinstance(value, bool)
+    return isinstance(value, (int, float, *MOMENTS)) and not isinstance(value, bool)
 
 
 def serial_number(value: object) -> float:
-    return float(to_excel(value)) if isinstance(value, (datetime.date, datetime.datetime)) else float(value)
+    return float(to_excel(value)) if isinstance(value, MOMENTS) else float(value)
 
 
 def shown(value: object) -> str:

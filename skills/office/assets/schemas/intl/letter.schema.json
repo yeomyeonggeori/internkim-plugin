@@ -2,7 +2,7 @@
   "name": "intl/letter",
   "kind": "document",
   "language": "ko",
-  "summary": "a letter or notice from the company on its letterhead, as a Korean 공문 or an international letter by its language; the runtime writes the letterhead, date, signer and seal",
+  "summary": "a letter or notice from the company on its letterhead, as a Korean 공문 or an international letter by its language; the runtime writes the letterhead, date and seal",
   "guidance": "Choose the sections and block kinds the request's content needs. Every item, row and field comes from the request or its attachments; a section, item or paragraph the request gives no content for is left out, never filled in. A letter may open or close with a short courtesy line, such as a greeting, thanks or good wishes, that states no date, number, name, promise, condition or cause.",
   "fields": [
     {
@@ -12,7 +12,8 @@
         "ko",
         "en"
       ],
-      "optional": true
+      "optional": true,
+      "hasFallback": true
     },
     {
       "name": "recipient",
@@ -35,6 +36,20 @@
       "type": "text",
       "optional": true,
       "description": "an English letter's greeting line, such as Dear Ms. Park, with the name as the request gives it"
+    },
+    {
+      "name": "signer",
+      "type": "person",
+      "optional": true,
+      "hasFallback": true,
+      "description": "who signs: the person the request or its attachment says sends the letter; left out when neither names one, and the company's representative signs"
+    },
+    {
+      "name": "signerTitle",
+      "type": "text",
+      "optional": true,
+      "hasFallback": true,
+      "description": "the signer's post, as the request gives it"
     },
     {
       "name": "sections",
@@ -67,7 +82,7 @@
               "name": "text",
               "type": "text",
               "optional": true,
-              "description": "paragraph: prose that restates or connects what the request says; no fact the request does not state"
+              "description": "paragraph: prose that tells this reader what the facts come to for them, never the items or table beside it over again; a figure may be worked out from the request's own, nothing else is added"
             },
             {
               "name": "items",
@@ -78,13 +93,13 @@
                 {
                   "name": "text",
                   "type": "text",
-                  "description": "the item in the request's words, without the date, owner, due date, amount or status, which have their own fields"
+                  "description": "the item in the request's words, its numbers included; when, owner, due and status go in their own fields and are not said here"
                 },
                 {
-                  "name": "date",
-                  "type": "date",
+                  "name": "when",
+                  "type": "moment",
                   "optional": true,
-                  "description": "when it happened or happens"
+                  "description": "when it happened or happens: a date, a time or a period, never how long something lasts; stands in a column of its own"
                 },
                 {
                   "name": "owner",
@@ -94,35 +109,9 @@
                 },
                 {
                   "name": "due",
-                  "type": "date",
+                  "type": "moment",
                   "optional": true,
                   "description": "due date; null when the item needs one the request does not give; leave it out when none applies"
-                },
-                {
-                  "name": "quantity",
-                  "type": "quantity",
-                  "optional": true
-                },
-                {
-                  "name": "unit",
-                  "type": "text",
-                  "optional": true
-                },
-                {
-                  "name": "amount",
-                  "type": "amount",
-                  "optional": true
-                },
-                {
-                  "name": "currency",
-                  "type": "text",
-                  "optional": true,
-                  "description": "KRW, USD and so on"
-                },
-                {
-                  "name": "percent",
-                  "type": "percent",
-                  "optional": true
                 },
                 {
                   "name": "status",
@@ -160,7 +149,7 @@
                 },
                 {
                   "name": "unit",
-                  "type": "text",
+                  "type": "unit",
                   "optional": true,
                   "description": "currency code for amount, counted unit for quantity"
                 },
@@ -202,20 +191,13 @@
                     "person",
                     "organization",
                     "date",
-                    "amount",
-                    "quantity",
-                    "percent"
+                    "figure"
                   ]
                 },
                 {
                   "name": "value",
                   "type": "cell",
-                  "description": "null when the request does not give it"
-                },
-                {
-                  "name": "unit",
-                  "type": "text",
-                  "optional": true
+                  "description": "a figure as the request writes it, with its unit; null when the request does not give it"
                 }
               ]
             },
@@ -337,6 +319,17 @@
           "{company.name}",
           "{company.representativeTitle} {company.representative}"
         ],
+        "signer": {
+          "field": "signer",
+          "lines": [
+            "{date}",
+            "{company.name}",
+            [
+              "{signerTitle} {signer}",
+              "{signer}"
+            ]
+          ]
+        },
         "sealMark": "(인)",
         "stamp": true
       },
@@ -354,7 +347,17 @@
         "lines": [
           "{company.representative}",
           "{company.representativeTitle}, {company.name}"
-        ]
+        ],
+        "signer": {
+          "field": "signer",
+          "lines": [
+            "{signer}",
+            [
+              "{signerTitle}, {company.name}",
+              "{company.name}"
+            ]
+          ]
+        }
       }
     ]
   }

@@ -9,6 +9,7 @@ from doc_fixture import SCRIPTS_PATH, run_office, run_office_python, write_json
 
 sys.path.insert(0, str(SCRIPTS_PATH))
 
+from balance.tokens import BODY_BOTTOM_MARGIN_MILLIMETERS, BODY_SIDE_MARGIN_MILLIMETERS, BODY_TOP_MARGIN_MILLIMETERS  # noqa: E402
 from fonts.registry import SANS_BODY, default_family  # noqa: E402
 
 DOCUMENT_FONT = default_family(SANS_BODY).name
@@ -51,7 +52,7 @@ class KoreanLanguageTest(GeneratedDocumentTest):
         for style_id in ("Title", "Heading1", "Heading2", "Heading3"):
             fonts = re.search(r"<w:rFonts [^>]*/>", style_xml(styles, style_id)).group(0)
             self.assertIn(f'w:eastAsia="{DOCUMENT_FONT}"', fonts, style_id)
-            self.assertNotIn("Theme=", fonts, style_id)
+            self.assertRegex(fonts, r'w:eastAsiaTheme="(major|minor)EastAsia"', style_id)
 
     def test_created_document_is_korean_by_default(self):
         self.assert_korean_defaults(self.created([{"type": "heading", "text": "개요", "level": 1}]))
@@ -115,48 +116,35 @@ def page_setup(document_path):
 
 class PageTest(GeneratedDocumentTest):
     A4 = {"w": 11906, "h": 16838}
-    ONE_INCH = {"top": 1440, "right": 1440, "bottom": 1440, "left": 1440}
+    MARGINS = {side: round(margin * 1440 / 25.4) for side, margin in {"top": BODY_TOP_MARGIN_MILLIMETERS, "right": BODY_SIDE_MARGIN_MILLIMETERS, "bottom": BODY_BOTTOM_MARGIN_MILLIMETERS, "left": BODY_SIDE_MARGIN_MILLIMETERS}.items()}
 
-    def test_created_page_is_a4_with_one_inch_margins(self):
-        self.assertEqual(page_setup(self.created()), (self.A4, self.ONE_INCH, False))
-
-    def test_exported_page_is_a4_with_one_inch_margins(self):
-        self.assertEqual(page_setup(self.exported("본문\n")), (self.A4, self.ONE_INCH, False))
+    def test_every_source_gets_the_a4_page_the_pdf_has(self):
+        for path in (self.created(), self.exported("본문\n")):
+            with self.subTest(path.name):
+                self.assertEqual(page_setup(path), (self.A4, self.MARGINS, False))
 
     def test_explicit_page_values_are_kept(self):
         size, margins, is_landscape = page_setup(self.created(page={"orientation": "landscape", "marginInches": 0.5}))
         self.assertEqual((size, set(margins.values()), is_landscape), ({"w": 16838, "h": 11906}, {720}, True))
 
 
-def first_table(document_path):
-    return re.search(r"<w:tbl>.*?</w:tbl>(<w:p>.*?</w:p>)?", package_part(document_path, "word/document.xml"), re.S)
-
-
 class TableTest(GeneratedDocumentTest):
-    ROWS = [["항목", "값"], ["매출", "100"]]
+    ROWS = [["항목", "값"], ["매출", "100"], ["비용", "60"]]
 
-    def assert_default_table(self, document_path):
-        table = first_table(document_path).group(0)
-        first_row, second_row = re.findall(r"<w:tr[ >].*?</w:tr>", table, re.S)
-        margins = re.search(r"<w:tblCellMar>(.*?)</w:tblCellMar>", table, re.S).group(1)
-        self.assertRegex(margins, r'<w:top w:w="[1-9]\d*"')
-        self.assertRegex(margins, r'<w:bottom w:w="[1-9]\d*"')
-        self.assertIn("<w:tblHeader/>", first_row)
-        self.assertEqual(len(re.findall(r'<w:shd [^>]*w:fill="EAF1F8"', first_row)), 2)
-        self.assertEqual(len(re.findall(r"<w:b/>", first_row)), 2)
-        self.assertNotIn("<w:shd", second_row)
-        self.assertNotIn("<w:b/>", second_row)
-        self.assertLess(table.index("<w:tblBorders>"), table.index("<w:tblCellMar>"))
-        self.assertLess(table.index("<w:tblCellMar>"), table.index("<w:tblLook"))
-        self.assertEqual(table.count("<w:tcW"), 4)
-        spacer = first_table(document_path).group(1)
-        self.assertRegex(spacer or "", r'<w:spacing [^>]*w:after="1[0-9]{2}"')
+    def assert_look_table(self, document_path):
+        document, styles = package_part(document_path, "word/document.xml"), package_part(document_path, "word/styles.xml")
+        table = re.search(r"<w:tbl>.*?</w:tbl>", document, re.S).group(0)
+        header, *rows = re.findall(r"<w:tr[ >].*?</w:tr>", table, re.S)
+        self.assertIn('<w:tblStyle w:val="LookTable"/>', table)
+        self.assertRegex(style_xml(styles, "LookTable"), r'<w:tblCellMar><w:top w:w="[1-9]\d*"')
+        self.assertIn("<w:tblHeader/>", header)
+        self.assertEqual(header.count('<w:pStyle w:val="TableHeading"/>'), 2)
+        self.assertTrue(all(row.count('<w:pStyle w:val="TableText"/>') == 2 for row in rows))
+        self.assertNotIn("<w:shd", table)
 
-    def test_created_table_has_margins_a_shaded_bold_header_and_space_after(self):
-        self.assert_default_table(self.created([{"type": "table", "rows": self.ROWS}]))
-
-    def test_exported_table_has_margins_a_shaded_bold_header_and_space_after(self):
-        self.assert_default_table(self.exported("| 항목 | 값 |\n| --- | --- |\n| 매출 | 100 |\n\n뒤\n"))
+    def test_every_source_gets_the_same_look_table(self):
+        self.assert_look_table(self.created([{"type": "table", "rows": self.ROWS}]))
+        self.assert_look_table(self.exported("| 항목 | 값 |\n| --- | --- |\n| 매출 | 100 |\n| 비용 | 60 |\n"))
 
 
 class ImageTest(GeneratedDocumentTest):

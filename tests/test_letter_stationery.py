@@ -76,9 +76,23 @@ class LetterTest(unittest.TestCase):
         self.assertNotIn("(인)", text)
         self.assertNotIn("끝.", text)
 
+    def test_a_letter_is_signed_by_the_person_the_request_names(self):
+        cases = (
+            ("ko", KOREAN_PROFILE, KOREAN_LETTER | {"signer": "박예시", "signerTitle": "영업팀장"}, "영업팀장 박예시"),
+            ("en", ENGLISH_PROFILE, ENGLISH_LETTER | {"signer": "Riley Sample", "signerTitle": "Sales lead"}, "Riley Sample\nSales lead, Sample Tech Inc."),
+        )
+        for language, profile, letter, signed in cases:
+            self.merged(language, profile, letter, f"{language}.docx")
+            text = self.docx_text(f"{language}.docx")
+            with self.subTest(language):
+                self.assertIn(signed, text)
+                self.assertNotIn("(인)", text)
+                self.assertEqual(text.count(profile["representative"]), 1)
+
     def test_a_letterhead_leaves_out_what_the_profile_lacks_instead_of_drawing_a_blank(self):
         result = self.merged("ko", KOREAN_PROFILE, KOREAN_LETTER, "letter.pdf")
         self.assertEqual(result["details"]["blanks"], [])
+        self.assertEqual([empty["field"] for empty in result["details"]["emptyOptional"]], ["reference", "salutation"])
         self.assertNotIn("전화", self.pdf_text("letter.pdf"))
 
     def test_word_letters_carry_the_same_stationery(self):

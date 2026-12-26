@@ -1,9 +1,12 @@
+import io
 import json
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
+import urllib.error
 
 REPOSITORY_PATH = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPOSITORY_PATH / "tools"))
@@ -32,7 +35,7 @@ class ClaudeDirectoryEditionTest(unittest.TestCase):
     def setUpClass(cls):
         cls.directory = tempfile.TemporaryDirectory()
         cls.output = Path(cls.directory.name) / "edition"
-        subprocess.run([sys.executable, str(REPOSITORY_PATH / "tools" / "build_claude_directory.py"), str(cls.output)], check=True, capture_output=True)
+        subprocess.run([sys.executable, str(REPOSITORY_PATH / "tools" / "build_claude_directory.py"), str(cls.output)], check=True, stdout=subprocess.DEVNULL)
         cls.files = sorted(path for path in cls.output.rglob("*") if path.is_file())
         cls.text_files = [path for path in cls.files if not edition.is_image(path)]
         cls.manifest = read_json(cls.output / ".claude-plugin" / "plugin.json")
@@ -103,6 +106,28 @@ class ClaudeDirectoryEditionTest(unittest.TestCase):
 
 
 SKILL_WITH = "---\nname: sample\n{front_matter}\nmetadata:\n  kim.intern.tool-references: \"bash\"\n---\n\n{body}\n"
+
+
+class CatalogFetchTest(unittest.TestCase):
+    def fetched(self, *answers):
+        with mock.patch.object(edition.urllib.request, "urlopen", side_effect=answers), mock.patch.object(edition.time, "sleep") as slept, mock.patch("sys.stderr", io.StringIO()):
+            return edition.fetched_json("https://example.com/catalog.json"), [call.args[0] for call in slept.call_args_list]
+
+    def refusal(self, status):
+        error = urllib.error.HTTPError("https://example.com/catalog.json", status, "refused", {}, None)
+        self.addCleanup(error.close)
+        return error
+
+    def test_a_busy_server_is_asked_again(self):
+        self.assertEqual(self.fetched(self.refusal(503), io.StringIO('{"tools": []}')), ({"tools": []}, [2]))
+
+    def test_a_missing_catalog_is_not_asked_for_again(self):
+        with self.assertRaises(urllib.error.HTTPError):
+            self.fetched(self.refusal(404))
+
+    def test_a_server_that_stays_busy_fails_the_build(self):
+        with self.assertRaises(urllib.error.HTTPError):
+            self.fetched(*(self.refusal(503) for _ in range(4)))
 
 
 class AdmissionRuleTest(unittest.TestCase):

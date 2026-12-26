@@ -20,7 +20,7 @@ def tokenizer_problem(message: str) -> str:
         return "opens a quote and never closes it"
     if message.startswith("Mismatched"):
         return "closes a ( with } or a { with )"
-    return message.split(" in ", 1)[0].lower()
+    return f"does not parse: {message.split(' in ', 1)[0].lower()}"
 
 
 def nesting_problem(tokens: list[Token]) -> str | None:

@@ -11,13 +11,14 @@ from core.office_result import INVALID_VALUE, OfficeFailure
 
 
 IDENTIFIER = r"[^\W\d]\w*"
-TOKEN = re.compile(rf"\s*(?:(?P<number>\d+(?:\.\d+)?%?)|(?P<quoted>`[^`]+`)|(?P<name>{IDENTIFIER}(?:\.{IDENTIFIER})*)|(?P<symbol><=|>=|[-+*/(),<>=]))")
+TOKEN = re.compile(rf"\s*(?:(?P<number>\d+(?:\.\d+)?%?)|(?P<quoted>`[^`]+`)|(?P<literal>\"[^\"]*\")|(?P<name>{IDENTIFIER}(?:\.{IDENTIFIER})*)|(?P<symbol><=|>=|<>|[-+*/(),<>=&]))")
 COMPARISONS = {
     ">": operator.gt,
     ">=": operator.ge,
     "<": operator.lt,
     "<=": operator.le,
     "=": operator.eq,
+    "<>": operator.ne,
 }
 ROW_FUNCTIONS = ("floor", "round", "if", "min", "max", "words", "money", "addDays")
 LIST_FUNCTIONS = ("sum", "count")
@@ -47,6 +48,11 @@ def identifier_for(label: str) -> str:
 @dataclass(frozen=True)
 class Number:
     value: Decimal
+
+
+@dataclass(frozen=True)
+class Text:
+    value: str
 
 
 @dataclass(frozen=True)
@@ -80,7 +86,7 @@ def runs_on(text: str, end: int) -> bool:
     return text[end - 1:end].isalnum() and (text[end:end + 1].isalnum() or text[end:end + 1] == "_") or text[end:].lstrip().startswith("(")
 
 
-def tokens(text: str, location: str, names: tuple[str, ...] = ()) -> list[tuple[str, str]]:
+def tokens(text: str, refuse: Callable[[str], None], names: tuple[str, ...] = ()) -> list[tuple[str, str]]:
     longest_first = sorted((name for name in names if not NUMBER_TEXT.fullmatch(name)), key=len, reverse=True)
     found, position = [], 0
     while position < len(text.rstrip()):
@@ -92,7 +98,7 @@ def tokens(text: str, location: str, names: tuple[str, ...] = ()) -> list[tuple[
             continue
         match = TOKEN.match(text, position)
         if match is None:
-            raise OfficeFailure(INVALID_VALUE.issue(f"{location}: cannot read {text[position:]!r} in {text!r}", location))
+            refuse(text[position:])
         kind = match.lastgroup
         text_found = match.group(kind)
         found.append(("name", text_found[1:-1]) if kind == "quoted" else (kind, text_found))
@@ -104,11 +110,14 @@ class Parser:
     def __init__(self, text: str, location: str, names: tuple[str, ...] = ()):
         self.text = text
         self.location = location
-        self.tokens = tokens(text, location, names)
+        self.tokens = tokens(text, self.refuse_unreadable, names)
         self.position = 0
 
     def fail(self, message: str):
         raise OfficeFailure(INVALID_VALUE.issue(f"{self.location}: {message} in {self.text!r}", self.location))
+
+    def refuse_unreadable(self, rest: str):
+        self.fail(f"cannot read {rest!r}")
 
     def peek(self) -> tuple[str, str] | None:
         return self.tokens[self.position] if self.position < len(self.tokens) else None
@@ -218,7 +227,7 @@ class Scope:
 
 
 def evaluate(expression, scope: Scope):
-    if isinstance(expression, Number):
+    if isinstance(expression, (Number, Text)):
         return expression.value
     if isinstance(expression, Path):
         return as_number_or_value(scope.value_of(expression.name))

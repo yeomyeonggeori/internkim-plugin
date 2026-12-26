@@ -137,7 +137,7 @@ def propagate(roots: set, formulas: dict, reader: DependencyReader) -> set:
         return set(roots)
     unevaluated = set(roots)
     regions = {key: reader.regions(formula, key[0]) for key, formula in formulas.items() if key not in unevaluated}
-    positions = {key: (key[0].casefold(), *cell_position(key[1])) for key in formulas}
+    positions = {key: (key[0].casefold(), *cell_position(key[1])) for key in {*formulas, *roots}}
     changed = True
     while changed:
         changed = False

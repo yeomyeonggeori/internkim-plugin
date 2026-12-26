@@ -7,16 +7,19 @@ import mimetypes
 from pathlib import Path
 import tempfile
 
-from doc.blocks.writers import file_data_uri, html_document, markdown_text
+from doc.blocks.composition import composed
+from doc.blocks.design import Page
+from doc.blocks.html import file_data_uri
+from doc.blocks.html_page import html_page
+from doc.blocks.markdown_text import markdown_text
 from convert.convert_definitions import CONVERSION_APPROXIMATED, PAGE_WITHOUT_TEXT, TABLE_NOT_FOUND, UNSUPPORTED_CONVERSION
 from core.office_arguments import route_arguments
 from core.office_commands import KINDS, Conversion as ConversionRoute, command_text, conversion_sources, conversion_targets, find_conversion, find_route, normalized_extension
-from docx.shared import Pt
-from fonts.docx_embedding import save_document
-from fonts.registry import BODY_SIZE_POINTS
-from doc.blocks.docx import DEFAULT_DOCUMENT_FONT, markdown_document
+from core.page_sizes import Paper
+from core.units import MILLIMETRES_PER_INCH, POINTS_PER_INCH
 from convert.docx_to_blocks import read_docx_blocks
-from doc.export_document import export_pdf
+from doc.document_look import plain_design
+from doc.export_document import write_document
 from convert.html_to_blocks import read_html_blocks
 from render.office_preview import PAGE_SELECTOR, Preview, write_preview
 from doc.blocks.markdown import Image
@@ -41,6 +44,8 @@ from convert.table_conversions import DELIMITERS, workbook_to_delimited
 OCR_ROUTES = (("pdf", "docx"), ("pdf", "md"), ("pdf", "xlsx"))
 MINIMUM_MARGIN_POINTS = 36
 MAXIMUM_MARGIN_POINTS = 90
+MILLIMETRES_PER_POINT = MILLIMETRES_PER_INCH / POINTS_PER_INCH
+READ_PAGE = Page(has_running_lines=False, is_balanced=False)
 
 
 @dataclass
@@ -170,19 +175,13 @@ def docx_to_markdown(conversion: Conversion) -> None:
 def docx_to_html(conversion: Conversion) -> None:
     reading = read_docx_blocks(conversion.input_path, "media")
     blocks = [with_data_source(block, reading.media) for block in reading.blocks]
-    conversion.output_path.write_text(html_document(blocks, conversion.input_path.stem), encoding="utf-8")
+    write_blocks(conversion, blocks, conversion.input_path.parent)
     report_dropped(conversion, reading.dropped)
 
 
-def html_to_docx(conversion: Conversion) -> None:
+def html_to_document(conversion: Conversion) -> None:
     with tempfile.TemporaryDirectory(prefix="office-convert-") as media_directory:
-        write_docx(conversion, html_blocks(read_text(conversion.input_path), Path(media_directory)), conversion.input_path.parent)
-
-
-def html_to_pdf(conversion: Conversion) -> None:
-    with tempfile.TemporaryDirectory(prefix="office-convert-") as media_directory:
-        blocks = html_blocks(read_text(conversion.input_path), Path(media_directory))
-        conversion.issues.extend(export_pdf(blocks, conversion.output_path, conversion.input_path.parent, ""))
+        write_blocks(conversion, html_blocks(read_text(conversion.input_path), Path(media_directory)), conversion.input_path.parent)
 
 
 def html_blocks(html: str, media_directory: Path) -> list:
@@ -196,9 +195,7 @@ def html_to_markdown(conversion: Conversion) -> None:
 def pdf_to_docx(conversion: Conversion) -> None:
     with tempfile.TemporaryDirectory(prefix="office-convert-") as media_directory:
         reading = read_pdf_reading(conversion, Path(media_directory), Path(media_directory).name)
-        document = write_docx(conversion, reading.blocks, Path(media_directory).parent, save=False)
-        match_pdf_page(document, reading)
-        save_document(document, conversion.output_path)
+        write_blocks(conversion, reading.blocks, Path(media_directory).parent, pdf_page(reading))
 
 
 def pdf_to_markdown(conversion: Conversion) -> None:
@@ -268,20 +265,17 @@ def read_pdf_reading(conversion: Conversion, media_directory: Path, media_prefix
     return reading
 
 
-def match_pdf_page(document, reading) -> None:
+def pdf_page(reading) -> Page:
     if reading.page_size_points is None:
-        return
-    width, height = reading.page_size_points
-    section = document.sections[0]
-    section.page_width, section.page_height = Pt(width), Pt(height)
+        return READ_PAGE
+    width, height = (points * MILLIMETRES_PER_POINT for points in reading.page_size_points)
     left = reading.text_left if reading.text_left is not None else MAXIMUM_MARGIN_POINTS
-    right = width - reading.text_right if reading.text_right is not None else MAXIMUM_MARGIN_POINTS
-    section.left_margin = Pt(clamped_margin(left))
-    section.right_margin = Pt(clamped_margin(right))
+    right = reading.page_size_points[0] - reading.text_right if reading.text_right is not None else MAXIMUM_MARGIN_POINTS
+    return replace(READ_PAGE, paper=Paper("", width, height, 0), left=clamped_margin(left), right=clamped_margin(right))
 
 
 def clamped_margin(points: float) -> float:
-    return min(max(points, MINIMUM_MARGIN_POINTS), MAXIMUM_MARGIN_POINTS)
+    return min(max(points, MINIMUM_MARGIN_POINTS), MAXIMUM_MARGIN_POINTS) * MILLIMETRES_PER_POINT
 
 
 def workbook_to_text(conversion: Conversion) -> None:
@@ -310,12 +304,9 @@ def pdf_to_workbook(conversion: Conversion) -> None:
         conversion.issues.append(page_without_text_issue(conversion, found.pages_without_text, "their tables were not read"))
 
 
-def write_docx(conversion: Conversion, blocks: list, source_directory: Path, save: bool = True):
-    document, issues = markdown_document(blocks, DEFAULT_DOCUMENT_FONT, BODY_SIZE_POINTS, source_directory)
-    conversion.issues.extend(issues)
-    if save:
-        save_document(document, conversion.output_path)
-    return document
+def write_blocks(conversion: Conversion, blocks: list, source_directory: Path, page: Page = Page()) -> None:
+    blocks = composed(blocks, is_authored=False)
+    conversion.issues.extend(write_document(blocks, conversion.output_path, source_directory, plain_design(blocks, page=page)))
 
 
 def read_text(path: Path) -> str:
@@ -360,9 +351,9 @@ CONVERTERS = {
     ("pptx", "pdf"): presentation_to_pdf,
     ("docx", "md"): docx_to_markdown,
     ("docx", "html"): docx_to_html,
-    ("html", "docx"): html_to_docx,
+    ("html", "docx"): html_to_document,
     ("html", "md"): html_to_markdown,
-    ("html", "pdf"): html_to_pdf,
+    ("html", "pdf"): html_to_document,
     ("pdf", "docx"): pdf_to_docx,
     ("pdf", "md"): pdf_to_markdown,
     ("pdf", "pptx"): pdf_to_presentation,

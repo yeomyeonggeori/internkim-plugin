@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from copy import copy
+from copy import copy, deepcopy
 import re
 
 from openpyxl.workbook.defined_name import DefinedName
@@ -9,9 +9,9 @@ from openpyxl.worksheet.protection import SheetProtection
 from core.office_operations import OPERATION_NOT_APPLICABLE, TARGET_NOT_FOUND, Change
 from core.office_result import INVALID_VALUE, MISSING_FIELD, OfficeFailure
 from core.office_schema import closest_name, guess_text
-from sheet.formulas.references import deleted_sheet_reference, quote_sheet_name
+from sheet.formulas.references import deleted_sheet_reference, quote_sheet_name, rename_sheet_reference, split_sheet_prefix
 from sheet.workbook.access import parse_range, resolve_sheet, sheet_of
-from sheet.operations.structure import rewrite_chart_references, rewrite_defined_names, rewrite_formulas
+from sheet.operations.reference_holders import rewrite_cell, rewrite_references, rewrite_rules, rewrite_text
 from core.excel_limits import FORBIDDEN_SHEET_NAME_CHARACTERS, FORBIDDEN_SHEET_NAME_TEXT, MAXIMUM_SHEET_NAME_LENGTH
 
 
@@ -45,11 +45,8 @@ def plan_delete_sheet(editing, operation: dict, location: str) -> Change:
 
     def change() -> str:
         title = worksheet.title
-        rewrite = lambda reference, host: deleted_sheet_reference(reference, title)
         workbook.remove(worksheet)
-        broken = rewrite_formulas(workbook, rewrite)
-        rewrite_defined_names(workbook, rewrite)
-        rewrite_chart_references(workbook, rewrite)
+        broken = rewrite_references(workbook, lambda reference, host: deleted_sheet_reference(reference, title))
         editing.record.deleted(title)
         return f"deleted sheet {title}" + (f"; {broken} formulas that read it now show #REF!" if broken else "")
     return change
@@ -84,11 +81,23 @@ def copy_sheet_rules(source, duplicate) -> None:
     duplicate.auto_filter.ref = source.auto_filter.ref
     for formatting in source.conditional_formatting:
         for rule in formatting.rules:
-            duplicate.conditional_formatting.add(str(formatting.sqref), copy(rule))
+            duplicate.conditional_formatting.add(str(formatting.sqref), deepcopy(rule))
     for validation in source.data_validations.dataValidation:
         duplicate.add_data_validation(copy(validation))
-    if source.print_title_rows:
-        duplicate.print_title_rows = source.print_title_rows
+    for name in ("print_title_rows", "print_title_cols", "print_area"):
+        if getattr(source, name):
+            setattr(duplicate, name, split_sheet_prefix(getattr(source, name))[1])
+    read_the_copy(source, duplicate)
+
+
+def read_the_copy(source, duplicate) -> None:
+    rewrite = lambda reference, host: rename_sheet_reference(reference, source.title, duplicate.title)
+    for name, defined in source.defined_names.items():
+        duplicate.defined_names[name] = DefinedName(name, attr_text=rewrite_text(defined.attr_text, source.title, rewrite))
+    for cell in list(duplicate._cells.values()):
+        if cell.data_type == "f":
+            rewrite_cell(cell, rewrite)
+    rewrite_rules(duplicate, rewrite)
 
 
 def left_behind_objects(worksheet) -> list[str]:

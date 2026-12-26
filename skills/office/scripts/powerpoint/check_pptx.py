@@ -71,7 +71,7 @@ def write_preview(presentation, numbers: list[int], directory: Path) -> tuple[di
 
 
 def preview_fonts(faces: frozenset) -> list[dict]:
-    files = {(face.family, face.path, face.index, BOLD_WEIGHT if face.bold else REGULAR_WEIGHT) for _, face in faces}
+    files = {(drawer.family, drawer.path, drawer.index, BOLD_WEIGHT if drawer.bold else REGULAR_WEIGHT) for _, face in faces for drawer in face.drawers}
     return [{"family": family, "path": path, "index": index, "weight": weight} for family, path, index, weight in sorted(files)]
 
 

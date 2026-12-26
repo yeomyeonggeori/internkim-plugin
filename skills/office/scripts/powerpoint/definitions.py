@@ -49,6 +49,7 @@ def review_check_of_rule(code: str) -> ReviewCheck:
 CONTENT_OVERFLOW = review_check_of_rule("CONTENT_OVERFLOW")
 OUT_OF_FRAME = review_check_of_rule("OUT_OF_FRAME")
 TEXT_OVERLAP = review_check("TEXT_OVERLAP", "two pieces of text cover each other", "separate the two text blocks or shorten the one that spills")
+LINE_THROUGH_TEXT = review_check("LINE_THROUGH_TEXT", "a line runs through the letters of a text", "move the line or the text until the letters stand clear of it, or set the text smaller")
 IMAGE_DISTORTED = review_check("IMAGE_DISTORTED", "an image is stretched away from its own aspect ratio", "crop the picture to its frame, with object-fit: cover in HTML, or give its box the image's own ratio")
 CHART_POINT_OUTSIDE_AXIS = review_check("CHART_POINT_OUTSIDE_AXIS", "a chart value lies outside the limits of the axis it is drawn on, so PowerPoint and Keynote leave that bar or point out or cut it off", "widen the axis limits to hold every value, or remove the limits so the application sets them")
 CHART_ZERO_MISALIGNED = review_check("CHART_ZERO_MISALIGNED", "a chart with two value axes draws zero at different heights, so a negative value on one axis can sit above the other's baseline", "set both axes' limits so zero falls at the same height, or draw the series on one axis")
@@ -56,7 +57,7 @@ SLIDE_COUNT_MISMATCH = IssueKind("SLIDE_COUNT_MISMATCH", ERROR, "the slide count
 PICTURE_UNREADABLE = IssueKind("PICTURE_UNREADABLE", ERROR, f"an image file given to an operation is not a {PICTURE_FORMATS_TEXT} picture", f"pass the path of a {PICTURE_FORMATS_TEXT} file")
 PPTX_NOT_RENDERED = IssueKind("PPTX_NOT_RENDERED", WARNING, "the renderer could not draw the slides, so nobody looked at them", f"run {SETUP_COMMAND} and run again, or say the slides were checked by measurement only and not seen")
 
-LAYOUT_AUDIT_ISSUE_KINDS = (CONTENT_OVERFLOW.kind, OUT_OF_FRAME.kind, TEXT_OVERLAP.kind, IMAGE_DISTORTED.kind, CHART_POINT_OUTSIDE_AXIS.kind, CHART_ZERO_MISALIGNED.kind)
+LAYOUT_AUDIT_ISSUE_KINDS = (CONTENT_OVERFLOW.kind, OUT_OF_FRAME.kind, TEXT_OVERLAP.kind, LINE_THROUGH_TEXT.kind, IMAGE_DISTORTED.kind, CHART_POINT_OUTSIDE_AXIS.kind, CHART_ZERO_MISALIGNED.kind)
 APPLY_ISSUE_KINDS = (PICTURE_UNREADABLE,)
 PPTX_CHECK_ISSUE_KINDS = (PPTX_NOT_RENDERED,)
 
@@ -302,7 +303,7 @@ TABLE_AND_CHART_OPERATIONS = (
     ),
 )
 SLIDE_OPERATIONS = (
-    operation("add_slide", "add a slide from a layout, filling its title and body placeholders", LAYOUT_FIELD, AFTER_FIELD,
+    operation("add_slide", "add a slide from a layout, filling its title and body placeholders, set as on the nearest slide of that layout", LAYOUT_FIELD, AFTER_FIELD,
         Field("title", Text(), "title placeholder text"),
         Field("body", Text(), "first body placeholder text; a newline starts a new paragraph"),
     ),
@@ -372,6 +373,10 @@ DECK_OPERATIONS = (
         Field("headingFont", Text(non_empty=True), "Latin typeface for titles"),
         Field("bodyFont", Text(non_empty=True), "Latin typeface for body text"),
         Field("koreanFont", Text(non_empty=True), "typeface for Korean text in titles and body"),
+    ),
+    operation("set_show", "let the show run over and over by itself, as on a screen in a hall, or give it back to a presenter",
+        Field("loop", Boolean(), "true runs it by itself until someone presses Esc", required=True),
+        Field("advanceAfter", Number(minimum=1), "seconds each slide stays; needed with loop"),
     ),
     operation("set_slide_size", "change the slide size; 12192000 x 6858000 EMU (13.333in x 7.5in) is 16:9",
         Field("width", WIDTH, "slide width", required=True),

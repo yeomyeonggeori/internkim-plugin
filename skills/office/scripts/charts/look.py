@@ -14,13 +14,17 @@ INSIDE_POSITIONS = ("ctr", "inEnd", "inBase", "bestFit")
 OUTSIDE_POSITION = "outEnd"
 BELOW_POSITION = "b"
 LEFT_POSITION = "l"
+RIGHT_POSITION = "r"
 TEXT_COLOR = "#404040"
 GRID_COLOR = "#D9D9D9"
 DEFAULT_TEXT_SIZE = 13
 DEFAULT_TITLE_SIZE = 19
 DEFAULT_GAP_WIDTH = 150
 DEFAULT_HOLE_PERCENT = 50
+DEFAULT_LINE_WIDTH = 2.5
+DEFAULT_MARKER_RADIUS = 3.5
 NO_LIMITS = (None, None)
+Shares = tuple[float, float, float, float]
 OFFICE_SERIES_COLORS = tuple(f"#{color.lower()}" for color in OFFICE_ACCENTS)
 
 
@@ -30,6 +34,9 @@ class TextLook:
     size: float = DEFAULT_TEXT_SIZE
     bold: bool = False
     family: str = ""
+
+    def typeset(self, family: str) -> TextLook:
+        return replace(self, family=self.family or family)
 
 
 @dataclass(frozen=True)
@@ -51,7 +58,7 @@ class PointLabel:
         return self.position in INSIDE_POSITIONS
 
     def typeset(self, family: str) -> PointLabel:
-        return replace(self, text=replace(self.text, family=family))
+        return replace(self, text=self.text.typeset(family))
 
 
 @dataclass(frozen=True)
@@ -67,14 +74,25 @@ class LabelLook:
 
 
 @dataclass(frozen=True)
+class LineLook:
+    width: float = DEFAULT_LINE_WIDTH
+    marker: float = DEFAULT_MARKER_RADIUS
+    is_dashed: bool = False
+    is_named: bool = True
+
+
+@dataclass(frozen=True)
 class ChartLook:
     series_colors: tuple[str, ...]
     slice_colors: tuple[str, ...]
     point_colors: tuple[dict[int, str], ...] = ()
     labels: tuple[LabelLook | None, ...] = ()
+    lines: tuple[LineLook, ...] = ()
     text: TextLook = TextLook()
     title: TextLook = TextLook(size=DEFAULT_TITLE_SIZE, bold=True)
+    title_is_leading: bool = False
     legend_position: str | None = "b"
+    legend_is_leading: bool = False
     value_axis_shown: bool = True
     secondary_axis_shown: bool = True
     gridlines: str | None = GRID_COLOR
@@ -82,6 +100,7 @@ class ChartLook:
     frame: str | None = None
     reversed_categories: bool = False
     gap_width: int = DEFAULT_GAP_WIDTH
+    overlap: int = 0
     hole_percent: int = DEFAULT_HOLE_PERCENT
     value_limits: tuple[float | None, float | None] = NO_LIMITS
     major_unit: float | None = None
@@ -89,10 +108,23 @@ class ChartLook:
     horizontal_limits: tuple[float | None, float | None] = NO_LIMITS
     axis_format: str | None = GENERAL_FORMAT
     secondary_format: str | None = None
+    plot_shares: Shares | None = None
+    legend_shares: Shares | None = None
+    every_category_shown: bool = False
+    legend_text: TextLook | None = None
+
+    @property
+    def families(self) -> tuple[str, ...]:
+        labels = [label for held in self.labels if held is not None for label in (held.default, *held.points.values())]
+        texts = (self.text, self.title, self.legend_text or self.text, *(label.text for label in labels))
+        return tuple(dict.fromkeys(text.family for text in texts if text.family))
 
     def color_of(self, series: int, point: int) -> str:
         own = self.point_colors[series] if series < len(self.point_colors) else {}
         return own.get(point, self.series_colors[series % len(self.series_colors)])
+
+    def line_of(self, series: int) -> LineLook:
+        return self.lines[series] if series < len(self.lines) else LineLook()
 
     def slice_color(self, point: int) -> str:
         own = self.point_colors[0] if self.point_colors else {}
@@ -104,8 +136,9 @@ class ChartLook:
     def typeset(self, family: str) -> ChartLook:
         return replace(
             self,
-            text=replace(self.text, family=family),
-            title=replace(self.title, family=family),
+            text=self.text.typeset(family),
+            title=self.title.typeset(family),
+            legend_text=(self.legend_text or self.text).typeset(family),
             labels=tuple(labels.typeset(family) if labels is not None else None for labels in self.labels),
         )
 

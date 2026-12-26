@@ -1,6 +1,6 @@
 # Spreadsheets
 
-Change a workbook the person already has (.xlsx, .xlsm). A new workbook, including one made from an attached CSV or TSV, is a declaration: `references/schemas.md`. SKILL.md's rules for source truth, totals, earlier files, naming and verification apply here; never invent prices or taxes either.
+Change a workbook the person already has (.xlsx, .xlsm). A new workbook, including one made from an attached CSV or TSV, is a declaration: `office guide workbook`. SKILL.md's rules for source truth, totals, earlier files, naming and verification apply here; never invent prices or taxes either.
 
 | Job | Command |
 | --- | --- |
@@ -18,8 +18,8 @@ Change a workbook the person already has (.xlsx, .xlsm). A new workbook, includi
 3. Write each formula's references for the row it lands in, counting a heading row.
 4. Run `office check` and fix what it reports; each issue says how, and an issue such as `NUMBER_TOO_WIDE` carries the exact operations in its `fix`. Then `office read` the ranges that hold totals and compare them with the source.
 
-A workbook `office create` compiled from a declaration refuses an `apply` that changes its compiled cells (`COMPILED_CELLS`) and names the declaration: change that and run the same `create` again. Formatting those cells and writing outside them still works.
+A workbook `office create` compiled from a declaration refuses an `apply` that changes its compiled cells (`COMPILED_CELLS`) and names the declaration: change that and run the same `create` again. Formatting those cells and writing outside them still works. A sheet you add to it takes the workbook's look by itself, title, heads, inputs, totals and page: write values and formulas only. Fonts, colors and borders are refused there (`LOOK_FIXED`); name a `style` in `format_range` only where the look read a cell wrongly.
 
 ## Workbook quality
 
-In a person's workbook keep formulas, styles, sheet names and macros unless asked otherwise, and keep a visible source total when one is given.
+In a person's workbook keep formulas, styles, sheet names and macros unless asked otherwise, and keep a visible source total when one is given. A table you add takes the look of the workbook's own table, and a chart the color of its header, when you leave colors, fonts and borders out; set them only when the person asks for a look.

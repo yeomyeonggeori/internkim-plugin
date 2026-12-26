@@ -3,45 +3,27 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-import subprocess
-import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from PIL import Image
+from pptx import Presentation
 import pypdfium2
 
-from staged_deck_fixture import write_staged_deck
+from composed_deck_fixture import ASKS, COVER, POINTS, build_deck, draw_pages, write_deck
 from render_fixture import can_render
-
-
-SCRIPTS_PATH = Path(__file__).resolve().parents[1] / "skills" / "office" / "scripts"
-OFFICE_ENTRY = SCRIPTS_PATH / "office"
-sys.path.insert(0, str(SCRIPTS_PATH))
-
-from task_context_fixture import CONTEXT_VARIABLE, write_context_at  # noqa: E402
+from task_context_fixture import CONTEXT_VARIABLE, write_context_at
 
 
 LOGO_COLOR = (20, 60, 150)
 PHOTO_COLOR = (200, 120, 40)
-STYLE = """
+COVERING_STYLE = """
 section { position: relative; display: block; padding: 0; }
-h1 { position: absolute; left: 96px; top: 380px; margin: 0; font-size: 56px; }
-.photo { position: absolute; right: 0; top: 0; width: 640px; height: 900px; object-fit: cover; }
-.filler { position: absolute; left: 96px; right: 560px; top: 160px; bottom: 96px; background: var(--surface); padding: 40px; font-size: 28px; }
-.filler.pictured { background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Crect width='8' height='8' fill='%23EEF5F2'/%3E%3Ccircle cx='4' cy='4' r='1' fill='%23D5E2DC'/%3E%3C/svg%3E"); }
-.filler, h1 { color: var(--text); }
+h1 { position: absolute; top: 790px; left: 40px; font-size: var(--size-title); }
 """
-
-
-FILLER = '<div class="filler"><p>Shelf checks, counted by sensors instead of people.</p></div>'
-PICTURED_FILLER = '<div class="filler pictured"><p>Shelf checks, counted by sensors instead of people.</p></div>'
-DARK_COVER = {"backgrounds": {"cover": "#14213D"}}
-
-
-def deck(first_slide: str, second_slide: str | None = '<h1>Stock checks take 47 minutes less a day</h1>', middle: str | None = None) -> list[str]:
-    slides = [slide for slide in (first_slide, middle, second_slide) if slide is not None]
-    return [f"{FILLER if number == 0 else PICTURED_FILLER}{slide}" for number, slide in enumerate(slides)]
+COVERING_PAGE = "<section><h1>A title standing where the logo would sit</h1></section>"
+DARK_LOOK = {"paper": "#14213D", "ink": "#FFFFFF"}
 
 
 def company_context(directory: Path, images: list[str]) -> Path:
@@ -58,46 +40,22 @@ def company_context(directory: Path, images: list[str]) -> Path:
     return context_path
 
 
-def run(arguments: list[str], deck_path: Path, with_logo: bool) -> dict:
-    environment = dict(os.environ)
-    environment.pop(CONTEXT_VARIABLE, None)
-    images = [str(path) for path in sorted((deck_path / "images").glob("*.jpg"))]
-    if with_logo or images:
-        context_path = company_context(deck_path, images)
-        if not with_logo:
-            (context_path.parent / "logo.png").unlink()
-        environment[CONTEXT_VARIABLE] = str(context_path)
-    return json.loads(subprocess.run([sys.executable, str(OFFICE_ENTRY), *arguments], capture_output=True, text=True, cwd=deck_path, env=environment).stdout)
+def built_pdf(directory: Path, pages: list[dict], look: dict | None = None, images: list[str] | None = None) -> dict:
+    context_path = company_context(directory, images or [])
+    deck_path = write_deck(directory, pages, look)
+    envelope = build_deck(deck_path, extension="pdf", environment={**os.environ, CONTEXT_VARIABLE: str(context_path)})
+    if envelope["status"] == "error":
+        raise AssertionError(envelope["summary"])
+    return envelope
 
 
-def prepare(directory: str, sections: list[str], design: dict | None = None, photos: dict[int, list[str]] | None = None) -> Path:
-    deck_path = Path(directory)
-    if photos:
-        (deck_path / "images").mkdir()
-        Image.new("RGB", (800, 1200), PHOTO_COLOR).save(deck_path / "images" / "photo.jpg")
-    return write_staged_deck(deck_path, sections, STYLE, design, photos)
-
-
-def pages_of(envelope: dict) -> list[Image.Image]:
-    document = pypdfium2.PdfDocument(envelope["outputPath"])
+def pages_of(pdf_path: str | Path) -> list[Image.Image]:
+    document = pypdfium2.PdfDocument(str(pdf_path))
     return [document[index].render(scale=4 / 3).to_pil().convert("RGB") for index in range(len(document))]
 
 
 def has_color_near(page: Image.Image, color: tuple[int, int, int], region: tuple[int, int, int, int]) -> bool:
     return any(all(abs(channel - wanted) <= 40 for channel, wanted in zip(pixel, color)) for _, pixel in (page.crop(region).getcolors(maxcolors=1 << 20) or []))
-
-
-class LogoCheckTest(unittest.TestCase):
-    def test_a_cover_needs_no_logo_markup_because_the_build_places_the_logo(self):
-        with tempfile.TemporaryDirectory() as directory:
-            envelope = run(["check", "."], prepare(directory, deck("<h1>Shelves report themselves</h1>")), with_logo=True)
-            self.assertNotIn("LOGO_UNUSED", [issue["code"] for issue in envelope["issues"]])
-            self.assertNotEqual(envelope["status"], "error", envelope["summary"])
-
-    def test_a_company_without_a_logo_is_never_asked_for_one(self):
-        with tempfile.TemporaryDirectory() as directory:
-            envelope = run(["check", "."], prepare(directory, deck("<h1>Shelves report themselves</h1>")), with_logo=False)
-            self.assertNotIn("LOGO_UNUSED", [issue["code"] for issue in envelope["issues"]])
 
 
 BOTTOM_LEFT = (40, 780, 420, 880)
@@ -108,42 +66,60 @@ WHOLE_PAGE = (0, 0, 1600, 900)
 
 @unittest.skipUnless(can_render(), "needs bun, or node 18 or newer")
 class LogoAndPhotoRenderTest(unittest.TestCase):
-    def pages(self, sections: list[str], with_logo: bool = True, design: dict | None = None) -> list:
-        with tempfile.TemporaryDirectory() as directory:
-            return pages_of(run(["create", "build/logo.pdf", "."], prepare(directory, sections, design), with_logo=with_logo))
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.directory = Path(temporary.name)
 
-    def test_the_build_places_the_logo_on_the_cover_and_the_closing_slide(self):
-        pages = self.pages(deck("<h1>Shelves report themselves</h1>"))
-        self.assertTrue(has_color_near(pages[0], LOGO_COLOR, BOTTOM_LEFT))
-        self.assertTrue(has_color_near(pages[1], LOGO_COLOR, BOTTOM_LEFT))
+    def pages(self, pages: list[dict], look: dict | None = None) -> list:
+        return pages_of(built_pdf(self.directory, pages, look)["outputPath"])
 
-    def test_a_logo_the_deck_places_itself_is_dropped_and_no_middle_slide_carries_one(self):
-        pages = self.pages(deck("<h1>Cover</h1>", middle="<h1>Middle</h1><img data-logo>"))
+    def test_the_build_places_the_logo_on_the_cover_and_the_closing_page_only(self):
+        pages = self.pages([COVER, POINTS, ASKS])
         self.assertEqual([has_color_near(page, LOGO_COLOR, WHOLE_PAGE) for page in pages], [True, False, True])
+        self.assertTrue(has_color_near(pages[0], LOGO_COLOR, BOTTOM_RIGHT))
 
-    def test_a_one_slide_deck_carries_the_logo_once(self):
-        pages = self.pages(deck("<h1>Only slide</h1>", second_slide=None))
+    def test_a_one_page_deck_carries_the_logo_once(self):
+        pages = self.pages([COVER])
         self.assertEqual(len(pages), 1)
         self.assertTrue(has_color_near(pages[0], LOGO_COLOR, WHOLE_PAGE))
 
     def test_the_logo_moves_to_a_corner_that_no_text_covers(self):
-        covering = '<h1 style="top: 790px; left: 40px">A title standing where the logo would sit</h1>'
-        pages = self.pages(deck(covering))
-        self.assertFalse(has_color_near(pages[0], LOGO_COLOR, BOTTOM_LEFT))
-        self.assertTrue(has_color_near(pages[0], LOGO_COLOR, BOTTOM_RIGHT) or has_color_near(pages[0], LOGO_COLOR, TOP_RIGHT))
+        context_path = company_context(self.directory, [])
+        with mock.patch.dict(os.environ, {CONTEXT_VARIABLE: str(context_path)}):
+            draw_pages(self.directory, [COVERING_PAGE], style=COVERING_STYLE)
+        page = pages_of(self.directory / "build" / "deck.pdf")[0]
+        self.assertFalse(has_color_near(page, LOGO_COLOR, BOTTOM_LEFT))
+        self.assertTrue(has_color_near(page, LOGO_COLOR, BOTTOM_RIGHT) or has_color_near(page, LOGO_COLOR, TOP_RIGHT))
 
-    def test_a_logo_on_a_dark_slide_sits_on_a_white_plate(self):
-        pages = self.pages(deck("<h1>Dark cover</h1>"), design=DARK_COVER)
-        self.assertTrue(has_color_near(pages[0], (255, 255, 255), BOTTOM_LEFT))
-        self.assertTrue(has_color_near(pages[0], LOGO_COLOR, BOTTOM_LEFT))
+    def test_a_logo_on_a_dark_page_sits_on_a_white_plate(self):
+        pages = self.pages([COVER | {"title": "Dark cover"}], DARK_LOOK)
+        self.assertTrue(has_color_near(pages[0], (255, 255, 255), BOTTOM_RIGHT))
+        self.assertTrue(has_color_near(pages[0], LOGO_COLOR, BOTTOM_RIGHT))
 
     def test_a_listed_photo_is_drawn_in_its_frame(self):
-        with tempfile.TemporaryDirectory() as directory:
-            photo_path = str(Path(directory) / "images" / "photo.jpg")
-            sections = deck(f'<img class="photo" src="{photo_path}" alt=""><h1>Shelves report themselves</h1>')
-            envelope = run(["create", "build/photo.pdf", "."], prepare(directory, sections, photos={1: [photo_path]}), with_logo=False)
-            self.assertNotEqual(envelope["status"], "error", envelope["summary"])
-            self.assertTrue(has_color_near(pages_of(envelope)[0], PHOTO_COLOR, (1000, 100, 1500, 800)))
+        (self.directory / "images").mkdir()
+        photo_path = str(self.directory / "images" / "photo.jpg")
+        Image.new("RGB", (800, 1200), PHOTO_COLOR).save(photo_path)
+        envelope = built_pdf(self.directory, [COVER | {"photo": photo_path}, POINTS], images=[photo_path])
+        self.assertTrue(has_color_near(pages_of(envelope["outputPath"])[0], PHOTO_COLOR, (1000, 100, 1500, 800)))
+
+    def test_the_photo_and_the_logo_are_pictures_of_their_own_in_the_pptx(self):
+        photo_path = self.directory / "photo.jpg"
+        held_sideways = Image.Exif()
+        held_sideways[0x0112] = 6
+        Image.new("RGB", (1200, 800), PHOTO_COLOR).save(photo_path, exif=held_sideways)
+        context_path = company_context(self.directory, [str(photo_path)])
+        deck_path = write_deck(self.directory, [COVER | {"photo": str(photo_path)}, POINTS, ASKS])
+        envelope = build_deck(deck_path, environment={**os.environ, CONTEXT_VARIABLE: str(context_path)})
+        slides = Presentation(envelope["outputPath"]).slides
+        named = [[shape.name for shape in slide.shapes if shape.name in ("Photo", "Logo", "Hybrid Background")] for slide in slides]
+        self.assertEqual(named, [["Photo", "Logo"], [], ["Logo"]])
+        photo = next(shape for shape in slides[0].shapes if shape.name == "Photo")
+        width, height = photo.image.size
+        self.assertLess(width, height)
+        drawn = width * (1 - photo.crop_left - photo.crop_right) / (height * (1 - photo.crop_top - photo.crop_bottom))
+        self.assertAlmostEqual(drawn, photo.width / photo.height, places=2)
 
 
 if __name__ == "__main__":

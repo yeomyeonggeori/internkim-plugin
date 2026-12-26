@@ -22,13 +22,16 @@ class BlockParser(HTMLParser):
         self.lists: list[str] = []
         self.quote_depth = 0
         self.skip_depth = 0
+        self.hidden_depth = 0
         self.links: list[str | None] = []
         self.table_rows: list[list[str]] | None = None
         self.cell: list[str] | None = None
 
     def handle_starttag(self, tag, attributes):
         attributes = dict(attributes)
-        if tag in SKIPPED_TAGS:
+        if tag == "span" and (self.hidden_depth or attributes.get("aria-hidden") == "true"):
+            self.hidden_depth += 1
+        elif tag in SKIPPED_TAGS:
             self.skip_depth += 1
         elif tag in HEADING_TAGS:
             self.flush()
@@ -63,7 +66,9 @@ class BlockParser(HTMLParser):
             self.flush()
 
     def handle_endtag(self, tag):
-        if tag in SKIPPED_TAGS:
+        if tag == "span" and self.hidden_depth:
+            self.hidden_depth -= 1
+        elif tag in SKIPPED_TAGS:
             self.skip_depth = max(0, self.skip_depth - 1)
         elif tag in HEADING_TAGS:
             self.flush()
@@ -95,7 +100,7 @@ class BlockParser(HTMLParser):
         self.write(WHITESPACE.sub(" ", data))
 
     def write(self, text: str) -> None:
-        if self.skip_depth:
+        if self.skip_depth or self.hidden_depth:
             return
         if self.cell is not None:
             self.cell.append(text)

@@ -30,8 +30,7 @@ class Text(Shape):
 
     @property
     def label(self) -> str:
-        noun = "non-empty text" if self.non_empty else "text"
-        return f"{noun} of at most {self.maximum_length} characters" if self.maximum_length else noun
+        return f"text of at most {self.maximum_length} characters" if self.maximum_length else "text"
 
     def problems(self, value: object, location: str) -> list[Issue]:
         if not isinstance(value, str):
@@ -130,8 +129,7 @@ class ListOf(Shape):
 
     @property
     def label(self) -> str:
-        prefix = "non-empty list" if self.non_empty else "list"
-        return f"{prefix} of {self.item.label}"
+        return f"list of {self.item.label}"
 
     def problems(self, value: object, location: str) -> list[Issue]:
         if not isinstance(value, list):

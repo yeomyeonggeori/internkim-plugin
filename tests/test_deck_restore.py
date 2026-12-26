@@ -13,8 +13,10 @@ OFFICE_ENTRY = SCRIPTS_PATH / "office"
 sys.path.insert(0, str(SCRIPTS_PATH))
 sys.path.insert(0, str(TESTS_PATH))
 
+from deck.deck_look import as_deck_look  # noqa: E402
 from deck.html_export import deck_html_text  # noqa: E402
 from deck.resource_inlining import restore_authored_source  # noqa: E402
+from look.plain import plain_look  # noqa: E402
 from png_fixture import write_png  # noqa: E402
 
 
@@ -46,7 +48,7 @@ class RestoreTest(unittest.TestCase):
             (deck_path / "fonts" / "brand.woff2").write_bytes(b"wOF2" + bytes(2048))
             delivered_path = deck_path / "build" / "deck.html"
             delivered_path.parent.mkdir()
-            delivered_path.write_text(deck_html_text(source_path, None), encoding="utf-8")
+            delivered_path.write_text(deck_html_text(source_path, as_deck_look(plain_look())), encoding="utf-8")
             restored_path = deck_path / "restored.html"
             completed = subprocess.run([sys.executable, str(OFFICE_ENTRY), "convert", str(delivered_path), str(restored_path)], capture_output=True, text=True)
             self.assertEqual(json.loads(completed.stdout)["status"], "ok", completed.stdout)
@@ -62,7 +64,7 @@ class RestoreTest(unittest.TestCase):
             (deck_path / "images").mkdir()
             write_png(deck_path / "images" / "photo.png", 64, 48, [[(30, 60, 90, 255)] * 64 for _ in range(48)])
             delivered_path = deck_path / "deck.html"
-            delivered_path.write_text(deck_html_text(deck_path / "slides.html", None), encoding="utf-8")
+            delivered_path.write_text(deck_html_text(deck_path / "slides.html", as_deck_look(plain_look())), encoding="utf-8")
             self.assertIn("object-position", delivered_path.read_text(encoding="utf-8"))
             restored_path = deck_path / "restored.html"
             subprocess.run([sys.executable, str(OFFICE_ENTRY), "convert", str(delivered_path), str(restored_path)], capture_output=True, text=True)

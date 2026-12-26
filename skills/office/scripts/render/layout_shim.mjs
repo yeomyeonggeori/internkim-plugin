@@ -30,6 +30,8 @@ export function documentFragmentHtml(elements) {
   return `${chain.map(openTag).join("")}${elements.map((element) => element.outerHTML).join("")}${chain.reverse().map((element) => `</${element.localName}>`).join("")}`;
 }
 
+const usualAscentShare = 0.8;
+
 function rectFromMeasured(measured, inset = noInset) {
   const left = inset.left;
   const top = inset.top;
@@ -46,7 +48,7 @@ function transformedRect({ left, top, right, bottom }, [a, b, c, d, e, f]) {
 function domRect(rect) {
   const width = rect.right - rect.left;
   const height = rect.bottom - rect.top;
-  return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width, height, x: rect.left, y: rect.top, toJSON: () => ({ ...rect, width, height }) };
+  return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, baseline: rect.baseline, width, height, x: rect.left, y: rect.top, toJSON: () => ({ ...rect, width, height }) };
 }
 
 function union(rects) {
@@ -129,11 +131,17 @@ export function createLayout({ window, document, renderer, styleTexts, viewport,
     if (existing && existing.version === stamp) return existing;
     await inlineStyles.prepare([root]);
     const page = pageDocument(root);
-    const measured = await renderer.measure(page.node, { width: page.size.width, height: page.size.height, css: page.css, images: picturesIn(root) });
-    const layout = { version: stamp, root, size: page.size, boxes: new Map(), fragments: new Map(), unmapped: [] };
+    const asDrawn = await measuredLayout(root, page, stamp, { height: page.size.height });
+    const layout = asDrawn.losesText ? await measuredLayout(root, page, stamp, {}) : asDrawn;
+    layout.version = currentVersion();
+    return layout;
+  }
+
+  async function measuredLayout(root, page, version, bounds) {
+    const measured = await renderer.measure(page.node, { ...bounds, width: page.size.width, css: page.css, images: picturesIn(root) });
+    const layout = { version, root, size: page.size, boxes: new Map(), fragments: new Map(), unmapped: [], losesText: false };
     layouts.set(root, layout);
     mapDocument(measured, root, layout);
-    layout.version = currentVersion();
     return layout;
   }
 
@@ -282,9 +290,16 @@ export function createLayout({ window, document, renderer, styleTexts, viewport,
     return isLowered && measured.children.length === 1 && !measured.runs.length ? measured.children[0] : measured;
   }
 
+  // @takumi-rs/core 2.14 measures the text a box holds from the corner of its content, and draws it inside the border and the padding.
+  function runsInsideContent(measured, element, margins) {
+    const content = contentRect(element, { left: margins.left, top: margins.top, right: 0, bottom: 0 });
+    return { ...measured, runs: measured.runs.map((run) => ({ ...run, x: run.x + content.left, y: run.y + content.top })) };
+  }
+
   function mapElement(outer, element, layout, isInlineLevel = false) {
     if (isHidden(element)) return;
-    layout.boxes.set(element, rectFromMeasured(outer, isInlineLevel ? marginsOf(element) : noInset));
+    const margins = isInlineLevel ? marginsOf(element) : noInset;
+    layout.boxes.set(element, rectFromMeasured(outer, margins));
     if (isInlineLevel && !outer.children.length && !outer.runs.length) return mapSealedBox(element, layout);
     const measured = contentOf(outer, element);
     const { entries, ownsText } = boxEntries(element);
@@ -293,7 +308,7 @@ export function createLayout({ window, document, renderer, styleTexts, viewport,
       layout.unmapped.push(`${describeElement(element)}: predicted ${entries.length} boxes, measured ${children.length}`);
       return;
     }
-    if (ownsText) assignRuns(measured, inlineTextNodes(Array.from(element.childNodes)), layout, element);
+    if (ownsText) assignRuns(measured === outer ? runsInsideContent(measured, element, margins) : measured, inlineTextNodes(Array.from(element.childNodes)), layout, element);
     entries.forEach((entry, index) => {
       if (entry.element) mapElement(children[index], entry.element, layout, entry.isInlineLevel);
       else mapAnonymous(children[index], entry.anonymous, layout, element);
@@ -334,6 +349,8 @@ export function createLayout({ window, document, renderer, styleTexts, viewport,
       }
       placeRun(run, pieces, endsLine, layout, measured.transform);
     });
+    // @takumi-rs/core 2.14 measures no line of a text that would end below the height it is given.
+    layout.losesText ||= position < characters.length;
   }
 
   function placeRun(run, pieces, endsLine, layout, transform) {
@@ -353,11 +370,13 @@ export function createLayout({ window, document, renderer, styleTexts, viewport,
       x += advances[index] * scale;
       return { ...piece, left, right: x };
     });
+    const baseline = run.y + run.height * (font?.ascentShare ?? usualAscentShare);
+    const drawnBaseline = transformedRect({ left: run.x, right: run.x, top: baseline, bottom: baseline }, transform).top;
     const trailing = endsLine ? placed.length - 1 - [...placed].reverse().findIndex((piece) => !isWhitespace(piece.character)) : placed.length - 1;
     for (const piece of placed.slice(0, trailing + 1)) {
       if (!piece.entry) continue;
       const list = layout.fragments.get(piece.entry.node) || [];
-      list.push({ offset: piece.entry.offset, ...transformedRect({ left: piece.left, right: piece.right, top: run.y, bottom: run.y + run.height }, transform) });
+      list.push({ offset: piece.entry.offset, baseline: drawnBaseline, ...transformedRect({ left: piece.left, right: piece.right, top: run.y, bottom: run.y + run.height }, transform) });
       layout.fragments.set(piece.entry.node, list);
     }
   }
@@ -367,7 +386,7 @@ export function createLayout({ window, document, renderer, styleTexts, viewport,
     const lines = new Map();
     for (const fragment of fragments) {
       const key = Math.round(fragment.top * 2);
-      lines.set(key, union([lines.get(key), fragment].filter(Boolean)));
+      lines.set(key, { ...union([lines.get(key), fragment].filter(Boolean)), baseline: fragment.baseline });
     }
     return Array.from(lines.values());
   }
@@ -523,12 +542,13 @@ function installOn(prototype, layout) {
 }
 
 function installRange(document, textRects) {
+  const textNodesUnder = (node) => (node.nodeType === 3 ? [node] : Array.from(node.childNodes).flatMap(textNodesUnder));
   document.createRange = () => {
     const range = { node: null, start: 0, end: Infinity };
     range.selectNodeContents = (node) => Object.assign(range, { node, start: 0, end: Infinity });
     range.setStart = (node, offset) => Object.assign(range, { node, start: offset });
     range.setEnd = (node, offset) => Object.assign(range, { node, end: offset });
-    range.getClientRects = () => (range.node && range.node.nodeType === 3 ? textRects(range.node, range.start, range.end).map(domRect) : []);
+    range.getClientRects = () => (range.node ? textNodesUnder(range.node).flatMap((node) => textRects(node, range.start, range.end)).map(domRect) : []);
     range.getBoundingClientRect = () => domRect(union(range.getClientRects()) || emptyRect);
     range.detach = () => {};
     return range;

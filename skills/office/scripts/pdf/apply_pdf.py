@@ -13,7 +13,10 @@ from core.office_operations import Change, OperationSet, run_apply
 from core.office_result import Issue, Result, run_command
 from core.page_sizes import Paper
 from core.units import MILLIMETRES_PER_INCH, POINTS_PER_INCH
-from doc.blocks.pdf import PageLayout, render_document_pdf
+from doc.blocks.composition import composed
+from doc.blocks.design import Page
+from doc.blocks.pdf import render_document_pdf
+from doc.document_look import plain_design
 from pdf.create_pdf import section_blocks
 from pdf.pdf_definitions import OPERATIONS
 
@@ -50,7 +53,7 @@ def plan_append_section(editing: PdfEditing, operation: dict, location: str) -> 
 
 
 def save_editing(editing: PdfEditing, output_path: str) -> list[Issue]:
-    layout = PageLayout(paper=last_page_paper(editing.reader), page_numbers=False, is_balanced=False)
+    page_setup = Page(paper=last_page_paper(editing.reader), has_running_lines=False, is_balanced=False)
     writer = PdfWriter()
     for page in editing.reader.pages:
         writer.add_page(page)
@@ -58,7 +61,8 @@ def save_editing(editing: PdfEditing, output_path: str) -> list[Issue]:
     with tempfile.TemporaryDirectory() as directory:
         for index, section in enumerate(editing.sections):
             appended_path = Path(directory) / f"section-{index}.pdf"
-            issues.extend(render_document_pdf(section_blocks(section), appended_path, Path.cwd(), section.get("title") or Path(editing.path).stem, layout=layout))
+            blocks = composed(section_blocks(section), is_authored=False)
+            issues.extend(render_document_pdf(blocks, appended_path, Path.cwd(), section.get("title") or Path(editing.path).stem, plain_design(blocks, page=page_setup)))
             for page in PdfReader(appended_path).pages:
                 writer.add_page(page)
         if editing.password and editing.reader.is_encrypted:

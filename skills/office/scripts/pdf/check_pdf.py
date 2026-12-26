@@ -20,10 +20,13 @@ from pdf.pdf_definitions import (
     TOO_MANY_PAGES,
 )
 from balance.issues import balance_details, balance_issues, is_schema_document
-from balance.measure import measure_pdf
+from balance.measure import Body, measure_pdf
+from core.source_snapshot import read_source
 from core.text_checks import text_presence_issues
 from core.text_script import has_hangul
+from paperwork.paperwork_pdf import page_body
 from pdf.drawn_text import text_not_drawn_issues
+from schemas.schema_document import bundled_schema_names, load_schema
 
 
 KOREAN_CHARACTER_COLLECTION = "Korea1"
@@ -37,7 +40,7 @@ def main() -> Result:
     korean_fonts: list = []
     extracted_text = "\n".join(page_text(page, korean_fonts) for page in reader.pages)
     font_summary = summarize_fonts(reader)
-    pages = measure_pdf(source_path, password=arguments.password)
+    pages = measure_pdf(source_path, form_body(source_path), arguments.password)
     issues = (
         layer_issues(reader, extracted_text, arguments)
         + text_presence_issues(extracted_text, arguments.required_text, arguments.forbidden_text)
@@ -56,6 +59,11 @@ def main() -> Result:
         **balance_details(pages),
     }
     return Result(summary=f"checked {source_path}: {len(issues)} issues", output_path=str(source_path), issues=tuple(issues), details=details)
+
+
+def form_body(source_path: Path) -> Body | None:
+    schema = read_source(source_path).get("schema")
+    return page_body() if schema in bundled_schema_names() and load_schema(schema).kind == "form" else None
 
 
 def page_text(page, korean_fonts: list) -> str:

@@ -1,0 +1,87 @@
+{
+ "kind": "workbook",
+ "language": "en",
+ "title": "Weekly timesheet",
+ "tables": [
+  {
+   "name": "Clients",
+   "columns": [
+    {
+     "name": "Client"
+    },
+    {
+     "name": "Rate",
+     "type": "amount",
+     "unit": "GBP"
+    }
+   ],
+   "rows": [
+    [
+     "Example Stores",
+     48
+    ],
+    [
+     "Sample Dental",
+     55
+    ],
+    [
+     "Specimen Hall",
+     42
+    ]
+   ]
+  }
+ ],
+ "documents": [
+  {
+   "title": "Weekly timesheet",
+   "facts": [
+    {
+     "name": "Name",
+     "value": null
+    },
+    {
+     "name": "Week ending",
+     "value": null
+    },
+    {
+     "name": "Hours",
+     "value": "{sum(Work.Hours)}"
+    }
+   ],
+   "items": {
+    "name": "Work",
+    "blankRows": 12,
+    "columns": [
+     {
+      "name": "Date",
+      "type": "date"
+     },
+     {
+      "name": "Client"
+     },
+     {
+      "name": "What was done"
+     },
+     {
+      "name": "Hours",
+      "type": "quantity"
+     },
+     {
+      "name": "Charge",
+      "formula": "Hours * Clients.Rate"
+     }
+    ],
+    "rows": []
+   },
+   "totals": [
+    {
+     "name": "To charge",
+     "formula": "sum(Work.Charge)"
+    }
+   ],
+   "notes": [
+    "Send by Monday noon to the office."
+   ]
+  }
+ ]
+}

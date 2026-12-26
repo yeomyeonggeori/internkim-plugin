@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import re
 import tempfile
 import unittest
 import zipfile
@@ -7,7 +8,7 @@ import zipfile
 from doc_fixture import run_office, run_office_python
 from report_fixture import pdf_text
 
-from doc.blocks.writers import markdown_text  # noqa: E402
+from doc.blocks.markdown_text import markdown_text  # noqa: E402
 from doc.blocks.markdown import CodeBlock, parse_markdown  # noqa: E402
 
 
@@ -20,6 +21,11 @@ PROPOSAL = """# 도입 제안서
 ---
 
 본문 첫 문단입니다.
+
+납품 장소는 견본동 1층입니다.
+하역은 오전에 합니다.
+
+---
 
 본문 둘째 문단입니다.
 """
@@ -76,19 +82,19 @@ class LineAndRuleTest(unittest.TestCase):
     def test_lines_written_one_under_another_stay_one_paragraph_with_line_breaks(self):
         self.export("제안서.docx")
         texts = [block.get("text") for block in run_office(["read", "제안서.docx"], self.directory)["details"]["blocks"]]
-        self.assertIn("수신처: 주식회사 샘플상사 (담당: 최견본 팀장)\n제안사: 주식회사 예시랩\n작성일: 2026년 10월 1일", texts)
+        self.assertIn("납품 장소는 견본동 1층입니다.\n하역은 오전에 합니다.", texts)
         self.assertIn("본문 첫 문단입니다.", texts)
         self.assertIn("본문 둘째 문단입니다.", texts)
-        self.assertEqual(self.document_xml("제안서.docx").count("<w:br/>"), 2)
+        self.assertEqual(self.document_xml("제안서.docx").count("<w:br/>"), 1)
 
-    def test_a_thematic_break_is_a_bordered_empty_paragraph_and_comes_back_as_three_dashes(self):
+    def test_a_thematic_break_is_a_ruled_empty_paragraph_and_comes_back_as_three_dashes(self):
         self.export("제안서.docx")
         document_xml = self.document_xml("제안서.docx")
         self.assertNotIn("---", document_xml)
-        self.assertIn('<w:pBdr><w:bottom w:val="single"', document_xml)
+        self.assertEqual(document_xml.count('<w:pStyle w:val="Rule"/>'), 1)
         run_office(["convert", "제안서.docx", "왕복.md"], self.directory)
         markdown = (self.directory / "왕복.md").read_text(encoding="utf-8")
-        self.assertIn("\n---\n", markdown)
+        self.assertEqual(markdown.count("\n---\n"), 1)
         self.assertIn("**수신처:** 주식회사 샘플상사 (담당: 최견본 팀장)\n**제안사:** 주식회사 예시랩", markdown)
 
     def test_the_pdf_breaks_the_same_lines_and_draws_the_rule_instead_of_dashes(self):
@@ -100,10 +106,8 @@ class LineAndRuleTest(unittest.TestCase):
     def test_html_carries_the_break_and_the_rule(self):
         run_office(["create", "제안서.html", "제안서.md"], self.directory)
         page = (self.directory / "제안서.html").read_text(encoding="utf-8")
-        self.assertIn("최견본 팀장)<br><strong>제안사:</strong>", page)
-        self.assertIn("<hr>", page)
-
-
+        self.assertIn("견본동 1층입니다.<br>하역은", page)
+        self.assertEqual(page.count("<hr>"), 1)
 
     def test_a_line_break_in_a_table_cell_is_a_line_break_in_every_output(self):
         table = "| 기관 | 서명 |\n| --- | --- |\n| 기관명: 견본재단<br>대표자: 최견본 | 날짜: 2026-03-02<br/>장소: 서울 |\n| Example Labs<BR />CTO Alex Sample | **확인**<br>(인) |\n"
@@ -205,15 +209,16 @@ class CodeBlockTest(unittest.TestCase):
         self.assertIn(CodeBlock("cd /srv/app\nmake build   # 빌드\n    ./deploy --env production", "bash"), blocks)
         self.assertEqual(parse_markdown(markdown_text(blocks)), blocks)
 
-    def test_a_code_fence_becomes_one_shaded_paragraph_in_the_code_font(self):
+    def test_a_code_fence_becomes_one_paragraph_in_the_shaded_code_style(self):
         self.export("절차.docx")
         with zipfile.ZipFile(self.directory / "절차.docx") as archive:
-            document = archive.read("word/document.xml").decode()
+            document, styles = (archive.read(f"word/{part}.xml").decode() for part in ("document", "styles"))
         self.assertNotIn("```", document)
-        code = document[document.index("cd /srv/app") - 600:document.index("production") + 20]
-        self.assertIn('w:fill="F2F4F7"', code)
-        self.assertIn('w:eastAsia="D2Coding"', code)
-        self.assertEqual(code.count("<w:br/>"), 2)
+        code = document[document.index('<w:pStyle w:val="Code"/>'):document.index("production")]
+        self.assertEqual((code.count("<w:br/>"), code.count("</w:p>")), (2, 0))
+        style = re.search(r'<w:style [^>]*w:styleId="Code".*?</w:style>', styles, re.S).group(0)
+        self.assertIn('w:eastAsia="D2Coding"', style)
+        self.assertRegex(style, r'<w:shd [^>]*w:themeFill="')
         self.assertIn("    ./deploy", document)
 
     def test_the_pdf_and_html_keep_the_code_as_written(self):
@@ -222,7 +227,7 @@ class CodeBlockTest(unittest.TestCase):
         self.assertNotIn("```", text)
         self.assertIn("make build", text)
         run_office(["create", "절차.html", "절차.md"], self.directory)
-        self.assertIn("<pre><code>cd /srv/app\nmake build   # 빌드\n    ./deploy --env production</code></pre>", (self.directory / "절차.html").read_text(encoding="utf-8"))
+        self.assertIn("<pre class=\"code\">cd /srv/app\nmake build   # 빌드\n    ./deploy --env production</pre>", (self.directory / "절차.html").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

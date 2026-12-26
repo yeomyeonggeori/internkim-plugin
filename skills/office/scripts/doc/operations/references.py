@@ -14,7 +14,7 @@ from doc.model.body import heading_level
 from doc.operations.editing import DocxEditing, placement, resolve_paragraph
 from doc.model.settings import insert_setting, request_field_update
 from doc.model.parts import create_part, read_root, related_part, write_root
-from doc.model.text import PARAGRAPH_TAG, live_runs, run_text, visible_text
+from doc.model.text import PARAGRAPH_TAG, paragraph_text, visible_text
 from doc.operations.tracking import mark_block_inserted, runs_between, split_runs_at
 from core.office_operations import OPERATION_NOT_APPLICABLE, TARGET_NOT_FOUND, Change
 from core.office_result import INVALID_VALUE, MISSING_FIELD, OfficeFailure
@@ -152,7 +152,7 @@ def style_as_link(run) -> None:
 
 
 def anchored_runs(paragraph_element, find: str, operation: dict, location: str) -> list:
-    text = "".join(run_text(run) for run in live_runs(paragraph_element))
+    text = paragraph_text(paragraph_element)
     start = text.find(find)
     if start < 0:
         raise OfficeFailure(TARGET_NOT_FOUND.issue(f"{location}.find: {find!r} does not occur in block {operation['block']}", f"{location}.find", suggestion=f"copy the exact text from office read: {text[:120]!r}"))
