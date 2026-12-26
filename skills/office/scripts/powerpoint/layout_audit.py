@@ -320,13 +320,17 @@ def overlap_issues(entries: list[Entry], area: SlideArea) -> list[Issue]:
         for second in content[index + 1:]:
             if not first.has_text and not second.has_text or sits_in_hole(first, second) or sits_in_hole(second, first) or names_part_of_drawing(second, first):
                 continue
-            shared = covered_box(first, second) or shared_ink(first, second)
+            shared = shared_ink(first, second) if shows_only_letters(first) and shows_only_letters(second) else covered_box(first, second)
             if shared is None:
                 continue
             text = f"{label(first, area)} and shape {second.address} {second.name!r} overlap by {points(shared.w)}x{points(shared.h)}pt"
             fix = growth_fix(first, area) or growth_fix(second, area) or separation_fix(first, second, area, content)
             issues.append(layout_issue(TEXT_OVERLAP, text, location(first, area), fix))
     return issues
+
+
+def shows_only_letters(entry: Entry) -> bool:
+    return bool(entry.ink) and not entry.is_filled
 
 
 def covered_box(first: Entry, second: Entry) -> Box | None:

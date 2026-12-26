@@ -413,6 +413,21 @@ class LayoutAuditTest(KoreanDeckFixture):
                 issues = audit_presentation(presentation, [(1, presentation.slides[0])]).issues
                 self.assertEqual([issue.kind.code for issue in issues], ["LINE_THROUGH_TEXT"] * expected)
 
+    def test_texts_meet_where_their_letters_do(self):
+        for lower_top, has_ground, expected in ((4500000, False, 0), (4200000, False, 1), (4500000, True, 1)):
+            with self.subTest(lower_top=lower_top, has_ground=has_ground):
+                presentation = Presentation()
+                shapes = presentation.slides.add_slide(presentation.slide_layouts[6]).shapes
+                for top in (4000000, lower_top):
+                    box = shapes.add_textbox(1000000, top, 6000000, 700000)
+                    run = box.text_frame.paragraphs[0].add_run()
+                    run.text, run.font.size, run.font.name = "28%", Pt(28), "Pretendard"
+                if has_ground:
+                    box.fill.solid()
+                    box.fill.fore_color.rgb = RGBColor(255, 255, 255)
+                issues = audit_presentation(presentation, [(1, presentation.slides[0])]).issues
+                self.assertEqual([issue.kind.code for issue in issues], ["TEXT_OVERLAP"] * expected)
+
     def test_text_that_grows_past_its_card_is_found(self):
         envelope = self.apply([
             {"op": "set_text", "slide": 2, "shape": 2, "text": "3분기 매출 128억 원, 전년 동기 대비 23% 성장하며 분기 최고치를 다시 경신"},

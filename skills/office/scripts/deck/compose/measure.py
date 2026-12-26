@@ -13,7 +13,6 @@ from deck.deck_html import EXCLUDED_STYLES, SPEAKER_NOTES_HIDDEN_STYLE, composed
 from deck.deck_kit import KIT_MARKER
 from deck.deck_look import DeckLook
 from deck.page_frame import OWN_FRAME, PageFrame
-from fonts.measure import ink_reach_ratios
 from fonts.registry import resolved_face
 from render.renderer import RENDER_FAILED, RENDERER_UNAVAILABLE, RenderFailed, RendererUnavailable, RenderRequest, render_html
 
@@ -37,6 +36,8 @@ class InkedText:
 
     @property
     def reach(self) -> tuple[float, float]:
+        from fonts.measure import ink_reach_ratios
+
         above, below = ink_reach_ratios(str(resolved_face(self.family, self.weight).path), 0, self.text)
         return self.first_baseline - above * self.size, self.last_baseline + below * self.size
 
