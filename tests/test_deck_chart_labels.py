@@ -30,6 +30,7 @@ CHARTS = {
     "one column leads": ("column", chart_fields("change", ["1분기", "2분기", "3분기", "4분기"], [series([412, 468, 531, 1240])], "명", "4분기")),
     "a loss below zero": ("column", chart_fields("change", ["Q1", "Q2", "Q3"], [series([12, -7, 18])], "t")),
     "two halls beside each other": ("column", chart_fields("change", ["봄", "여름", "가을", "송년"], [series([960, 885, 1058, 1418], "대강당"), series([930, 885, 930, 1860], "아트홀")])),
+    "amounts wider than their bars": ("column", chart_fields("change", ["2021", "2022", "2023", "2024", "2025", "2026"], [series([12400, 12950, 13800, 14200, 15100, 16850], "Rent"), series([12100, 12100, 12800, 9100, 14900, 16700], "Grant")], "£")),
     "a ranking": ("bar", chart_fields("ranking", ["Punctures", "Brakes", "Gears", "Wheels", "Rebuilds"], [series([1498, 341, 262, 133, 78])], "repairs")),
     "a ranking of long names": ("bar", chart_fields("ranking", ["Biochar with green compost and bark mulch", "Compost", "Control"], [series([160, 154, 136])], "cm")),
     "two lines a year long": ("line", chart_fields("change", MONTHS, [series([70, 78, 98, 120, 131, 136, 134, 138, 130, 118, 101, 90], "Repaired"), series([60, 61, 72, 80, 84, 92, 96, 99, 97, 95, 93, 91], "Turned away")])),
@@ -81,6 +82,14 @@ class ChartLabelTest(unittest.TestCase):
         self.assertEqual((name.lines, name.spills), (1, False))
         self.assertTrue(measured.frame.left <= name.left and name.right < first_bar, name)
         self.assertAlmostEqual(chart.plot.left / chart.width, (first_bar - measured.frame.left) / (measured.frame.right - measured.frame.left), places=2)
+
+    def test_a_name_on_an_axis_wraps_only_at_a_space(self):
+        with tempfile.TemporaryDirectory() as directory:
+            look = read_look(write_deck(Path(directory), []))
+            for names, broken in (([f"2025-{month:02}" for month in range(1, 13)], 12), ([f"2025 {month:02}" for month in range(1, 13)], 0)):
+                page = outline_of({"pages": [{"title": "Months", "chart": chart_fields("change", names, [series(list(range(12)))])}]}).pages[0]
+                measured = measured_pages([section_markup(page, 1, Setting("chart-beside", "regular", "line"), DeckFrame(DECK_TITLE, "tint"))], look, Path(directory))[0]
+                self.assertEqual(len(measured.broken_words), broken)
 
     def test_a_line_names_only_its_last_value_beside_its_last_point(self):
         chart = self.native["two lines a year long"]

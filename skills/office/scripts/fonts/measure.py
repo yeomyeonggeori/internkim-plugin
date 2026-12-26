@@ -85,6 +85,28 @@ def line_height_ratio(path: str, index: int) -> float:
     return (line_box + external_leading) / units
 
 
+@functools.lru_cache(maxsize=None)
+def baseline_lift_ratio(path: str, index: int) -> float:
+    with TTFont(path, fontNumber=index, lazy=True) as font:
+        return (font["hhea"].ascent + font["hhea"].descent) / 2 / font["head"].unitsPerEm
+
+
+def baseline_lift_points(face: FontFace, size: float, text: str = "") -> float:
+    drawers = [drawer for drawer, _ in drawn_runs(face, text)] or [face]
+    return size * max(baseline_lift_ratio(drawer.path, drawer.index) for drawer in drawers)
+
+
+@functools.lru_cache(maxsize=None)
+def ink_reach_ratios(path: str, index: int, text: str) -> tuple[float, float]:
+    _, top, _, bottom = loaded_font(path, index).getbbox(text, anchor="ls")
+    return -top / MEASURE_SIZE, bottom / MEASURE_SIZE
+
+
+def ink_reach_points(face: FontFace, size: float, text: str) -> tuple[float, float]:
+    reaches = [ink_reach_ratios(drawer.path, drawer.index, run) for drawer, run in drawn_runs(face, text) if run.strip()] or [(0.0, 0.0)]
+    return size * max(above for above, _ in reaches), size * max(below for _, below in reaches)
+
+
 def split_breakable(text: str) -> list[str]:
     pieces, current = [], ""
     for character in text:

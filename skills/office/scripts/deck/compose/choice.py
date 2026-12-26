@@ -14,6 +14,7 @@ LOWER_PART, HOLLOW_PENALTY = 0.75, 0.3
 WRAPPED_CELL_PENALTY, MOST_CELLS_COUNTED = 0.06, 4
 NEIGHBOR_PENALTY, RECURRENCE_PENALTY = 0.3, 0.08
 KEPT_SEQUENCES = 60
+STATEMENT = "statement"
 
 
 @dataclass(frozen=True)
@@ -73,9 +74,21 @@ def best_of_each_family(candidates: list[Candidate]) -> list[Candidate]:
     return list({candidate.family: candidate for candidate in ranked}.values())
 
 
+def is_a_sentence(candidates: list[Candidate]) -> bool:
+    return all(candidate.setting.arrangement == STATEMENT for candidate in candidates)
+
+
+def with_sentences_at_one_size(options: list[list[Candidate]]) -> list[list[Candidate]]:
+    sizes = [{candidate.setting.size for candidate in candidates} for candidates in options if is_a_sentence(candidates)]
+    shared = set.intersection(*sizes) if sizes else set()
+    if not shared:
+        return options
+    return [[candidate for candidate in candidates if candidate.setting.size in shared] if is_a_sentence(candidates) else candidates for candidates in options]
+
+
 def chosen_candidates(options: list[list[Candidate]]) -> list[Candidate]:
     sequences: list[tuple[float, tuple[Candidate, ...]]] = [(0.0, ())]
-    for candidates in options:
+    for candidates in with_sentences_at_one_size(options):
         extended = [
             (total + candidate.score - rhythm_cost([earlier.family for earlier in chosen], candidate.family), (*chosen, candidate))
             for total, chosen in sequences

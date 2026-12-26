@@ -8,12 +8,13 @@ from pptx.oxml.ns import qn
 from charts.svg import chart_svg
 from powerpoint.preview.chart_look import chart_look, chart_model
 from powerpoint.description import chart_details
+from powerpoint.model.body_layout import shape_body_layout
 from powerpoint.model.geometry import SLIDE_FRAME, Box, Frame, child_frame, local_box, rotation_degrees
 from powerpoint.model.inheritance import SlideContext, slide_context
 from powerpoint.preview.paint import PIXELS_PER_EMU, background_color, css, data_uri, element, fill_color, outline, pixels, svg_uri
 from powerpoint.preview.shapes import geometry_html
 from powerpoint.preview.tables import table_html
-from powerpoint.preview.text import TextPaint, body_html, body_layout
+from powerpoint.preview.text import TextPaint, body_html
 from powerpoint.model.shape_kinds import placeholder_of, shape_kind
 from powerpoint.model.style import DEFAULT_LATIN_FONT, Styled, resolve_typeface
 from powerpoint.model.text_measure import grown_box, measure_text
@@ -136,9 +137,7 @@ def autoshape_html(shape, box: Box, canvas: Canvas) -> str:
     paint = geometry_html(properties, fill, line, pixels(box.w), pixels(box.h))
     text = ""
     if has_text:
-        inherited = [inherited_tree.find(qn("p:txBody")) for _, inherited_tree in canvas.context.placeholder_chain(tree)]
-        layout = body_layout(canvas.context, tree, body, [inherited_body for inherited_body in inherited if inherited_body is not None])
-        text = body_html(TextPaint(canvas.context, tree, canvas.faces), body, layout)
+        text = body_html(TextPaint(canvas.context, tree, canvas.faces), body, shape_body_layout(canvas.context, tree))
     return element("div", placed(box, tree), paint + text)
 
 
@@ -169,7 +168,8 @@ def chart_html(shape, box: Box, canvas: Canvas) -> str:
     own = shape.chart._chartSpace.find(f"{qn('c:txPr')}//{qn('a:defRPr')}/{qn('a:latin')}")
     named = Styled(own.get("typeface") if own is not None else DEFAULT_LATIN_FONT, "chart")
     requested = resolve_typeface(canvas.context, named, "").value
-    canvas.faces.update((requested, font_face(requested, bold)) for bold in (False, True))
+    look = chart_look(shape.chart, canvas.context)
+    canvas.faces.update((family, font_face(family, bold)) for family in (requested, *look.families) for bold in (False, True))
     width, height = box.w * PIXELS_PER_EMU, box.h * PIXELS_PER_EMU
-    svg = chart_svg(chart_model(shape.chart, chart_details(shape.chart)), width, height, chart_look(shape.chart, canvas.context), font_face(requested, False).family)
+    svg = chart_svg(chart_model(shape.chart, chart_details(shape.chart)), width, height, look, font_face(requested, False).family)
     return element("div", placed(box, shape._element), f'<img src="{svg_uri(svg)}" style="width:{width:.2f}px;height:{height:.2f}px"/>')

@@ -4,6 +4,8 @@
   const barBandFill = 0.6;
   const clusterBandFill = 0.72;
   const clusterGapShare = 0.12;
+  const widestClusterBandFill = 0.92;
+  const besideLabelGapShare = 0.4;
   const donutCenterWidthShare = 0.5;
   const smallerUnitShare = 0.75;
   const unitGap = "0.07em";
@@ -377,8 +379,7 @@
 
 
 
-  function gapWidth(bars) {
-    const share = bandFill(bars);
+  function gapWidth(bars, share = bandFill(bars)) {
     return Math.round(((1 - share) / share) * (bars / barShareOfSlot(bars)) * 100);
   }
 
@@ -407,7 +408,7 @@
       gapWidth: gapWidth(bars),
       overlap: barOverlap(bars),
       colors: { series: seriesColors(plan.series.length), points: pointColors(type, plan), axis: type === "line" ? "var(--faint)" : "var(--ink)", background: "var(--paper)" },
-      text: { category: ".kit-category", legend: ".kit-legend > span, .kit-donut-legend span", share: ".kit-donut-legend b" },
+      text: { category: ".kit-category", legend: ".kit-legend > span, .kit-donut-legend span" },
     };
   }
   function unsquareRings(rings) {
@@ -457,7 +458,7 @@
     if (layOut) await layOut(slide);
   }
 
-  const headingSelector = "h1, h3";
+  const headingSelector = "h1, h3, section:not(.set-cover, .set-statement) > .lead";
   const tightGap = 8;
   function wordBoxes(target) {
     const words = [];
@@ -673,6 +674,36 @@
     if (!labels.length) return;
     if (layOut) await layOut(slide);
     labels.filter((label) => boxSize(label.segment).height < boxSize(label).height).forEach((label) => label.remove());
+  }
+
+  function scaledAboutItsSlot(bar, slot, scale) {
+    const left = parseFloat(bar.style.left);
+    const center = (Math.floor(left / slot) + 0.5) * slot;
+    bar.style.setProperty("left", percent(center + (left - center) * scale));
+    if (bar.style.width) bar.style.setProperty("width", percent(parseFloat(bar.style.width) * scale));
+  }
+
+  function widenColumnsToTheirLabels(chart) {
+    const labels = Array.from(chart.querySelectorAll(".kit-data-label"));
+    const { labels: names, series } = chart.nativeChart;
+    if (series.length < 2 || !labels.length) return;
+    const slot = 100 / names.length;
+    const slotWidth = boxSize(chart.querySelector(".kit-plot-area")).width / names.length;
+    const needed = Math.max(...labels.map(drawnWidth)) + besideLabelGapShare * fontSize(labels[0]);
+    const band = Math.min(widestClusterBandFill, (needed * series.length) / slotWidth);
+    const drawnBand = chart.columnBand ?? clusterBandFill;
+    if (band <= drawnBand) return;
+    chart.querySelectorAll(".kit-bar, .kit-data-label").forEach((part) => scaledAboutItsSlot(part, slot, band / drawnBand));
+    chart.columnBand = band;
+    chart.nativeChart.gapWidth = gapWidth(series.length, band);
+  }
+
+  async function fitColumnLabels(slide, layOut) {
+    const charts = Array.from(slide.querySelectorAll(".kit-chart-column"));
+    if (!charts.length) return;
+    if (layOut) await layOut(slide);
+    charts.forEach(widenColumnsToTheirLabels);
+    if (layOut) await layOut(slide);
   }
 
   async function fitBarLabels(slide, layOut) {
@@ -1303,6 +1334,7 @@
       await fitTableColumns(slide, layOut);
       await dropLabelsTallerThanTheirSegment(slide, layOut);
       await fitBarLabels(slide, layOut);
+      await fitColumnLabels(slide, layOut);
       await fitLineEnds(slide, layOut);
       await squareRings(slide, layOut);
       await fitDonutCenters(slide, layOut);

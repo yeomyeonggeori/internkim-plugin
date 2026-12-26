@@ -59,7 +59,7 @@ def chart_layout(kind: str, series: list[dict], **overrides) -> dict:
         "plot": None if is_round else {"left": 0, "top": 0.1, "width": 1, "height": 0.8},
         "legend": None if is_round else {"left": 0, "top": 0, "width": 0.3, "height": 0.1},
         "colors": {"series": series_colors, "points": points, "grid": "rgb(213, 221, 232)", "axis": "rgb(12, 26, 48)", "background": "rgb(255, 255, 255)"},
-        "text": {"base": TEXT, "category": TEXT, "legend": TEXT, "share": STRONG, "axisTitle": TEXT},
+        "text": {"base": TEXT, "category": TEXT, "legend": TEXT, "axisTitle": TEXT},
         "pointLabels": [] if is_round else [{"series": 0, "point": point, "position": "", "text": STRONG} for point in range(len(labels))],
     }
     return layout | overrides
@@ -148,6 +148,7 @@ class NativeChartPackageTest(unittest.TestCase):
         colors = [point.find(f".//{qn('a:solidFill')}/{qn('a:srgbClr')}").get("val") for point in chart.plots[0].series[0]._element.findall(qn("c:dPt"))]
         self.assertEqual(colors, ["1A56DB", "8DB0EE", "C8D2E0"])
         self.assertFalse(chart.has_legend)
+        self.assertIsNone(chart._chartSpace.find(f".//{qn('c:dLbls')}"))
         self.assertFalse(any(shape.has_text_frame for shape in presentation.slides[0].shapes))
 
     def test_the_preview_draws_the_charts_own_colors_and_only_its_labels(self):

@@ -9,7 +9,7 @@ function isMeasurable(element) {
 
 function withinItsLine(rect, lineHeight) {
   const spare = Math.max(0, (rect.height - lineHeight) / 2);
-  return { left: rect.left, right: rect.right, top: rect.top + spare, bottom: rect.bottom - spare, height: rect.height - 2 * spare };
+  return { left: rect.left, right: rect.right, top: rect.top + spare, bottom: rect.bottom - spare, height: rect.height - 2 * spare, baseline: rect.baseline };
 }
 
 function lineRects(element) {
@@ -24,6 +24,8 @@ function lineRects(element) {
 }
 
 const unbreakableRun = /[^\s\-–—/·,.:()]+/g;
+const wholeWord = /\S+/g;
+const nameOnAnAxis = ".kit-category";
 
 function standsOnTwoLines(rects) {
   const tops = rects.map((rect) => rect.top);
@@ -32,9 +34,10 @@ function standsOnTwoLines(rects) {
 
 function breaksWord(element) {
   const range = document.createRange();
+  const kept = element.matches(nameOnAnAxis) ? wholeWord : unbreakableRun;
   return Array.from(element.childNodes)
     .filter((node) => node.nodeType === Node.TEXT_NODE)
-    .some((node) => Array.from(node.textContent.matchAll(unbreakableRun)).some((match) => {
+    .some((node) => Array.from(node.textContent.matchAll(kept)).some((match) => {
       range.setStart(node, match.index);
       range.setEnd(node, match.index + match[0].length);
       return standsOnTwoLines(Array.from(range.getClientRects()));
@@ -98,6 +101,19 @@ function leavesItsRow(block, rects) {
   return width > block.parentElement.getBoundingClientRect().width + 2;
 }
 
+function inkedText({ element, rects }) {
+  const style = getComputedStyle(element);
+  const baselines = rects.map((rect) => rect.baseline);
+  return {
+    text: Array.from(element.childNodes).filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => node.textContent).join(""),
+    family: style.fontFamily.split(",")[0].replace(/["']/g, "").trim(),
+    weight: parseInt(style.fontWeight, 10) || 400,
+    size: parseFloat(style.fontSize),
+    first_baseline: Math.min(...baselines),
+    last_baseline: Math.max(...baselines),
+  };
+}
+
 function textBox(block, written) {
   const rects = written.flatMap((one) => one.rects);
   return {
@@ -107,8 +123,14 @@ function textBox(block, written) {
     lines: lineCount(rects),
     spills: spillsItsHolder(block, rects) || leavesItsRow(block, rects),
     breaksWord: standsOnTwoLines(rects) && written.some(({ element }) => breaksWord(element)),
+    inked: written.map(inkedText),
     ...union(rects),
   };
+}
+
+function ruleBoxes(elements) {
+  const ruled = elements.filter((element) => !element.closest("table, svg") && parseFloat(getComputedStyle(element).borderTopWidth) > 0 && !(parseFloat(getComputedStyle(element).borderLeftWidth) > 0));
+  return ruled.map((element) => ({ rect: element.getBoundingClientRect(), width: parseFloat(getComputedStyle(element).borderTopWidth) })).map(({ rect, width }) => ({ kind: "rule", ...union([{ left: rect.left, right: rect.right, top: rect.top, bottom: rect.top + width }]) }));
 }
 
 function boxesOf(page, selector, kind) {
@@ -118,7 +140,7 @@ function boxesOf(page, selector, kind) {
 function measuredPage(page) {
   const elements = Array.from(page.querySelectorAll("*")).filter(isMeasurable);
   const items = boxesOf(page, ".item, .drawn, .reading", "item");
-  return [...textBoxes(elements), ...boxesOf(page, drawnParts, "drawn"),  ...boxesOf(page, "tbody tr > :first-child", "row"), ...boxesOf(page, ".kit-bar", "mark"), ...boxesOf(page, ".photo, .space", "photo"), ...items].filter((box) => box.right > box.left && box.bottom > box.top);
+  return [...textBoxes(elements), ...ruleBoxes(elements), ...boxesOf(page, drawnParts, "drawn"),  ...boxesOf(page, "tbody tr > :first-child", "row"), ...boxesOf(page, ".kit-bar", "mark"), ...boxesOf(page, ".photo, .space", "photo"), ...items].filter((box) => box.right > box.left && box.bottom > box.top);
 }
 
 export function measurePageBoxes(pages) {
