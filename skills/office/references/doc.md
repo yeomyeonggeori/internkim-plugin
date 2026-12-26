@@ -33,7 +33,7 @@ label | about €4,500
 - `figures` sets the one to four numbers the document turns on large. It repeats them; the sections still state them.
 - This block is the summary: a number the paragraph says is not a labeled line or a figure again, and no section below repeats its lines. When the request names the headings, write those, in its order and words, and no other.
 - Events or acts that each have a time, a date or a period go in a ```steps fence, one `when | what` to a line.
-- Tables hold structured data under concise headers, one value to a cell; a second value gets its own column. A cell to be written in by hand holds `___` alone, and the header says what goes there; a column no row fills is left out. `create` sets widths, alignment, sizes and spacing.
+- Tables hold structured data under concise headers, one value to a cell; a second value gets its own column. In a column to fill in by hand every cell holds `___` alone, and the header says what goes there; elsewhere a value nobody gave is an empty cell, and a column no row fills is left out. `create` sets widths, alignment, sizes and spacing.
 
 Make a checklist of the source's names, dates, totals, percentages, owners and missing values, and confirm each appears in the document.
 ## Editing
@@ -46,4 +46,4 @@ A user's .docx, .xlsx or .pptx template with `{{ name }}` placeholders is filled
 
 ## Final check
 
-Run `office check`; each issue's `fix` holds the `office apply` operations that clear it. Confirm required source facts and visible headings. Before attaching, look at the pages `<skill>/scripts/office render <file>` draws; on `PAGES_NOT_RENDERED`, say the layout was not seen. For a contract, preserve every standard clause and checklist item from its governing spec.
+Run `office check`; each issue's `fix` holds the `office apply` operations that clear it. Before attaching, look at the pages `<skill>/scripts/office render <file>` draws; on `PAGES_NOT_RENDERED`, say the layout was not seen. For a contract, preserve every standard clause and checklist item from its governing spec.
