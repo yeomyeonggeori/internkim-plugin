@@ -5,7 +5,7 @@ filename: 근로계약서_<employee name>_<YYYYMMDD>.docx
 
 ## Purpose
 
-An employment contract that follows the Ministry of Employment and Labor's standard form, made from the bundled `employment-contract` template. It holds every item Article 17 of the Labor Standards Act (근로기준법 제17조) requires: the components, calculation and payment of wages, contractual working hours, the weekly paid holiday, annual paid leave, and the place and content of work. `references/paperwork.md` says how a requested clause replaces or joins the template's.
+An employment contract that follows the Ministry of Employment and Labor's standard form, made from the bundled `employment-contract` template. It holds every item Article 17 of the Labor Standards Act (근로기준법 제17조) requires: the components, calculation and payment of wages, contractual working hours, the weekly paid holiday, annual paid leave, and the place and content of work. `office guide paperwork` says how a requested clause replaces or joins the template's.
 
 ## Required terms (confirm with the requester)
 
