@@ -8,6 +8,7 @@ from core.office_result import WRONG_OUTPUT_FORMAT, OfficeFailure, Result, read_
 from paperwork.jurisdictions import find_jurisdiction
 from schemas.blank_paths import blanked, replaced_values, replacement_map, withdrawn_marked
 from schemas.claims import written_claims
+from schemas.document_language import document_language
 from schemas.given_values import blank_fields, empty_optional_fields, normalized_values, validated_values
 from schemas.known_values import load_runtime_context
 from schemas.resolution import Instance, compute_derived, known_snapshot, resolved_known
@@ -57,7 +58,7 @@ def require_output_kind(schema: DocumentSchema, output_path: Path) -> None:
 
 
 def schema_instance(schema: DocumentSchema, values: dict, output_path: Path) -> Instance:
-    language = values.get("language") if schema.field("language") and values.get("language") else schema.language
+    language = document_language(schema, values)
     jurisdiction = find_jurisdiction(schema.jurisdiction) if schema.jurisdiction else None
     known = resolved_known(schema, load_runtime_context(), language, previous_snapshot(output_path, schema))
     instance = Instance(schema, normalized_values(schema.fields, values), known, language, rounded_by(jurisdiction), words_by(jurisdiction))

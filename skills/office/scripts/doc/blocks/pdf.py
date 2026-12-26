@@ -8,7 +8,8 @@ from typing import Callable
 from PIL import Image as PillowImage, UnidentifiedImageError
 
 from doc.blocks.composition import running_kind, running_title
-from doc.blocks.design import WIDTHS, Design
+from doc.blocks.design import Design
+from doc.blocks.fitting import fitted_rhythm
 from doc.blocks.html import SizedImage, document_css, document_html
 from doc.doc_definitions import GLYPH_NOT_COVERED, IMAGE_UNAVAILABLE
 from doc.blocks.pagination import MAXIMUM_PAGINATION_PASSES, stranded_block
@@ -21,7 +22,6 @@ from core.office_result import BOLD_FONT_UNAVAILABLE, Issue, OfficeFailure
 from fonts.font_files import bold_sibling, mapped_code_points
 from render.renderer import RENDER_FAILED, RENDERER_UNAVAILABLE, DocumentPdfRequest, FontFile, RenderFailed, RendererUnavailable, render_document_pdf as render_pdf
 from core.units import CSS_PIXELS_PER_INCH, millimetres_to_pixels
-from balance.fit import fit_rhythm
 from balance.measure import measure_pdf
 from balance.rhythm import Rhythm
 
@@ -29,6 +29,7 @@ from balance.rhythm import Rhythm
 CHOSEN_FAMILY = "Document"
 PAGE_COUNT = '<span class="pageNumber"></span> / <span class="totalPages"></span>'
 DEFAULT_DOTS_PER_INCH = 96
+TAKUMI_BAND_INSET_PIXELS = 20
 
 
 @dataclass(frozen=True)
@@ -42,7 +43,7 @@ def render_document_pdf(blocks: list, output_path: Path, source_directory: Path,
     sized = [sized_image(block, source_directory, design, issues) if isinstance(block, Image) else block for block in blocks]
     text = markdown_source_text(blocks)
     fonts = covering_fonts(DocumentFonts(font_path), text, issues) if font_path else checked_coverage(look_fonts(design), text, issues)
-    draw(output_path, lambda drawn_path: render_fitted(sized, drawn_path, title, fonts, design))
+    draw(output_path, lambda drawn_path: issues.extend(render_fitted(sized, drawn_path, title, fonts, design)))
     return issues
 
 
@@ -72,7 +73,7 @@ def draw(output_path: Path, render: Callable[[Path], None]) -> None:
         raise OfficeFailure(RENDER_FAILED.issue(f"{output_path.name} was not drawn: {reason}", str(output_path)))
 
 
-def render_fitted(blocks: list, output_path: Path, title: str, fonts: list[FontFile], design: Design) -> None:
+def render_fitted(blocks: list, output_path: Path, title: str, fonts: list[FontFile], design: Design) -> list[Issue]:
     drawn: list[Rhythm] = []
 
     def draw_at(rhythm: Rhythm):
@@ -80,12 +81,10 @@ def render_fitted(blocks: list, output_path: Path, title: str, fonts: list[FontF
         drawn.append(rhythm)
         return measure_pdf(output_path, design.page.body)
 
-    if not design.page.is_balanced:
-        draw_at(Rhythm())
-        return
-    chosen = fit_rhythm(draw_at)
-    if drawn[-1] != chosen:
+    chosen, issues = fitted_rhythm(blocks, design, draw_at)
+    if drawn[-1:] != [chosen]:
         draw_at(chosen)
+    return issues
 
 
 def render_keeping_together(blocks: list, output_path: Path, title: str, fonts: list[FontFile], design: Design) -> None:
@@ -116,7 +115,8 @@ def render_request(blocks: list, output_path: Path, title: str, fonts: list[Font
 
 def running_line(design: Design, start: str, end: str, edge: str) -> str:
     page = design.page
-    band = f"padding: {WIDTHS.band if edge == 'top' else 0}mm {page.right}mm {WIDTHS.band if edge == 'bottom' else 0}mm {page.left}mm"
+    inset = max(0.0, millimetres_to_pixels(page.bands[edge]) - TAKUMI_BAND_INSET_PIXELS)
+    band = f"padding: 0 {page.right}mm 0 {page.left}mm; padding-{edge}: {inset:.2f}px"
     ends = "".join(f"<span>{text if text == PAGE_COUNT else html.escape(text)}</span>" for text in (start, end))
     return f'<div class="running running-line" style="{band}">{ends}</div>'
 

@@ -9,8 +9,7 @@ from openpyxl.styles.fonts import DEFAULT_FONT
 from openpyxl.utils import get_column_letter
 
 from core.number_format import displayed
-from sheet.cell_lines import drawn_points
-from sheet.cell_room import MAXIMUM_DIGIT_PIXELS, SPACE_BESIDE_A_VALUE, column_width, needed_width, on_one_line, row_points
+from sheet.cell_room import SPACE_BESIDE_A_VALUE, column_width, needed_width, on_one_line
 from sheet.checks.number_display import Room, ValueOf, computed_values, narrow_numbers, rooms
 from sheet.operations.edited_cells import EditedCells
 from sheet.operations.formatting import changed_alignment
@@ -72,37 +71,6 @@ def is_open_ground(cell, beside) -> bool:
 
 def fill_index(cell) -> int:
     return cell._style.fillId if cell._style else 0
-
-
-def low_rows(worksheet, edited_rows: set[int]) -> Iterator[tuple[int, float]]:
-    rows = defaultdict(list)
-    for cell, room in rooms(worksheet, [cell for (row, _), cell in worksheet._cells.items() if row in edited_rows]):
-        rows[cell.row].append((cell, room))
-    for row, places in rows.items():
-        if worksheet.row_dimensions[row].height is not None or any(is_sized_by_excel(cell, room) for cell, room in places):
-            continue
-        points = max(needed_points(worksheet, cell, room) for cell, room in places)
-        if points > row_points(worksheet):
-            yield row, points
-
-
-def is_sized_by_excel(cell, room: Room) -> bool:
-    return not is_drawn_at_size(cell) or bool(cell.alignment.wrap_text) and not room.is_merged
-
-
-def needed_points(worksheet, cell, room: Room) -> float:
-    if room.rows > 1:
-        return row_points(worksheet)
-    wraps = cell.alignment.wrap_text and isinstance(cell.value, str)
-    return drawn_points(worksheet, cell, cell.value if wraps else None, room.width * MAXIMUM_DIGIT_PIXELS)
-
-
-def fit_before_saving(workbook, edited: EditedCells) -> dict:
-    widened = fit_texts(workbook, edited)
-    for worksheet in workbook.worksheets:
-        for row, points in low_rows(worksheet, {cell.row for cell in edited.changed(worksheet)}):
-            worksheet.row_dimensions[row].height = points
-    return widened
 
 
 def fit_saved_columns(package: Package, workbook, edited: EditedCells, evaluation) -> dict:

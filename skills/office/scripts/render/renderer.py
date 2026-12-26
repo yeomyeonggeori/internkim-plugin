@@ -6,6 +6,7 @@ import pathlib
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 
 from fonts.registry import renderer_fonts
@@ -73,6 +74,7 @@ class RenderRequest:
     pdf_path: pathlib.Path | None = None
     geometry_path: pathlib.Path | None = None
     boxes_path: pathlib.Path | None = None
+    chart_heights_path: pathlib.Path | None = None
     layers_directory: pathlib.Path | None = None
     pixels_path: pathlib.Path | None = None
     contact_sheet_directory: pathlib.Path | None = None
@@ -198,10 +200,11 @@ def request_json(request: RenderRequest, scratch: pathlib.Path) -> dict:
         "scriptSelector": request.script_selector,
         "excludeStyles": request.excluded_styles,
         "extraCss": list(request.extra_css),
+        "fontMaking": {"python": sys.executable, "directory": str(scratch)},
     }
     if request.png_directory:
         payload["png"] = {"directory": str(request.png_directory), "prefix": request.png_prefix}
-    optional_paths = {"pdf": request.pdf_path, "geometry": request.geometry_path, "boxes": request.boxes_path, "layers": request.layers_directory, "pixels": request.pixels_path, "contactSheets": request.contact_sheet_directory}
+    optional_paths = {"pdf": request.pdf_path, "geometry": request.geometry_path, "boxes": request.boxes_path, "chartHeights": request.chart_heights_path, "layers": request.layers_directory, "pixels": request.pixels_path, "contactSheets": request.contact_sheet_directory}
     payload.update({name: str(path) for name, path in optional_paths.items() if path})
     if request.geometry_thresholds:
         payload["geometryThresholds"] = request.geometry_thresholds

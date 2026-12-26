@@ -14,7 +14,7 @@ from doc.model.table_columns import BLANK_IN_A_PHRASE, cell_figure, with_figures
 from look.plain import plain_look
 
 
-DESIGN = Design(plain_look(), is_east_asian=False, has_sections=False)
+DESIGN = Design(plain_look(), is_east_asian=False, hangs_from_headings=False)
 TEXT_WIDTH = DESIGN.page.text_width * POINTS_PER_MILLIMETRE
 
 

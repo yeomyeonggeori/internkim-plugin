@@ -8,7 +8,7 @@ from docx.oxml.ns import qn
 from docx.table import Table as DocxTable
 from docx.text.paragraph import Paragraph as DocxParagraph
 
-from doc.blocks.word_styles import CELL_STYLES, FIELD_TABLE, FIGURE_TABLE
+from doc.blocks.word_styles import CELL_STYLES, FIELD_TABLE, FIGURE_TABLE, STEP_STYLE
 from doc.model.body import PARAGRAPH_TAG, TABLE_TAG, has_title, heading_level
 from doc.model.package import open_document
 from doc.model.text import live_runs, run_text, visible_text
@@ -17,6 +17,7 @@ from doc.model.charts import RELATIONSHIP_NAMESPACE, chart_references, read_spec
 from doc.blocks.charts import Chart
 from doc.blocks.figures import Figures
 from doc.blocks.markdown import CodeBlock, Heading, Image, ListItem, Paragraph, Quote, Table, ThematicBreak
+from doc.blocks.steps import Step, Steps
 
 
 MARKDOWN_HEADING_LEVELS = 4
@@ -115,7 +116,16 @@ def add_paragraph(reading: DocumentReading, paragraph: DocxParagraph, numbering:
     if list_position is not None:
         reading.blocks.append(ListItem(*list_position, text))
         return
+    if style_name == STEP_STYLE:
+        earlier = reading.blocks.pop().entries if reading.blocks and isinstance(reading.blocks[-1], Steps) else ()
+        reading.blocks.append(Steps((*earlier, step_of(paragraph))))
+        return
     reading.blocks.append(styled_block(style_name, text, paragraph))
+
+
+def step_of(paragraph: DocxParagraph) -> Step:
+    when = visible_text(paragraph._p).partition("\t")[0].strip()
+    return Step(when, inline_markdown(paragraph).removeprefix(emphasized("**", when)).strip())
 
 
 def styled_block(style_name: str, text: str, paragraph: DocxParagraph):

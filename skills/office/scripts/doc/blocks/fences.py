@@ -3,10 +3,11 @@ from __future__ import annotations
 from core.office_result import Issue, OfficeFailure
 from doc.blocks.charts import Chart
 from doc.blocks.figures import Figures
-from doc.doc_definitions import CHART_BLOCK_INVALID, FIGURES_BLOCK_INVALID
+from doc.blocks.steps import Steps
+from doc.doc_definitions import CHART_BLOCK_INVALID, FIGURES_BLOCK_INVALID, STEPS_BLOCK_INVALID
 
 
-INVALID_FENCES = {Chart: CHART_BLOCK_INVALID, Figures: FIGURES_BLOCK_INVALID}
+INVALID_FENCES = {Chart: CHART_BLOCK_INVALID, Figures: FIGURES_BLOCK_INVALID, Steps: STEPS_BLOCK_INVALID}
 
 
 def fence_issues(blocks: list, source_name: str) -> list[Issue]:

@@ -35,6 +35,8 @@ BAR_KINDS = ("column", "bar")
 LINE_KINDS = ("line", "area", "radar")
 LATIN_WIDTH_SHARE = 0.6
 WIDE_WIDTH_SHARE = 1.0
+IN_MYRIADS, IN_MILLIONS = "myriads", "millions"
+ABBREVIATIONS = {IN_MYRIADS: ((1e8, "억"), (1e4, "만")), IN_MILLIONS: ((1e9, "B"), (1e6, "M"))}
 
 
 @dataclass(frozen=True)
@@ -93,7 +95,7 @@ class Scale:
 
 
 def chart_svg(model: ChartModel, width: float, height: float, look: ChartLook, font_family: str) -> str:
-    look = look.typeset(font_family)
+    look = replace(look.typeset(font_family), axis_format=look.axis_format or abbreviation_of(model))
     title_space = look.title.size * TITLE_LINE_SHARE + (EDGE if look.title_is_leading else 0) if model.title else 0
     area = Plot(EDGE, EDGE + title_space, width - 2 * EDGE, height - 2 * EDGE - title_space)
     entries = legend_entries(model, look)
@@ -253,17 +255,20 @@ def scaled(value: float, scale: Scale, length: float) -> float:
     return (value - scale.low) / (scale.high - scale.low) * length
 
 
-def axis_number(value: float, format_code: str | None) -> str:
-    if format_code is None:
-        return abbreviated_number(value)
-    return displayed(value, format_code).text
+def abbreviation_of(model: ChartModel) -> str:
+    words = (model.title, *model.axis_titles, *map(str, model.categories), *(series.name for series in model.series))
+    return IN_MYRIADS if any(map(has_east_asian, words)) else IN_MILLIONS
 
 
-def abbreviated_number(value: float) -> str:
-    if abs(value) >= 1e8:
-        return f"{value / 1e8:g}억"
-    if abs(value) >= 1e4:
-        return f"{value / 1e4:g}만"
+def axis_number(value: float, format_code: str) -> str:
+    steps = ABBREVIATIONS.get(format_code)
+    return displayed(value, format_code).text if steps is None else abbreviated_number(value, steps)
+
+
+def abbreviated_number(value: float, steps: tuple[tuple[float, str], ...]) -> str:
+    for step, suffix in steps:
+        if abs(value) >= step:
+            return f"{value / step:g}{suffix}"
     return f"{value:,.0f}" if value == int(value) else f"{value:g}"
 
 
@@ -336,7 +341,7 @@ def axis_chart_svg(model: ChartModel, plot: Plot, look: ChartLook) -> str:
     return "".join(parts)
 
 
-def value_label_room(scale: Scale, axis_format: str | None, look: TextLook) -> float:
+def value_label_room(scale: Scale, axis_format: str, look: TextLook) -> float:
     return max(AXIS_LABEL_WIDTH, LABEL_GAP * 2 + max(text_width(axis_number(value, axis_format), look) for value in (scale.low, scale.high)))
 
 
@@ -370,7 +375,7 @@ def category_axis_width(categories: tuple[str, ...], look: TextLook) -> float:
     return min(160.0, LABEL_GAP * 3 + max((text_width(str(category), look) for category in categories), default=look.size * 2))
 
 
-def grid_svg(area: Plot, scale: Scale, horizontal: bool, look: ChartLook, axis_format: str | None) -> str:
+def grid_svg(area: Plot, scale: Scale, horizontal: bool, look: ChartLook, axis_format: str) -> str:
     parts = []
     steps = max(1, round((scale.high - scale.low) / scale.step))
     for step in range(steps + 1):
@@ -390,7 +395,7 @@ def grid_svg(area: Plot, scale: Scale, horizontal: bool, look: ChartLook, axis_f
     return "".join(parts)
 
 
-def right_axis_svg(area: Plot, scale: Scale, look: TextLook, axis_format: str | None) -> str:
+def right_axis_svg(area: Plot, scale: Scale, look: TextLook, axis_format: str) -> str:
     steps = max(1, round((scale.high - scale.low) / scale.step))
     return "".join(text_svg(area.right + LABEL_GAP, area.bottom - area.height * step / steps, axis_number(scale.low + scale.step * step, axis_format), look, "start") for step in range(steps + 1))
 

@@ -12,8 +12,8 @@ from doc.blocks.pdf import uncovered_characters
 from doc.doc_definitions import GLYPH_NOT_COVERED, TABLE_COLUMN_EMPTY
 from doc.model.table_columns import columns_without_content
 from look.derive import Look
-from page.page_charts import with_charts_drawn
-from page.page_definitions import CONTENT_OUTSIDE_PAGES, DRAWING_ORNAMENTAL, IMAGE_NOT_FOUND, NO_PAGE_SECTIONS, RESOURCE_NOT_LOADED
+from page.page_charts import CHART_CLASS, is_squeezed, with_charts_drawn
+from page.page_definitions import CHART_SQUEEZED, CONTENT_OUTSIDE_PAGES, DRAWING_ORNAMENTAL, IMAGE_NOT_FOUND, NO_PAGE_SECTIONS, RESOURCE_NOT_LOADED
 from page.sheet import Sheet, page_declarations, sheet_of
 from page.source_tree import Element, find_all, normalized_text, parse_source, visible_text
 from render.renderer import bundled_fonts
@@ -28,6 +28,7 @@ LABELS_MINIMUM = 2
 DRAWN_TAGS = {"path", "line", "polyline", "polygon", "rect", "circle", "ellipse"}
 WRITE_IN_CELL = re.compile(r"(<td\b[^>]*)>\s*_{3,}\s*</td>", re.IGNORECASE)
 WRITE_IN_ATTRIBUTE = "data-write-in"
+SPACE_BEFORE_A_PERCENT_SIGN = re.compile(r"(?<=\d) (?=%)")
 SPAN_ATTRIBUTES = ("colspan", "rowspan")
 SHOWN_TAGS = ("img", "svg", "input")
 JOINERS_AND_VARIATION_SELECTORS = {0x200D: None, 0xFE0E: None, 0xFE0F: None}
@@ -61,9 +62,10 @@ def complete_document(html: str) -> str:
     return f"{opening.group(0) if opening else '<html>'}<head></head><body>{SKELETON_TAGS.sub('', html)}</body></html>"
 
 
-def read_page_source(path: Path, look: Look | None) -> PageSource:
-    html = with_charts_drawn(complete_document(read_text_input(str(path))), look, path.name)
+def read_page_source(path: Path, look: Look | None, chart_heights: dict[str, float] = {}) -> PageSource:
+    html = with_charts_drawn(complete_document(read_text_input(str(path))), look, path.name, chart_heights)
     html = WRITE_IN_CELL.sub(rf"\1 {WRITE_IN_ATTRIBUTE}></td>", html)
+    html = SPACE_BEFORE_A_PERCENT_SIGN.sub("&nbsp;", html)
     root = parse_source(html)
     stylesheet = "\n".join(child for style in find_all(root, "style") for child in style.children if isinstance(child, str))
     declarations = page_declarations(stylesheet)
@@ -101,7 +103,7 @@ def resource_issues(source: PageSource) -> list[Issue]:
 
 def section_issues(section: Element, location: str, directory: Path) -> list[Issue]:
     text = normalized_text(visible_text(section))
-    return image_issues(section, location, directory) + drawing_issues(section, location) + empty_column_issues(section, location) + placeholder_issues(text, location) + glyph_issues(text, location)
+    return image_issues(section, location, directory) + drawing_issues(section, location) + chart_issues(section, location) + empty_column_issues(section, location) + placeholder_issues(text, location) + glyph_issues(text, location)
 
 
 def drawn_shapes(drawing: Element) -> list[Element]:
@@ -119,6 +121,10 @@ def drawn_outline(drawing: Element) -> tuple:
 def drawing_issues(section: Element, location: str) -> list[Issue]:
     unnamed = [drawing for drawing in find_all(section, "svg") if len(labels(drawing)) < LABELS_MINIMUM]
     return [DRAWING_ORNAMENTAL.issue(f"{location} holds {len(unnamed)} <svg> that names fewer than {LABELS_MINIMUM} of its parts", location)] if unnamed else []
+
+
+def chart_issues(section: Element, location: str) -> list[Issue]:
+    return [CHART_SQUEEZED.issue(f"{location}: {figure.attributes['id']} is less than two thirds as high as a chart of its width", location) for figure in find_all(section, "figure") if CHART_CLASS in figure.classes and is_squeezed(figure)]
 
 
 def empty_column_issues(section: Element, location: str) -> list[Issue]:

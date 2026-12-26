@@ -5,9 +5,13 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from itertools import chain
 
+from openpyxl.utils import get_column_letter
+
 from sheet.cell_room import style_key
 from sheet.checks.number_display import grid_of
 from sheet.workbook.access import open_workbook
+from sheet.workbook.package import Package
+from sheet.workbook.row_heights import RowHeight, automatic_rows
 
 
 @dataclass(frozen=True)
@@ -18,27 +22,42 @@ class CellBefore:
 
 
 @dataclass(frozen=True)
+class RowBefore:
+    row: int
+    height: RowHeight
+
+
+@dataclass(frozen=True)
 class SheetBefore:
     title: str
     cells: dict[object, CellBefore]
     merged: frozenset[str]
     widths: dict[int, float]
+    rows: dict[object, RowBefore]
 
 
 def cell_before(cell) -> CellBefore:
     return CellBefore((cell.row, cell.column), cell.value, style_key(cell))
 
 
-def sheets_before(workbook) -> dict[object, SheetBefore]:
-    return {worksheet: sheet_before(worksheet, {cell: cell_before(cell) for cell in worksheet._cells.values()}) for worksheet in workbook.worksheets}
+def sheets_before(workbook, package: Package) -> dict[object, SheetBefore]:
+    automatic = automatic_rows(package)
+    return {worksheet: sheet_before(worksheet, {cell: cell_before(cell) for cell in worksheet._cells.values()}, rows_before(worksheet, worksheet, automatic)) for worksheet in workbook.worksheets}
 
 
-def sheet_before(worksheet, cells: dict[object, CellBefore]) -> SheetBefore:
-    return SheetBefore(worksheet.title, cells, merged_ranges(worksheet), grid_of(worksheet, {}).widths)
+def sheet_before(worksheet, cells: dict[object, CellBefore], rows: dict[object, RowBefore]) -> SheetBefore:
+    return SheetBefore(worksheet.title, cells, merged_ranges(worksheet), grid_of(worksheet, {}).widths, rows)
 
 
-def sheets_before_filling(filled, template) -> dict[object, SheetBefore]:
-    return {worksheet: sheet_before(template[worksheet.title], cells_before_filling(worksheet, template[worksheet.title])) for worksheet in filled.worksheets}
+def rows_before(worksheet, source, automatic: dict[str, set[int]]) -> dict[object, RowBefore]:
+    heights = {row: dimension.height for row, dimension in source.row_dimensions.items() if dimension.height is not None}
+    held = {row: RowBefore(row, RowHeight(height, row in automatic.get(source.title, ()))) for row, height in heights.items()}
+    return {dimension: held[row] for row, dimension in worksheet.row_dimensions.items() if row in held}
+
+
+def sheets_before_filling(filled, template, package: Package) -> dict[object, SheetBefore]:
+    automatic, sources = automatic_rows(package), {worksheet: template[worksheet.title] for worksheet in filled.worksheets}
+    return {worksheet: sheet_before(source, cells_before_filling(worksheet, source), rows_before(worksheet, source, automatic)) for worksheet, source in sources.items()}
 
 
 def cells_before_filling(worksheet, template_sheet) -> dict[object, CellBefore]:
@@ -62,6 +81,24 @@ class EditedCells:
     @cached_property
     def shown_source(self):
         return open_workbook(self.source_path, data_only=True)
+
+    def source_sheet(self, worksheet):
+        return self.source[self.before[worksheet].title]
+
+    def shown_before(self, cell) -> object:
+        return self.shown_source[cell.parent.title]._cells[cell.row, cell.column].value if cell.data_type == "f" else cell.value
+
+    def coordinate_before(self, cell) -> str | None:
+        known = self.before[cell.parent].cells.get(cell)
+        return known and f"{get_column_letter(known.place[1])}{known.place[0]}"
+
+    def source_row(self, worksheet, row: int) -> int:
+        return self.before[worksheet].rows[worksheet.row_dimensions[row]].row
+
+    def kept_heights(self, worksheet) -> dict[int, RowHeight]:
+        known = self.before[worksheet].rows if worksheet in self.before else {}
+        held = {row: (dimension.height, known[dimension].height) for row, dimension in worksheet.row_dimensions.items() if dimension in known}
+        return {row: height for row, (points, height) in held.items() if points == height.points}
 
     def is_written(self, cell) -> bool:
         sheet = self.before.get(cell.parent)

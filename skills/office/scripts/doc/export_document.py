@@ -3,13 +3,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from balance.fit import fit_rhythm
 from balance.measure import measure_docx
 from balance.rhythm import Rhythm
 from doc.blocks.composition import composed, document_title
 from doc.blocks.design import Design, Page
 from doc.blocks.docx import word_document
 from doc.blocks.fences import require_valid_fences
+from doc.blocks.fitting import fitted_rhythm
 from doc.blocks.html_page import html_page
 from doc.blocks.latex_math import math_issues
 from doc.blocks.markdown import parse_markdown
@@ -64,10 +64,10 @@ def write_docx(blocks: list, output_path: Path, source_directory: Path, design: 
         word_document(blocks, design.at(rhythm), source_directory)[0].save(output_path)
         return measure_docx(output_path)
 
-    rhythm = fit_rhythm(draw_at) if design.page.is_balanced else Rhythm()
+    rhythm, fit_issues = fitted_rhythm(blocks, design, draw_at)
     document, issues = word_document(blocks, design.at(rhythm), source_directory)
     save_document(document, output_path)
-    return issues
+    return [*issues, *fit_issues]
 
 
 if __name__ == "__main__":

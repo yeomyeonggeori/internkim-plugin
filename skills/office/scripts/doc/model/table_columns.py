@@ -10,8 +10,10 @@ ASIDE = re.compile(r"\s*\([^()]*\)$")
 EMPHASIS_MARKS = "*`"
 NO_VALUE = frozenset(("", "-", "–", "—"))
 WRITE_IN_MARK = re.compile(r"_{3,}")
-WRITE_IN_LINE = re.compile(rf"(?P<label>.*?)\s*{WRITE_IN_MARK.pattern}")
+WRITE_IN_LINE = re.compile(rf"(?P<label>(?:(?!{WRITE_IN_MARK.pattern}).)*?)\s*{WRITE_IN_MARK.pattern}")
 BLANK_IN_A_PHRASE = "_" * 7
+SHORT_MARK = re.compile(r"(?<!_)_{3,9}(?!_)")
+BLANK_IN_A_LINE = "_" * 14
 UNIT_WIDTH_MAXIMUM = 12
 
 
@@ -47,6 +49,15 @@ def ready_to_write_in(cell: str) -> str:
     if is_write_in(cell):
         return "\n".join(WRITE_IN_LINE.fullmatch(line.strip())["label"] for line in cell.split("\n"))
     return WRITE_IN_MARK.sub(lambda mark: max(mark[0], BLANK_IN_A_PHRASE, key=len), cell)
+
+
+def with_room_to_write(line: str) -> str:
+    return SHORT_MARK.sub(lambda mark: BLANK_IN_A_PHRASE if is_joined_to_words(mark) else BLANK_IN_A_LINE, line)
+
+
+def is_joined_to_words(mark: re.Match) -> bool:
+    following = mark.string[mark.end() :][:1]
+    return following == "/" or following.isalnum() or mark.string[: mark.start()].endswith("/")
 
 
 def write_in_columns(rows: list[list[str]]) -> tuple[int, ...]:

@@ -2,12 +2,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
-from delivery.claim_kinds import CLAIMS_PER_CALL, COMPACT_PROFILE, REWRITE, Claim, Judgment, Sources, Verdict, batch_state, question_key
+from delivery.claim_kinds import CLAIM, CLAIMS_PER_CALL, COMPACT_PROFILE, ERROR, MISTAKE, Claim, Judgment, Sources, Verdict, batch_state, question_key
 from host import script_host
 
 
 CLEARED_THRESHOLD = 0.65
 UNITS = "units"
+COMPARED_WITH_THE_SOURCES = (CLAIM, MISTAKE, ERROR)
 
 
 @dataclass(frozen=True)
@@ -48,7 +49,7 @@ LOOKS = (ADDED, SIGNED)
 
 
 def looked_at_again(sources: Sources, judgment: Judgment) -> Judgment:
-    doubted = [index for index, verdict in enumerate(judgment.verdicts) if verdict.defect and verdict.treatment != REWRITE]
+    doubted = [index for index, verdict in enumerate(judgment.verdicts) if verdict.defect in COMPARED_WITH_THE_SOURCES]
     verdicts, cost, calls = list(judgment.verdicts), judgment.cost, judgment.calls
     for start in range(0, len(doubted), CLAIMS_PER_CALL):
         batch = doubted[start:start + CLAIMS_PER_CALL]

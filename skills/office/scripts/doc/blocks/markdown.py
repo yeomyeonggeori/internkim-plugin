@@ -7,6 +7,7 @@ import re
 from doc.blocks.charts import FENCE, parse_chart_fence
 from doc.blocks.figures import FIGURES_FENCE_OPENING, parse_figures_fence
 from doc.blocks.stationery import stationery_block, stationery_fence_kind
+from doc.blocks.steps import STEPS_FENCE_OPENING, parse_steps_fence
 from doc.model.table_columns import row_alignments, shared_unit
 from schemas.typed_values import BLANK
 
@@ -16,7 +17,7 @@ LIST_PATTERN = re.compile(r"^(\s*)([-*]|\d+[.)])\s+(.*)$")
 THEMATIC_BREAK_PATTERN = re.compile(r"^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$")
 IMAGE_LINE_PATTERN = re.compile(r"^\s*!\[([^\]]*)\]\(([^)\s]+)\)\s*$")
 LINK_PATTERN = re.compile(r"\[([^\]]+)\]\(([^)\s]+)\)")
-DATA_FENCES = {f"{FENCE}chart": parse_chart_fence, FIGURES_FENCE_OPENING: parse_figures_fence}
+DATA_FENCES = {f"{FENCE}chart": parse_chart_fence, FIGURES_FENCE_OPENING: parse_figures_fence, STEPS_FENCE_OPENING: parse_steps_fence}
 INLINE_MATH = r"\$(?=[^\s$])(?:\\.|[^$\\\n])+?(?<=[^\s\\])\$(?!\d)"
 INLINE_PATTERN = re.compile(rf"({INLINE_MATH}|\[[^\]]+\]\([^)\s]+\)|\*\*.+?\*\*|\*.+?\*|`.+?`)")
 INLINE_MATH_PATTERN = re.compile(INLINE_MATH)
@@ -43,6 +44,7 @@ class Table:
     widths_points: tuple[float, ...] = ()
     write_in_columns: tuple[int, ...] = ()
     columns_with_words: tuple[int, ...] = ()
+    takes_full_width: bool = False
 
     def row_voices(self) -> list[str]:
         last = len(self.rows) - 1

@@ -16,7 +16,8 @@ def main() -> Result:
     arguments = route_arguments("apply", "xlsx")
     editing = load_editing(arguments.file, arguments.allow_loss)
     result = run_apply(arguments, SHEET_OPERATIONS, lambda _: editing, save_editing, compiled_cells_review(arguments.file, editing))
-    return replace(result, details={**result.details, "widenedColumns": editing.widened}) if editing.widened else result
+    fitted = {name: sizes for name, sizes in (("widenedColumns", editing.widened), ("grownRows", editing.grown)) if sizes}
+    return replace(result, details={**result.details, **fitted}) if fitted else result
 
 
 def compiled_cells_review(path: str, editing: SheetEditing) -> Callable[[SheetEditing], Review] | None:

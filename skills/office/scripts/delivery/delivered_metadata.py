@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 from delivery.claim_check import BLANKED, NO_REMAKE_COMMAND, NOT_EDITABLE, REFUSED, REMAKE_FAILED, SUPPORTED, UNREAD_SOURCES, ClaimCheck
-from delivery.claim_kinds import ERROR, MISTAKE, Verdict
+from delivery.claim_kinds import ERROR, MISTAKE, REMARK, Verdict
 from schemas.blank_paths import WITHDRAWN, WITHDRAWN_SLIDE, WITHDRAWN_TEXT, WITHDRAWN_VALUE
 
 
@@ -131,6 +131,8 @@ def flag_reason(defect: str) -> str:
         return "it differs from what the person gave: ask them to confirm the right value"
     if defect == ERROR:
         return "it does not follow from what the person gave, or contradicts another part of the document: ask them to confirm"
+    if defect == REMARK:
+        return "it speaks about the material the file was written from, which its reader never saw"
     return "nothing the person gave supports it"
 
 

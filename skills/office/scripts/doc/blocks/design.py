@@ -7,7 +7,6 @@ from balance.measure import Body
 from balance.rhythm import Rhythm
 from balance.tokens import BODY_BOTTOM_MARGIN_MILLIMETERS, BODY_SIDE_MARGIN_MILLIMETERS, BODY_TOP_MARGIN_MILLIMETERS
 from core.page_sizes import DEFAULT_PAPER, Paper
-from core.text_script import is_east_asian
 from core.units import MILLIMETRES_PER_INCH, POINTS_PER_INCH
 from fonts.measure import FontFace, text_width_points
 from fonts.registry import BOLD_WEIGHT, MONOSPACE, REGULAR_WEIGHT, default_family, resolved_face
@@ -24,11 +23,13 @@ DENSITY_LEADINGS = {AIRY: 1.04, "regular": 1.0, COMPACT: 0.94}
 EAST_ASIAN_LEADING = 1.68
 LATIN_LEADING = 1.5
 WRITING_ROW = 11.0
+WRITING_ROW_MINIMUM = 7.0
+SHEET_MARGIN, SHEET_FOOT = 16.0, 20.0
+ROWS_LEFT_FOR_A_HEADING = 3
 WRITING_WIDTH = 34.0
 WRITING_WIDTH_MINIMUM = 15.0
 HANGING_INDENT = 34.0
 HANGING_MEASURE_MINIMUM = 100.0
-EAST_ASIAN_SHARE = 0.2
 
 
 @dataclass(frozen=True)
@@ -114,6 +115,7 @@ VOICES = {
     "kind": Voice("kind", "accent-text", weight=BOLD, tracking="kind", is_capital=True),
     "title": Voice("title", family=DISPLAY, weight=DISPLAY, leading="title", tracking="title"),
     "lead": Voice("lead", "muted", leading="lead"),
+    "step-when": Voice("body", weight=BOLD, leading=BODY),
     "field-label": Voice("label", "muted", weight=BOLD),
     "field-value": Voice("table"),
     "figure": Voice("figure", family=FIGURES, weight=FIGURES, leading="figure", tracking="figure"),
@@ -163,13 +165,20 @@ class Page:
     def with_margins(self, millimetres: float) -> Page:
         return replace(self, top=millimetres, right=millimetres, bottom=millimetres, left=millimetres)
 
+    @property
+    def bands(self) -> dict[str, float]:
+        return {"top": min(WIDTHS.band, self.top / 2), "bottom": min(WIDTHS.band, self.bottom / 2)}
+
+    def of_a_sheet(self) -> Page:
+        return replace(self.with_margins(SHEET_MARGIN), bottom=SHEET_FOOT)
+
 
 @dataclass(frozen=True)
 class Design:
     look: Look
     page: Page = Page()
     is_east_asian: bool = True
-    has_sections: bool = True
+    hangs_from_headings: bool = True
     body_size: float | None = None
     rhythm: Rhythm = field(default_factory=Rhythm)
 
@@ -197,7 +206,7 @@ class Design:
     @property
     def indent(self) -> float:
         density = self.look.seeds.density
-        hangs = self.has_sections and density != COMPACT and (not self.is_east_asian or density == AIRY)
+        hangs = self.hangs_from_headings and density != COMPACT and (not self.is_east_asian or density == AIRY)
         return HANGING_INDENT if hangs and self.page.text_width - HANGING_INDENT >= HANGING_MEASURE_MINIMUM else 0.0
 
     @property
@@ -205,9 +214,17 @@ class Design:
         return WIDTHS.item * max(1.0, self.sizes.body / PrintSizes.body)
 
     @property
+    def writing_row(self) -> float:
+        return min(WRITING_ROW, max(WRITING_ROW_MINIMUM, WRITING_ROW * self.rhythm.space))
+
+    @property
+    def writing_rows_on_a_page(self) -> int:
+        return int((self.page.height - self.page.top - self.page.bottom) / self.writing_row) - ROWS_LEFT_FOR_A_HEADING
+
+    @property
     def inside_writing_row(self) -> float:
         cell = VOICES["cell"]
-        return (WRITING_ROW - self.voice_size(cell) * self.voice_leading(cell) / POINTS_PER_MILLIMETRE) / 2
+        return (self.writing_row - self.voice_size(cell) * self.voice_leading(cell) / POINTS_PER_MILLIMETRE) / 2
 
     @property
     def colors(self) -> dict[str, str]:
@@ -264,13 +281,8 @@ class Design:
             **length_declarations("leading", asdict(LEADINGS), ""),
             **length_declarations("rule", asdict(RULES), "pt"),
         }
-        return print_declarations(self.look) | size_declarations(self.sizes, "pt") | measures | {"leading-body": f"{self.leading:.3f}", "indent": f"{self.indent:g}mm", "writing-row": f"{WRITING_ROW:g}mm"}
+        return print_declarations(self.look) | size_declarations(self.sizes, "pt") | measures | {"leading-body": f"{self.leading:.3f}", "indent": f"{self.indent:g}mm", "writing-row": f"{self.writing_row:.4g}mm"}
 
 
 def length_declarations(prefix: str, lengths: dict[str, float], unit: str) -> dict[str, str]:
     return {f"{prefix}-{name.replace('_', '-')}": f"{value:.4g}{unit}" for name, value in lengths.items()}
-
-
-def is_east_asian_text(text: str) -> bool:
-    letters = [character for character in text if character.isalpha()]
-    return not letters or sum(map(is_east_asian, letters)) >= len(letters) * EAST_ASIAN_SHARE

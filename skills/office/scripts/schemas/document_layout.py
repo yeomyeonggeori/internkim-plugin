@@ -2,21 +2,23 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+from core.currencies import written_unit
 from core.office_result import INVALID_VALUE, OfficeFailure
 from doc.blocks.figures import figures_fence
 from doc.blocks.stationery import LetterheadBlock, SignatureBlock
+from doc.blocks.steps import steps_fence
 from paperwork.jurisdictions import JURISDICTIONS, DEFAULT_JURISDICTION
 from paperwork.stationery import Signer, existing_file, letterhead_of
 from schemas.resolution import Instance, render_template
-from schemas.typed_values import BLANK, NUMBER_TYPES, format_value, grouped, numeric_value, parse_number
+from schemas.typed_values import BLANK, MOMENT_TYPE, NUMBER_TYPES, format_value, grouped, numeric_value, parse_number
 
 
 WORDS = {
     "ko": {"total": "합계", "item": "항목", "detail": "내용", "owner": "담당", "due": "기한", "recipient": "수신", "sender": "발신", "date": "일자"},
     "en": {"total": "Total", "item": "Item", "detail": "Detail", "owner": "Owner", "due": "Due", "recipient": "To", "sender": "From", "date": "Date"},
 }
-ITEM_DETAILS = ("date", "owner", "due", "status")
-ITEM_DATES = ("date", "due")
+ITEM_DETAILS = ("owner", "due", "status")
+ITEM_MOMENTS = ("when", "due")
 BLANK_WHEN_NULL = ("owner", "due")
 PERCENT_UNIT = "%"
 
@@ -116,12 +118,15 @@ class MarkdownDocument:
             self.chart(block, location)
 
     def items(self, block: dict, location: str) -> None:
-        shown = [(index, item) for index, item in enumerate(block.get("items") or []) if any(value is not None for value in item.values())]
-        for number, (index, item) in enumerate(shown, start=1):
-            marker = f"{number}." if block.get("numbered") else "-"
-            self.add(f"{marker} {self.item_line(item, f'{location}.items[{index}]')}")
-        if shown:
-            self.add("")
+        shown = [(f"{location}.items[{index}]", item) for index, item in enumerate(block.get("items") or []) if any(value is not None for value in item.values())]
+        if stand_in_time([item for _, item in shown]):
+            self.add(steps_fence(self.step(item, place) for place, item in shown), "")
+        elif shown:
+            self.add(*(f"{f'{number}.' if block.get('numbered') else '-'} {self.item_line(item, place)}" for number, (place, item) in enumerate(shown, start=1)), "")
+
+    def step(self, item: dict, location: str) -> tuple[str, str]:
+        moment = next((name for name in ITEM_MOMENTS if item.get(name)), None)
+        return self.item_detail(item, moment, location) if moment else "", self.item_line({name: value for name, value in item.items() if name != moment}, location)
 
     def item_line(self, item: dict, location: str) -> str:
         details = [self.item_detail(item, name, location) for name in ITEM_DETAILS if item.get(name) is not None or name in BLANK_WHEN_NULL and name in item]
@@ -134,7 +139,7 @@ class MarkdownDocument:
         if value is None:
             self.blanks.append({"field": f"{location}.{name}", "label": f"{item.get('text') or ''} {self.words.get(name, name)}".strip()})
             return f"{label}{BLANK}"
-        return f"{label}{format_value('date' if name in ITEM_DATES else 'text', value, '', self.language, f'{location}.{name}')}"
+        return f"{label}{format_value(MOMENT_TYPE if name in ITEM_MOMENTS else 'text', value, '', self.language, f'{location}.{name}')}"
 
     def table(self, block: dict, location: str) -> None:
         columns = block.get("columns") or []
@@ -144,7 +149,7 @@ class MarkdownDocument:
         decimals = [column_decimals(column, index, rows, location) for index, column in enumerate(columns)]
         if block.get("caption"):
             self.add(f"*{block['caption']}*", "")
-        self.add("| " + " | ".join(column_header(column) for column in columns) + " |")
+        self.add("| " + " | ".join(column_header(column, self.language) for column in columns) + " |")
         self.add("|" + "|".join("---:" if column.get("type") in NUMBER_TYPES else "---" for column in columns) + "|")
         unfilled = [index for index in range(len(columns)) if rows and all(index >= len(row) or row[index] is None for row in rows)]
         for row_index, row in enumerate(rows):
@@ -199,16 +204,20 @@ class MarkdownDocument:
         self.add(*lines, "```", "")
 
 
+def stand_in_time(items: list[dict]) -> bool:
+    return any(item.get("when") for item in items) or len(items) > 1 and all(item.get("due") for item in items)
+
+
 def column_decimals(column: dict, index: int, rows: list, location: str) -> int:
     cells = [*(row[index] for row in rows if index < len(row)), column.get("overall")]
     numbers = [number for number in (numeric_value(cell, location) for cell in cells) if number is not None]
     return max((-min(number.normalize().as_tuple().exponent, 0) for number in numbers), default=0)
 
 
-def column_header(column: dict) -> str:
-    unit = PERCENT_UNIT if column.get("type") == "percent" else column.get("unit") or ""
-    name = column.get("name") or ""
-    names_its_unit = f"({unit})" in name.replace(" ", "") or unit == PERCENT_UNIT and PERCENT_UNIT in name
+def column_header(column: dict, language: str) -> str:
+    given = PERCENT_UNIT if column.get("type") == "percent" else column.get("unit") or ""
+    unit, name = written_unit(given, language), column.get("name") or ""
+    names_its_unit = any(f"({written})" in name.replace(" ", "") for written in (given, unit)) or unit == PERCENT_UNIT and PERCENT_UNIT in name
     return f"{name} ({unit})" if unit and not names_its_unit and column.get("type") in NUMBER_TYPES else name
 
 

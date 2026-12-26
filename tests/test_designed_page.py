@@ -5,6 +5,7 @@ import tempfile
 import unittest
 
 from pypdf import PdfReader
+import pypdfium2
 
 from doc_fixture import write_json
 from look.plain import plain_look
@@ -155,6 +156,19 @@ class DesignedPageTest(unittest.TestCase):
         self.assertAlmostEqual(heights[1] / heights[0], 2, delta=0.05)
         refused = draw_page(self.directory, page.replace("100, 200", "100, 약간"))
         self.assertEqual([issue["code"] for issue in refused["issues"]], ["CHART_BLOCK_INVALID"])
+
+    def test_a_flat_chart_takes_the_height_its_page_has_left_and_no_more(self):
+        chart = '<pre class="chart" style="width: 160mm; height: 20mm">type: column\nlabels: 4월, 5월\nvalues: 100, 200\n</pre>'
+        text = "<p>텐트와 침낭은 저희가 준비합니다. 여벌 옷과 물병만 챙겨 오세요.</p>"
+        found = {}
+        for count in (1, 13, 17):
+            envelope = draw_page(self.directory, designed(f"<h1>봄 숲 캠프</h1>{chart}{text * count}{FOOTER}"))
+            drawing = pypdfium2.PdfDocument(str(self.directory / "page.pdf"))[0]
+            bars = [entry.get_bounds() for entry in drawing.get_objects() if entry.type == pypdfium2.raw.FPDF_PAGEOBJ_PATH]
+            found[count] = max(top - bottom for left, bottom, right, top in bars if 20 < right - left < 250), codes_by_page(envelope).get("page 1", set())
+        self.assertGreater(found[1][0], found[13][0] * 1.2)
+        self.assertGreater(found[13][0], found[17][0] * 1.2)
+        self.assertEqual([codes & {"OUT_OF_FRAME", "MARGIN_OVERRUN", "CHART_SQUEEZED"} for _, codes in found.values()], [set(), set(), {"CHART_SQUEEZED"}])
 
     def test_a_look_for_readers_who_see_poorly_asks_for_larger_text(self):
         items = f"<h1>봄 숲 캠프</h1><ul><li>텐트와 침낭</li><li>네 끼 식사</li></ul>{FOOTER}"

@@ -20,6 +20,8 @@ a { color: var(--accent-text); text-decoration: underline; }
 .section { display: flex; border-top: var(--rule-hairline) solid var(--line); padding-top: var(--inside-section); }
 .section .number { flex-shrink: 0; min-width: var(--number-width); color: var(--accent-text); }
 .words { flex: 1; min-width: 0; }
+.step { display: flex; break-inside: avoid; }
+.step-when { flex-shrink: 0; }
 ul, ol { list-style: none; }
 li { position: relative; padding-left: var(--width-item); }
 .marker { position: absolute; left: 0; color: var(--muted); }
@@ -28,7 +30,7 @@ th, td { box-sizing: border-box; padding: var(--inside-row) 0 var(--inside-row) 
 th:first-child, td:first-child { padding-left: 0; }
 th { vertical-align: bottom; border-bottom: var(--rule-strong) solid var(--ink); }
 td { border-bottom: var(--rule-hairline) solid var(--line); }
-.write-in td { min-height: var(--writing-row); padding-top: var(--inside-writing-row); padding-bottom: var(--inside-writing-row); }
+.write-in td { min-height: var(--writing-row); padding-top: var(--inside-writing-row); padding-bottom: calc(var(--inside-writing-row) - var(--rule-hairline)); }
 td.total { border-top: var(--rule-strong) solid var(--ink); border-bottom: 0; }
 tr { break-inside: avoid; }
 blockquote { background: var(--surface); border-radius: var(--corner); padding: var(--inside-callout) var(--width-callout); }

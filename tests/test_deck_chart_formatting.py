@@ -80,6 +80,12 @@ class AxisTitleDrawingTest(unittest.TestCase):
         self.assertIn('<g transform="rotate(-90', svg)
         self.assertIn(">억 원</text></g>", svg)
 
+    def test_large_numbers_on_an_axis_are_shortened_as_the_charts_language_writes_them(self):
+        for name, value, shown in (("매출", 30000.0, ">3만<"), ("Revenue", 30000.0, ">30,000<"), ("Revenue", 3000000.0, ">3M<")):
+            with self.subTest(name=name, value=value):
+                model = ChartModel(("1", "2"), (ChartSeries(name, (value / 3, value), "column"),))
+                self.assertIn(shown, chart_svg(model, 400, 300, ChartLook(series_colors=("#1F4E79",), slice_colors=("#1F4E79",), axis_format=None), "Pretendard"))
+
     def test_a_pie_has_no_axis_to_title(self):
         model = ChartModel(("가", "나"), (ChartSeries("비중", (1.0, 2.0), "pie"),), axis_titles=("분기", ""))
         svg = chart_svg(model, 400, 300, ChartLook(series_colors=("#1F4E79",), slice_colors=("#1F4E79", "#C00000")), "Pretendard")

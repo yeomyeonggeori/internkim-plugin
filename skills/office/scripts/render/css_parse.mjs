@@ -17,6 +17,10 @@ function matchingBrace(text, open) {
   return text.length;
 }
 
+export function familyNames(fontFamily) {
+  return splitTopLevel(fontFamily, ",").map((name) => name.trim().replace(/^["']|["']$/g, "").toLowerCase());
+}
+
 export function splitTopLevel(text, separator) {
   const parts = [];
   let depth = 0;

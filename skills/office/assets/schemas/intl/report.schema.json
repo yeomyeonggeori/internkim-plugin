@@ -2,7 +2,7 @@
   "name": "intl/report",
   "kind": "document",
   "language": "ko",
-  "summary": "a report, status update, memo or minutes-like note; the runtime writes its author and date",
+  "summary": "a report, status update, memo or minutes-like note; the runtime writes its date",
   "guidance": "Choose the sections and block kinds the request's content needs. Every item, row and field comes from the request or its attachments; a section, item or paragraph the request gives no content for is left out, never filled in. When the request names the headings, write those, in its order and words, and no other: summary, figures and the lines under the title are the summary.",
   "fields": [
     {
@@ -21,9 +21,9 @@
     {
       "name": "period",
       "label": "기간",
-      "type": "date",
+      "type": "moment",
       "optional": true,
-      "description": "the period the report covers, as start/end such as 2026-09-28/2026-10-02"
+      "description": "the time the report looks back on; none when it looks back on none"
     },
     {
       "name": "recipient",
@@ -49,7 +49,7 @@
       "label": "figures",
       "type": "list",
       "optional": true,
-      "description": "one to four numbers the document turns on that the summary does not already say, set large under the title; none when it says them all",
+      "description": "one to four numbers the document turns on that the summary does not already say, set large under the title; none when it says the ones the outcome rests on, and no lesser number in their place",
       "fields": [
         {
           "name": "label",
@@ -94,7 +94,7 @@
               "name": "text",
               "type": "text",
               "optional": true,
-              "description": "paragraph: prose that restates or connects what the request says; no fact the request does not state"
+              "description": "paragraph: prose that tells this reader what the facts come to for them, never the items or table beside it over again; a figure may be worked out from the request's own, nothing else is added"
             },
             {
               "name": "items",
@@ -105,13 +105,13 @@
                 {
                   "name": "text",
                   "type": "text",
-                  "description": "the item in the request's words, its numbers included; its date, owner, due date and status go in their own fields"
+                  "description": "the item in the request's words, its numbers included; when, owner, due and status go in their own fields and are not said here"
                 },
                 {
-                  "name": "date",
-                  "type": "date",
+                  "name": "when",
+                  "type": "moment",
                   "optional": true,
-                  "description": "when it happened or happens"
+                  "description": "when it happened or happens: a date, a time or a period, never how long something lasts; stands in a column of its own"
                 },
                 {
                   "name": "owner",
@@ -121,7 +121,7 @@
                 },
                 {
                   "name": "due",
-                  "type": "date",
+                  "type": "moment",
                   "optional": true,
                   "description": "due date; null when the item needs one the request does not give; leave it out when none applies"
                 },
@@ -257,7 +257,6 @@
     }
   ],
   "known": {
-    "author": "requester",
     "date": "today"
   },
   "layout": {

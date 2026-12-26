@@ -5,17 +5,21 @@ from decimal import Decimal
 from itertools import groupby
 import re
 
-from core.figure_phrase import FigurePhrase, figure_phrase
+from core.figure_phrase import FigurePhrase, figure_phrase, holds_a_number
 from doc.blocks.charts import Chart
 from doc.blocks.figures import Figures
 from doc.blocks.markdown import CodeBlock, Equation, Heading, Image, ListItem, Paragraph, Quote, Table, ThematicBreak, emphasized_whole, strip_inline_markers
 from doc.blocks.stationery import LetterheadBlock, SignatureBlock
-from doc.model.table_columns import cell_figure, columns_with_words, ready_to_write_in, with_figures_aligned, write_in_columns
+from doc.blocks.steps import Step, Steps
+from doc.blocks.writing_grid import crossed
+from doc.model.table_columns import cell_figure, columns_with_words, ready_to_write_in, with_figures_aligned, with_room_to_write, write_in_columns
 from schemas.text_blanks import display_width
 
 
 KIND_WIDTH_MAXIMUM = 60
 LEAD_WIDTH_MAXIMUM = 320
+FACT_WIDTH_MAXIMUM = 160
+DIGIT = re.compile(r"\d")
 INTRODUCTION_WIDTH_MAXIMUM = 200
 SECTION_DEPTH = 3
 NUMBERED_SECTIONS_MINIMUM = 3
@@ -96,13 +100,13 @@ class Caption:
 
 
 OBJECTS = (Table, Chart, Image)
-INTRODUCED = (*OBJECTS, FigureRow, ListItem, CodeBlock, Equation)
+INTRODUCED = (*OBJECTS, FigureRow, ListItem, Steps, CodeBlock, Equation)
 TITLE_BLOCK = (Kind, Title, Lead, FieldStrip, FigureRow)
 OPENING = (ThematicBreak, Paragraph, ListItem, Table, FigureRow)
 
 
 def composed(blocks: list, is_authored: bool = True) -> list:
-    blocks = [read_figures(block) for block in blocks]
+    blocks = [read_values(block) for block in blocks]
     if is_letter(blocks):
         return sharing_section_rules(sections_leveled(with_captions(with_letter_fields(blocks)), False))
     title = title_index(blocks, is_authored)
@@ -111,16 +115,30 @@ def composed(blocks: list, is_authored: bool = True) -> list:
 
 
 def inserted(blocks: list, has_title: bool) -> list:
-    blocks = with_captions([read_figures(block) for block in blocks])
+    blocks = with_captions([read_values(block) for block in blocks])
     return [Section(max(1, block.level - has_title), strip_inline_markers(block.text), FOLLOWS_THE_STYLE) if isinstance(block, Heading) else block for block in blocks]
 
 
-def read_figures(block):
+def read_values(block):
     if isinstance(block, Table):
-        return aligned(block)
+        return aligned(crossed(block))
+    if isinstance(block, (Paragraph, ListItem)):
+        return replace(block, text=with_room_to_write(block.text))
+    if isinstance(block, Steps):
+        return replace(block, entries=tuple(replace(step, text=without_its_moment(step)) for step in block.entries))
     if isinstance(block, Figures):
-        return FigureRow(tuple(KeyFigure(label, figure_phrase(figure)) for label, figure in block.entries))
+        return FigureRow(tuple(KeyFigure(label, counted_once(figure_phrase(figure), label)) for label, figure in block.entries))
     return block
+
+
+def without_its_moment(step: Step) -> str:
+    told = re.fullmatch(rf"{re.escape(step.when)}\s*[\s:,–—-]\s*(?P<rest>\S.*)", step.text, re.DOTALL) if step.when else None
+    return told["rest"] if told else step.text
+
+
+def counted_once(phrase: FigurePhrase, caption: str) -> FigurePhrase:
+    is_a_word_of_its_own = phrase.unit[:1].isspace()
+    return replace(phrase, unit="") if is_a_word_of_its_own and phrase.unit.strip().casefold() in caption.casefold().split() else phrase
 
 
 def with_letter_fields(blocks: list) -> list:
@@ -133,7 +151,7 @@ def aligned(table: Table) -> Table:
         return table
     width = max(map(len, table.rows))
     rows = [[*row, *[""] * (width - len(row))] for row in table.rows]
-    has_total = len(rows) > 2 and (is_bold_row(rows[-1]) or sums_the_rows_above(rows))
+    has_total = len(rows) > 2 and (is_bold_row(rows[-1]) or not is_one_of_a_series(rows) and sums_the_rows_above(rows))
     rows = [[strip_inline_markers(cell) if index == 0 or (has_total and index == len(rows) - 1) else cell for cell in row] for index, row in enumerate(rows)]
     to_write_in = write_in_columns(rows)
     rows = [rows[0], *([(ready_to_write_in(cell) if index in to_write_in else cell) for index, cell in enumerate(row)] for row in rows[1:])]
@@ -144,6 +162,11 @@ def aligned(table: Table) -> Table:
 def is_bold_row(row: list[str]) -> bool:
     cells = [cell.strip() for cell in row if cell.strip()]
     return bool(cells) and all(cell.startswith("**") and cell.endswith("**") and len(cell) > 4 for cell in cells)
+
+
+def is_one_of_a_series(rows: list[list[str]]) -> bool:
+    *above, last = [DIGIT.sub("0", row[0]) for row in rows[1:]]
+    return holds_a_number(last) and last in above
 
 
 def sums_the_rows_above(rows: list[list[str]]) -> bool:
@@ -180,11 +203,15 @@ def split_opening(blocks: list, title: int, is_authored: bool) -> tuple[list, li
     if not is_authored:
         return [Title(title_text)], blocks[title + 1:]
     end = next((index for index in range(title + 1, len(blocks)) if not isinstance(blocks[index], OPENING)), len(blocks))
-    kind = [Kind(strip_inline_markers(blocks[0].text))] if title else []
+    kind = [Kind(strip_inline_markers(blocks[0].text))] if title and not is_same_text(blocks[0].text, title_text) else []
     before_a_section = end < len(blocks) and isinstance(blocks[end], (Heading, Quote))
     opening = read_opening(blocks[title + 1:end], before_a_section)
     stated = tuple(pair.value for block in opening if isinstance(block, FieldStrip) for pair in block.pairs if pair.value in title_text)
     return [*kind, Title(title_text, stated), *opening], blocks[end:]
+
+
+def is_same_text(first: str, second: str) -> bool:
+    return strip_inline_markers(first).casefold().split() == second.casefold().split()
 
 
 def read_opening(blocks: list, before_a_section: bool) -> list:
@@ -194,10 +221,15 @@ def read_opening(blocks: list, before_a_section: bool) -> list:
     written = [block for block in rest if not isinstance(block, ThematicBreak)]
     paragraphs = [block for block in written if isinstance(block, Paragraph)]
     has_lead = before_a_section and len(paragraphs) == 1 and written[0] is paragraphs[0] and is_lead(paragraphs[0])
+    told = [pair for pair in pairs if before_a_section and display_width(pair.value) > FACT_WIDTH_MAXIMUM]
+    pairs = [pair for pair in pairs if pair not in told]
+    sentences = [Paragraph(f"**{pair.label}:** {pair.value}") for pair in told]
+    opening = paragraphs[:1] if has_lead else [] if paragraphs else sentences[:1]
     return [
-        *([Lead(paragraphs[0].text)] if has_lead else []),
+        *(Lead(paragraph.text) if is_lead(paragraph) else paragraph for paragraph in opening),
         *([FieldStrip(tuple(pairs), is_stacked=not before_a_section)] if pairs else []),
         *(replace(row, is_under_fields=bool(pairs) and index == 0) for index, row in enumerate(figures)),
+        *(sentence for sentence in sentences if sentence not in opening),
         *(written[1:] if has_lead else rest),
     ]
 

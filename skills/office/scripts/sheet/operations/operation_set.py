@@ -15,7 +15,8 @@ from sheet.hand_sheets import hand_made_sheets, refuse_own_look
 from sheet.operations.charts import plan_add_chart, plan_delete_chart, plan_edit_chart
 from sheet.checks.number_display import computed_values
 from sheet.operations.edited_cells import EditedCells, sheets_before
-from sheet.operations.fitting import fit_before_saving, fit_saved_columns, widened_columns
+from sheet.operations.fitting import fit_saved_columns, fit_texts, widened_columns
+from sheet.operations.row_fitting import fit_saved_rows, keep_automatic_heights
 from sheet.operations.header_alignment import align_over_numbers, prepared_headers
 from sheet.operations.data import plan_find_replace, plan_sort_range
 from sheet.sheet_definitions import CIRCULAR_REFERENCE, CONTENT_DROPPED, CONTENT_WOULD_BE_LOST, OPERATIONS
@@ -47,6 +48,7 @@ class SheetEditing:
     reserved_names: set = field(default_factory=set)
     warnings: list = field(default_factory=list)
     widened: dict[str, dict[str, int]] = field(default_factory=dict)
+    grown: dict[str, dict[str, float]] = field(default_factory=dict)
     before: dict = field(default_factory=dict)
     headers: list[HeaderOverFormulas] = field(default_factory=list)
     compiled_sheets: frozenset[str] = frozenset()
@@ -58,13 +60,14 @@ class SheetEditing:
 
 def load_editing(path: str, allows_loss: bool = False) -> SheetEditing:
     workbook = open_workbook(path)
-    return SheetEditing(workbook, read_package(path), allows_loss, path, before=sheets_before(workbook))
+    package = read_package(path)
+    return SheetEditing(workbook, package, allows_loss, path, before=sheets_before(workbook, package))
 
 
 def save_editing(editing: SheetEditing, path: str, is_fitted: bool = True) -> list:
     refuse_new_formula_names(editing)
     edited = EditedCells(editing.before, editing.source_path)
-    texts = fit_before_saving(editing.workbook, edited) if is_fitted else {}
+    texts = fit_texts(editing.workbook, edited) if is_fitted else {}
     headers = prepared_headers(editing.workbook, editing.headers)
     evaluation = save_workbook_with_values(editing.workbook, path)
     refuse_new_circular_references(editing, evaluation)
@@ -75,6 +78,9 @@ def save_editing(editing: SheetEditing, path: str, is_fitted: bool = True) -> li
     if is_fitted:
         results = fit_saved_columns(output, editing.workbook, edited, evaluation)
         editing.widened = widened_columns([texts, results], edited)
+        editing.grown = fit_saved_rows(output, editing.workbook, edited, evaluation)
+    else:
+        keep_automatic_heights(output, editing.workbook, edited)
     for patch in editing.package_patches:
         patch(output)
     lost = preserve_source_content(editing.source, output, editing.record) if editing.source is not None else []

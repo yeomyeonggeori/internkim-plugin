@@ -8,11 +8,12 @@ from docx import Document
 import pypdfium2
 
 from doc_fixture import run_office, write_json
+from balance.measure import measure_docx
 from render_fixture import can_render
 from doc.blocks.composition import Caption, FieldStrip, FigureRow, KeyFigure, Kind, Lead, Section, Title, composed
 from doc.blocks.design import Design
 from doc.blocks.fences import fence_issues
-from doc.blocks.grids import MEASURING_SLACK, figure_grid, one_line_width, text_width_points
+from doc.blocks.grids import MEASURING_SLACK, figure_grid, one_line_width, table_grid, text_width_points, with_shared_edges
 from doc.blocks.markdown import Paragraph, Table, ThematicBreak, parse_markdown
 from doc.blocks.pagination import page_foot_start
 from core.css_color import contrast_ratio
@@ -68,11 +69,21 @@ REPORT = """지붕 점검 보고
 
 > **결정할 일** 5월 안에 작업 날짜를 정한다.
 
+```steps
+5월 6일 09:00 | 비계를 **북쪽**에 세운다.
+5월 7~8일 | 이음매를 납땜한다.
+```
+
 ## 남은 확인
 
 배수관 안쪽은 비가 온 뒤에 다시 본다.
 """
 LATIN_NOTE = "# Roof check\n\n## State\n\nThe north gutter leaks.\n\n## Work\n\nSolder the joint again.\n"
+
+
+def written_log(columns, days=4, turns=("a", "b", "c")):
+    rows = "".join(f"| {day} | {turn} |{' ___ |' * columns}\n" for day in range(1, days + 1) for turn in turns)
+    return f"| Day | Turn |{' Mark |' * columns}\n|---|---|{'---|' * columns}\n{rows}"
 
 
 def composition_of(markdown):
@@ -108,6 +119,61 @@ class CompositionTest(unittest.TestCase):
             with self.subTest(reason):
                 self.assertEqual([issue.kind.code for issue in fence_issues(parse_markdown(f"```figures\n{lines}\n```\n"), "a.md")][:1], ["FIGURES_BLOCK_INVALID"])
 
+    def test_a_labelled_line_too_long_for_the_title_block_opens_the_document(self):
+        told = "**Asked:** " + "Approve the new gutters this month. " * 5
+        long, short = Lead(told.strip()), "**Day:** 3 May"
+        cases = {
+            f"{told}\n\n{short}": [long, ["Day"]],
+            f"The gutters leak.\n\n{told}\n\n{short}": [Lead("The gutters leak."), ["Day"], Paragraph(told.strip())],
+        }
+        for opening, expected in cases.items():
+            with self.subTest(opening):
+                _, *read, _ = composition_of(f"# A\n\n{opening}\n\n## B\n")
+                self.assertEqual([[pair.label for pair in block.pairs] if isinstance(block, FieldStrip) else block for block in read], expected)
+
+    def test_a_log_of_every_day_and_turn_sets_the_turns_side_by_side(self):
+        def shape(markdown):
+            rows = composition_of(markdown)[0].rows
+            return len(rows), len(rows[0])
+
+        self.assertEqual(composition_of(written_log(1))[0].rows[:2], [["Day", "a Mark", "b Mark", "c Mark"], ["1", "", "", ""]])
+        self.assertEqual(composition_of(written_log(2))[0].rows[:3], [["Day", "", "a", "b", "c"], ["1", "Mark", "", "", ""], ["", "Mark", "", "", ""]])
+        self.assertEqual(composition_of(re.sub(r"\| \d \| ([bc])", r"|  | \1", written_log(1)))[0].rows, composition_of(written_log(1))[0].rows)
+        left_alone = {"short": written_log(1, days=2), "one row missing": written_log(1).rsplit("|\n", 2)[0] + "|\n", "a value filled in": written_log(1).replace("___", "5", 1)}
+        for reason, markdown in left_alone.items():
+            with self.subTest(reason):
+                self.assertEqual(shape(markdown)[0], markdown.count("\n") - 1)
+        self.assertEqual([row[:2] for row in composition_of(written_log(3))[0].rows[1:5]], [["1", "a"], ["", "b"], ["", "c"], ["2", "a"]])
+
+    def test_a_blank_in_a_line_is_long_enough_to_write_on_and_one_already_long_stays(self):
+        self.assertEqual([block.text for block in composition_of(f"Name: ___ Date: {'_' * 12}\n\n- Signed ___, on ___/___ or ___월 ___일\n")], [f"Name: {'_' * 14} Date: {'_' * 12}", "Signed {0}{0}, on {0}/{0} or {0}월 {0}일".format("_" * 7)])
+
+    def test_a_day_with_a_date_to_write_beside_it_still_names_its_rows(self):
+        dated = re.sub(r"^\| (\d) \|", r"| Day \1 ___/___ |", written_log(3), flags=re.MULTILINE)
+        between = re.sub(r"^\| (\w+) \|", r"| \1 | ___ |", written_log(3), flags=re.MULTILINE).replace("|---|", "|---|---|", 1)
+        self.assertEqual([row[:3] for row in composition_of(between)[0].rows[1:4]], [["1", "", "a"], ["", "", "b"], ["", "", "c"]])
+        self.assertEqual([row[0] for row in composition_of(dated)[0].rows[1:5]], [f"Day 1 {'_' * 7}/{'_' * 7}", "", "", f"Day 2 {'_' * 7}/{'_' * 7}"])
+
+    def test_a_step_does_not_say_again_when_it_happens(self):
+        steps = composition_of("```steps\n8 May | 8 May: the pump is changed\n9 May | 9 Mayors come\n9:00 | Doors open at 9:00\n```\n")[0]
+        self.assertEqual([step.text for step in steps.entries], ["the pump is changed", "9 Mayors come", "Doors open at 9:00"])
+
+    def test_tables_of_one_section_start_on_one_edge(self):
+        wide = "| Item | What it means for the hall | What it costs in a year | Who pays |\n|---|---|---|---|\n| Roof | The north side is dry again | 4,000 with the scaffold | The trust |\n"
+        design = Design(plain_look(), is_east_asian=False)
+        blocks = with_shared_edges(design, composition_of(f"# A\n\n## B\n\n{wide}\nThen:\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n## C\n\n| a | b |\n|---|---|\n| 1 | 2 |\n"))
+        self.assertEqual([table_grid(design, table).indent > 0 for table in of_type(blocks, Table)], [False, False, True])
+
+    def test_a_figure_does_not_say_again_what_its_caption_counts(self):
+        row = composition_of("# A\n\n```figures\nBoats launched | 9 boats\nLength | 12 m\nLate | 12%\n```\n\n## B\n")[1]
+        self.assertEqual([figure.phrase.text for figure in row.figures], ["9", "12 m", "12%"])
+
+    def test_a_steps_block_holds_when_and_what_on_each_line(self):
+        cases = {"no what": "09:00 | ", "no line says when": "| a\n| b", "no separator": "09:00 we start"}
+        for reason, lines in cases.items():
+            with self.subTest(reason):
+                self.assertEqual({issue.kind.code for issue in fence_issues(parse_markdown(f"```steps\n{lines}\n```\n"), "a.md")}, {"STEPS_BLOCK_INVALID"})
+
     def test_nothing_is_promoted_that_the_source_did_not_set_apart(self):
         cases = {
             "a labelled step stays a step": ("# A\n\n1. **Date:** the day we move\n\n## B\n", FieldStrip),
@@ -128,6 +194,13 @@ class CompositionTest(unittest.TestCase):
         for markdown, numbers in cases.items():
             with self.subTest(markdown):
                 self.assertEqual([section.number for section in of_type(composition_of(markdown), Section)], numbers)
+
+    def test_a_reading_that_happens_to_be_the_sum_of_the_earlier_ones_is_no_total(self):
+        table = "| At | Drop | Hours |\n|---|---|---|\n| 7 May 02:00 | 6 | 4 |\n| 7 May 06:00 | 12 | 8 |\n| {} | 18 | 12 |\n"
+        self.assertEqual([composition_of(table.format(last))[0].has_total for last in ("7 May 10:00", "All day")], [False, True])
+
+    def test_a_kind_that_only_says_the_title_again_is_left_out(self):
+        self.assertEqual(of_type(composition_of("Fridge log\n\n# Fridge Log\n\n## A\n"), Kind), [])
 
     def test_a_total_row_is_known_by_its_sums_or_its_bold_and_never_by_its_word(self):
         header = "| item | a | b |\n|---|---|---|\n"
@@ -240,7 +313,7 @@ class WrittenLookTest(unittest.TestCase):
 
     def test_a_caption_starts_where_its_table_starts(self):
         wide = " | ".join(["a long header that needs its width"] * 5)
-        (self.directory / "wide.md").write_text(f"{LATIN_NOTE}\n*Every joint*\n\n| {wide} |\n|---|---|---|---|---|\n| {wide} |\n\n*One joint*\n\n| a | b |\n|---|---|\n| 1 | 2 |\n", encoding="utf-8")
+        (self.directory / "wide.md").write_text(f"{LATIN_NOTE}\n*Every joint*\n\n| {wide} |\n|---|---|---|---|---|\n| {wide} |\n\n## Joints\n\n*One joint*\n\n| a | b |\n|---|---|\n| 1 | 2 |\n", encoding="utf-8")
         write_json(self.directory / f"wide{LOOK_SUFFIX}", SEEDS)
         run_office(["create", "wide.docx", "wide.md"], self.directory)
         indents = {paragraph.text: paragraph.paragraph_format.left_indent for paragraph in Document(self.directory / "wide.docx").paragraphs}
@@ -280,6 +353,18 @@ class WrittenLookTest(unittest.TestCase):
         styles = {paragraph.text: paragraph.style.name for paragraph in edited.paragraphs}
         self.assertEqual((styles["덧붙임"], styles["사진은 따로 보낸다."], styles["끝에 붙인 문단."]), ("Heading 1", "Body Text", "Body Text"))
         self.assertEqual(edited.tables[-1].style.name, "Look Table")
+
+    def test_a_sheet_to_fill_by_hand_stands_on_one_page_with_the_text_around_it(self):
+        rows = "".join(f"| {day if turn == 'Opening' else ''} | {turn} | ___ | ___ | ___ | ___ |\n" for day in ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun") for turn in ("Opening", "Midday", "Closing"))
+        steps = "".join(f"{number}. Read it again after a quarter of an hour, write both readings down and tell the person on duty.\n" for number in range(1, 5))
+        (self.directory / "sheet.md").write_text(f"# Cold room\n\nWrite all four down.\n\n| Day | Check | Now | Min | Max | By |\n|---|---|---|---|---|---|\n{rows}\n## Too warm\n\n{steps}", encoding="utf-8")
+        write_json(self.directory / f"sheet{LOOK_SUFFIX}", SEEDS)
+        run_office(["create", "sheet.docx", "sheet.md"], self.directory)
+        self.assertEqual(len(measure_docx(self.directory / "sheet.docx")), 1)
+        (self.directory / "long.md").write_text((self.directory / "sheet.md").read_text(encoding="utf-8") + steps * 3, encoding="utf-8")
+        told = run_office(["create", "long.docx", "long.md", "--look", f"sheet{LOOK_SUFFIX}"], self.directory)
+        self.assertEqual([issue["code"] for issue in told["issues"]], ["SHEET_RUNS_OVER"])
+        self.assertGreaterEqual(min(row.height.mm for row in Document(self.directory / "sheet.docx").tables[0].rows[1:]), 6.9)
 
     @unittest.skipUnless(can_render(), "needs bun, or node 18 or newer")
     def test_the_pdf_says_the_same_in_the_same_order(self):

@@ -7,10 +7,12 @@ from docx.document import Document
 from docx.oxml.ns import qn
 
 from core.page_sizes import Paper
+from core.text_script import is_east_asian_text
 from doc.blocks.composition import Section, is_letter, running_title
-from doc.blocks.design import Design, Page, is_east_asian_text
+from doc.blocks.design import Design, Page
 from doc.blocks.pdf import CHOSEN_FAMILY, markdown_source_text
 from doc.blocks.word_styles import has_look
+from doc.blocks.writing_grid import is_a_sheet_to_fill
 from doc.model.text import visible_text
 from look.choose import FileSubject, look_for, look_path_for, written_look
 from look.derive import Look
@@ -40,11 +42,12 @@ def plain_design(blocks: list, choice: LookChoice = LookChoice(), page: Page = P
 
 
 def design_in(look: Look, blocks: list, choice: LookChoice, page: Page) -> Design:
+    is_sheet = is_a_sheet_to_fill(blocks)
     return Design(
         look=in_family(look, choice.family) if choice.family else look,
-        page=page,
+        page=page.of_a_sheet() if is_sheet and page == Page() else page,
         is_east_asian=is_east_asian_text(markdown_source_text(blocks)),
-        has_sections=any(isinstance(block, Section) for block in blocks),
+        hangs_from_headings=not is_sheet and any(isinstance(block, Section) for block in blocks),
         body_size=choice.font_size,
     )
 
@@ -55,7 +58,7 @@ def open_document_design(document: Document, path: Path) -> Design:
         look=existing_look(path),
         page=open_page(document.sections[-1]),
         is_east_asian=is_east_asian_text(visible_text(document.element.body)),
-        has_sections=has_look(document) and any(paragraph.style.name == "Heading 1" for paragraph in document.paragraphs),
+        hangs_from_headings=has_look(document) and any(paragraph.style.name == "Heading 1" for paragraph in document.paragraphs),
         body_size=int(size.get(qn("w:val"))) / 2 if size is not None else None,
     )
 

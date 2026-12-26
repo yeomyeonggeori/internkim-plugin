@@ -31,6 +31,7 @@ from core.page_sizes import DEFAULT_PAPER, PAPER_BY_SPREADSHEET_CODE
 
 FIT_SEARCH_STEPS = 30
 CELL_SEAT_PIXELS = 2
+ROUNDING_PIXELS = 1
 GENERAL_DECIMALS = 9
 GRIDLINE = "1px solid #d0d0d0"
 BORDER_STYLES = {
@@ -253,7 +254,7 @@ class SheetPreviewer:
             "padding-bottom": pixels(CELL_SEAT_PIXELS * scale) if (alignment.vertical or "bottom") == "bottom" else None,
             "padding-left": pixels((CELL_PADDING_PIXELS + INDENT_PIXELS * (alignment.indent or 0)) * scale) if alignment.indent else None,
             "box-sizing": "border-box",
-            "overflow": "visible" if is_slanted(alignment.textRotation) else "hidden",
+            "clip-path": None if is_slanted(alignment.textRotation) else f"inset(-{ROUNDING_PIXELS}px)",
             "white-space": "pre",
             "font-family": css_font_family(request.latin, request.east_asia),
             "font-size": pixels(points_to_pixels(request.size)),
@@ -268,7 +269,8 @@ class SheetPreviewer:
             seen = [candidate for candidate in columns if run.first_column <= candidate <= run.last_column]
             declarations |= {"grid-column": f"{columns.index(seen[0]) + 1} / span {len(seen)}", "justify-content": "flex-start", "padding": "0", "padding-left": None}
             span |= {"margin-left": pixels((run.start + pixels_between(frame, seen[0], column)) * scale), "flex-shrink": "0"}
-        return f"<div{style_attribute(declarations)}><span{style_attribute(span)}>{script_spans(request, content)}</span></div>"
+        words = f"<span{style_attribute(span)}>{script_spans(request, content)}</span>"
+        return f"<div{style_attribute(declarations)}>{turned_line(words) if turned else words}</div>"
 
     def shrunk(self, request: FontRequest, content: str, room: float) -> FontRequest:
         return replace(request, size=request.size * room / max(self.fonts.width(request, content), room))
@@ -383,7 +385,12 @@ def stacked(text: str) -> str:
 def rotation_style(rotation: int | None) -> dict:
     if not rotation or rotation == STACKED_ROTATION:
         return {}
-    return {"display": "inline-block", "transform": f"rotate({-rotation_degrees(rotation)}deg)", "flex-shrink": "0"}
+    return {"display": "inline-block", "transform": f"rotate({-rotation_degrees(rotation)}deg)"}
+
+
+# takumi-pdf before 0.20.0 leaves out the text of a transformed block on every page after the first, and keeps that of a transformed inline box (kane50613/takumi issue 2457).
+def turned_line(html: str) -> str:
+    return f'<div style="flex-shrink:0">{html}</div>'
 
 
 def is_slanted(rotation: int | None) -> bool:

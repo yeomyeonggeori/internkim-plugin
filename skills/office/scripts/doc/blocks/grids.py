@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from itertools import accumulate
 from math import ceil, sqrt
 
 from core.figure_phrase import FigurePhrase
@@ -8,7 +9,9 @@ from doc.blocks.composition import FieldPair, FieldStrip, FigureRow, KeyFigure, 
 from doc.blocks.design import BOLD, POINTS_PER_MILLIMETRE, SECTION_VOICES, VOICES, WIDTHS, WRITING_WIDTH, WRITING_WIDTH_MINIMUM, Design
 from doc.blocks.latex_math import text_with_math_drawn
 from doc.blocks.markdown import Table, inline_segments, link_parts, strip_inline_markers
+from doc.blocks.steps import Steps
 from doc.model.table_columns import cell_figure, holds_a_mark, holds_figures
+from doc.model.tables import KEPT_TOGETHER_ROWS_MAXIMUM
 
 
 FIRST_COLUMN_MINIMUM = 34.0
@@ -80,6 +83,15 @@ def field_grid(design: Design, strip: FieldStrip) -> FieldGrid:
     return FieldGrid(tuple((pair,) for pair in pairs), (label, available - label), True)
 
 
+def rows_kept_together(design: Design, block) -> int:
+    return design.writing_rows_on_a_page if isinstance(block, Table) and block.write_in_columns else KEPT_TOGETHER_ROWS_MAXIMUM
+
+
+def when_width(design: Design, steps: Steps) -> float:
+    widest_when = max(widest(design, "step-when", step.when) for step in steps.entries) + WIDTHS.column * POINTS_PER_MILLIMETRE
+    return min(widest_when, text_width_points(design) * FIELD_LABEL_SHARE)
+
+
 def pair_width(design: Design, pair: FieldPair) -> float:
     return max(widest(design, "field-label", pair.label), widest(design, "field-value", pair.value))
 
@@ -136,10 +148,18 @@ def unit_gap(phrase: FigurePhrase) -> float:
     return WIDTHS.unit if phrase.unit[:1].isalpha() else 0.0
 
 
+def with_shared_edges(design: Design, blocks: list) -> list:
+    if not design.indent:
+        return blocks
+    sections = list(accumulate(isinstance(block, Section) and block.level == 1 for block in blocks))
+    widened = {section for section, block in zip(sections, blocks) if isinstance(block, Table) and block.rows and not table_grid(design, block).indent}
+    return [replace(block, takes_full_width=True) if isinstance(block, Table) and section in widened else block for section, block in zip(sections, blocks)]
+
+
 def table_grid(design: Design, table: Table) -> TableGrid:
     if table.widths_points:
         return TableGrid(table.widths_points, 0.0)
-    whole, indent = text_width_points(design), design.indent * POINTS_PER_MILLIMETRE
+    whole, indent = text_width_points(design), 0.0 if table.takes_full_width else design.indent * POINTS_PER_MILLIMETRE
     natural = [content_width(design, table, index) for index in range(len(table.rows[0]))]
     comfortable = [max(width, minimum_width(design, table, index)) for index, width in enumerate(natural)]
     if sum(comfortable) <= whole:

@@ -13,7 +13,7 @@ from schemas.expression import identifier_for, is_identifier, parse_expression
 
 SCHEMAS_PATH = ASSETS_PATH / "schemas"
 SCHEMA_SUFFIX = ".schema.json"
-FIELD_TYPES = ("text", "person", "organization", "date", "amount", "quantity", "percent", "figure", "unit", "boolean", "list", "cell", "row")
+FIELD_TYPES = ("text", "person", "organization", "date", "moment", "amount", "quantity", "percent", "figure", "unit", "boolean", "list", "cell", "row")
 LABELLED_FIGURE = ("label", "figure")
 SCALAR_ITEM_TYPES = ("text", "person", "organization", "date", "amount", "quantity", "percent")
 PROVIDERS = ("requester", "requesterEmail", "today", "document.number", "company")

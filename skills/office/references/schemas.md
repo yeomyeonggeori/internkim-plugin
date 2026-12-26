@@ -1,6 +1,6 @@
 # Documents From Schemas
 
-A schema says what a document holds. Its given fields are the only values you write: the facts the request and its attachments state. The runtime fills the rest. It writes the requester, today's date, the company letterhead, seal, bank account and the registered document number, and `merge` computes amounts, tax, totals and amounts in words. You never write a layout, a date of issue, a total or an author the request does not name.
+A schema says what a document holds. Its given fields are the only values you write: the facts the request and its attachments state. The runtime fills the rest: today's date, the company letterhead, seal, bank account and registered document number, and on a company form the requester. `merge` computes amounts, tax, totals and amounts in words. You never write a layout, a date of issue, a total or an author the request does not name.
 
 ## Fill one
 

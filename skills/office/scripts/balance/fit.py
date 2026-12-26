@@ -9,11 +9,12 @@ from balance.tokens import LOOSEN_LIMIT, SEARCH_STEPS, SPARSE_LAST_PAGE_FILL
 Draw = Callable[[Rhythm], list[PageMeasure]]
 
 
-def fit_rhythm(draw: Draw) -> Rhythm:
+def fit_rhythm(draw: Draw, belongs_on_one_page: bool = False) -> Rhythm:
     pages = draw(Rhythm())
-    if len(pages) == 1 or pages[-1].fill >= SPARSE_LAST_PAGE_FILL:
+    is_sparse = len(pages) > 1 and pages[-1].fill < SPARSE_LAST_PAGE_FILL
+    if not is_sparse and not (belongs_on_one_page and len(pages) == 2):
         return Rhythm()
-    return tightened(draw, len(pages)) or loosened(draw, len(pages)) or Rhythm()
+    return tightened(draw, len(pages)) or is_sparse and loosened(draw, len(pages)) or Rhythm()
 
 
 def tightened(draw: Draw, page_count: int) -> Rhythm | None:

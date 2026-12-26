@@ -18,15 +18,16 @@ from core.office_result import Issue
 from core.office_theme import HYPERLINK_COLOR
 from doc.blocks.charts import Chart
 from doc.blocks.composition import Caption, FieldStrip, FigureRow, Kind, Lead, Section, Title, document_title, introduces, running_kind, running_title
-from doc.blocks.design import POINTS_PER_MILLIMETRE, WIDTHS, WRITING_ROW, Design, Page
-from doc.blocks.grids import field_grid, figure_grid, number_width, table_grid, unit_gap
+from doc.blocks.design import POINTS_PER_MILLIMETRE, WIDTHS, Design, Page
+from doc.blocks.grids import field_grid, figure_grid, number_width, rows_kept_together, table_grid, unit_gap, when_width, with_shared_edges
 from doc.blocks.latex_math import OMML_NAMESPACE, LatexNotReadable, latex_omml
-from doc.blocks.markdown import CodeBlock, Equation, Image, ListItem, PageBreak, Paragraph, Quote, Table, ThematicBreak, inline_segments, link_parts, local_image_problem, math_latex
+from doc.blocks.markdown import CodeBlock, Equation, Image, ListItem, PageBreak, Paragraph, Quote, Table, ThematicBreak, inline_segments, link_parts, local_image_problem, math_latex, strip_inline_markers
 from doc.blocks.spacing import space_above
 from doc.blocks.stationery import LetterheadBlock, SignatureBlock
 from doc.blocks.stationery_docx import add_letterhead, add_signature
+from doc.blocks.steps import Steps
 from doc.blocks.unbroken import unbroken
-from doc.blocks.word_styles import BODY_STYLE, CELL_STYLES, FIELD_TABLE, FIGURE_TABLE, LOOK_TABLE, cell_borders_xml, color_attributes, elements, has_look, table_borders_xml, twips, write_look
+from doc.blocks.word_styles import BODY_STYLE, CELL_STYLES, FIELD_TABLE, FIGURE_TABLE, LOOK_TABLE, STEP_STYLE, cell_borders_xml, color_attributes, elements, has_look, table_borders_xml, twips, write_look
 from doc.doc_definitions import IMAGE_UNAVAILABLE
 from doc.model.charts import add_chart_part, drawing_run, next_drawing_id, specification
 from doc.model.defaults import CODE_FONT, name_fonts, set_theme_font_language
@@ -68,6 +69,7 @@ class WordWriter:
 
 def word_document(blocks: list, design: Design, source_directory: Path) -> tuple[Document, list[Issue]]:
     document = Document()
+    blocks = with_shared_edges(design, blocks)
     numbers = number_width(design, [block for block in blocks if isinstance(block, Section)])
     write_look(document, design, numbers)
     set_theme_font_language(document)
@@ -85,7 +87,7 @@ def set_page(section, page: Page) -> None:
     section.page_width, section.page_height = Mm(page.width), Mm(page.height)
     section.orientation = WD_ORIENT.LANDSCAPE if page.is_landscape else WD_ORIENT.PORTRAIT
     section.top_margin, section.right_margin, section.bottom_margin, section.left_margin = (Mm(margin) for margin in (page.top, page.right, page.bottom, page.left))
-    section.header_distance = section.footer_distance = Mm(min(WIDTHS.band, page.top, page.bottom))
+    section.header_distance, section.footer_distance = Mm(page.bands["top"]), Mm(page.bands["bottom"])
 
 
 def add_running_lines(section, kind: str, title: str) -> None:
@@ -219,6 +221,19 @@ def add_list_item(writer: WordWriter, item: ListItem) -> None:
     add_inline_runs(writer, add_list_paragraph(writer.document, lists[item.is_numbered], item.level), item.text)
 
 
+def add_steps(writer: WordWriter, steps: Steps) -> None:
+    width, indent = when_width(writer.design, steps), writer.design.indent * POINTS_PER_MILLIMETRE if writer.has_look else 0.0
+    is_kept_whole = len(steps.entries) <= rows_kept_together(writer.design, steps)
+    for index, step in enumerate(steps.entries):
+        paragraph = writer.paragraph(STEP_STYLE)
+        shape = paragraph.paragraph_format
+        shape.left_indent, shape.first_line_indent = Pt(indent + width), Pt(-width)
+        shape.tab_stops.add_tab_stop(Pt(indent + width))
+        shape.keep_with_next = is_kept_whole and index < len(steps.entries) - 1 or None
+        when = strip_inline_markers(step.when)
+        add_inline_runs(writer, paragraph, f"{f'**{when}**' if when else ''}\t{step.text}")
+
+
 def add_quote(writer: WordWriter, block: Quote) -> None:
     add_inline_runs(writer, writer.paragraph("Quote"), block.text)
 
@@ -294,7 +309,7 @@ def add_table(writer: WordWriter, block: Table) -> None:
             if writer.has_look and voice != "cell":
                 insert_in_order(cell._tc.get_or_add_tcPr(), cell_borders_xml(writer.design, voice), CELL_PROPERTIES_AFTER_BORDERS)
         if voice != "header" and block.write_in_columns:
-            leave_room_to_write(row)
+            leave_room_to_write(row, writer.design.writing_row)
     if writer.has_look:
         show_conditions(table, has_total=block.has_total)
         for row in table.rows:
@@ -302,11 +317,11 @@ def add_table(writer: WordWriter, block: Table) -> None:
     else:
         format_plain_table(table)
     repeat_header_row(table)
-    keep_rows_together(table)
+    keep_rows_together(table, rows_kept_together(writer.design, block))
 
 
-def leave_room_to_write(row) -> None:
-    row.height, row.height_rule = Mm(WRITING_ROW), WD_ROW_HEIGHT_RULE.AT_LEAST
+def leave_room_to_write(row, height: float) -> None:
+    row.height, row.height_rule = Mm(height), WD_ROW_HEIGHT_RULE.AT_LEAST
     for cell in row.cells:
         cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
 
@@ -458,7 +473,7 @@ def add_image(writer: WordWriter, image: Image) -> list[Issue]:
 
 ADDERS = {
     Kind: add_kind, Title: add_title, Lead: add_lead, FieldStrip: add_fields, FigureRow: add_figures, Section: add_section, Paragraph: add_paragraph,
-    ListItem: add_list_item, Quote: add_quote, Caption: add_caption, Table: add_table, Chart: add_chart, Image: add_image, ThematicBreak: add_rule,
+    ListItem: add_list_item, Steps: add_steps, Quote: add_quote, Caption: add_caption, Table: add_table, Chart: add_chart, Image: add_image, ThematicBreak: add_rule,
     PageBreak: add_page_break, CodeBlock: add_code_block, Equation: add_display_equation,
     LetterheadBlock: lambda writer, block: add_letterhead(writer.document, block),
     SignatureBlock: lambda writer, block: add_signature(writer.document, block),
