@@ -1,6 +1,8 @@
+import re
 import unittest
+import zipfile
 
-from sheet_fixture import WorkbookFixture, run_office, write_json
+from sheet_fixture import WorkbookFixture, run_office
 
 PRICING_ROWS = [
     ["region", "qty", "price", "amount", "share"],
@@ -56,6 +58,40 @@ class FormulaValueTest(WorkbookFixture):
         cells = self.cells()
         self.assertEqual((cells["D5"]["formula"], cells["D5"]["value"]), ("B5*C5", "5"))
         self.assertEqual(cells["D4"]["value"], "9")
+
+    def store(self, coordinate, value, name="book.xlsx"):
+        path = self.directory / name
+        with zipfile.ZipFile(path) as package:
+            parts = {part: package.read(part) for part in package.namelist()}
+        sheet = "xl/worksheets/sheet1.xml"
+        parts[sheet] = re.sub(rf'(<c r="{coordinate}"[^>]*>(?:(?!</c>).)*</f>)(<v ?/>)?'.encode(), rf"\g<1><v>{value}</v>".encode(), parts[sheet])
+        with zipfile.ZipFile(path, "w") as package:
+            for part, content in parts.items():
+                package.writestr(part, content)
+
+    def test_what_the_engine_cannot_compute_keeps_its_stored_value_until_a_cell_it_reads_changes(self):
+        self.create_workbook([{"title": "Sheet", "rows": [["note", "in", "out"], ["a", 4, "=BAHTTEXT(B2)"], ["b", 5, "=BAHTTEXT(B3)"]]}])
+        for coordinate in ("C2", "C3"):
+            self.store(coordinate, 77)
+        envelope = self.apply([{"op": "insert_rows", "at": 2}, {"op": "set_cell", "cell": "B4", "value": 6}])
+        cells = self.cells()
+        self.assertEqual([(cells[cell]["formula"], cells[cell]["value"]) for cell in ("C3", "C4")], [("BAHTTEXT(B3)", "77"), ("BAHTTEXT(B4)", None)])
+        self.assertIn("Excel computes them when it opens the file: Sheet!C3, Sheet!C4", envelope["issues"][0]["message"])
+
+    def test_a_formula_nobody_can_read_is_reported_and_kept(self):
+        self.create_workbook([{"title": "Sheet", "rows": [[1, "=A1+1"], [2, "=A2+1"]]}])
+        path = self.directory / "book.xlsx"
+        with zipfile.ZipFile(path) as package:
+            parts = {part: package.read(part) for part in package.namelist()}
+        parts["xl/worksheets/sheet1.xml"] = parts["xl/worksheets/sheet1.xml"].replace(b"A1+1", b"WORKDAY(A1,1,&amp;#55092;&amp;#51068;!A2)")
+        with zipfile.ZipFile(path, "w") as package:
+            for part, content in parts.items():
+                package.writestr(part, content)
+        issues = {issue["code"]: issue["message"] for issue in run_office(["check", "book.xlsx"], self.directory)["issues"]}
+        self.assertIn("Sheet!B1", issues["FORMULA_SYNTAX"])
+        self.assertIn(run_office(["read", "book.xlsx"], self.directory)["status"], ("ok", "warning"))
+        self.assertNotEqual(self.apply([{"op": "insert_rows", "at": 1}])["status"], "error")
+        self.assertEqual(self.cells()["B2"]["formula"], "WORKDAY(A1,1,&#55092;&#51068;!A2)")
 
 
 if __name__ == "__main__":

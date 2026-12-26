@@ -248,7 +248,7 @@ class FormulaVisibilityTest(WorkbookFixture):
         self.create()
         issues = self.issues()
         self.assertNotIn("FORMULA_ERROR", issues)
-        self.assertEqual(issues["FORMULA_NOT_EVALUATED"]["message"], "1 formula cells have no computed value: T!B5")
+        self.assertEqual(issues["FORMULA_NOT_EVALUATED"]["message"], "1 formula cells are kept as written and not computed here; Excel computes them when it opens the file: T!B5")
         self.assertEqual(self.apply([{"op": "recalculate"}])["status"], "warning")
         self.assertEqual(issues["FORMULA_NOT_EVALUATED"]["message"], self.issues()["FORMULA_NOT_EVALUATED"]["message"])
 

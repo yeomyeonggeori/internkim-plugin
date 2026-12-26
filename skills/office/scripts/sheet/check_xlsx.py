@@ -6,7 +6,8 @@ from collections import defaultdict
 from openpyxl.utils import range_boundaries
 
 from sheet.formulas.cache import evaluation_issues
-from sheet.formulas.names import name_issues, sheet_is_missing
+from sheet.formulas.grammar import formula_problem
+from sheet.formulas.names import formula_cells, name_issues, sheet_is_missing
 from sheet.formulas.references import formula_references, referenced_sheet_names
 from sheet.cell_room import is_hidden_column
 from sheet.checks.number_display import computed_values, number_width_issues
@@ -15,7 +16,7 @@ from core.office_arguments import route_arguments
 from core.office_result import Issue, Result, run_command
 from sheet.checks.chart_references import chart_reference_issues
 from sheet.formulas.stale_values import stale_cached_value_issues
-from sheet.sheet_definitions import BROKEN_DEFINED_NAME, FORMULA_ERROR, PIVOT_VALUES_EMPTY
+from sheet.sheet_definitions import BROKEN_DEFINED_NAME, FORMULA_ERROR, FORMULA_SYNTAX, PIVOT_VALUES_EMPTY
 from core.text_checks import PLACEHOLDER_LEFT, PLACEHOLDER_PATTERN, text_presence_issues
 from sheet.checks.text_values import text_value_issues
 from sheet.checks.tables import table_findings
@@ -49,6 +50,7 @@ def content_issues(workbook, workbook_path: str, evaluation) -> list[Issue]:
         + chart_reference_issues(workbook)
         + empty_pivot_issues(workbook)
         + placeholder_issues(workbook)
+        + unreadable_formula_issues(workbook)
         + evaluation_issues(evaluation)
         + sheet_print_issues(workbook)
     )
@@ -72,6 +74,18 @@ def cell_label(sheet: str, coordinate: str) -> str:
 def listed(labels: list[str]) -> str:
     hidden = len(labels) - LISTED_CELL_LIMIT
     return ", ".join(labels[:LISTED_CELL_LIMIT]) + (f" and {hidden} more" if hidden > 0 else "")
+
+
+def unreadable_formula_issues(workbook) -> list[Issue]:
+    by_problem = defaultdict(list)
+    for sheet, coordinate, formula in formula_cells(workbook):
+        problem = formula_problem(formula)
+        if problem is not None:
+            by_problem[sheet, problem].append((cell_label(sheet, coordinate), formula))
+    return [
+        FORMULA_SYNTAX.issue(f"{len(cells)} formula cells on {sheet} cannot be read, such as {cells[0][1]!r}, which {problem}: {listed([label for label, _ in cells])}", cells[0][0])
+        for (sheet, problem), cells in by_problem.items()
+    ]
 
 
 def chart_gap_cells(workbook, evaluation) -> set:

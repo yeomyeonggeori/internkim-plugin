@@ -3,17 +3,18 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import math
 import os
+import re
 import tempfile
 
 from openpyxl.utils import get_column_letter
 from openpyxl.utils.cell import range_boundaries
 from openpyxl.worksheet.formula import ArrayFormula
 
-from sheet.formulas.dynamic_arrays import dynamic_array_cell_metadata, mark_array_formula
+from sheet.formulas.array_context import SPREAD_SHEET, ArrayContexts, FormulaContext, element_formulas
 from sheet.formulas.functions import is_dynamic_array_formula
 from sheet.formulas.dependencies import DependencyReader, cell_position, propagate
 from sheet.formulas.references import is_bare_name, join_parts, quote_sheet_name, reference_parts, rewrite_formula
-from sheet.formulas.ironcalc_compatibility import constant_names, is_divergent_criteria, needs_criteria_probe, prepare, with_constant_names
+from sheet.formulas.ironcalc_compatibility import engine_formula, is_divergent_criteria, needs_criteria_probe, prepare, trusts_error
 from core.excel_limits import MAXIMUM_ROW
 from core.office_inputs import holds_macros
 from sheet.workbook.access import open_workbook
@@ -31,7 +32,8 @@ EXCEL_ERROR_CODES = frozenset((
 ))
 PROBE_SHEET = "InternKimProbe"
 CIRCULAR_ERROR = "#CIRC!"
-IMPLICIT_INTERSECTION = "=@"
+MOST_CRASHING_SHAPES = 20
+CELL_REFERENCE = re.compile(r"\$?[A-Z]{1,3}\$?[0-9]+")
 
 
 @dataclass(frozen=True)
@@ -71,12 +73,37 @@ class FormulaCell:
         return self.sheet, self.coordinate
 
 
+@dataclass(frozen=True)
+class Entry:
+    owner: tuple[str, str]
+    sheet: str
+    row: int
+    column: int
+    formula: str
+    size: tuple[int, int] | None = None
+
+    @property
+    def shape_of_formula(self) -> str:
+        return CELL_REFERENCE.sub("", self.formula)
+
+
 @dataclass
 class EvaluationPlan:
     preparations: dict = field(default_factory=dict)
     roots: set = field(default_factory=set)
     dynamic: set = field(default_factory=set)
     arrays: dict = field(default_factory=dict)
+    entries: list[Entry] = field(default_factory=list)
+    size_checks: list[Entry] = field(default_factory=list)
+
+    def enter(self, cell: FormulaCell, formula: str) -> None:
+        reference = self.arrays.get(cell.key)
+        self.entries.append(Entry(cell.key, cell.sheet, *cell_position(cell.coordinate), formula, None if reference is None else size_across_and_down(reference)))
+
+    def enter_checked(self, cell: FormulaCell, expression: str) -> None:
+        self.enter(cell, f"=INDEX({expression},1,1)")
+        checked = qualified(expression, cell.sheet)
+        self.size_checks.append(Entry(cell.key, SPREAD_SHEET, MAXIMUM_ROW - len(self.size_checks), 1, f"=ROWS({checked})*COLUMNS({checked})"))
 
 
 def formula_cells(workbook) -> list[FormulaCell]:
@@ -117,7 +144,7 @@ def evaluate_workbook(path: str, writes_dynamic_arrays: bool = False) -> Evaluat
     with tempfile.TemporaryDirectory() as directory:
         evaluation_path = os.path.join(directory, "evaluation.xlsx")
         workbook.save(evaluation_path)
-        prepare_evaluation_package(evaluation_path, plan.dynamic)
+        prepare_evaluation_package(evaluation_path)
         computed = compute_with_ironcalc(evaluation_path, cells, plan, directory)
     if computed is None:
         evaluation.not_evaluated = sorted(cell.key for cell in cells if cell.key not in evaluation.values)
@@ -136,26 +163,33 @@ def evaluate_workbook(path: str, writes_dynamic_arrays: bool = False) -> Evaluat
 
 def plan_evaluation(workbook, cells: list[FormulaCell], marked: set, writes_dynamic_arrays: bool, allows_user_functions: bool) -> EvaluationPlan:
     plan = EvaluationPlan()
-    constants = {title: constant_names(workbook, title) for title in workbook.sheetnames}
+    contexts = ArrayContexts(workbook, engine_formula)
     for cell in cells:
-        preparation = prepare(with_constant_names(cell.formula, constants[cell.sheet]), allows_user_functions)
+        is_dynamic = is_dynamic_array_formula(cell.formula)
+        is_array = is_dynamic or cell.array_reference is not None
+        preparation = prepare(cell.formula, allows_user_functions, FormulaContext(contexts, cell.key, *cell_position(cell.coordinate), is_array))
         plan.preparations[cell.key] = preparation
-        if not preparation.is_computable:
+        if not preparation.is_computable or is_dynamic and not writes_dynamic_arrays and cell.key not in marked:
             plan.roots.add(cell.key)
-        worksheet_cell = workbook[cell.sheet][cell.coordinate]
-        if is_dynamic_array_formula(cell.formula) and not preparation.fixed_error:
-            if not writes_dynamic_arrays and cell.key not in marked:
-                plan.roots.add(cell.key)
-            if cell.array_reference is not None:
-                clear_array_area(workbook[cell.sheet], cell.array_reference, cell.coordinate)
+        if cell.array_reference is not None:
+            clear_array_area(workbook[cell.sheet], cell.array_reference, cell.coordinate)
+        workbook[cell.sheet][cell.coordinate].value = None
+        if is_dynamic:
             plan.dynamic.add(cell.key)
-            worksheet_cell.value = preparation.formula
         elif cell.array_reference is not None:
             plan.arrays[cell.key] = cell.array_reference
-            worksheet_cell.value = ArrayFormula(cell.array_reference, preparation.formula)
-        else:
-            worksheet_cell.value = preparation.formula
+        if preparation.is_computable:
+            enter = plan.enter_checked if preparation.may_be_a_range else plan.enter
+            enter(cell, preparation.formula[1:] if enter == plan.enter_checked else preparation.formula)
+    plan.entries += [Entry(spread.owner, SPREAD_SHEET, *element) for spread in contexts.spreads for element in element_formulas(spread)] + plan.size_checks
+    if contexts.spreads or plan.size_checks:
+        workbook.create_sheet(SPREAD_SHEET)
     return plan
+
+
+def size_across_and_down(reference: str) -> tuple[int, int]:
+    min_column, min_row, max_column, max_row = range_boundaries(reference)
+    return max_column - min_column + 1, max_row - min_row + 1
 
 
 def clear_array_area(worksheet, reference: str, anchor: str) -> None:
@@ -166,18 +200,15 @@ def clear_array_area(worksheet, reference: str, anchor: str) -> None:
                 spilled.value = None
 
 
-def prepare_evaluation_package(path: str, dynamic: set) -> None:
+def prepare_evaluation_package(path: str) -> None:
     package = read_package(path)
-    cell_metadata = dynamic_array_cell_metadata(package) if dynamic else None
-    for part, sheet in worksheet_parts(package).items():
+    for part in worksheet_parts(package):
         without_comment_relationships(package, part)
         root = package.xml(part)
         for cell in root.iter(main_tag("c")):
             if len(cell) == 0:
                 # IronCalc 0.8.3 reads a typed cell without a value, such as openpyxl's styled <c t="n"/>, as 0 or ""
                 cell.attrib.pop("t", None)
-            elif (sheet, cell.get("r")) in dynamic and cell.find(main_tag("f")) is not None:
-                mark_array_formula(cell, cell.get("r"), cell_metadata)
         package.set_xml(part, root)
     write_package(package, path)
 
@@ -197,48 +228,68 @@ def without_comment_relationships(package, part: str) -> None:
 
 
 def compute_with_ironcalc(path: str, cells: list[FormulaCell], plan: EvaluationPlan, directory: str):
-    model = loaded_model(path)
+    model, crashing = evaluated_model(path, plan.entries)
     if model is None:
         return None
-    sheet_indexes = {properties["name"]: index for index, properties in enumerate(model.get_worksheets_properties())}
-    computed_cells = [cell for cell in cells if not plan.preparations[cell.key].fixed_error]
-    intersection_roots = repair_implicit_intersections(model, computed_cells, sheet_indexes)
+    sheet_indexes = sheet_positions(model)
+    entered = {entry.owner for entry in plan.entries} - crashing
+    computed_cells = [cell for cell in cells if cell.key in entered and not plan.preparations[cell.key].fixed_error]
     values = {cell.key: computed_value(model, sheet_indexes[cell.sheet], *cell_position(cell.coordinate)) for cell in computed_cells}
     circular = {cell.key for cell in computed_cells if model.get_cell_value(sheet_indexes[cell.sheet], *cell_position(cell.coordinate)) == CIRCULAR_ERROR}
     arrays = read_arrays(model, sheet_indexes, plan, directory)
-    return values, arrays, criteria_roots(model, cells, plan) | intersection_roots, circular
+    ranges = {check.owner for check in plan.size_checks if check.owner in entered and model.get_cell_value(sheet_indexes[check.sheet], check.row, check.column) != 1}
+    has_unknown_name = any(preparation.fixed_error or preparation.has_unknown_name for preparation in plan.preparations.values())
+    doubted = {cell.key for cell in computed_cells if (value := values[cell.key]) is not None and value.is_error and not trusts_error(cell.formula, value.text, has_unknown_name)}
+    return values, arrays, criteria_roots(model, computed_cells, plan) | ranges | crashing | doubted, circular
 
 
-def repair_implicit_intersections(model, cells: list[FormulaCell], sheet_indexes: dict) -> set:
-    # IronCalc 0.8.3 puts @ in front of a legacy formula whose result is a reference and answers #VALUE! for it,
-    # even when the reference is one cell; such a cell is recomputed through INDEX, and one whose reference
-    # spans several cells is left unevaluated
-    broken = [(cell, sheet_indexes[cell.sheet], *cell_position(cell.coordinate)) for cell in cells]
-    broken = [(cell, sheet, row, column) for cell, sheet, row, column in broken if model.get_cell_content(sheet, row, column).startswith(IMPLICIT_INTERSECTION) and model.get_cell_value(sheet, row, column) == "#VALUE!"]
-    if not broken:
-        return set()
-    for position, (_, sheet, row, column) in enumerate(broken):
-        expression = model.get_cell_content(sheet, row, column)[len(IMPLICIT_INTERSECTION):]
-        model.set_user_input(sheet, MAXIMUM_ROW - position, column, f"=ROWS({expression})*COLUMNS({expression})")
-    model.evaluate()
-    roots = set()
-    for position, (cell, sheet, row, column) in enumerate(broken):
-        size = model.get_cell_value(sheet, MAXIMUM_ROW - position, column)
-        expression = model.get_cell_content(sheet, row, column)[len(IMPLICIT_INTERSECTION):]
-        model.clear_cell_contents(sheet, MAXIMUM_ROW - position, column)
-        if size == 1:
-            model.set_user_input(sheet, row, column, f"=INDEX({expression},1,1)")
+def sheet_positions(model) -> dict[str, int]:
+    return {properties["name"]: index for index, properties in enumerate(model.get_worksheets_properties())}
+
+
+def evaluated_model(path: str, entries: list[Entry]) -> tuple[object, set]:
+    crashing: set = set()
+    kept = entries
+    for _ in range(MOST_CRASHING_SHAPES):
+        model = entered_model(path, kept)
+        if model is not None:
+            return model, crashing
+        culprit = first_crashing(path, kept)
+        if culprit is None:
+            return None, crashing
+        crashing |= {entry.owner for entry in kept if entry.shape_of_formula == culprit.shape_of_formula}
+        kept = [entry for entry in kept if entry.owner not in crashing]
+    return None, crashing
+
+
+def first_crashing(path: str, entries: list[Entry]) -> Entry | None:
+    if entered_model(path, []) is None:
+        return None
+    computes, crashes = 0, len(entries)
+    while crashes - computes > 1:
+        middle = (computes + crashes) // 2
+        if entered_model(path, entries[:middle]) is None:
+            crashes = middle
         else:
-            roots.add(cell.key)
-    model.evaluate()
-    return roots
+            computes = middle
+    return entries[crashes - 1]
 
 
-def loaded_model(path: str):
+def entered_model(path: str, entries: list[Entry]):
+    # a formula IronCalc 0.8.3 loads from a file gets @ in front of a range that a parameter takes whole, such as the
+    # holidays of WORKDAY; one that is entered is read as written. Its distribution functions can also panic, which
+    # ends the evaluation of every cell
     import ironcalc
 
     try:
         model = ironcalc.load_from_xlsx(path, "en", "UTC")
+        sheet_indexes = sheet_positions(model)
+        for entry in entries:
+            position = sheet_indexes[entry.sheet], entry.row, entry.column
+            if entry.size is None:
+                model.set_user_input(*position, entry.formula)
+            else:
+                model.set_user_array_formula(*position, *entry.size, entry.formula)
         model.evaluate()
         return model
     except ironcalc.WorkbookError:

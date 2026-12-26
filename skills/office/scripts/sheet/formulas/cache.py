@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from openpyxl.worksheet.formula import ArrayFormula
 
 from sheet.formulas.chart_values import store_chart_values
@@ -14,10 +16,10 @@ from sheet.formulas.evaluation import NUMBER, CachedValue, Evaluation, clear_arr
 LISTED_CELL_LIMIT = 20
 
 
-def save_workbook_with_values(workbook, path: str) -> Evaluation:
+def save_workbook_with_values(workbook, path: str, kept_values: Callable[[Evaluation], dict] = lambda evaluation: {}) -> Evaluation:
     restore_dynamic_arrays(workbook)
     workbook.save(path)
-    return store_formula_values(path)
+    return store_formula_values(path, kept_values)
 
 
 def restore_dynamic_arrays(workbook) -> None:
@@ -37,8 +39,9 @@ def cache_formula_values(path: str) -> list[Issue]:
     return evaluation_issues(store_formula_values(path))
 
 
-def store_formula_values(path: str) -> Evaluation:
+def store_formula_values(path: str, kept_values: Callable[[Evaluation], dict] = lambda evaluation: {}) -> Evaluation:
     evaluation = evaluate_workbook(path, writes_dynamic_arrays=True)
+    evaluation.values |= kept_values(evaluation)
     package = read_package(path)
     store_values(package, evaluation)
     write_package(package, path)
@@ -53,7 +56,7 @@ def evaluation_issues(evaluation: Evaluation) -> list[Issue]:
         issues.append(CIRCULAR_REFERENCE.issue(f"{len(cells)} formula cells read their own value: {listed(cells)}", cells[0]))
     if evaluation.not_evaluated:
         cells = cell_labels(evaluation.not_evaluated)
-        issues.append(FORMULA_NOT_EVALUATED.issue(f"{len(cells)} formula cells have no computed value: {listed(cells)}", cells[0]))
+        issues.append(FORMULA_NOT_EVALUATED.issue(f"{len(cells)} formula cells are kept as written and not computed here; Excel computes them when it opens the file: {listed(cells)}", cells[0]))
     return issues
 
 

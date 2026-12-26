@@ -5,11 +5,11 @@ from functools import lru_cache
 from itertools import pairwise
 import re
 
-from sheet.formulas.functions import DYNAMIC_ARRAY_FUNCTIONS, EXCEL_FUNCTIONS, FUTURE_FUNCTIONS, SPILL_REFERENCE_FUNCTION, WORKSHEET_ONLY_FUNCTIONS, stored_function_name
-from sheet.formulas.references import REFERENCE_ERROR, rewrite_formula
 from openpyxl.formula.tokenizer import Token
 
-from sheet.formulas.tree import Call, Group, calls_in, meaningful, parse_formula, render, sibling_nodes, text_literal, tokens_in
+from sheet.formulas.functions import DYNAMIC_ARRAY_FUNCTIONS, EXCEL_FUNCTIONS, FUTURE_FUNCTIONS, SPILL_REFERENCE_FUNCTION, WORKSHEET_ONLY_FUNCTIONS, stored_function_name
+from sheet.formulas.tree import Call, Group, NotComputable, calls_in, meaningful, parse_formula, render, sibling_nodes, text_literal, tokens_in
+from sheet.formulas.written_names import has_unknown_name
 
 
 ROUNDING_FUNCTIONS = frozenset(("ROUND", "ROUNDUP", "ROUNDDOWN"))
@@ -21,6 +21,35 @@ SCALED_ROUNDING = (
     "{function}(_xlpm.internkimvalue*10^_xlpm.internkimdigits,0)/10^_xlpm.internkimdigits,"
     "{function}(_xlpm.internkimvalue/10^-_xlpm.internkimdigits,0)*10^-_xlpm.internkimdigits))"
 )
+COUNTED_BY_A_NUMBER = frozenset(("LEFT", "RIGHT", "MID"))
+STOPS_BEFORE_AN_ERROR = frozenset(("AND", "OR"))
+IN_FIRST_TWO_MONTHS = "(_xlpm.internkimday<61)*(_xlpm.internkimday>=0)"
+DAY_ZERO = {
+    "YEAR": "1900",
+    "MONTH": "IF(_xlpm.internkimday<32,1,2)",
+    "DAY": "INT(_xlpm.internkimday)-IF(_xlpm.internkimday<32,0,31)",
+    "WEEKDAY": "WEEKDAY(_xlpm.internkimday+7{kind})",
+}
+COUNTS_WORKDAYS = frozenset(("WORKDAY", "WORKDAY.INTL", "NETWORKDAYS", "NETWORKDAYS.INTL"))
+TEMPERATURES = frozenset(("C", "cel", "F", "fah", "K", "kel", "Rank", "Reau"))
+FIRST_MONTH_ENDS = (
+    "_xlfn.LET(_xlpm.internkimstart,{start},_xlpm.internkimmonth,IF(_xlpm.internkimstart<32,1,2)+{months},"
+    "IF((_xlpm.internkimstart<61)*(_xlpm.internkimstart>=0)*(_xlpm.internkimmonth>0),"
+    "IF(_xlpm.internkimmonth<3,CHOOSE(_xlpm.internkimmonth,31,60),EOMONTH(61,_xlpm.internkimmonth-3)),"
+    "EOMONTH(_xlpm.internkimstart,{months})))"
+)
+# IronCalc 0.8.3 counts a blank cell of a range as 0 in LCM and as a category in CHISQ.TEST, where Excel skips it; the
+# evaluated copy holds sheets of its own
+NOT_LIKE_EXCEL = frozenset(("LCM", "CHISQ.TEST", "CHITEST", "SHEET", "SHEETS"))
+# errors IronCalc 0.8.3 gives where Excel has a value: two ranges on different sheets, a blank date, a count written as
+# text; and the functions whose errors have not been compared with Excel's
+PAIRED_RANGES = "CORREL PEARSON RSQ SLOPE INTERCEPT STEYX FORECAST FORECAST.LINEAR SUMX2MY2 SUMX2PY2 SUMXMY2"
+READS_BLANK_DATES = "WORKDAY WORKDAY.INTL NETWORKDAYS NETWORKDAYS.INTL EDATE EOMONTH DATEDIF YEARFRAC WEEKNUM ISOWEEKNUM DAYS360 XIRR XNPV"
+ERRORS_NOT_TRUSTED = {
+    **dict.fromkeys(PAIRED_RANGES.split(), ("#VALUE!",)),
+    **dict.fromkeys(READS_BLANK_DATES.split(), ("#NUM!",)),
+    **dict.fromkeys(("TEXT", "DATEVALUE", "TIMEVALUE", "VALUE", "Z.TEST", "ZTEST"), ("#VALUE!",)),
+}
 OPERATORS_BINDING_A_PRODUCT = ("/", "^")
 SINGLE_CRITERIA_FUNCTIONS = frozenset(("COUNTIF", "SUMIF", "AVERAGEIF"))
 FIRST_CRITERIA_RANGE = {"COUNTIF": 0, "SUMIF": 0, "AVERAGEIF": 0, "COUNTIFS": 0, "SUMIFS": 1, "AVERAGEIFS": 1, "MAXIFS": 1, "MINIFS": 1}
@@ -50,6 +79,8 @@ class Preparation:
     is_computable: bool
     fixed_error: str | None
     criteria: tuple[CriteriaPair, ...]
+    may_be_a_range: bool = False
+    has_unknown_name: bool = False
 
 
 @lru_cache(maxsize=1)
@@ -64,20 +95,47 @@ def unsupported_functions() -> frozenset:
     return frozenset(name for row, name in enumerate(names, 1) if model.get_cell_value(0, row, 1) in UNSUPPORTED_ERRORS)
 
 
-def prepare(formula: str, allows_user_functions: bool) -> Preparation:
-    nodes = parse_formula(without_sheet_on_reference_errors(formula))
-    if nodes is None:
-        return Preparation(formula, False, None, ())
+def prepare(formula: str, allows_user_functions: bool, context) -> Preparation:
+    nodes = parse_formula(formula)
+    try:
+        return prepared(context.written_out(nodes), formula, allows_user_functions, context) if nodes is not None else not_computable(formula)
+    except NotComputable:
+        return not_computable(formula)
+
+
+def not_computable(formula: str) -> Preparation:
+    return Preparation(formula, False, None, ())
+
+
+def prepared(nodes: list, formula: str, allows_user_functions: bool, context) -> Preparation:
     calls = list(calls_in(nodes))
     if any(is_unprefixed_future_call(call) for call in calls):
         return Preparation(NAME_ERROR_FORMULA, True, "#NAME?", ())
-    if allows_user_functions and any(call.function not in EXCEL_FUNCTIONS for call in calls):
-        return Preparation(formula, False, None, ())
-    if any(call.function in unsupported_functions() - REWRITTEN_FUNCTIONS for call in calls) or not all(map(is_text_computable, calls)):
-        return Preparation(formula, False, None, ())
-    criteria = tuple(pair for call in calls for pair in criteria_pairs(call))
+    if allows_user_functions and any(call.function not in EXCEL_FUNCTIONS for call in calls) or not all(map(is_computed_like_excel, calls)):
+        return not_computable(formula)
+    settled = context.settled(nodes)
+    return Preparation(engine_formula(settled), True, None, tuple(pair for call in calls_in(settled) for pair in criteria_pairs(call)), context.may_be_a_range(settled), has_unknown_name(nodes))
+
+
+def is_computed_like_excel(call: Call) -> bool:
+    if call.function in unsupported_functions() - REWRITTEN_FUNCTIONS or call.function in NOT_LIKE_EXCEL:
+        return False
+    return is_text_computable(call) and not converts_a_temperature(call) and not lists_holidays_as_text(call)
+
+
+def converts_a_temperature(call: Call) -> bool:
+    # IronCalc 0.8.3 converts 68 F to 19.65 C
+    return call.function == "CONVERT" and any(unit is None or unit in TEMPERATURES for unit in map(text_literal, call.arguments[1:]))
+
+
+def lists_holidays_as_text(call: Call) -> bool:
+    # IronCalc 0.8.3 answers #VALUE! for holidays written as {"2027-01-01"}
+    return call.function in COUNTS_WORKDAYS and any(token.subtype == Token.TEXT for argument in call.arguments[2:] for node in argument if isinstance(node, Group) for token in tokens_in([node]))
+
+
+def engine_formula(nodes: list) -> str:
     multiply_for_double_negation(nodes)
-    return Preparation("=" + render(nodes, evaluation_call), True, None, criteria)
+    return "=" + render(nodes, evaluation_call)
 
 
 def multiply_for_double_negation(nodes: list) -> None:
@@ -93,35 +151,6 @@ def is_negation(node: object) -> bool:
     return isinstance(node, Token) and node.type == Token.OP_PRE and node.value == "-"
 
 
-def constant_names(workbook, sheet: str) -> dict:
-    # IronCalc 0.8.3 refuses a defined name whose value is a constant ("Invalid defined name formula"), so the
-    # evaluation copy writes the constant in place of the name
-    scoped = [(name, defined.attr_text) for name, defined in workbook.defined_names.items()]
-    scoped += [(name, defined.attr_text) for name, defined in workbook[sheet].defined_names.items()]
-    return {name.casefold(): value.strip() for name, value in scoped if value and is_constant(value.strip())}
-
-
-def is_constant(text: str) -> bool:
-    return bool(NUMBER_TEXT.match(text)) or text.upper() in ("TRUE", "FALSE") or len(text) >= 2 and text[0] == text[-1] == '"'
-
-
-def with_constant_names(formula: str, constants: dict) -> str:
-    nodes = parse_formula(formula) if constants else None
-    if nodes is None:
-        return formula
-    replaced = False
-    for token in tokens_in(nodes):
-        if token.type == Token.OPERAND and token.subtype == Token.RANGE and token.value.casefold() in constants:
-            token.value = f"({constants[token.value.casefold()]})"
-            replaced = True
-    return "=" + render(nodes) if replaced else formula
-
-
-def without_sheet_on_reference_errors(formula: str) -> str:
-    # IronCalc 0.8.3 cannot parse Sheet!#REF!, the form Excel writes for a deleted reference into another sheet
-    return rewrite_formula(formula, lambda reference: REFERENCE_ERROR if reference.endswith(REFERENCE_ERROR) else reference)
-
-
 def is_unprefixed_future_call(call: Call) -> bool:
     if call.function not in FUTURE_FUNCTIONS and call.function not in WORKSHEET_ONLY_FUNCTIONS:
         return False
@@ -129,6 +158,16 @@ def is_unprefixed_future_call(call: Call) -> bool:
 
 
 def evaluation_call(call: Call) -> str | None:
+    if call.function in COUNTED_BY_A_NUMBER:
+        return with_numeric_counts(call)
+    if call.function in STOPS_BEFORE_AN_ERROR:
+        return checked_for_errors(call)
+    if call.function in COUNTS_WORKDAYS and len(call.arguments) > 1:
+        return counted_from_1900(call)
+    if call.function == "EOMONTH" and len(call.arguments) == 2:
+        return FIRST_MONTH_ENDS.format(start=render(call.arguments[0], evaluation_call), months=render(call.arguments[1], evaluation_call))
+    if call.function in DAY_ZERO and call.arguments:
+        return dated_from_1900(call)
     if call.function in ROUNDING_FUNCTIONS and len(call.arguments) == 2:
         value, digits = (render(argument, evaluation_call) for argument in call.arguments)
         return scaled_rounding(call.function, value, digits)
@@ -139,6 +178,40 @@ def evaluation_call(call: Call) -> str | None:
     if call.function == "HYPERLINK" and call.arguments:
         return f"({render(call.arguments[-1], evaluation_call)})"
     return None
+
+
+def with_numeric_counts(call: Call) -> str:
+    # IronCalc 0.8.3 answers #VALUE! for LEFT("Sale","2"), where Excel reads the count as 2
+    arguments = [render(argument, evaluation_call) for argument in call.arguments]
+    return f"{call.name}({','.join([arguments[0], *(f'0+({argument})' for argument in arguments[1:])])})"
+
+
+def checked_for_errors(call: Call) -> str:
+    # IronCalc 0.8.3 stops at the first value that settles AND or OR and misses an error after it
+    arguments = ",".join(render(argument, evaluation_call) for argument in call.arguments)
+    return f"_xlfn.LET(_xlpm.internkimsum,SUM({arguments}),IF(ISERROR(_xlpm.internkimsum),_xlpm.internkimsum,{call.name}({arguments})))"
+
+
+def dated_from_1900(call: Call) -> str:
+    # IronCalc 0.8.3 counts days from 1899-12-31 and answers #NUM! for day 0, a blank cell, which Excel shows as 1900-01-00
+    value, *others = (render(argument, evaluation_call) for argument in call.arguments)
+    later = f"{call.name}({','.join(['_xlpm.internkimday', *others])})"
+    return f"_xlfn.LET(_xlpm.internkimday,{value},IF({IN_FIRST_TWO_MONTHS},{DAY_ZERO[call.function].format(kind="".join(f",{other}" for other in others))},{later}))"
+
+
+def counted_from_1900(call: Call) -> str:
+    # a thousand weeks later the days of the week are the same and IronCalc 0.8.3 knows the date; a holiday that is one
+    # blank cell is #VALUE! to it
+    start, end, *others = (render(argument, evaluation_call) for argument in call.arguments)
+    if len(call.arguments) == (4 if call.function.endswith(".INTL") else 3) and ":" not in others[-1]:
+        others[-1] = f'IF({others[-1]}="",61,{others[-1]})'
+    weekend = [f",{others[0]}"] if call.function.endswith(".INTL") and others else []
+    asked = ",".join(["_xlpm.internkimstart", "_xlpm.internkimend", *others])
+    if call.function.startswith("WORKDAY"):
+        is_early, later = "(_xlpm.internkimstart<61)*(_xlpm.internkimstart>=0)*(_xlpm.internkimend>=0)", f"{call.name}(_xlpm.internkimstart+7000,_xlpm.internkimend{''.join(weekend)})-7000"
+    else:
+        is_early, later = "(_xlpm.internkimstart<61)*(_xlpm.internkimstart>=0)*(_xlpm.internkimend<61)*(_xlpm.internkimend>=0)", f"{call.name}(_xlpm.internkimstart+7000,_xlpm.internkimend+7000{''.join(weekend)})"
+    return f"_xlfn.LET(_xlpm.internkimstart,{start},_xlpm.internkimend,{end},IF({is_early},{later},{call.name}({asked})))"
 
 
 def is_array_expression(nodes: list) -> bool:
@@ -252,3 +325,20 @@ def needs_criteria_probe(pair: CriteriaPair) -> bool:
     if pair.criteria_literal is not None:
         return is_divergent_criteria(pair.criteria_literal)
     return not NUMBER_TEXT.match(pair.criteria_text.strip())
+
+
+# claimed functions whose errors have not been compared with Excel's; the conformance test holds this list to its cases
+NOT_COMPARED = frozenset((
+    "ANCHORARRAY AREAS ARRAYTOTEXT ASC BINOM.INV BYCOL BYROW CELL CHOOSECOLS CHOOSEROWS CRITBINOM DROP EXPAND FINDB FORMULATEXT FREQUENCY GROWTH HSTACK "
+    "IMCOSH IMCOT IMCSC IMCSCH IMLOG10 IMLOG2 IMSEC IMSECH IMSINH IMTAN INFO ISOMITTED LAMBDA LEFTB LENB LINEST LOGEST MAKEARRAY MAP "
+    "DAVERAGE DCOUNT DCOUNTA DGET DMAX DMIN DPRODUCT DSTDEV DSTDEVP DSUM DVAR DVARP FILTER MDETERM MIDB MINVERSE MMULT MODE.MULT MUNIT ODDFYIELD ODDLYIELD PERCENTOF RANDARRAY REDUCE REGEXEXTRACT REGEXREPLACE REGEXTEST "
+    "REPLACEB RIGHTB SCAN SEARCHB SINGLE SORT SORTBY TAKE TEXTAFTER TEXTBEFORE TEXTSPLIT TOCOL TOROW TRANSPOSE TREND TRIMRANGE "
+    "VALUETOTEXT VSTACK WRAPCOLS WRAPROWS"
+).split())
+
+
+def trusts_error(formula: str, error: str, has_unknown_name: bool) -> bool:
+    if error == "#NAME?":
+        return has_unknown_name
+    calls = list(calls_in(parse_formula(formula) or []))
+    return not any(error in ERRORS_NOT_TRUSTED.get(call.function, ()) or call.function in NOT_COMPARED for call in calls)

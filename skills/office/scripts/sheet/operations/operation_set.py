@@ -17,6 +17,7 @@ from sheet.checks.number_display import computed_values
 from sheet.operations.edited_cells import EditedCells, sheets_before
 from sheet.operations.fitting import fit_saved_columns, fit_texts, widened_columns
 from sheet.operations.row_fitting import fit_saved_rows, keep_automatic_heights
+from sheet.operations.kept_values import kept_values
 from sheet.operations.header_alignment import align_over_numbers, prepared_headers
 from sheet.operations.data import plan_find_replace, plan_sort_range
 from sheet.sheet_definitions import CIRCULAR_REFERENCE, CONTENT_DROPPED, CONTENT_WOULD_BE_LOST, OPERATIONS
@@ -69,7 +70,7 @@ def save_editing(editing: SheetEditing, path: str, is_fitted: bool = True) -> li
     edited = EditedCells(editing.before, editing.source_path)
     texts = fit_texts(editing.workbook, edited) if is_fitted else {}
     headers = prepared_headers(editing.workbook, editing.headers)
-    evaluation = save_workbook_with_values(editing.workbook, path)
+    evaluation = save_workbook_with_values(editing.workbook, path, lambda evaluated: kept_values(editing.workbook, edited, editing.record, evaluated))
     refuse_new_circular_references(editing, evaluation)
     issues = [issue for issue in evaluation_issues(evaluation) if issue.kind is not CIRCULAR_REFERENCE]
     output = read_package(path)

@@ -3,10 +3,16 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Callable, Iterator, Union
 
-from openpyxl.formula.tokenizer import Token, Tokenizer, TokenizerError
+from openpyxl.formula.tokenizer import Token
+
+from sheet.formulas.references import tokenized
 
 
 FUNCTION_PREFIXES = ("_XLFN.", "_XLWS.")
+
+
+class NotComputable(Exception):
+    pass
 
 
 @dataclass
@@ -38,14 +44,8 @@ def function_name(written: str) -> str:
 
 
 def parse_formula(formula: str) -> list[Node] | None:
-    if not formula.startswith("="):
-        return None
-    try:
-        tokens = Tokenizer(formula).items
-    except TokenizerError:
-        return None
-    nodes, _ = parse_nodes(tokens, 0, inside_call=False)
-    return nodes
+    tokenizer = tokenized(formula)
+    return None if tokenizer is None else parse_nodes(tokenizer.items, 0, inside_call=False)[0]
 
 
 def parse_nodes(tokens: list[Token], index: int, inside_call: bool) -> tuple[list[Node], int]:

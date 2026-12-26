@@ -436,9 +436,9 @@ OPERATIONS = Variant(
 )
 OPERATION_BATCH = ListOf(OPERATIONS, non_empty=True)
 
-FORMULA_NOT_EVALUATED = IssueKind("FORMULA_NOT_EVALUATED", WARNING, "a formula could not be computed here, so the file holds no value for it until Excel recalculates", "read the cells it uses; the formula was kept as written")
+FORMULA_NOT_EVALUATED = IssueKind("FORMULA_NOT_EVALUATED", WARNING, "a formula is not computed here; it is kept, and Excel computes it when it opens the file", "leave it: it is not an error, and a typed value stops following its cells")
 CIRCULAR_REFERENCE = IssueKind("CIRCULAR_REFERENCE", ERROR, "a formula reads its own cell, directly or through others, so Excel warns and shows 0; office apply refuses to write one", "point the formula at the cells beside it, such as =SUM(A2:A9) in A10")
-FORMULA_SYNTAX = IssueKind("FORMULA_SYNTAX", ERROR, "a formula does not parse: a ( or { left open, a ) that closes nothing, an operator with nothing on one side, or an unclosed quote, so nothing was written", "fix the formula where the message says, or keep it as literal text with \"type\": \"text\"")
+FORMULA_SYNTAX = IssueKind("FORMULA_SYNTAX", ERROR, "a formula does not parse: a ( or { left open, a ) that closes nothing, an operator with nothing on one side, or an unclosed quote; office apply refuses to write one", "fix the formula where the message says, or keep it as literal text with \"type\": \"text\"")
 HEADER_NOT_FROZEN = IssueKind("HEADER_NOT_FROZEN", WARNING, "a data table, a sheet with at least two header cells and at least 10 rows under them, has a header row that is not frozen", "freeze the pane under the header row")
 AUTO_FILTER_MISSING = IssueKind("AUTO_FILTER_MISSING", WARNING, "a data table, a sheet with at least two header cells and at least 10 rows under them, has no auto filter", "add a filter over the header and data rows")
 BLANK_HEADER_CELLS = IssueKind("BLANK_HEADER_CELLS", WARNING, "header cells are blank", "name every column")
@@ -494,10 +494,10 @@ GUIDE_INPUTS = (
 def behavior_lines() -> list[str]:
     return [
         "  formulas are stored exactly as written: write each reference for the row it lands in, counting a heading row",
-        "  each formula also stores the value it computes, so viewers that never recalculate show numbers; a formula that cannot be computed here keeps no value and is reported as FORMULA_NOT_EVALUATED",
+        "  each formula also stores the value it computes, so viewers that never recalculate show numbers; one that cannot be computed here is kept and reported as FORMULA_NOT_EVALUATED",
         "  CSV values become numbers when they are plain integers or decimals; 007, +82, 1,500 and anything over 15 digits stay text; text that is exactly YYYY-MM-DD becomes a date wherever it is written, unless set_cell or set_range says \"type\": \"text\"",
         "  office apply writes the whole batch or nothing; --dry-run lists the changes and --output leaves the source alone",
-        "  inserting, deleting and renaming rewrite every formula, defined name, filter, merged range, table, chart series, sparkline and shape that points at the cells; a reference into a deleted row becomes #REF!",
+        "  inserting, deleting and renaming rewrite every formula, name, rule, filter, merge, table, chart, sparkline, shape and print range that points at the cells; a reference into a deleted row becomes #REF!",
         "  edits keep macros, sparklines, slicers, shapes, Excel extensions and unknown parts; content no edit can carry stops the save with CONTENT_WOULD_BE_LOST",
     ]
 
