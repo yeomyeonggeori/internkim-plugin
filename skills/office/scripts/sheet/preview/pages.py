@@ -31,6 +31,7 @@ from core.page_sizes import DEFAULT_PAPER, PAPER_BY_SPREADSHEET_CODE
 
 FIT_SEARCH_STEPS = 30
 CELL_SEAT_PIXELS = 2
+ROUNDING_PIXELS = 1
 GENERAL_DECIMALS = 9
 GRIDLINE = "1px solid #d0d0d0"
 BORDER_STYLES = {
@@ -253,7 +254,7 @@ class SheetPreviewer:
             "padding-bottom": pixels(CELL_SEAT_PIXELS * scale) if (alignment.vertical or "bottom") == "bottom" else None,
             "padding-left": pixels((CELL_PADDING_PIXELS + INDENT_PIXELS * (alignment.indent or 0)) * scale) if alignment.indent else None,
             "box-sizing": "border-box",
-            "overflow": "visible" if is_slanted(alignment.textRotation) else "hidden",
+            "clip-path": None if is_slanted(alignment.textRotation) else f"inset(-{ROUNDING_PIXELS}px)",
             "white-space": "pre",
             "font-family": css_font_family(request.latin, request.east_asia),
             "font-size": pixels(points_to_pixels(request.size)),

@@ -6,6 +6,7 @@ import zipfile
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment
 from openpyxl.utils import get_column_letter
+import pypdfium2
 
 from sheet_fixture import SCRIPTS_PATH, WorkbookFixture, run_office, run_office_python
 
@@ -52,6 +53,12 @@ workbook.save("book.xlsx")
 """
 LONG_TEXT = "Weighed on the depot scale before wrapping"
 MONTHS = [["month", "sales", "margin"], ["Jan", 120, 0.21], ["Feb", 150, 0.24], ["Mar", 90, 0.18], ["Apr", 170, 0.27]]
+
+
+def ink_heights(page, print_scale: int) -> list[int]:
+    image = page.render(scale=400 / print_scale).to_pil().convert("L")
+    inked = [low < 128 for low, _ in (image.crop((0, row, image.width, row + 1)).getextrema() for row in range(image.height))]
+    return [len(run) for run in "".join("x" if has_ink else " " for has_ink in inked).split()]
 
 
 class RunningTextTest(unittest.TestCase):
@@ -312,6 +319,29 @@ class RenderedPagesTest(WorkbookFixture):
 
 
 SHARES = [["분기", "국내", "해외"], ["1분기", 30, 10], ["2분기", 20, 20], ["3분기", 45, 5]]
+
+
+class PrintedTextTest(WorkbookFixture):
+    def printed(self, workbook):
+        workbook.save(self.directory / "book.xlsx")
+        run_office(["convert", "book.xlsx", "book.pdf"], self.directory)
+        return pypdfium2.PdfDocument(self.directory / "book.pdf")
+
+    def test_a_letter_whole_at_full_size_is_whole_at_every_print_scale(self):
+        scales = (100, 83, 60, 46)
+        workbook = Workbook()
+        for scale in scales:
+            sheet = workbook.create_sheet(f"at {scale}")
+            sheet.page_setup.scale = scale
+            for row in range(1, 13):
+                sheet.cell(row, 1, "훌륭 Hj")
+        workbook.remove(workbook.worksheets[0])
+        full, *shrunken = [ink_heights(page, scale) for page, scale in zip(self.printed(workbook), scales, strict=True)]
+        self.assertEqual(len(full), 12)
+        for scale, heights in zip(scales[1:], shrunken, strict=True):
+            with self.subTest(scale=scale):
+                self.assertEqual(len(heights), 12)
+                self.assertGreaterEqual(min(heights), min(full) - 2)
 
 
 class PercentChartTest(WorkbookFixture):
