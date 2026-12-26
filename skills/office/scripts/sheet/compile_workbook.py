@@ -72,6 +72,8 @@ class Compiler:
         self.names = DeclaredNames(tuple(self.tables), self.assumptions)
         self.documents = [document.with_calculated({table.name: table for table in self.tables}) for document in documents]
         self.entries = self.declared_entries()
+        for table in self.listed_tables:
+            table.set_working_columns_last(self.working_columns(table))
         self.rate_marks = self.carried_marks()
         self.table_marks: dict[str, list[Mark]] = {}
         self.pages: list[DocumentPage] = []
@@ -101,6 +103,11 @@ class Compiler:
         self.issues += typed_sums(self.tables, self.assumptions)
         self.charts = [chart for sheet in self.sheets for part, placed in zip(sheet.parts, sheet.placed) for chart in charts_of_view(placed, part.charts, sheet.last_column)]
         self.blanks = [*self.assumptions.blanks, *(blank for page in self.pages for blank in page.blanks), *(blank for table in self.tables for blank in table.cells_without_a_value), *self.calculation.missed_values()]
+
+    def working_columns(self, table: SourceTable) -> frozenset[str]:
+        declared = [entry.declared for entry in self.entries if not entry.is_schedule and self.table_for(entry.declared, entry.location) is table]
+        added_up = {name for view in declared for name in [view.get("measure"), *(view.get("measures") or [])]} | {name for owner, name in self.computed_from if owner == table.name}
+        return frozenset(self.calculation.tallies_in(table.name) & added_up) if table is not self.opening_table else frozenset()
 
     def carried_marks(self) -> list[RateMark]:
         found = {}

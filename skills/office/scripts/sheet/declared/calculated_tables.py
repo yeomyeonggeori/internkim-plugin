@@ -254,6 +254,12 @@ class Calculation:
         own = self.tables[column.table]
         return missed_rows(own, self.tables[other], lookup_keys(self.tables[other], own, column.location))
 
+    def tallies_in(self, table: str) -> set[str]:
+        found: set[str] = set()
+        for column in (column for column in self.computed if column.table == table):
+            found |= {column.name} if is_tally(column.expression, found) else set()
+        return found
+
     def lookups_in(self, column: ComputedColumn) -> set[tuple[str, str]]:
         read = self.columns_read_by(column, without_aggregates(per_row_parts(column.expression)))
         return {(owner, name) for owner, name in read if owner != column.table}
@@ -362,6 +368,18 @@ def evaluated(workbook: Workbook) -> dict[tuple[str, str], CachedValue]:
 
 def tuple_of_paths(names: set[str]):
     return Call("paths", tuple(Path(name) for name in sorted(names)))
+
+
+def is_tally(expression, tallies: set[str]) -> bool:
+    if isinstance(expression, Number):
+        return expression.value in (0, 1)
+    if isinstance(expression, Path):
+        return expression.name in tallies
+    if isinstance(expression, Binary):
+        return expression.operator in ("+", "-", "*", "/") and is_tally(expression.left, tallies) and is_tally(expression.right, tallies)
+    if not isinstance(expression, Call) or expression.function not in ("if", *FALLBACK_FUNCTIONS):
+        return False
+    return all(is_tally(result, tallies) for result in expression.arguments[int(expression.function == "if"):])
 
 
 def without_fallback(expression):

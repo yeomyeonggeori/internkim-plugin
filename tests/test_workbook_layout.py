@@ -240,6 +240,18 @@ class SourceTableTest(LayoutFixture):
         self.build(declaration(data, [{"title": "By store", "measures": [view_measure]}]))
         return load_workbook(Path(self.directory.name) / "book.xlsx")["Data"]
 
+    def test_a_column_that_only_counts_a_record_is_hidden_beside_the_records_and_off_the_page(self):
+        columns = [{"name": "Visit"}, {"name": "Clinic"}, {"name": "Came back", "formula": 'if(Outcome = "Return", 1, 0)'}, {"name": "Outcome"}, {"name": "Visits", "formula": "1"}, {"name": "Return rate", "formula": "Came back / Visits"}, {"name": "Fee", "type": "amount", "unit": "USD"}]
+        rows = [[f"V{number}", "East" if number % 3 else "West", "Return" if number % 2 else "Once", 40] for number in range(1, 13)]
+        self.build(declaration({"name": "Data", "columns": columns, "rows": rows}, [{"title": "By clinic", "rows": ["Clinic"], "measures": ["Visits", "Return rate", "Fee"], "totals": True}]))
+        path = Path(self.directory.name) / "book.xlsx"
+        sheet, values = load_workbook(path)["Data"], load_workbook(path, data_only=True)["By clinic"]
+        self.assertEqual([cell.value for cell in sheet[2]], ["Visit", "Clinic", "Outcome", "Fee (USD)", "Came back", "Visits", "Return rate"])
+        self.assertEqual([letter for letter in "ABCDEFG" if sheet.column_dimensions[letter].hidden], ["E", "F", "G"])
+        self.assertEqual((sheet.print_area.split("$")[-2], sheet.auto_filter.ref), ("D", "A2:D14"))
+        self.assertEqual(sheet["G3"].value, "=E3/F3")
+        self.assertEqual(next([cell.value for cell in row[:4]] for row in values.iter_rows() if row[0].value == "Total"), ["Total", 12, 0.5, 480])
+
     def test_a_computed_word_is_never_cut_to_make_a_wide_table_narrower(self):
         numbers = [{"name": f"Measured quantity {index}", "type": "quantity"} for index in range(18)]
         verdict = {"name": "Verdict", "formula": 'if(Measured quantity 0 < 5, "Below the level agreed", "At or above the level agreed")'}
