@@ -9,7 +9,7 @@ from deck.deck_decisions import read_state, write_state
 from delivery.attachment_text import attachment_tables, attachment_text
 from delivery.claim_kinds import collapsed_space, is_copied_from
 from delivery.delivered_metadata import holds_of
-from delivery.file_text import text_claims
+from delivery.file_units import shown_text
 from host import script_host
 from host.task_context import TaskContext
 from schemas.claims import sentences
@@ -56,7 +56,7 @@ def left_out(context: TaskContext, file_path: Path, snapshot: dict) -> LeftOut |
 
 
 def held_by(file_path: Path, snapshot: dict) -> dict:
-    return {"text": "\n".join(claim.text for claim in text_claims(file_path)), "values": holds_of(snapshot)}
+    return {"text": shown_text(file_path), "values": holds_of(snapshot)}
 
 
 def source_lines(context: TaskContext) -> list[str]:
@@ -65,7 +65,7 @@ def source_lines(context: TaskContext) -> list[str]:
 
 
 def facts_missing(lines: list[str], held: dict) -> tuple[str, ...]:
-    asked = [line for line in lines if not is_copied_from(line, [held["text"]])]
+    asked = [line for line in lines if not is_copied_from(line, [collapsed_space(held["text"])])]
     if not asked:
         return ()
     answers = script_host.decide(

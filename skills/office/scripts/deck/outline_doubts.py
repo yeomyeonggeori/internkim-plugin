@@ -9,8 +9,9 @@ from core.office_result import ERROR, Issue, IssueKind
 from deck.compose.forms import Chart, Figure, Item, Outline, Page
 from deck.compose.outline import SAID_TWICE, named_parts, refusal
 from deck.compose.written import HEADS_THAT_MAY_GO, adds_a_word, texts_in
-from deck.data_gaps import gaps_in
 from deck.deck_decisions import read_state, write_state
+from delivery.attachment_text import attachment_tables
+from delivery.data_gaps import gaps_in
 from host import script_host
 from host.task_context import Attachment, load_task_context
 from schemas.claims import sentences
@@ -203,7 +204,7 @@ def gap_mark(attachment: Attachment) -> str:
 
 
 def gap_doubts(outline: Outline, attachment: Attachment) -> Iterator[Doubt]:
-    gaps = list(map(str, gaps_in(attachment)))
+    gaps = list(map(str, gaps_in(attachment_tables(attachment))))
     if gaps:
         texts = [text for page in outline.pages for text in texts_in(replace(page, notes="")) if text]
         issue = GAP_UNSAID.issue(f"{'; '.join(gaps)}. The deck works figures out from this data and no page says what became of these rows", "outline")

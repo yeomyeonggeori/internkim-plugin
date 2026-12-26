@@ -44,6 +44,10 @@ class DataTable:
         tests = [(self.index_of(str(test["column"])), str(test["comparison"]), typed(str(test["value"]))) for test in filters]
         return DataTable(self.name, self.columns, tuple(row for row in self.rows if all(passes(row[index], comparison, value) for index, comparison, value in tests)))
 
+    def with_numbers_in(self, *columns: str) -> "DataTable":
+        indexes = [self.index_of(column) for column in columns]
+        return DataTable(self.name, self.columns, tuple(row for row in self.rows if all(is_number(row[index]) for index in indexes)))
+
     def described(self) -> dict:
         return {"name": self.name, "rowCount": len(self.rows), "columns": [{"name": column} | described_cells(self.cells(column)) for column in self.columns]}
 
@@ -99,9 +103,14 @@ def aggregated(table: DataTable, aggregate: str, column: str) -> float:
 
 
 def measured(table: DataTable, measure: dict) -> float:
-    value = aggregated(table, str(measure["aggregate"]), str(measure["column"]))
-    divisor = str(measure["dividedByAggregate"])
-    return value if divisor == NO_DIVISOR else divided(value, aggregated(table, divisor, str(measure["dividedByColumn"])))
+    aggregate, column = str(measure["aggregate"]), str(measure["column"])
+    divisor, divisor_column = str(measure["dividedByAggregate"]), str(measure["dividedByColumn"])
+    if divisor == NO_DIVISOR:
+        return aggregated(table, aggregate, column)
+    if COUNT in (aggregate, divisor):
+        return divided(aggregated(table, aggregate, column), aggregated(table, divisor, divisor_column))
+    paired = table.with_numbers_in(column, divisor_column)
+    return divided(aggregated(paired, aggregate, column), aggregated(paired, divisor, divisor_column))
 
 
 def divided(value: float, divisor: float) -> float:

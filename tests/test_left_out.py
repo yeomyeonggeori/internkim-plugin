@@ -5,6 +5,7 @@ import unittest
 
 from doc_fixture import RUNTIME_CONTEXT_FILE, run_office
 from host_fixture import FakeHost, HostAnswer
+from judge_fixture import judging
 from task_context_fixture import write_context_at
 
 
@@ -21,12 +22,16 @@ class LeftOutTest(unittest.TestCase):
         write_context_at(self.directory / RUNTIME_CONTEXT_FILE, {"request": ["Write the report in English."], "attachments": [{"name": "notes.txt", "text": NOTES}, {"name": "readings.csv", "text": "day,bar\n1,2.1\n2,2.0\n"}]})
 
     def made(self, kinds: dict[str, str]):
+        judged = judging()
+
         def decide(body: dict) -> dict:
+            if "file" not in body["state"]:
+                return judged(body)
             return {"answers": {name: {"choice": (kind := kinds.get(body["state"]["lines"][name], "held")), "probabilities": {kind: 0.9}} for name in body["questions"]}}
 
         with FakeHost(decide=decide) as host:
             envelope = run_office(["create", "report.docx", "report.md"], self.directory)
-        return envelope["details"].get("leftOut"), host.requests_to("decide")
+        return envelope["details"].get("leftOut"), [body for body in host.requests_to("decide") if "file" in body["state"]]
 
     def test_the_writer_is_told_once_which_facts_of_the_source_the_file_does_not_give(self):
         kinds = {"Write the report in English.": "noFact", "The pressure drops 0.4 bar a week.": "leftOut"}
