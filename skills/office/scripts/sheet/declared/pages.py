@@ -203,7 +203,7 @@ def set_page(sheet, plan: PagePlan, last_column: int, last_row: int, columns: Co
 def set_up_pages(workbook, compiler: Compiler, look: Look) -> None:
     for table in compiler.listed_tables:
         sheet = workbook[table.sheet]
-        narrow_text_columns(sheet, [index for index, column in enumerate(table.columns, start=1) if column.role == "dimension"], len(table.columns), table.last_row, table.header_row)
+        narrow_text_columns(sheet, [index for index, column in enumerate(table.columns, start=1) if column.role == "dimension" and not column.is_computed], len(table.columns), table.last_row, table.header_row)
         set_up_table_page(sheet, len(table.columns), table.last_row, table.last_printed_row, table.header_row)
     for sheet in (workbook[name] for name in compiler.input_sheets):
         set_up_table_page(sheet, sheet.max_column, sheet.max_row, sheet.max_row)

@@ -240,6 +240,14 @@ class SourceTableTest(LayoutFixture):
         self.build(declaration(data, [{"title": "By store", "measures": [view_measure]}]))
         return load_workbook(Path(self.directory.name) / "book.xlsx")["Data"]
 
+    def test_a_computed_word_is_never_cut_to_make_a_wide_table_narrower(self):
+        numbers = [{"name": f"Measured quantity {index}", "type": "quantity"} for index in range(18)]
+        verdict = {"name": "Verdict", "formula": 'if(Measured quantity 0 < 5, "Below the level agreed", "At or above the level agreed")'}
+        data = {"name": "Data", "columns": [{"name": "Store"}, *numbers, verdict], "rows": [[store, *range(3, 21)] for store in STORES]}
+        self.build(declaration(data, [{"title": "By store", "rows": ["Store"], "measures": ["Measured quantity 1"]}]))
+        sheet = load_workbook(Path(self.directory.name) / "book.xlsx")["Data"]
+        self.assertGreaterEqual(sheet.column_dimensions["T"].width, len("Below the level agreed"))
+
     def inputs(self, sheet):
         return [cell.coordinate for row in sheet.iter_rows() for cell in row if cell.style == "Input"]
 
