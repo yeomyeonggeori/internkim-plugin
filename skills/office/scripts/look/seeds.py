@@ -25,8 +25,8 @@ GROUPINGS = ("rule", "tint", "block")
 DENSITIES = ("airy", "regular", "compact")
 REGULAR_READING, LARGE_READING = "regular", "large"
 READINGS = (REGULAR_READING, LARGE_READING)
-AT_A_DESK, IN_A_ROOM, ON_A_LOOP = "desk", "room", "loop"
-SHOWINGS = (AT_A_DESK, IN_A_ROOM, ON_A_LOOP)
+AT_A_DESK, IN_A_ROOM, FROM_AFAR, ON_A_LOOP = "desk", "room", "far", "loop"
+SHOWINGS = (AT_A_DESK, IN_A_ROOM, FROM_AFAR, ON_A_LOOP)
 
 LOOK_SEEDS = Record("look", "what a file looks like, decided once from its subject; code derives every other color, size and space", (
     Field("subject", Text(non_empty=True), "three things a person in this subject's world sees every day, in a phrase each", required=True),

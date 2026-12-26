@@ -168,7 +168,7 @@ def write_pptx(request: ExportRequest, notes: list[str], theme: DeckTheme, templ
         raise OfficeFailure(RENDER_FAILED.issue(f"{pptx_path.name} was not written: the renderer left no editable layer for each of the {len(notes)} slides", str(layers_path)))
     written = write_editable_pptx(layers, notes, pptx_path, theme)
     if theme.template:
-        write_on_template(pptx_path, theme.template, template_pages, has_foot=not (show and show.loops))
+        write_on_template(pptx_path, theme.template, template_pages, theme.has_foot)
         written = replace(written, embedded_typefaces=())
     if show:
         write_show(pptx_path, show)

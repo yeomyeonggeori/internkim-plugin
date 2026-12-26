@@ -21,7 +21,7 @@ CARRIED_IDENTIFIERS_START = 100
 LAYOUT_PARTS = (qn("p:nvGrpSpPr"), qn("p:grpSpPr"), qn("p:extLst"))
 
 
-def write_on_template(built_path: Path, template: Template, pages: list[tuple[str, Page]], has_foot: bool = True) -> None:
+def write_on_template(built_path: Path, template: Template, pages: list[tuple[str, Page]], has_foot: bool) -> None:
     built, target = Presentation(str(built_path)), Presentation(str(template.path))
     remove_slides(target)
     layouts = {str(layout.part.partname): layout for master in target.slide_masters for layout in master.slide_layouts}

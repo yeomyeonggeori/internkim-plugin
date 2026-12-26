@@ -158,7 +158,7 @@ def collisions_left(page: Page, number: int, measured: MeasuredPage) -> list[Iss
 
 
 def deck_frame(outline: Outline, look: DeckLook) -> DeckFrame:
-    return DeckFrame(outline.title, look.seeds.grouping, tone_places(outline), recurring_tones(outline), can_fill_a_page(look.screen), look.template, not look.runs_by_itself)
+    return DeckFrame(outline.title, look.seeds.grouping, tone_places(outline), recurring_tones(outline), can_fill_a_page(look.screen), look.template, not look.is_read_from_afar)
 
 
 def placed_outline(outline: Outline, look: DeckLook, directory: Path, refused: frozenset[int] = frozenset()) -> PlacedOutline:
@@ -171,7 +171,7 @@ def placed_outline(outline: Outline, look: DeckLook, directory: Path, refused: f
     for number, page, candidates in zip(numbers, settled.pages, page_candidates(settled, frame, measure), strict=True):
         placed = page_slides(page, number, candidates, frame, measure)
         slides += placed
-        overfull += [] if placed else [too_full(page, number, candidates, look.runs_by_itself)]
+        overfull += [] if placed else [too_full(page, number, candidates, look.is_read_from_afar)]
     return PlacedOutline(look, directory, tuple(slides), tuple(overfull))
 
 

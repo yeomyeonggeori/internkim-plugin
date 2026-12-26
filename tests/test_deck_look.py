@@ -70,7 +70,7 @@ class DeckOnALoopTest(unittest.TestCase):
         self.assertTrue(all(slide["transition"]["advanceAfter"] >= 8 for slide in deck["slides"]))
 
     def test_what_does_not_fit_from_afar_is_named_as_too_much(self):
-        checked = check_deck(write_deck(self.path, (COVER, WORDY), {"shown": "loop"}))
+        checked = check_deck(write_deck(self.path, (COVER, WORDY), {"shown": "far"}))
         self.assertEqual([issue["code"] for issue in checked["issues"]], ["PAGE_TOO_FULL"])
         self.assertIn("read from far away", checked["issues"][0]["message"])
 

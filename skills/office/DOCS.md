@@ -145,7 +145,7 @@ A deck is one file the model writes, `outline.json`. It says what each page hold
 | Step | Who | Where |
 | --- | --- | --- |
 | Say what every page holds | the model | `outline.json` |
-| Say how the deck is read: at a desk, in a room, or from far away on a loop | the decision model, given the request | `deck/showing.py`, kept as `shown` in `look.json` |
+| Say how the deck is read: at a desk, in a room, from far away, or on a loop | the decision model, given the request | `deck/showing.py`, kept as `shown` in `look.json` |
 | Choose colors, typefaces and scale | the look call that serves documents and workbooks, given the request and the outline's titles | `look/choose.py`, kept as `look.json` |
 | Arrange, size and color each page | code | `deck/compose/` |
 | Judge each statement against the request | the decision model | `deck/draft_claims.py` |
@@ -179,8 +179,9 @@ How a deck is read is a fact of the request, so it is asked once, before the loo
 | `desk` | 13 pt | title and page number | a presenter's |
 | `room` | 14 pt | title and page number | a presenter's |
 | `loop` | 26 pt | none | runs by itself and starts over |
+| `far` | 26 pt | none | a presenter's |
 
-On a loop every size is larger, so a page that says too much fits no arrangement and `PAGE_TOO_FULL` says that the deck is read from far away. The foot goes because nobody who walks past needs a page number.
+`far` is for a request that says its text has to be large, because people sit far away or see poorly. There and on a loop every size is larger, so a page that says too much fits no arrangement and `PAGE_TOO_FULL` says that the deck is read from far away. A foot would be too small to read or too large for what it says.
 
 A looping deck is saved as a kiosk show whose slides move on after the time it takes to read them twice, 8 to 40 seconds (`self_running.py`). `"seconds"` in the outline states the time where the request does, and also moves a deck on that someone speaks to. For a file handed over, the edit `set_show` does the same.
 

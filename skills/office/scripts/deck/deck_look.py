@@ -15,7 +15,7 @@ from look.derive import TITLE_WEIGHT, Look, SlideSizes, even
 from look.facts import brand_font
 from look.plain import PLAIN
 from look.requested_look import read_requested_look
-from look.seeds import IN_A_ROOM, ON_A_LOOP
+from look.seeds import FROM_AFAR, IN_A_ROOM, ON_A_LOOP
 
 
 STRONG_WEIGHT = 600
@@ -32,10 +32,14 @@ class DeckLook(Look):
         return self.shown == ON_A_LOOP
 
     @property
+    def is_read_from_afar(self) -> bool:
+        return self.shown in (FROM_AFAR, ON_A_LOOP)
+
+    @property
     def frame(self) -> PageFrame:
         if self.template:
             return self.template.frame
-        return FRAME_WITHOUT_A_FOOT if self.runs_by_itself else OWN_FRAME
+        return FRAME_WITHOUT_A_FOOT if self.is_read_from_afar else OWN_FRAME
 
     @property
     def slide_sizes(self) -> SlideSizes:

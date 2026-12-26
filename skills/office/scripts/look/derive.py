@@ -7,7 +7,7 @@ from core.css_color import relative_luminance
 from core.office_theme import THEME_SLOTS
 from fonts.registry import bundled_family
 from look.palette import print_palette, screen_palette
-from look.seeds import AT_A_DESK, IN_A_ROOM, LARGE_READING, ON_A_LOOP, REGULAR_READING, Seeds
+from look.seeds import AT_A_DESK, FROM_AFAR, IN_A_ROOM, LARGE_READING, ON_A_LOOP, REGULAR_READING, Seeds
 
 
 HEAVIEST_WEIGHT = 800
@@ -61,9 +61,9 @@ class PrintSizes:
 
 SIZES_AT_A_DESK = {"quiet": SlideSizes(104, 50, 34, 120, 60), "firm": SlideSizes(128, 58, 38, 160, 72), "loud": SlideSizes(168, 66, 40, 224, 84)}
 SIZES_IN_A_ROOM = {contrast: replace(sizes, small=24) for contrast, sizes in SIZES_AT_A_DESK.items()}
-TEXT_ON_A_LOOP = {"lead": 56, "body": 50, "table": 50, "small": 44, "label": 44}
-SIZES_ON_A_LOOP = {"quiet": SlideSizes(120, 76, 60, 200, 112, **TEXT_ON_A_LOOP), "firm": SlideSizes(140, 80, 64, 230, 120, **TEXT_ON_A_LOOP), "loud": SlideSizes(168, 84, 68, 260, 132, **TEXT_ON_A_LOOP)}
-SLIDE_SIZES = {AT_A_DESK: SIZES_AT_A_DESK, IN_A_ROOM: SIZES_IN_A_ROOM, ON_A_LOOP: SIZES_ON_A_LOOP}
+TEXT_FROM_AFAR = {"lead": 56, "body": 50, "table": 50, "small": 44, "label": 44}
+SIZES_FROM_AFAR = {"quiet": SlideSizes(120, 76, 60, 200, 112, **TEXT_FROM_AFAR), "firm": SlideSizes(140, 80, 64, 230, 120, **TEXT_FROM_AFAR), "loud": SlideSizes(168, 84, 68, 260, 132, **TEXT_FROM_AFAR)}
+SLIDE_SIZES = {AT_A_DESK: SIZES_AT_A_DESK, IN_A_ROOM: SIZES_IN_A_ROOM, FROM_AFAR: SIZES_FROM_AFAR, ON_A_LOOP: SIZES_FROM_AFAR}
 LARGE_TEXT = {"figure": 26, "lead": 16, "subheading": 14.5, "body": 14, "table": 13, "unit": 12, "caption": 12, "kind": 11, "label": 11}
 PRINT_SIZES = {
     REGULAR_READING: {"quiet": PrintSizes(24, 13), "firm": PrintSizes(28, 14), "loud": PrintSizes(34, 15)},
