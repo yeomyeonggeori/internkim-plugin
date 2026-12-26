@@ -7,6 +7,7 @@ from deck.compose.forms import Chart, Figure, Item, Page, written_width
 
 SETTINGS = ("large", "open", "roomy", "regular", "compact")
 SHORT_HEAD, SHORT_TEXT = 30, 150
+SHORT_NAME, LEAST_NAMES_IN_TWO_COLUMNS = 24, 4
 MOST_COLUMNS_BESIDE_A_READING = 4
 MOST_LABELS_IN_A_NARROW_CHART = 7
 MOST_COLUMN_LABELS, MOST_COLUMN_SERIES = 8, 2
@@ -27,6 +28,7 @@ ARRANGEMENTS = {arrangement.name: arrangement for arrangement in (
     Arrangement("rows", "rows"),
     Arrangement("stacked", "rows"),
     Arrangement("names", "names"),
+    Arrangement("name-grid", "names"),
     Arrangement("one-figure", "figure"),
     Arrangement("lead-figure", "figure"),
     Arrangement("figure-columns", "columns"),
@@ -58,7 +60,7 @@ def point_arrangements(page: Page) -> tuple[str, ...]:
     points = page.body
     longest_text, longest_head = (max(written_width(getattr(point, name)) for point in points) for name in ("text", "head"))
     if not longest_text:
-        return ("names",)
+        return ("name-grid", "names") if len(points) >= LEAST_NAMES_IN_TWO_COLUMNS and longest_head <= SHORT_NAME and not page.photo else ("names",)
     if page.photo:
         return ("rows",)
     if not are_even(points):

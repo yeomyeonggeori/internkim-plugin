@@ -37,12 +37,15 @@ section i { font-style: normal; }
 :is(.rows, .stacked, .names, .figure-rows, .step-rows, .step-stacked, .ask-rows) > .item { padding: calc(var(--pad) + var(--room, 0px)) 0; border-top: 1px solid var(--line); }
 :is(.rows, .stacked, .names, .figure-rows, .step-rows, .step-stacked, .asks, .ask-rows) > .item:first-child { border-top: 2px solid var(--ink); }
 :is(.rows, .ask-rows) > .item { display: flex; gap: 64px; align-items: baseline; }
-:is(.rows, .ask-rows) .head { flex: 0 0 432px; }
-.ask-rows .head { flex-basis: 560px; }
+:is(.rows, .ask-rows) .head { flex: 0 0 var(--head-width, 432px); }
+.ask-rows .head { flex-basis: var(--head-width, 560px); }
 :is(.rows, .ask-rows) .item-text { flex: 1 1 0; min-width: 0; margin-top: 0; }
 :is(.rows, .step-rows, .ask-rows) .head:only-child { flex: 1 1 0; }
-.stacked .item-text { max-width: 1180px; margin-top: 10px; }
-.names .item-head { font-size: var(--ask); line-height: 1.2; }
+.stacked .item-text { max-width: var(--line-width); margin-top: 10px; }
+:is(.names, .name-grid) .item-head { font-size: var(--ask); line-height: 1.2; }
+.name-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: var(--gap); }
+.name-grid > .item { padding: calc(var(--pad) + var(--room, 0px)) 0; border-top: 1px solid var(--line); }
+.name-grid > .item:nth-child(-n + 2) { border-top: 2px solid var(--ink); }
 
 .figure-rows > .item { display: flex; gap: 64px; align-items: center; }
 .figure-rows .amount { flex: 0 0 40%; min-width: 0; }
@@ -115,7 +118,7 @@ figcaption { font-size: var(--size-small); line-height: 1.45; color: var(--muted
 :is(.step-rows, .step-stacked) .when { flex: 0 0 var(--when-width, auto); }
 .step-stacked .step { flex: 1 1 0; min-width: 0; }
 .step-rows .step { flex: 1 1 0; min-width: 0; margin-top: 0; display: flex; gap: 48px; align-items: baseline; }
-.step-rows .head { flex: 0 0 360px; }
+.step-rows .head { flex: 0 0 var(--head-width, 360px); }
 .step-rows .item-text { flex: 1 1 0; min-width: 0; margin-top: 0; }
 .step-rows.bare :is(.when, .item-head) { font-size: var(--ask); line-height: 1.2; }
 

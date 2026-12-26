@@ -164,6 +164,8 @@ What a reader would otherwise have to work out is settled by code from the value
 - A page's leading figure is the one its title names, set largest and in the accent, since a reader takes the largest number as the answer. The others keep their order.
 - Parts of a page may be unlike: a point, a step or a figure without a text stands beside others that have one, in an arrangement where it is only shorter. A rule that asked for a text everywhere or nowhere lost facts of the request, because the model met it by dropping texts.
 - A bare head that adds no word to its page's title is left out.
+- Four or more short names stand in two columns. The column of heads beside their texts grows as far as it makes the rows shorter.
+- The names beside a ranking's bars stand whole on one line, in a column measured for the longest. A chart whose names would take almost half its width is set another way.
 - The accent marks one thing on a page: the leading figure, the highlighted label, the marked row. In a deck whose names carry the colors, the accent stands back.
 - The cover fills with the accent when light text reads on it at 4.5:1 or the accent is bright; a dull accent under dark text looks dirty, so that cover stands on the ink color (`can_fill_a_page`).
 
