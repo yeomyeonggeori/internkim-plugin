@@ -6,6 +6,7 @@ import zipfile
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment
 from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.pagebreak import Break
 import pypdfium2
 
 from sheet_fixture import SCRIPTS_PATH, WorkbookFixture, run_office, run_office_python
@@ -342,6 +343,18 @@ class PrintedTextTest(WorkbookFixture):
             with self.subTest(scale=scale):
                 self.assertEqual(len(heights), 12)
                 self.assertGreaterEqual(min(heights), min(full) - 2)
+
+    def test_a_turned_heading_is_in_the_pdf_on_every_page(self):
+        workbook = Workbook()
+        sheet = workbook.active
+        for number in range(3):
+            row = number * 5 + 1
+            sheet.row_dimensions[row].height = 60
+            for column, degrees in enumerate((90, 180, 45), 1):
+                sheet.cell(row, column, f"turned{degrees}").alignment = Alignment(textRotation=degrees)
+            sheet.row_breaks.append(Break(id=row + 4))
+        words = [sorted(page.get_textpage().get_text_range().split()) for page in self.printed(workbook)]
+        self.assertEqual(words, [["turned180", "turned45", "turned90"]] * 3)
 
 
 class PercentChartTest(WorkbookFixture):

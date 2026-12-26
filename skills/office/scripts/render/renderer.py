@@ -6,6 +6,7 @@ import pathlib
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 
 from fonts.registry import renderer_fonts
@@ -198,6 +199,7 @@ def request_json(request: RenderRequest, scratch: pathlib.Path) -> dict:
         "scriptSelector": request.script_selector,
         "excludeStyles": request.excluded_styles,
         "extraCss": list(request.extra_css),
+        "fontMaking": {"python": sys.executable, "directory": str(scratch)},
     }
     if request.png_directory:
         payload["png"] = {"directory": str(request.png_directory), "prefix": request.png_prefix}

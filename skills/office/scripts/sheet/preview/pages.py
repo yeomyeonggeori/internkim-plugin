@@ -269,7 +269,8 @@ class SheetPreviewer:
             seen = [candidate for candidate in columns if run.first_column <= candidate <= run.last_column]
             declarations |= {"grid-column": f"{columns.index(seen[0]) + 1} / span {len(seen)}", "justify-content": "flex-start", "padding": "0", "padding-left": None}
             span |= {"margin-left": pixels((run.start + pixels_between(frame, seen[0], column)) * scale), "flex-shrink": "0"}
-        return f"<div{style_attribute(declarations)}><span{style_attribute(span)}>{script_spans(request, content)}</span></div>"
+        words = f"<span{style_attribute(span)}>{script_spans(request, content)}</span>"
+        return f"<div{style_attribute(declarations)}>{turned_line(words) if turned else words}</div>"
 
     def shrunk(self, request: FontRequest, content: str, room: float) -> FontRequest:
         return replace(request, size=request.size * room / max(self.fonts.width(request, content), room))
@@ -384,7 +385,12 @@ def stacked(text: str) -> str:
 def rotation_style(rotation: int | None) -> dict:
     if not rotation or rotation == STACKED_ROTATION:
         return {}
-    return {"display": "inline-block", "transform": f"rotate({-rotation_degrees(rotation)}deg)", "flex-shrink": "0"}
+    return {"display": "inline-block", "transform": f"rotate({-rotation_degrees(rotation)}deg)"}
+
+
+# takumi-pdf before 0.20.0 leaves out the text of a transformed block on every page after the first, and keeps that of a transformed inline box (kane50613/takumi issue 2457).
+def turned_line(html: str) -> str:
+    return f'<div style="flex-shrink:0">{html}</div>'
 
 
 def is_slanted(rotation: int | None) -> bool:

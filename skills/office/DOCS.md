@@ -336,6 +336,8 @@ The proposal was a typed fact sheet with a verbatim quote per fact, references f
 | The model writes its own script instead of the declaration | possible today through `office python`; the evaluation measured it and the rollout closes it |
 | The model asks for a value a known or derived field covers | cannot happen through the command: those fields are not in the guide's JSON Schema |
 | A PDF renderer cuts off text the page lays out | takumi-pdf 0.15.0 clips the end of every line inside an element with `opacity` below 1 that paints no box of its own, so before a deck's PDF is drawn its opacity is folded into the colors of the element and everything inside it (a picture, or a box with a shadow, filter or background image, keeps its own opacity); `office check` on any PDF, and every deck build, report `TEXT_NOT_DRAWN` for a character of the text layer whose box draws no ink |
+| A PDF renderer leans an italic to the left | takumi-pdf 0.15.0 does, from the top of the paragraph, so the words also move sideways; `render/slanted_faces.mjs` gives it a slanted copy of each face an italic text is set in, cut to that text's characters by `fonts/slanted_faces.py`. takumi-pdf 0.18.2 leans it right by itself, and both files go with that upgrade |
+| A PDF renderer leaves out turned text | takumi-pdf 0.15.0 drops the text of a block with a `transform` on every page after the first, and inside a clipping box on the first, and keeps the text of an inline box. A sheet's turned headings are drawn in inline boxes. An HTML deck page that turns a text with `transform` still loses that text in the PDF; takumi-pdf 0.20.0 keeps it |
 
 ## Evaluation
 

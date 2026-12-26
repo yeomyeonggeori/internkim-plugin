@@ -3,7 +3,10 @@ import sys
 import tempfile
 import unittest
 
+from docx import Document
+from docx.shared import Pt
 import pypdfium2
+from pypdfium2 import raw as pdfium
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from render_fixture import can_render  # noqa: E402
@@ -57,6 +60,33 @@ def darkest_value_on_line(pdf_path: Path, line_number: int) -> int:
     return image.crop((left, top, right, bottom)).getextrema()[0]
 
 
+def write_leaning_document(path: Path) -> None:
+    document = Document()
+    for italic, bold, starts_page in ((False, False, False), (True, False, False), (True, True, False), (True, False, True)):
+        paragraph = document.add_paragraph()
+        paragraph.paragraph_format.page_break_before = starts_page
+        run = paragraph.add_run("I")
+        run.italic, run.bold, run.font.size, run.font.name = italic, bold, Pt(72), "Arial"
+    document.save(path)
+
+
+def shear_to_the_right(text_page, index: int) -> float:
+    matrix = pdfium.FS_MATRIX()
+    pdfium.FPDFText_GetMatrix(text_page, index, matrix)
+    return matrix.c / matrix.d
+
+
+def left_edges(page, box: tuple[float, float, float, float], scale: int = 4) -> tuple[float, float]:
+    left, bottom, right, top = box
+    margin = 20
+    image = page.render(scale=scale).to_pil().convert("L").crop([round(edge * scale) for edge in (left - margin, page.get_height() - top, right + margin, page.get_height() - bottom)])
+    dark = image.point(lambda value: 255 if value < 128 else 0)
+    _, first, _, last = dark.getbbox()
+    band = (last - first) // 10
+    foot, head = (dark.crop((0, start, dark.width, start + band)).getbbox()[0] for start in (last - band, first))
+    return left - margin + foot / scale, left - margin + head / scale
+
+
 class DrawnTextCheckTest(unittest.TestCase):
     def check(self, content: bytes) -> dict:
         with tempfile.TemporaryDirectory() as directory:
@@ -85,6 +115,25 @@ class TranslucentTextInPdfTest(unittest.TestCase):
             plain, faded = darkest_value_on_line(pdf_path, 1), darkest_value_on_line(pdf_path, 2)
         self.assertEqual(undrawn, [])
         self.assertGreater(faded, plain + 20)
+
+
+@unittest.skipUnless(can_render(), "the renderer is not available")
+class ItalicTextInPdfTest(unittest.TestCase):
+    def test_an_italic_leans_right_from_where_its_upright_letter_stands_on_every_page(self):
+        with tempfile.TemporaryDirectory() as directory:
+            write_leaning_document(Path(directory) / "lean.docx")
+            run_office(["convert", "lean.docx", "lean.pdf"], Path(directory))
+            pages = list(pypdfium2.PdfDocument(Path(directory) / "lean.pdf"))
+            letters = [(page, text_page, index) for page in pages for text_page in (page.get_textpage(),) for index in range(text_page.count_chars()) if text_page.get_text_range(index, 1) == "I"]
+            shears = [shear_to_the_right(text_page, index) for _, text_page, index in letters]
+            edges = [left_edges(page, text_page.get_charbox(index)) for page, text_page, index in letters]
+        self.assertEqual((len(pages), len(letters)), (2, 4))
+        self.assertGreaterEqual(min(shears), 0)
+        (upright_foot, upright_head), *leaning = edges
+        self.assertAlmostEqual(upright_foot, upright_head, delta=0.5)
+        for foot, head in leaning:
+            self.assertAlmostEqual(foot, upright_foot, delta=3)
+            self.assertGreater(head, foot + 8)
 
 
 if __name__ == "__main__":

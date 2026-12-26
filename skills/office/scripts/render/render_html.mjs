@@ -8,7 +8,7 @@ import { Renderer } from "@takumi-rs/core";
 import { fromHtml } from "@takumi-rs/helpers/html";
 import { render as renderPdf } from "takumi-pdf";
 import { createBackdropSampler, hiddenTextStyle } from "./backdrop_pixels.mjs";
-import { withUnshrinkingFlex } from "./css_parse.mjs";
+import { familyNames, withUnshrinkingFlex } from "./css_parse.mjs";
 import { snapBorderWidths } from "./border_widths.mjs";
 import { exportedAfterShapeAttribute, exportedBeforeShapeAttribute, exportedShapeAttribute, extractBoxLayout, hideExportedBoxes } from "./box_layout.mjs";
 import { writeContactSheets } from "./contact_sheets.mjs";
@@ -25,6 +25,7 @@ import { foldOpacityIntoPaint } from "./pdf_opacity.mjs";
 import { measurePageBoxes } from "./page_boxes.mjs";
 import { measurePageGeometry } from "./page_geometry.mjs";
 import { settlePrintLayout } from "./print_layout.mjs";
+import { slantedFaces } from "./slanted_faces.mjs";
 import { createPrintStyles } from "./print_styles.mjs";
 import { analyzePagePixels } from "./page_pixels.mjs";
 import { exportedListAttribute, exportedTextAttribute, extractTextLayout, hideExportedText, insertMarkerProbes, markerProbeAttribute, markerProbeHostId } from "./text_layout.mjs";
@@ -58,10 +59,6 @@ async function loadFonts(fontRequests) {
   }));
 }
 
-function unquote(name) {
-  return name.trim().replace(/^["']|["']$/g, "").toLowerCase();
-}
-
 function registeredFamily(fonts, name) {
   const font = fonts.find((candidate) => candidate.family.toLowerCase() === name || candidate.generic === name);
   return font?.family.toLowerCase();
@@ -85,8 +82,7 @@ function registeredFont(font) {
 
 function fontChooser(fonts) {
   return (familyList, weight) => {
-    const families = String(familyList).split(",").map(unquote);
-    const family = families.map((name) => registeredFamily(fonts, name)).find(Boolean) || fonts[0]?.family.toLowerCase();
+    const family = familyNames(String(familyList)).map((name) => registeredFamily(fonts, name)).find(Boolean) || fonts[0]?.family.toLowerCase();
     const candidates = fonts.filter((font) => font.family.toLowerCase() === family);
     if (!candidates.length) return null;
     return candidates.reduce((best, font) => (Math.abs(font.weight - weight) < Math.abs(best.weight - weight) ? font : best)).metrics;
@@ -347,7 +343,8 @@ async function main() {
     }
   }
   if (request.pdf) {
-    await writePdf(request.pdf, layout, inlineStyles, pages, css, fonts, picturesOn(pages), printOptions(document, request.print));
+    const pdfFonts = [...fonts, ...(await slantedFaces(pages, layout.styles, fonts, request.fontMaking))];
+    await writePdf(request.pdf, layout, inlineStyles, pages, css, pdfFonts, picturesOn(pages), printOptions(document, request.print));
     result.pdf = request.pdf;
     timer.mark("pdf");
   }
