@@ -386,9 +386,10 @@ def as_a_list(view: dict, table: SourceTable) -> dict:
     if view.get("rows") or view.get("columns") or table.holds_single_figures or not table.dimensions:
         return view
     first, members = table.dimensions[0], table.members(table.dimensions[0].name)
-    rows = list(table.identifying_dimensions) if len(members) == 1 < len(table.rows) else [first.name]
-    if rows == [first.name] and (len(members) <= max(FEW_COMPARED[-1], len(view.get("measures") or [])) or is_calendar(members)):
+    lists_records = bool(view.get("bars") or view.get("ranked")) or len(members) == 1 < len(table.rows)
+    if not lists_records and (len(members) <= max(FEW_COMPARED[-1], len(view.get("measures") or [])) or is_calendar(members)):
         return view
+    rows = list(table.identifying_dimensions) if lists_records else [first.name]
     beside = [column.name for column in takewhile(lambda column: not column.holds_numbers, table.columns) if column.name not in rows]
     return view | {"rows": rows, "measures": distinct([*beside, *([view["measure"]] if view.get("measure") else []), *(view.get("measures") or [])])}
 
