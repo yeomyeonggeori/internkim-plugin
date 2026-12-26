@@ -1,4 +1,6 @@
+import re
 import unittest
+import zipfile
 
 from openpyxl import load_workbook
 
@@ -27,6 +29,82 @@ sales["B6"].font = sales["C6"].font = Font(bold=True)
 workbook.save("book.xlsx")
 """
 TOTALS = {"op": "set_range", "sheet": "Sales", "cell": "A6", "values": [["Total", "=SUM(B4:B5)", "=SUM(C4:C5)"]]}
+
+
+EXCEL_ROWS = """
+import zipfile
+from openpyxl import Workbook
+from openpyxl.styles import Alignment
+
+workbook = Workbook()
+sheet = workbook.active
+sheet.title = "Notes"
+sheet.column_dimensions["A"].width = 20
+for row, (text, height) in enumerate({rows!r}, start=1):
+    sheet.cell(row, 1, text).alignment = Alignment(wrap_text=True)
+    sheet.row_dimensions[row].height = height
+if {merged!r}:
+    sheet.merge_cells({merged!r})
+workbook.save("plain.xlsx")
+with zipfile.ZipFile("plain.xlsx") as plain, zipfile.ZipFile({name!r}, "w") as stored:
+    for item in plain.infolist():
+        content = plain.read(item)
+        for row in {automatic!r} if item.filename.endswith("sheet1.xml") else ():
+            before, found, after = content.partition(b'<row r="%d"' % row)
+            content = before + found + b' spans="1:1"' + after.replace(b' customHeight="1"', b"", 1)
+        stored.writestr(item, content)
+"""
+ONE_LINE, TWO_LINES = "Depot scale", "Weighed on the depot scale"
+FOUR_LINES = "Weighed on the depot scale before the pallets were wrapped there"
+
+
+class RowsOfAnExcelFileTest(WorkbookFixture):
+    def store(self, rows, automatic, merged=None, name="book.xlsx"):
+        run_office_python(EXCEL_ROWS.format(rows=rows, automatic=automatic, merged=merged, name=name), self.directory)
+
+    def heights(self):
+        with zipfile.ZipFile(self.directory / "book.xlsx") as archive:
+            sheet = archive.read("xl/worksheets/sheet1.xml").decode("utf-8")
+        rows = (dict(re.findall(r'(\w+)="([^"]*)"', row)) for row in re.findall(r"<row ([^>]*)>", sheet))
+        return {int(row["r"]): (float(row["ht"]), "customHeight" in row) for row in rows if "ht" in row}
+
+    def rewrite(self, *texts, before=()):
+        return self.apply([*before, *({"op": "set_cell", "sheet": "Notes", "cell": cell, "value": text} for cell, text in texts)])["details"].get("grownRows")
+
+    def test_an_automatic_height_follows_the_text_and_stays_automatic(self):
+        self.store([(TWO_LINES, 30), (FOUR_LINES, 60), (TWO_LINES, 33), (TWO_LINES, 30), (None, 15)], automatic=(1, 2, 3, 4, 5))
+        grown = self.rewrite(("A1", FOUR_LINES), ("A2", ONE_LINE), ("A3", FOUR_LINES), ("A5", FOUR_LINES))
+        self.assertEqual(self.heights(), {1: (60, False), 2: (15, False), 3: (66, False), 4: (30, False), 5: (60, False)})
+        self.assertIsNone(grown)
+
+    def test_a_fixed_height_grows_only_for_a_text_that_no_longer_fits_and_the_result_says_so(self):
+        self.store([(TWO_LINES, 30), (TWO_LINES, 90), (FOUR_LINES, 60), (FOUR_LINES, 20), (TWO_LINES, 30)], automatic=())
+        grown = self.rewrite(("A1", FOUR_LINES), ("A2", FOUR_LINES), ("A3", ONE_LINE), ("A4", f"{FOUR_LINES} {FOUR_LINES}"))
+        self.assertEqual(self.heights(), {1: (60, True), 2: (90, True), 3: (60, True), 4: (20, True), 5: (30, True)})
+        self.assertEqual(grown, {"Notes": {"1": 60}})
+
+    def test_a_height_set_in_the_same_edit_is_kept(self):
+        self.store([(TWO_LINES, 30)], automatic=(1,))
+        self.assertIsNone(self.rewrite(("A1", FOUR_LINES), before=[{"op": "set_row_height", "sheet": "Notes", "row": 1, "height": 24}]))
+        self.assertEqual(self.heights(), {1: (24, True)})
+
+    def test_a_row_keeps_its_kind_of_height_where_rows_move(self):
+        self.store([(TWO_LINES, 30), (TWO_LINES, 30)], automatic=(1,))
+        grown = self.rewrite(("A3", FOUR_LINES), ("A4", FOUR_LINES), before=[{"op": "insert_rows", "sheet": "Notes", "at": 1, "count": 2}])
+        self.assertEqual(self.heights(), {3: (60, False), 4: (60, True)})
+        self.assertEqual(grown, {"Notes": {"4": 60}})
+
+    def test_a_row_grown_for_a_merged_text_is_fixed_because_excel_never_sizes_it(self):
+        self.store([(TWO_LINES, 30)], automatic=(1,), merged="A1:B1")
+        self.assertEqual(self.rewrite(("A1", f"{FOUR_LINES} {FOUR_LINES}")), {"Notes": {"1": self.heights()[1][0]}})
+        self.assertEqual(self.heights()[1], (75, True))
+
+    def test_a_filled_template_makes_room_for_its_values(self):
+        self.store([("{{ remark }}", 15), ("{{ remark }}", 15), (TWO_LINES, 30)], automatic=(1, 3), name="template.xlsx")
+        write_json(self.directory / "values.json", {"remark": FOUR_LINES})
+        envelope = run_office(["merge", "template.xlsx", "values.json", "book.xlsx"], self.directory)
+        self.assertEqual(self.heights(), {1: (60, False), 2: (60, True), 3: (30, False)})
+        self.assertEqual(envelope["details"]["grownRows"], {"Notes": {"2": 60}})
 
 
 class WrittenValuesAreReadableTest(WorkbookFixture):
