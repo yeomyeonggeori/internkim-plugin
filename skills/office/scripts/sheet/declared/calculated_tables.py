@@ -198,9 +198,14 @@ class Calculation:
     def behavior_of_name(self, column: ComputedColumn, name: str) -> str:
         table = self.tables[column.table]
         own = table.named(name)
+        if own is None and self.names.is_single(name):
+            return FIXED
         if own is None:
-            is_fixed = self.names.is_single(name) or self.names.column(name, table, column.location)[0].has_one_row
-            return FIXED if is_fixed else STANDS_ALONE
+            other, own = self.names.column(name, table, column.location)
+            if other.has_one_row:
+                return FIXED
+            if len(table.rows_by(lookup_keys(other, table, column.location))) < len(table.rows):
+                return STANDS_ALONE
         return own.behavior if own.type in ("amount", "quantity") or own.behavior == RATIO else STANDS_ALONE
 
     def possible_gaps(self) -> Gaps:

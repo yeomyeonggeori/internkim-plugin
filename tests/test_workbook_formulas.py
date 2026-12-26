@@ -66,6 +66,16 @@ class TotalledTest(unittest.TestCase):
         self.assertIsNone(self.total_of("Rent / COUNTIFS(Region, Region)"))
 
 
+    def test_an_amount_read_once_for_each_row_adds_up_and_one_read_twice_does_not(self):
+        areas = table_of({"name": "Unit"}, {"name": "Area", "type": "quantity", "unit": "m2"}, rows=[["A", 40], ["B", 60]], name="Areas")
+        view = {"title": "Shown", "rows": ["Unit"], "measures": ["Area"], "totals": True}
+        for members, total in ((["A", "B"], 100), (["A", "A", "B"], None)):
+            bills = table_of({"name": "Bill"}, {"name": "Unit"}, {"name": "Area", "formula": "Areas.Area"}, rows=[[f"Bill {index}", member] for index, member in enumerate(members)], name="Bills")
+            placed = compile_declaration(workbook_of(areas, bills, views=[view | {"table": "Bills", "rows": ["Bill"]}])).views[0]
+            with self.subTest(members=members):
+                self.assertEqual(placed.values.get((placed.total_row, placed.last_column)), total)
+
+
 class TypedSumTest(unittest.TestCase):
     def issues(self, value):
         parts = table_of({"name": "Part"}, PRICE, rows=[["Frame", 210.4], ["Wheel", 88.25], ["Chain", 19.9]], name="Parts")
