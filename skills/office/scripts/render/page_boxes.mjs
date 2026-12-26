@@ -83,7 +83,7 @@ function lineCount(rects) {
   return lines.count;
 }
 
-const holders = ".item, .first, td, th";
+const holders = ".amount, .item, .first, td, th";
 
 function spillsItsHolder(block, rects) {
   const holder = block.closest(holders);

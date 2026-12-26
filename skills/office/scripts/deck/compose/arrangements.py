@@ -63,6 +63,8 @@ def point_arrangements(page: Page) -> tuple[str, ...]:
         return ("name-grid", "names") if len(points) >= LEAST_NAMES_IN_TWO_COLUMNS and longest_head <= SHORT_NAME and not page.photo else ("names",)
     if page.photo:
         return ("rows",)
+    if len(points) == 1:
+        return ("asks",)
     if not are_even(points):
         return ("stacked",)
     if longest_head > SHORT_HEAD:

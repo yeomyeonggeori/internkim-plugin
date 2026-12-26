@@ -165,6 +165,7 @@ What a reader would otherwise have to work out is settled by code from the value
 - A page's leading figure is the one its title names, set largest and in the accent, since a reader takes the largest number as the answer. The others keep their order.
 - Parts of a page may be unlike: a point, a step or a figure without a text stands beside others that have one, in an arrangement where it is only shorter. A rule that asked for a text everywhere or nowhere lost facts of the request, because the model met it by dropping texts.
 - A bare head that adds no word to its page's title is left out.
+- A point left alone, after a head that only repeated the title is gone, is set as large as a single ask.
 - Four or more short names stand in two columns. The column of heads beside their texts grows as far as it makes the rows shorter.
 - The names beside a ranking's bars stand whole on one line, in a column measured for the longest. A chart whose names would take almost half its width is set another way.
 - The accent marks one thing on a page: the leading figure, the highlighted label, the marked row. In a deck whose names carry the colors, the accent stands back.
@@ -178,8 +179,8 @@ How a deck is read is a fact of the request, so it is asked once, before the loo
 | --- | --- | --- | --- |
 | `desk` | 13 pt | title and page number | a presenter's |
 | `room` | 14 pt | title and page number | a presenter's |
-| `loop` | 26 pt | none | runs by itself and starts over |
 | `far` | 26 pt | none | a presenter's |
+| `loop` | 26 pt | none | runs by itself and starts over |
 
 `far` is for a request that says its text has to be large, because people sit far away or see poorly. There and on a loop every size is larger, so a page that says too much fits no arrangement and `PAGE_TOO_FULL` says that the deck is read from far away. A foot would be too small to read or too large for what it says.
 

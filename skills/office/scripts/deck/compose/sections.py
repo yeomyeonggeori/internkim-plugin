@@ -216,6 +216,8 @@ def asks_markup(asks: tuple[Item, ...], arrangement: str) -> str:
 
 
 def body_markup(page: Page, number: int, setting: Setting, frame: DeckFrame) -> str:
+    if setting.arrangement in ("asks", "ask-rows"):
+        return asks_markup(page.body, setting.arrangement)
     if page.form == "points":
         return points_markup(page.body, setting.arrangement)
     if page.form == "figures":
@@ -228,9 +230,7 @@ def body_markup(page: Page, number: int, setting: Setting, frame: DeckFrame) -> 
         return chart_markup(page.body, setting, frame.tones.get(number - 1, ()), frame)
     if page.form == "steps":
         return steps_markup(page.body, setting.arrangement)
-    if page.form == "drawing":
-        return drawing_markup(page.body)
-    return asks_markup(page.body, setting.arrangement)
+    return drawing_markup(page.body)
 
 
 def ground_of(page: Page, arrangement: str, frame: DeckFrame) -> str:

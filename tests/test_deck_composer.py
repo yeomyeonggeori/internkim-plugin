@@ -8,10 +8,11 @@ from deck.compose.arrangements import ARRANGEMENTS, arrangements_for  # noqa: E4
 from deck.compose.choice import Candidate, chosen_candidates  # noqa: E402
 from deck.compose.composer import composed_deck, placed_outline  # noqa: E402
 from deck.compose.forms import Page, outline_of, page_of  # noqa: E402
-from deck.compose.measure import Box, MeasuredPage  # noqa: E402
+from deck.compose.measure import Box, MeasuredPage, measured_pages  # noqa: E402
 from deck.compose.outline import count_issues  # noqa: E402
 from deck.compose.sections import Setting, leading_place  # noqa: E402
 from deck.compose.written import with_each_thing_said_once  # noqa: E402
+from look.seeds import IN_A_ROOM  # noqa: E402
 
 
 GENERATED_DECKS = (7, 21)
@@ -53,6 +54,10 @@ class ChoiceTest(unittest.TestCase):
         points = [{"head": "Bring a coat"}, {"head": "The door", "text": "It opens at nine."}, {"head": "The key", "text": "One person keeps it."}]
         self.assertEqual(arrangements_for(page_of({"title": "The visit", "points": points}), is_cover=False), ("stacked",))
 
+    def test_a_point_left_alone_is_set_as_large_as_a_single_ask(self):
+        outline = with_each_thing_said_once(outline_of({"pages": [{"title": "안내"}, {"title": "주차는 건물 지하 2층, 한 시간 무료입니다", "points": [{"head": "건물 지하 2층"}, {"head": "차 번호를 말씀해 주세요", "text": "접수할 때 알려 주시면 됩니다."}]}]}))
+        self.assertEqual(arrangements_for(outline.pages[1], False), ("asks",))
+
     def test_the_figure_the_title_names_leads_and_the_others_keep_their_order(self):
         figures = outline_of({"pages": [{"title": "Rent", "figures": [{"value": value, "label": "a plot"} for value in ("£70", "£78", "58")]}]}).pages[0].body
         for title, place in (("The rent rises to £78 a plot", 1), ("All 58 plots pay it", 2), ("£780 a year in all", 0), ("The rent rises", 0)):
@@ -86,7 +91,12 @@ class PlacedPagesTest(unittest.TestCase):
         chart = {"shows": "change", "unit": "£", "labels": ["2023", "2024", "2025", "2026"], "series": series, "reading": "One hall pulls away."}
         figures = [{"value": "102,000 kWh", "label": "saved a year", "text": "The lamps burn from nine in the morning until the last visitor has left, on every day but Christmas, in all six of the galleries on both floors of the museum."}]
         outline = outline_of({"pages": [{"title": "The halls"}, {"title": "One hall pulls away", "chart": chart}, {"title": "The lamps cost less", "figures": figures}]})
-        cls.deck, cls.issues = composed_deck(placed_outline(outline, OutlineWriter(1).look(), Path.cwd()))
+        cls.deck, cls.issues = composed_deck(placed_outline(outline, OutlineWriter(1).look(IN_A_ROOM), Path.cwd()))
+
+    def test_a_title_taller_than_its_page_is_measured_to_its_last_line(self):
+        title = '<h1 data-title class="display" style="font-size: 202px; width: 1408px">Q1. How many hearts does an octopus have?</h1>'
+        measured = measured_pages([f'<section class="page measured">{title}</section>'], OutlineWriter(1).look(IN_A_ROOM), Path.cwd())[0]
+        self.assertGreater(measured.overflow, 0)
 
     def test_the_values_at_the_ends_of_close_lines_keep_clear_of_each_other(self):
         self.assertEqual(self.issues, [])
