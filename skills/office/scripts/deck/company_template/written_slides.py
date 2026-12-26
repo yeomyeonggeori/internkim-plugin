@@ -43,7 +43,7 @@ def write_on_template(built_path: Path, template: Template, pages: list[tuple[st
 
 def fill_places(slide, page: Page, held: TemplatePage, template: Template) -> None:
     title, said = placeholder_in(slide, (TITLE, COVER_TITLE)), placeholder_in(slide, SAID_KINDS) if held.said else None
-    fill(title, held.title, (page.title,), template)
+    fill(title, held.title, (page.written_title,), template)
     if said is not None and page.said_beside_the_title:
         fill(said, held.said, page.said_beside_the_title, template)
     for shape in list(slide.placeholders):

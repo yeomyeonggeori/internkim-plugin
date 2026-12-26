@@ -112,7 +112,7 @@ function boxesOf(page, selector, kind) {
 function measuredPage(page) {
   const elements = Array.from(page.querySelectorAll("*")).filter(isMeasurable);
   const items = boxesOf(page, ".item, .drawn, .reading", "item");
-  return [...textBoxes(elements), ...boxesOf(page, drawnParts, "drawn"), ...boxesOf(page, ".kit-bar", "mark"), ...boxesOf(page, ".photo, .space", "photo"), ...items].filter((box) => box.right > box.left && box.bottom > box.top);
+  return [...textBoxes(elements), ...boxesOf(page, drawnParts, "drawn"),  ...boxesOf(page, "tbody tr > :first-child", "row"), ...boxesOf(page, ".kit-bar", "mark"), ...boxesOf(page, ".photo, .space", "photo"), ...items].filter((box) => box.right > box.left && box.bottom > box.top);
 }
 
 export function measurePageBoxes(pages) {

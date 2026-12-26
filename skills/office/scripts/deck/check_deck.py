@@ -10,9 +10,9 @@ from core.office_routing import LOOK_FILE_NAME, OUTLINE_FILE_NAME
 from core.text_checks import text_presence_issues
 from deck.company_template.kept_file import kept_template, keep_template
 from deck.compose.claims import outline_claims
-from deck.compose.composer import ComposedDeck, composed_deck, overfull_pages
-from deck.compose.forms import outline_of
-from deck.compose.outline import checked_outline, read_outline, template_cover_issues
+from deck.compose.composer import ComposedDeck, PlacedOutline, composed_deck, placed_outline
+from deck.compose.forms import Outline, outline_of
+from deck.compose.outline import checked_outline, count_issues, long_table_note, page_place, read_outline, slide_count, template_cover_issues
 from deck.compose.written import texts_in
 from deck.deck_look import DeckLook, deck_look
 from deck.deck_preparation import prepare_deck
@@ -74,6 +74,21 @@ def listed_photos() -> set[str]:
     return {image["path"] for image in prepare_deck().images}
 
 
+def in_severity(request: DeckRequest, issues: list[Issue]) -> list[Issue]:
+    return [demoted_to_warning(issue) for issue in issues] if request.is_blank_remake else issues
+
+
+def faulty_pages(outline: Outline, issues: list[Issue]) -> frozenset[int]:
+    faulty = {issue.location for issue in issues if issue.kind.severity == ERROR}
+    return frozenset(number for number in range(1, len(outline.pages) + 1) if page_place(number) in faulty)
+
+
+def ready_summary(outline: Outline, placed: PlacedOutline) -> str:
+    goes_on = long_table_note(outline, placed.slides_of_each_page)
+    slides = f" on {slide_count(outline, placed.slides_of_each_page)} slides, since {goes_on}" if goes_on else ""
+    return f"the outline passes: {len(outline.pages)} pages are placed{slides}. Build the deck with office create"
+
+
 def shown_text(document: dict, composed: ComposedDeck | None) -> str:
     settled = texts_in(composed.outline) if composed else []
     return " ".join([*texts_in(outline_of(document)), *(claim["text"] for claim in outline_claims(document)), *settled])
@@ -86,20 +101,15 @@ def check_outline(request: DeckRequest, may_ask: bool) -> DeckCheck:
     look, issues = deck_look(request.directory, document)
     if look is None:
         return DeckCheck(stage_result(request.directory / LOOK_FILE_NAME, issues, ""))
-    outline, refusals = checked_outline(document, listed_photos(), request.requested_slide_count)
-    refusals += template_cover_issues(outline) if look.template else []
-    if request.is_blank_remake:
-        refusals = [demoted_to_warning(issue) for issue in refusals]
-    composed = None
-    if has_errors(refusals):
-        refusals += overfull_pages(outline, look, request.directory, {issue.location for issue in refusals})
-    else:
-        composed, measured = composed_deck(outline, look, request.directory)
-        refusals += measured
+    outline, refusals = checked_outline(document, listed_photos())
+    refusals = in_severity(request, refusals + (template_cover_issues(outline) if look.template else []))
+    placed = placed_outline(outline, look, request.directory, faulty_pages(outline, refusals))
+    refusals += in_severity(request, count_issues(outline, placed.slides_of_each_page, request.requested_slide_count)) + list(placed.overfull)
+    composed, left = (None, []) if has_errors(refusals) else composed_deck(placed)
+    refusals += left
     issues += refusals + ([] if request.is_blank_remake else draft_claim_issues(outline_claims(document), may_ask) + outline_doubt_issues(outline, may_ask))
     issues += text_presence_issues(shown_text(document, composed), request.required_text, request.forbidden_text)
-    ready = f"the outline passes: {len(outline.pages)} pages are placed. Build the deck with office create"
-    return DeckCheck(stage_result(request.outline_path, issues, ready, {"slideCount": len(outline.pages), "look": {"source": look.source, "path": str(kept_template(request.directory) or request.directory / LOOK_FILE_NAME)}}), look, document, composed)
+    return DeckCheck(stage_result(request.outline_path, issues, ready_summary(outline, placed), {"slideCount": slide_count(outline, placed.slides_of_each_page), "look": {"source": look.source, "path": str(kept_template(request.directory) or request.directory / LOOK_FILE_NAME)}}), look, document, composed)
 
 
 def check_staged_deck(request: DeckRequest) -> DeckCheck:

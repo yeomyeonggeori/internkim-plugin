@@ -3,10 +3,13 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from composed_deck_fixture import COVER, POINTS, TABLE, build_deck, outline_pages, write_deck
+from composed_deck_fixture import COVER, TABLE, build_deck, outline_pages, write_deck
 from host_fixture import FakeHost
 from render_fixture import can_render
 from task_context_fixture import environment_with_context, write_context_at
+
+
+LONG_TABLE = {"title": "Every branch grew", "table": {"columns": ["Branch", "Visitors"], "rows": [[f"Branch {place}", f"{place * 731:,}"] for place in range(1, 21)], "reading": "The later branches see more people."}}
 
 
 def clean_answers(body: dict) -> dict:
@@ -20,7 +23,7 @@ class VisualReviewManifestTest(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.directory = write_deck(Path(temporary.name), (COVER, POINTS, TABLE))
+        self.directory = write_deck(Path(temporary.name), (COVER, LONG_TABLE, TABLE))
         self.context = write_context_at(self.directory / "task" / "task-context.json", {"requester": {"name": "이샘플", "email": "sample@example.com"}, "today": "2026-10-04"})
 
     def snapshot(self) -> dict:
@@ -33,12 +36,14 @@ class VisualReviewManifestTest(unittest.TestCase):
         self.assertNotIn("visualReview", self.snapshot())
         self.assertFalse((self.directory / "build" / "review" / "visual-review.json").exists())
 
-    def test_each_slide_of_the_visual_review_carries_its_outline_entry_and_its_picture(self):
+    def test_each_page_of_the_outline_is_reviewed_once_by_the_picture_of_its_first_slide(self):
         with FakeHost(decide=clean_answers):
             envelope = build_deck(self.directory, environment=environment_with_context(self.context))
         review = json.loads(Path(self.snapshot()["visualReview"]).read_text(encoding="utf-8"))
         self.assertEqual(envelope["details"]["visualReview"]["outcome"], "clean", envelope["details"]["visualReview"])
         self.assertEqual([json.loads(slide["page"]) for slide in review["slides"]], outline_pages(self.directory))
+        self.assertEqual([(slide["number"], slide["state"]["slide"]) for slide in review["slides"]], [(1, "1 of 4"), (2, "2 of 4"), (3, "4 of 4")])
+        self.assertEqual([Path(slide["image"]).stem[-3:] for slide in review["slides"]], ["001", "002", "004"])
         self.assertTrue(all(Path(slide["image"]).is_file() for slide in review["slides"]))
         self.assertEqual(Path(review["source"]).name, "outline.json")
 

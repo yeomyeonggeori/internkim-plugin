@@ -164,6 +164,14 @@ What a reader would otherwise have to work out is settled by code from the value
 - The accent marks one thing on a page: the leading figure, the highlighted label, the marked row. In a deck whose names carry the colors, the accent stands back.
 - The cover fills with the accent when light text reads on it at 4.5:1 or the accent is bright; a dull accent under dark text looks dirty, so that cover stands on the ink color (`can_fill_a_page`).
 
+### A table longer than its page
+
+A table takes up to forty rows. One that fits no arrangement at any size goes on over as many slides as it needs, at the size that needs the fewest (`long_tables.py`). Each slide repeats the title, the lead and the head, and says which part it is: (2/3). The rows are shared so the slides are about equally full, the total never stands with fewer than one row over it, and the reading and the caveat close the last slide.
+
+Every slide holds the whole table and folds the rows shown elsewhere to no height, so the columns, their units and their decimals are the same on all of them. The PowerPoint tables hold only the rows that show.
+
+`--slide-count` counts slides. When a long table makes the outline miss the count, `SLIDE_COUNT_MISMATCH` names the table, says how many slides it takes and how many pages would fit. Without a count, the check's summary says that there are more slides than pages.
+
 ### A space to fill by hand
 
 A page may need a thing nobody can draw for it: a QR code, a signature, a photo still to come. `"space"` names it, the composer leaves a marked square beside the page's words, and the result lists it so the reply can say what is left to do.
