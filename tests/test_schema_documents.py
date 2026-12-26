@@ -380,6 +380,12 @@ class ReportMergeTest(unittest.TestCase):
             ("14:02", "Alert fired"), ("September 30, 2026 14:20", "Traffic moved — Owner Riley Sample"), ("the first week of October", "Review — Due 9 October"), ("Due October 16, 2026", "Write it up"), ("November 14 – November 15", "Read it out"), ("", "Report sent"),
         ])
 
+    def test_a_list_in_which_few_items_say_when_stays_a_list_and_keeps_the_time(self):
+        items = [{"text": "The second pump was off", "when": "13:45"}, {"text": "Nobody had a gauge", "owner": "Riley Sample"}, {"text": "The rule was not on the wall", "when": None}]
+        given = {"language": "en", "title": "Flood", "sections": [{"heading": "What made it harder", "blocks": [{"type": "items", "items": items}]}]}
+        written = MarkdownDocument(Instance(load_schema("intl/report"), given, {"date": date(2026, 10, 4)}, "en")).render().text()
+        self.assertIn("- The second pump was off — 13:45\n- Nobody had a gauge — Owner Riley Sample\n- The rule was not on the wall\n", written)
+
     def test_a_report_that_names_no_language_is_labelled_in_the_one_it_is_written_in(self):
         report = {"title": "Roof repair", "sections": [{"heading": "Work", "blocks": [{"type": "paragraph", "text": "The slates over the porch are loose, says 이샘플."}]}]}
         korean = {"title": "지붕 수리", "sections": [{"heading": "내용", "blocks": [{"type": "paragraph", "text": "현관 위 기와가 헐겁습니다."}]}]}

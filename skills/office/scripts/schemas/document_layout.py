@@ -17,9 +17,10 @@ WORDS = {
     "ko": {"total": "합계", "item": "항목", "detail": "내용", "owner": "담당", "due": "기한", "recipient": "수신", "sender": "발신", "date": "일자"},
     "en": {"total": "Total", "item": "Item", "detail": "Detail", "owner": "Owner", "due": "Due", "recipient": "To", "sender": "From", "date": "Date"},
 }
-ITEM_DETAILS = ("owner", "due", "status")
+ITEM_DETAILS = ("when", "owner", "due", "status")
 ITEM_MOMENTS = ("when", "due")
 BLANK_WHEN_NULL = ("owner", "due")
+MOST_ITEMS_WITHOUT_A_MOMENT = 0.25
 PERCENT_UNIT = "%"
 
 
@@ -205,7 +206,10 @@ class MarkdownDocument:
 
 
 def stand_in_time(items: list[dict]) -> bool:
-    return any(item.get("when") for item in items) or len(items) > 1 and all(item.get("due") for item in items)
+    without_moment = [item for item in items if not any(item.get(name) for name in ITEM_MOMENTS)]
+    if any(item.get("when") for item in items):
+        return len(without_moment) <= MOST_ITEMS_WITHOUT_A_MOMENT * len(items)
+    return len(items) > 1 and not without_moment
 
 
 def column_decimals(column: dict, index: int, rows: list, location: str) -> int:
