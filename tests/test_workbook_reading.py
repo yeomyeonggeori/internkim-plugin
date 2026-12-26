@@ -11,8 +11,10 @@ from doc_fixture import run_office, write_json
 from render_fixture import can_render
 from core.css_color import tinted
 from core.number_format import displayed
+from core.office_result import OfficeFailure
 from look.plain import plain_look
 from schemas.expression import parse_expression
+from sheet.compile_workbook import compile_declaration
 from sheet.declared.member_order import in_reading_order
 from sheet.declared.periods import period_labels
 from sheet.declared.plots import ChartSpot, PlacedChart, Plot, Point, Series
@@ -271,7 +273,8 @@ class FirstPeriodTest(CompiledOnce):
         "kind": "workbook", "language": "en",
         "assumptions": [{"name": "Outlay", "value": 500, "type": "amount", "unit": "USD"}, {"name": "Monthly profit", "value": 200, "type": "amount", "unit": "USD"}, {"name": "Target", "value": 450, "type": "amount", "unit": "USD"}],
         "schedules": [{"title": "Payback", "firstPeriod": "2027-01", "periods": 5, "rows": ROWS, "says": [
-            "It pays back in {whereFirst(Position > 0)} and passes {Target} in {whereFirst(Position >= Target)}.", "It ends at {last(Position)}, {last(Position) - Target} over the target.", "Three times the profit is passed: {whereFirst(Position > Profit * 3)}.",
+            "It pays back in {whereFirst(Position > 0)} and passes {Target} in {whereFirst(Position >= Target)}.", "It ends at {last(Position)}, {last(Position) - Target} over the target.",
+            '{if(count(Position > Profit * 3) = 0, "Three times the profit is never passed.", "Three times the profit is passed in " & whereFirst(Position > Profit * 3) & ", at " & last(Position) & " in the end.")}',
         ]}],
     }
 
@@ -282,7 +285,18 @@ class FirstPeriodTest(CompiledOnce):
         return {**self.declaration, "schedules": [{**self.declaration["schedules"][0], **changed}]}
 
     def test_the_first_period_that_holds_is_named_and_one_that_never_comes_is_said(self):
-        self.assertEqual(self.shown("Payback")["says"], ["It pays back in 2027-03 and passes $450 in 2027-05.", "It ends at $500, $50 over the target.", "Three times the profit is passed: none."])
+        self.assertEqual(self.shown("Payback")["says"], ["It pays back in 2027-03 and passes $450 in 2027-05.", "It ends at $500, $50 over the target.", "Three times the profit is never passed."])
+
+    def test_a_name_there_is_none_of_and_words_around_two_wordings_are_refused(self):
+        def refused(sentence):
+            with self.assertRaises(OfficeFailure) as failure:
+                compile_declaration(self.with_schedule(says=[sentence]))
+            return failure.exception.issues[0]
+
+        never = refused("Three times the profit is passed in {whereFirst(Position > Profit * 3)}.")
+        self.assertIn("nothing meets Position>Profit*3, so whereFirst() would put 'none'", never.message)
+        self.assertIn("a sentence of its own, such as {if(count(", never.suggestion)
+        self.assertIn("fits only one of them", refused('It is said: {if(count(Position > 0) = 0, "never", "in " & whereFirst(Position > 0))}, at the latest').message)
 
     def test_the_sentences_follow_the_inputs(self):
         edited = load_workbook(self.directory / "book.xlsx")
@@ -296,11 +310,10 @@ class FirstPeriodTest(CompiledOnce):
 
     def test_a_figure_that_cannot_be_known_is_said_as_a_dash(self):
         assumptions = [{**entry, "value": None} if entry["name"] == "Outlay" else entry for entry in self.declaration["assumptions"]]
-        self.assertEqual(self.said({**self.declaration, "assumptions": assumptions}, "unknown")[0], "It pays back in none and passes $450 in none.")
         self.assertEqual(self.said({**self.with_schedule(says=["It ends at {last(Position)}, against {Target}."]), "assumptions": assumptions}, "dash"), ["It ends at –, against $450."])
 
     def test_a_schedule_that_runs_down_the_sheet_names_it_too(self):
-        self.assertEqual(self.said(self.with_schedule(periods=24), "long")[2], "Three times the profit is passed: 2027-06.")
+        self.assertEqual(self.said(self.with_schedule(periods=24), "long")[2], "Three times the profit is passed in 2027-06, at $4,300 in the end.")
 
     def test_a_row_that_starts_in_the_second_period_is_searched_from_there(self):
         rows = [*self.ROWS, {"name": "Change", "formula": "Position - previous(Position)"}]

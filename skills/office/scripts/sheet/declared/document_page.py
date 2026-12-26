@@ -307,7 +307,7 @@ class DocumentPage:
             return Fact(entry["name"], value, "" if value is None else displayed(value, DAY_FORMAT.code if is_day else "General").text, DAY_FORMAT.code if is_day else None, False)
         reader = SentenceReader(self.names, self.language, location, document=self.document.title, facts=typed)
         only_slot = SLOT.fullmatch(value)
-        if only_slot and (operand := reader.figure(only_slot.group(1))).number_format is not None:
+        if only_slot and (operand := reader.read(reader.parsed(only_slot.group(1)))).number_format is not None:
             number_format = operand.number_format.code
             return Fact(entry["name"], f"={operand.text}", "" if operand.value is None else displayed(float(operand.value), number_format).text, number_format, operand.unit != DATE)
         if SLOT.search(value):

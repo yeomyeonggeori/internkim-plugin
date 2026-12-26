@@ -252,7 +252,7 @@ A new workbook is declared, never hand-written. The model writes `<title>.workbo
 - Values are computed first, on a scratch workbook; places are settled second; formulas are written last (`declared/calculated_tables.py`, `compile_workbook.py`). A layout that depends on a value, such as a column's width or the order by size, therefore never depends on a cell address.
 - `scenarios` are unfolded before any of that (`declared/cases.py`). A column that depends on what a case sets is copied once per case and the rest is not, a view puts the cases side by side under one head, and `Cost (After)` is a name like any other. What a case sets may be worked out from the inputs; that cell holds a formula and is not tinted. An input nothing reads is refused, since the page says every figure follows its inputs.
 - `blankRows` leaves rows for a person to fill in. They hold their formulas already, show nothing until something is typed, and are inside every total and lookup. A column that another table lists offers its names. A view that groups such a table by names nobody has listed is refused, because a new name would be in the total and in no row.
-- A sentence in `says` is a formula too (`declared/sentences.py`). A typed figure in one is refused.
+- A sentence in `says` is a formula too (`declared/sentences.py`). A typed figure in one is refused, and so is a name that nothing answers to now: where there may be none, an `if()` holds two whole sentences, since words around it would fit only one.
 
 **What a cell can hold.**
 

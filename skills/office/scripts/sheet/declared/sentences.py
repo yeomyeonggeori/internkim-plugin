@@ -20,7 +20,7 @@ from sheet.declared.source_tables import Column, SourceTable, exact_number, inva
 from sheet.declared.units import DATE, DAY_FORMAT, WON_SUFFIX, NumberFormat, Unit, computed_decimals, given_decimals, labelled_format, names_unit
 from sheet.declared.view_formulas import combined_text, excel_text, result_unit
 from sheet.declared.vocabulary import EXTREMES
-from sheet.workbook_declaration import MOST_SENTENCES
+from sheet.workbook_declaration import MOST_SENTENCES, WHOLE_SENTENCE
 
 
 SLOT = re.compile(r"\{([^{}]*)\}")
@@ -95,7 +95,7 @@ class SentenceReader:
         texts = SLOT.split(template)
         for index, piece in enumerate(texts):
             if index % 2:
-                said = self.slot(piece, texts[index + 1])
+                said = self.slot(piece, texts[index + 1], is_whole=not any(character.isalnum() for character in "".join(texts[:index] + texts[index + 1:])))
                 pieces.append(said.text)
                 shown += said.value
             elif piece:
@@ -104,16 +104,47 @@ class SentenceReader:
                 shown += piece
         return Sentence("=" + "&".join(pieces), shown)
 
-    def slot(self, text: str, followed_by: str) -> Operand:
-        figure = self.figure(text)
+    def slot(self, text: str, followed_by: str, is_whole: bool) -> Operand:
+        expression = self.parsed(text)
+        if not is_whole and words_a_name(expression):
+            raise invalid(f"{self.location}: this if() words two sentences, and what stands around it fits only one of them", self.location, f"let it hold the whole sentence, to the full stop, such as {WHOLE_SENTENCE}")
+        figure = self.read(expression)
         unit_word = figure.number_format.suffix.strip('"/ ') if figure.number_format is not None else ""
         if unit_word and (followed_by.lstrip().startswith(unit_word) or names_unit(CLAUSE_END.split(followed_by)[0], unit_word)):
             figure = replace(figure, number_format=replace(figure.number_format, suffix=""))
         return self.written_out(figure)
 
-    def figure(self, text: str) -> Operand:
-        expression = SheetParser(text, self.location, (*self.names.every, *(self.view.figures if self.view else ()), *self.facts), SENTENCE_FUNCTIONS).parse()
+    def parsed(self, text: str):
+        return SheetParser(text, self.location, (*self.names.every, *(self.view.figures if self.view else ()), *self.facts), SENTENCE_FUNCTIONS).parse()
+
+    def read(self, expression) -> Operand:
+        return self.worded(expression, is_said=True) if is_worded(expression) else self.figure(expression, is_said=True)
+
+    def worded(self, part, is_said: bool) -> Operand:
+        if isinstance(part, Text):
+            self.refuse_typed_figures(part.value)
+            return Operand(excel_text(part, lambda call: None, str), part.value, None, None)
+        if isinstance(part, Binary) and part.operator == "&":
+            left, right = self.worded(part.left, is_said), self.worded(part.right, is_said)
+            return Operand(f"{left.text}&{right.text}", left.value + right.value, None, None)
+        if not is_worded(part):
+            return self.written_out(self.figure(part, is_said))
+        tested, *branches = part.arguments
+        read = rewritten(tested, self.operand_path)
+        is_met = bool(evaluate(read, Scope(value_of=lambda name: self.operands[name].value)))
+        met, unmet = self.worded(branches[0], is_said and is_met), self.worded(branches[1], is_said and not is_met)
+        condition = excel_text(read, lambda call: None, lambda name: self.operands[name].text)
+        return Operand(f"IF({condition},{met.text},{unmet.text})", met.value if is_met else unmet.value, None, None)
+
+    def refuse_nothing_found(self, expression) -> None:
+        named = next((call for call in nodes_in(expression) if isinstance(call, Call) and call.function in ("whereFirst", "which") and not self.holding(self.comparison(call))), None)
+        if named is not None:
+            raise invalid(f"{self.location}: nothing meets {call_text(named.arguments[0])}, so {named.function}() would put {NONE_WORDS[self.language]!r} where a name belongs", self.location, f"word that case as a sentence of its own, such as {WHOLE_SENTENCE}")
+
+    def figure(self, expression, is_said: bool) -> Operand:
         read = rewritten(expression, self.operand_path)
+        if is_said:
+            self.refuse_nothing_found(expression)
         if isinstance(read, Path):
             return self.operands[read.name]
         value = evaluate(read, Scope(value_of=lambda name: self.operands[name].value))
@@ -122,7 +153,6 @@ class SentenceReader:
         if unit == DATE:
             return Operand(written, value, DATE, DAY_FORMAT)
         if not unit.is_number:
-            self.refuse_figures_among(read)
             return Operand(written, NOT_KNOWN if value is None else value, None, None)
         number_format = labelled_format(unit, computed_decimals(unit, [value] if value is not None else []), self.language)
         return Operand(written, value, unit, number_format)
@@ -275,11 +305,6 @@ class SentenceReader:
 
         return [index for index in range(len(self.view.label_texts)) if evaluate(comparison, Scope(value_of=value_at(index)))]
 
-    def refuse_figures_among(self, expression) -> None:
-        for part in nodes_in(expression):
-            if isinstance(part, Text):
-                self.refuse_typed_figures(part.value)
-
     def refuse_typed_figures(self, text: str) -> None:
         for match in TYPED_NUMBER.finditer(text):
             value = Decimal(match.group().replace(",", ""))
@@ -312,6 +337,17 @@ VIEW_READERS = {
 
 def given(values: list) -> list[Decimal]:
     return [value for value in values if isinstance(value, Decimal)]
+
+
+def is_worded(expression) -> bool:
+    if isinstance(expression, Call):
+        return expression.function == "if" and any(is_worded(branch) for branch in expression.arguments[1:])
+    return isinstance(expression, Text) or isinstance(expression, Binary) and expression.operator == "&"
+
+
+def words_a_name(expression) -> bool:
+    branches = [branch for node in nodes_in(expression) if isinstance(node, Call) and is_worded(node) for branch in node.arguments[1:]]
+    return any(not isinstance(branch, Text) for branch in branches)
 
 
 def call_text(comparison: Binary) -> str:
