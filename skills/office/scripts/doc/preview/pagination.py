@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from itertools import takewhile
 
 from doc.preview.layout import BreakLayout, Layout, ParagraphLayout, TableLayout
 from doc.preview.model import NoteReferenceItem, ParagraphBlock, SectionModel
@@ -94,6 +95,24 @@ def stranded_headings(pages: list[Page]) -> list[tuple[int, ParagraphLayout]]:
 
 def ends_on_heading(placed) -> bool:
     return isinstance(placed, ParagraphSlice) and placed.layout.block.is_heading and not placed.layout.block.keep_next and placed.with_space_after
+
+
+def introductions_moved_with_a_table(pages: list[Page]) -> list[ParagraphLayout]:
+    return [
+        page.placed[0].layout
+        for previous, page in zip(pages, pages[1:])
+        if starts_with_an_introduced_table(page) and page.placed[0].layout.height <= previous.remaining
+    ]
+
+
+def starts_with_an_introduced_table(page: Page) -> bool:
+    introductions = list(takewhile(introduces_what_follows, page.placed))
+    table = page.placed[len(introductions)] if introductions and len(introductions) < len(page.placed) else None
+    return page.follows_overflow and isinstance(table, TableSlice) and keeps_rows_together(table.layout)
+
+
+def introduces_what_follows(placed) -> bool:
+    return isinstance(placed, ParagraphSlice) and placed.first_line == 0 and placed.layout.block.keep_next
 
 
 def displayed_page_numbers(pages: list[Page]) -> list[int]:
