@@ -15,6 +15,7 @@ EDGE = 8
 LABEL_GAP = 4
 AXIS_LABEL_WIDTH = 44
 CATEGORY_LABEL_HEIGHT = 20
+CATEGORY_DROP_SHARE = 0.9
 LEGEND_ROW_HEIGHT = 24
 LEGEND_SHARE = 0.4
 MOST_GRID_LINES = 7
@@ -100,13 +101,13 @@ def chart_svg(model: ChartModel, width: float, height: float, look: ChartLook, f
     title_space = look.title.size * TITLE_LINE_SHARE + (EDGE if look.title_is_leading else 0) if model.title else 0
     area = Plot(EDGE, EDGE + title_space, width - 2 * EDGE, height - 2 * EDGE - title_space)
     entries = legend_entries(model, look)
-    plot, legend = split_legend(area, look.legend_position if entries else None, entries, look.text)
+    plot, legend = split_legend(area, look.legend_position if entries else None, entries, look.legend_text)
     plot, axis_titles = titled_plot(model, plot, look.text)
     parts = [frame_svg(width, height, look.frame), title_svg(model.title, width, look), axis_titles, body_svg(model, plot, look, placed_plot(look.plot_shares, width, height))]
     if legend is not None:
         placed_legend = placed_plot(look.legend_shares, width, height)
         leading_edge = placed_legend.left if placed_legend else 0 if look.legend_is_leading else None
-        parts.append(legend_svg(entries, placed_legend or legend, look.legend_position, look.text, leading_edge))
+        parts.append(legend_svg(entries, placed_legend or legend, look.legend_position, look.legend_text, leading_edge))
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width:.1f}" height="{height:.1f}" viewBox="0 0 {width:.1f} {height:.1f}">'
         f'{"".join(parts)}</svg>'
@@ -423,7 +424,7 @@ def category_labels_svg(categories: list[str], area: Plot, horizontal: bool, loo
     count, text = max(len(categories), 1), look.text
     if horizontal:
         return "".join(text_svg(area.left - LABEL_GAP, area.top + area.height * (index + 0.5) / count, category, text, "end") for index, category in enumerate(categories))
-    band, first_line = area.width / count, area.bottom + max(CATEGORY_LABEL_HEIGHT / 2, text.size / 2 + LABEL_GAP)
+    band, first_line = area.width / count, area.bottom + max(CATEGORY_LABEL_HEIGHT / 2, text.size * CATEGORY_DROP_SHARE)
     step = 1 if look.every_category_shown else shown_label_step(categories, band, text)
     return "".join(
         text_svg(area.left + band * (index + 0.5), first_line + place * text.size * WRAPPED_LINE_SHARE, line, text)
@@ -471,8 +472,10 @@ def bars_svg(model: ChartModel, drawn: ChartModel, bars: list[tuple[int, ChartSe
     if not bars:
         return ""
     band = (area.height if horizontal else area.width) / max(len(order), 1)
-    share = 1 / (1 + look.gap_width / 100)
-    thickness = band * share / (1 if drawn.stacked else len(bars))
+    lanes = 1 if drawn.stacked else len(bars)
+    pitch = 1 - look.overlap / 100
+    group = 1 + pitch * (lanes - 1)
+    thickness = band / (group + look.gap_width / 100)
     length_axis = area.width if horizontal else area.height
     offsets = [0.0] * len(drawn.categories)
     shapes, labels = [], []
@@ -483,7 +486,7 @@ def bars_svg(model: ChartModel, drawn: ChartModel, bars: list[tuple[int, ChartSe
                 continue
             base = offsets[position] if drawn.stacked else 0.0
             start, end = scaled(base, scale, length_axis), scaled(base + value, scale, length_axis)
-            across = band * slot + band * (1 - share) / 2 + (0 if drawn.stacked else thickness * lane)
+            across = band * slot + (band - thickness * group) / 2 + (0 if drawn.stacked else thickness * pitch * lane)
             shapes.append(bar_rectangle(area, horizontal, across, thickness, min(start, end), abs(end - start), look.color_of(index, position)))
             label = point_label(look, index, position)
             if label is not None:

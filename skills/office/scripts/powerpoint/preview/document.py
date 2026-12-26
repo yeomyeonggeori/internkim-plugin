@@ -168,7 +168,8 @@ def chart_html(shape, box: Box, canvas: Canvas) -> str:
     own = shape.chart._chartSpace.find(f"{qn('c:txPr')}//{qn('a:defRPr')}/{qn('a:latin')}")
     named = Styled(own.get("typeface") if own is not None else DEFAULT_LATIN_FONT, "chart")
     requested = resolve_typeface(canvas.context, named, "").value
-    canvas.faces.update((requested, font_face(requested, bold)) for bold in (False, True))
+    look = chart_look(shape.chart, canvas.context)
+    canvas.faces.update((family, font_face(family, bold)) for family in (requested, *look.families) for bold in (False, True))
     width, height = box.w * PIXELS_PER_EMU, box.h * PIXELS_PER_EMU
-    svg = chart_svg(chart_model(shape.chart, chart_details(shape.chart)), width, height, chart_look(shape.chart, canvas.context), font_face(requested, False).family)
+    svg = chart_svg(chart_model(shape.chart, chart_details(shape.chart)), width, height, look, font_face(requested, False).family)
     return element("div", placed(box, shape._element), f'<img src="{svg_uri(svg)}" style="width:{width:.2f}px;height:{height:.2f}px"/>')

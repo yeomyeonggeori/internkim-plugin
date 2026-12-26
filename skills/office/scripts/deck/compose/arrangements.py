@@ -122,4 +122,4 @@ def chart_kinds(chart: Chart) -> tuple[str, ...]:
         return ("donut", "bar") if len(chart.series) == 1 else ("stacked100",)
     if len(chart.labels) > MOST_COLUMN_LABELS or len(chart.series) > MOST_COLUMN_SERIES:
         return ("line",)
-    return ("column", "bar") if len(chart.series) == 1 else ("column", "line")
+    return ("column", "bar") if len(chart.series) == 1 else ("column", "bar", "line")

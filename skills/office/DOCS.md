@@ -178,6 +178,7 @@ What a reader would otherwise have to work out is settled by code from the value
 - A point left alone, after a head that only repeated the title is gone, is set as large as a single ask.
 - Four or more short names stand in two columns. The column of heads beside their texts grows as far as it makes the rows shorter.
 - The names beside a ranking's bars stand whole on one line, in a column measured for the longest. A chart whose names would take almost half its width is set another way.
+- A number stands clear of the bars beside it. Grouped bars widen until the widest number fits over its own; where that is not enough the numbers are set smaller, then the chart is turned on its side.
 - The accent marks one thing on a page: the leading figure, the highlighted label, the marked row. In a deck whose names carry the colors, the accent stands back.
 - The cover fills with the accent when light text reads on it at 4.5:1 or the accent is bright; a dull accent under dark text looks dirty, so that cover stands on the ink color (`can_fill_a_page`).
 
