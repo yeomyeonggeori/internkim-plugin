@@ -16,8 +16,9 @@ from schemas.claims import sentences
 
 CHART_CONTRADICTED = IssueKind("CHART_CONTRADICTED", ERROR, "a page says of its chart what the chart's own values do not show", "correct the sentence, or the values where they are the ones that are wrong")
 PICTURE_MISSING = IssueKind("PICTURE_MISSING", ERROR, "a page points at a picture it does not hold", "say in words what the picture would show, or leave the sentence out")
-DOUBT_ISSUE_KINDS = (CHART_CONTRADICTED, PICTURE_MISSING)
+COUNT_DIFFERS = IssueKind("COUNT_DIFFERS", ERROR, "a title announces a number of things and the page shows another number of them", "show each thing the title counts as a part of its own, or correct the number")
 HEADS_ON_THEIR_OWN = (*HEADS_THAT_MAY_GO, "figures")
+DOUBT_ISSUE_KINDS = (CHART_CONTRADICTED, PICTURE_MISSING, COUNT_DIFFERS)
 SHOWS_SOMETHING = ("chart", "drawing", "table")
 ASKED_FILE = "outline-doubts.json"
 QUESTIONS_PER_CALL = 60
@@ -72,6 +73,17 @@ AT_A_PICTURE = Question(
     0.5,
 )
 
+ANNOUNCED = Question(
+    "said.{key}.title is the title of a page, said.{key}.parts are the parts shown under it, and said.{key}.shown is how many they are. Does the title announce how many of these parts there are, and is that number said.{key}.shown?",
+    {
+        "silent": "the title announces no number of parts: it has no number, or its number counts or measures something else, such as people, money, days, a share, a year, or things of which the parts are only some",
+        "agrees": "the title announces how many parts follow, and that many are shown",
+        "differs": "the title announces how many parts follow, such as five rules or three reasons, and another number of them is shown",
+    },
+    "differs",
+    0.7,
+)
+
 
 @dataclass(frozen=True)
 class Doubt:
@@ -117,6 +129,7 @@ def page_doubts(page: Page, number: int) -> Iterator[Doubt]:
     if isinstance(page.body, Chart):
         yield from chart_doubts(page, page.body, number)
     for form, parts in named_parts(page):
+        yield from count_doubts(page, parts, number)
         yield from text_doubts(page, parts, number)
         yield from repeated_heads(page, form, parts, number)
     if page.form not in SHOWS_SOMETHING and not page.photo:
@@ -143,6 +156,12 @@ def repeated_heads(page: Page, form: str, parts: tuple[Item | Figure, ...], numb
         if form in HEADS_ON_THEIR_OWN and not part.text and stays_on_the_page(part, page.title):
             problem = f'shows "{head}" with nothing under it, and the title says that already'
             yield Doubt({"title": page.title, "head": head}, IN_THE_TITLE, refusal(SAID_TWICE, number, page.title, problem, "let the title say what the facts of the page come to together, or write under this one what the title does not hold; keep every fact"))
+
+
+def count_doubts(page: Page, parts: tuple[Item | Figure, ...], number: int) -> Iterator[Doubt]:
+    if parts:
+        shown = {"title": page.title, "parts": [head_of(part)[0] for part in parts], "shown": len(parts)}
+        yield Doubt(shown, ANNOUNCED, refusal(COUNT_DIFFERS, number, page.title, f"announces a number of things, and {len(parts)} are shown under it"))
 
 
 def stays_on_the_page(part: Item | Figure, title: str) -> bool:
