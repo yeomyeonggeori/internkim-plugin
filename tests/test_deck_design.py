@@ -127,7 +127,7 @@ class DeckPreparationGuideTest(unittest.TestCase):
             "images": [{"path": str(photo), "name": "greenhouse.jpg", "source": "dataroom", "title": "Greenhouse rows", "summary": "Strawberry rows", "width": 1600, "height": 1000}, {"path": str(missing), "name": "gone.jpg", "source": "dataroom", "width": 10, "height": 10}],
         }
         text = self.run_guide("design", prepared=prepared)
-        for shown in ("The outline, outline.json", *(f'"{form}":' for form in FORMS)):
+        for shown in ("outline.json is the whole deck", *(f'"{form}":' for form in FORMS)):
             self.assertIn(shown, text)
         self.assertIn(f"{photo} (1600x1000, dataroom) Greenhouse rows: Strawberry rows", text)
         self.assertIn(f"not readable from here, so not listed: {missing}", text)

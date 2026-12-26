@@ -118,7 +118,7 @@ class OutlineTest(unittest.TestCase):
     def test_the_guide_prints_the_limits_the_check_holds(self):
         guide = "\n".join([*OUTLINE_LINES, *form_lines()])
         for name in ("title", "head", "text", "label", "cell", "reading"):
-            self.assertIn(str(TEXT_LIMITS[name]), guide)
+            self.assertRegex(guide, rf"\b{TEXT_LIMITS[name].latin}\b.*\b{TEXT_LIMITS[name].korean}\b")
         for count in (*(form.count for form in FORMS.values() if form.count), TABLE_COLUMNS, TABLE_ROWS, CHART_LABELS, CHART_SERIES):
             self.assertIn(str(count), guide)
 
