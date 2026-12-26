@@ -10,7 +10,7 @@ from deck.check_deck import DeckCheck, DeckRequest, check_staged_deck
 from deck.company_template.written_slides import write_on_template
 from deck.compose.composer import ComposedDeck
 from deck.compose.forms import Page
-from deck.deck_definitions import FONT_NOT_EMBEDDED, TEXT_KEPT_AS_PICTURE
+from deck.deck_definitions import TEXT_KEPT_AS_PICTURE
 from deck.deck_html import EXCLUDED_STYLES, SPEAKER_NOTES_HIDDEN_STYLE, deck_html_text
 from deck.deck_kit import KIT_MARKER
 from deck.layout_thresholds import renderer_thresholds
@@ -22,8 +22,10 @@ from deck.review.deck_review import review_deck
 from deck.review.evidence import clear_stale_render_evidence
 from deck.review.geometry_checks import GEOMETRY_FILE_NAME
 from deck.review.visual_review import write_visual_review
+from deck.self_running import Show, show_of, write_show
 from deck.source_preflight import read_checked_source
 from host import script_host
+from look.families import FONT_NOT_EMBEDDED
 from pdf.drawn_text import text_not_drawn_issues
 from powerpoint.chart_audit import presentation_chart_issues
 from render.renderer import PIXELS_FILE_NAME, RENDER_FAILED, RENDERER_UNAVAILABLE, RenderFailed, RendererUnavailable, RenderRequest, render_html, render_issues
@@ -110,7 +112,8 @@ def write_derived_outputs(request: ExportRequest, html_output_path: pathlib.Path
     pptx_details = None
     if "pptx" in request.formats:
         outline = check.composed.outline
-        pptx_details, pptx_issues = write_pptx(request, [page.notes for page in outline.pages], deck_theme(check.look, outline.title), check.composed.template_pages)
+        show = show_of(outline, check.document.get("seconds"), check.look.runs_by_itself)
+        pptx_details, pptx_issues = write_pptx(request, [page.notes for page in outline.pages], deck_theme(check.look, outline.title), check.composed.template_pages, show)
         issues.extend(pptx_issues)
     review = review_deck(request.source_path, request.deck_name, request.review_path)
     issues.extend(review.issues)
@@ -158,7 +161,7 @@ def render_deck(request: ExportRequest, html_output_path: pathlib.Path, frame: P
     return list(render_issues(rendered, str(html_output_path)))
 
 
-def write_pptx(request: ExportRequest, notes: list[str], theme: DeckTheme, template_pages: list[tuple[str, Page]] = ()) -> tuple[dict, list[Issue]]:
+def write_pptx(request: ExportRequest, notes: list[str], theme: DeckTheme, template_pages: list[tuple[str, Page]] = (), show: Show | None = None) -> tuple[dict, list[Issue]]:
     pptx_path = request.output_path(".pptx")
     layers_path = text_layers_path(request.review_path)
     layers = read_text_layers(request.review_path, len(notes))
@@ -166,9 +169,11 @@ def write_pptx(request: ExportRequest, notes: list[str], theme: DeckTheme, templ
         raise OfficeFailure(RENDER_FAILED.issue(f"{pptx_path.name} was not written: the renderer left no editable layer for each of the {len(notes)} slides", str(layers_path)))
     written = write_editable_pptx(layers, notes, pptx_path, theme)
     if theme.template:
-        write_on_template(pptx_path, theme.template, template_pages)
+        write_on_template(pptx_path, theme.template, template_pages, theme.has_foot)
         written = replace(written, embedded_typefaces=())
-    return editable_pptx_details(written, layers_path), editable_pptx_issues(written, pptx_path) + presentation_chart_issues(Presentation(str(pptx_path)))
+    if show:
+        write_show(pptx_path, show)
+    return editable_pptx_details(written, layers_path) | ({"show": show.to_json()} if show else {}), editable_pptx_issues(written, pptx_path) + presentation_chart_issues(Presentation(str(pptx_path)))
 
 
 def editable_pptx_details(written: EditablePptx, layers_path: pathlib.Path) -> dict:

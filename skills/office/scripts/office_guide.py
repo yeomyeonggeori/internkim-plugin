@@ -4,7 +4,7 @@ import importlib
 from pathlib import Path
 from types import ModuleType
 
-from fonts.registry import FAMILIES, face_facts
+from fonts.registry import FAMILIES
 from core.office_commands import EVERY_KIND, KINDS, VERBS, Kind, Route, Verb, find_kind, find_route, find_verb, kind_routes, route_label, verb_routes
 from core.office_help import route_accepts, verb_help_text
 from core.office_result import COMMAND_ISSUE_KINDS, UNKNOWN_COMMAND, VALUE_FILL_IN, IssueKind, OfficeFailure
@@ -113,8 +113,7 @@ def font_lines() -> list[str]:
 
 
 def family_label(family) -> str:
-    carried = all(face_facts(family, face).can_embed_in_office for face in family.faces)
-    return family.name if carried else f"{family.name}*"
+    return family.name if family.is_carried_by_office else f"{family.name}*"
 
 
 def definitions_for(route: Route) -> ModuleType:

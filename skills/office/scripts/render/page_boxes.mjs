@@ -83,13 +83,19 @@ function lineCount(rects) {
   return lines.count;
 }
 
-const holders = ".item, .first, td, th";
+const holders = ".amount, .item, .first, td, th";
 
 function spillsItsHolder(block, rects) {
   const holder = block.closest(holders);
   if (!holder) return false;
   const inner = holder.getBoundingClientRect().right - (parseFloat(getComputedStyle(holder).paddingRight) || 0);
   return Math.max(...rects.map((rect) => rect.right)) > inner + 2;
+}
+
+function leavesItsRow(block, rects) {
+  if (!block.matches(".kit-row")) return false;
+  const width = Math.max(...rects.map((rect) => rect.right)) - Math.min(...rects.map((rect) => rect.left));
+  return width > block.parentElement.getBoundingClientRect().width + 2;
 }
 
 function textBox(block, written) {
@@ -99,7 +105,7 @@ function textBox(block, written) {
     text: block.textContent.replace(/\s+/g, " ").trim(),
     size: Math.min(...written.map(({ element }) => parseFloat(getComputedStyle(element).fontSize))),
     lines: lineCount(rects),
-    spills: spillsItsHolder(block, rects),
+    spills: spillsItsHolder(block, rects) || leavesItsRow(block, rects),
     breaksWord: standsOnTwoLines(rects) && written.some(({ element }) => breaksWord(element)),
     ...union(rects),
   };

@@ -116,7 +116,7 @@ def draw_pages(directory: Path, sections: list[str], look_overrides: dict | None
 def read_look(directory: Path):
     from deck.deck_look import deck_look
 
-    look, issues = deck_look(directory, {})
+    look, issues = deck_look(directory, {}, may_ask=False)
     if look is None:
         raise AssertionError([issue.message for issue in issues])
     return look

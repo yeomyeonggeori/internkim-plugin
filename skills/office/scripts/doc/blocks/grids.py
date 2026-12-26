@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from itertools import accumulate
+from itertools import accumulate, product
 from math import ceil, sqrt
 
 from core.figure_phrase import FigurePhrase
+from core.text_script import spaces_beside_figures
 from doc.blocks.composition import FieldPair, FieldStrip, FigureRow, KeyFigure, Section
 from doc.blocks.design import BOLD, POINTS_PER_MILLIMETRE, SECTION_VOICES, VOICES, WIDTHS, WRITING_WIDTH, WRITING_WIDTH_MINIMUM, Design
 from doc.blocks.latex_math import text_with_math_drawn
@@ -24,6 +25,7 @@ FIGURE_SIZE_MINIMUM = 13.0
 FIGURE_SIZE_STEP = 0.5
 WRAPPED_LINES = 1.5
 MEASURING_SLACK = 1.5
+SPACE_BESIDE_A_FIGURE = 0.25
 ROWS_KEPT_WHOLE = 12
 HEIGHT_KEPT_WHOLE = 0.7
 
@@ -53,8 +55,9 @@ def drawn_text(text: str) -> str:
     return text_with_math_drawn(strip_inline_markers("".join(segments)))
 
 
-def widest(design: Design, voice: str, text: str) -> float:
-    return max((line_width(design, voice, line) for line in text.split("\n")), default=0.0) + MEASURING_SLACK
+def widest(design: Design, voice: str, text: str, space_beside_a_figure: float = SPACE_BESIDE_A_FIGURE) -> float:
+    added_space = design.voice_size(VOICES[voice]) * space_beside_a_figure
+    return max((line_width(design, voice, line) + spaces_beside_figures(line) * added_space for line in text.split("\n")), default=0.0) + MEASURING_SLACK
 
 
 def line_width(design: Design, voice: str, line: str) -> float:
@@ -116,8 +119,9 @@ def pair_width(design: Design, pair: FieldPair) -> float:
 def figure_grid(design: Design, row: FigureRow) -> FigureGrid:
     whole, full = text_width_points(design), design.sizes.figure
     steps = max(0, int((full - FIGURE_SIZE_MINIMUM) / FIGURE_SIZE_STEP))
-    for size in (full - step * FIGURE_SIZE_STEP for step in range(steps + 1)):
-        needed = [one_line_width(design, figure, size / full) for figure in row.figures]
+    for space, step in product((SPACE_BESIDE_A_FIGURE, 0.0), range(steps + 1)):
+        size = full - step * FIGURE_SIZE_STEP
+        needed = [one_line_width(design, figure, size / full, space) for figure in row.figures]
         if sum(needed) <= whole:
             return FigureGrid(evened(needed, whole), round(size, 1), False)
     width = whole / len(row.figures)
@@ -129,11 +133,12 @@ def figure_padding() -> float:
     return 2 * WIDTHS.column * POINTS_PER_MILLIMETRE
 
 
-def one_line_width(design: Design, figure: KeyFigure, scale: float) -> float:
+def one_line_width(design: Design, figure: KeyFigure, scale: float, space_beside_a_figure: float = 0.0) -> float:
     phrase = figure.phrase
     words = words_width(design, phrase.lead_in) + words_width(design, phrase.unit) + unit_gap(phrase) * POINTS_PER_MILLIMETRE
     longest_word = max((widest(design, "figure-caption", word) for word in figure.caption.split()), default=0.0)
-    return figure_padding() + max(words + widest(design, "figure", phrase.number) * scale, longest_word)
+    before_the_unit = spaces_beside_figures(phrase.number[-1:] + phrase.unit[:1]) * design.sizes.figure * space_beside_a_figure
+    return figure_padding() + max(words + (widest(design, "figure", phrase.number, space_beside_a_figure) + before_the_unit) * scale, longest_word)
 
 
 def evened(needed: list[float], available: float) -> tuple[float, ...]:

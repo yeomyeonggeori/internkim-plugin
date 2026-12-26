@@ -38,6 +38,7 @@ class BundledFamily:
     role: str
     faces: tuple[BundledFace, ...]
     other_names: tuple[str, ...] = ()
+    is_carried_by_office: bool = True
 
     @property
     def names(self) -> tuple[str, ...]:
@@ -98,7 +99,7 @@ FAMILIES = (
     BundledFamily("MaruBuri", "maruburi", SERIF_BODY, (
         BundledFace(400, "MaruBuri-Regular.woff2"),
         BundledFace(700, "MaruBuri-Bold.woff2"),
-    ), other_names=("MaruBuriOTF", "마루 부리", "마루부리")),
+    ), other_names=("MaruBuriOTF", "마루 부리", "마루부리"), is_carried_by_office=False),
     BundledFamily("D2Coding", "d2coding", MONOSPACE, (
         BundledFace(400, "D2Coding-Regular.woff2"),
         BundledFace(700, "D2Coding-Bold.woff2"),

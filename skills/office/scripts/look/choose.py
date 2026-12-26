@@ -11,14 +11,14 @@ from deck.deck_decisions import request_wordings
 from host import script_host
 from look.derive import Look
 from look.facts import brand_color, recent_looks
-from look.families import family_lines, reading_families
+from look.families import offered_lines, offered_names
 from look.plain import plain_look
 from look.seeds import LOOK_SEEDS, read_seeds, seeds_of
 
 
 CHOSEN = "chosen"
 ATTEMPTS = 2
-LEFT_TO_THE_WRITER = ("figures",)
+NOT_CHOSEN_HERE = ("figures", "shown")
 ACCENT_SOURCE, ASKED_FOR = "accentSource", "request"
 INSTRUCTIONS = (
     "Choose the look of a business file from its subject. You are given the request, the file's title and headings, the company's brand color when it has one, and the looks of this person's recent files. "
@@ -102,7 +102,7 @@ def prompt(path: Path, subject: FileSubject, brand: str, problems: list[Issue]) 
         "headings": list(subject.headings),
         "use": subject.use or None,
         "brandColor": f"#{brand}" if brand else None,
-        "families": family_lines(),
+        "families": offered_lines(),
         "recentLooks": [look.line() for look in recent_looks(path.parent, path)],
     }
     refused = {"refused": [issue.message for issue in problems]} if problems else {}
@@ -110,8 +110,8 @@ def prompt(path: Path, subject: FileSubject, brand: str, problems: list[Issue]) 
 
 
 def schema() -> dict:
-    fields = [field for field in LOOK_SEEDS.fields if field.name not in LEFT_TO_THE_WRITER]
-    choices = {field.name: list(field.shape.values) for field in fields if isinstance(field.shape, Choice)} | {"display": reading_families(), "text": reading_families()}
+    fields = [field for field in LOOK_SEEDS.fields if field.name not in NOT_CHOSEN_HERE]
+    choices = {field.name: list(field.shape.values) for field in fields if isinstance(field.shape, Choice)} | {"display": offered_names(), "text": offered_names()}
     properties = {field.name: {"type": "string", "description": field.description} | ({"enum": choices[field.name]} if field.name in choices else {}) for field in fields}
     properties[ACCENT_SOURCE] = {"type": "string", "enum": [ASKED_FOR, "brand", "subject"], "description": f"where the accent comes from: {ASKED_FOR} only when the request itself names a color for the file, brand when it is the given brand color, subject otherwise"}
     properties["subject"] = {"type": "array", "items": {"type": "string"}, "description": "three physical things of this subject's world, a phrase each"}

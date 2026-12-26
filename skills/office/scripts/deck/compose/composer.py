@@ -26,6 +26,7 @@ from look.variables import RULED
 PAGE_TOO_FULL = IssueKind("PAGE_TOO_FULL", ERROR, "a page does not fit, even in its most compact setting", "shorten the text the message names until it takes fewer lines, or move a part to a page of its own")
 COLLISION_LEFT = IssueKind("COLLISION_LEFT", ERROR, "two parts of a composed page run into each other", "shorten the text the message names, and report the page")
 COMPOSER_ISSUE_KINDS = (PAGE_TOO_FULL, COLLISION_LEFT)
+READ_FROM_AFAR = "; this deck is read from far away, so nothing on it is small and a page holds few words"
 KIND_PLACES = 2
 PARTS_OF = {"table": "rows", "chart": "labels", "drawing": "parts"}
 MOST_ROOM, KEPT_CLEAR = 30, 8
@@ -108,7 +109,7 @@ def fitting_candidates(candidates: list[Candidate]) -> list[Candidate]:
     return [candidate for candidate in fitting if candidate.setting.chart_kind != AS_TABLE] or fitting
 
 
-def too_full(page: Page, number: int, candidates: list[Candidate]) -> Issue:
+def too_full(page: Page, number: int, candidates: list[Candidate], is_read_from_afar: bool) -> Issue:
     tightest = min(candidates, key=lambda candidate: (candidate.faults, candidate.overflow))
     too_wide = (*tightest.measured.broken_words, *tightest.measured.spilled_texts)
     if too_wide:
@@ -119,7 +120,7 @@ def too_full(page: Page, number: int, candidates: list[Candidate]) -> Issue:
         reason = f"its most compact setting ends {round(tightest.overflow)} px under the page's last line, about {round(100 * tightest.overflow / tightest.measured.bottom)}% too much"
     else:
         reason = "a value is wider than its place"
-    return PAGE_TOO_FULL.issue(f'page {number} "{page.title}" does not fit: {reason}{what_can_go(page, tightest.measured.tallest_text)}', page_place(number))
+    return PAGE_TOO_FULL.issue(f'page {number} "{page.title}" does not fit: {reason}{what_can_go(page, tightest.measured.tallest_text)}{READ_FROM_AFAR if is_read_from_afar else ""}', page_place(number))
 
 
 def what_can_go(page: Page, tallest: Box | None) -> str:
@@ -133,6 +134,8 @@ def what_can_go(page: Page, tallest: Box | None) -> str:
 def row_count(page: Page, arrangement: str, is_ruled: bool) -> int:
     if arrangement in ROWS_OF_PARTS:
         return len(page.body)
+    if arrangement == "name-grid":
+        return -(-len(page.body) // 2)
     if arrangement == "grid":
         rows = -(-len(page.body) // (3 if len(page.body) >= 5 else 2))
         return rows - 1 if is_ruled else rows
@@ -155,7 +158,7 @@ def collisions_left(page: Page, number: int, measured: MeasuredPage) -> list[Iss
 
 
 def deck_frame(outline: Outline, look: DeckLook) -> DeckFrame:
-    return DeckFrame(outline.title, look.seeds.grouping, tone_places(outline), recurring_tones(outline), can_fill_a_page(look.screen), look.template)
+    return DeckFrame(outline.title, look.seeds.grouping, tone_places(outline), recurring_tones(outline), can_fill_a_page(look.screen), look.template, not look.is_read_from_afar)
 
 
 def placed_outline(outline: Outline, look: DeckLook, directory: Path, refused: frozenset[int] = frozenset()) -> PlacedOutline:
@@ -168,7 +171,7 @@ def placed_outline(outline: Outline, look: DeckLook, directory: Path, refused: f
     for number, page, candidates in zip(numbers, settled.pages, page_candidates(settled, frame, measure), strict=True):
         placed = page_slides(page, number, candidates, frame, measure)
         slides += placed
-        overfull += [] if placed else [too_full(page, number, candidates)]
+        overfull += [] if placed else [too_full(page, number, candidates, look.is_read_from_afar)]
     return PlacedOutline(look, directory, tuple(slides), tuple(overfull))
 
 

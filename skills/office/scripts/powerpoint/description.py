@@ -8,6 +8,7 @@ from powerpoint.model.content import frame_text, notes_text
 from powerpoint.model.geometry import SLIDE_FRAME, Frame, child_frame, local_box, percent_of_slide, points, rotation_degrees
 from powerpoint.model.inheritance import SlideContext, slide_context
 from powerpoint.operations.sections import describe_sections
+from powerpoint.operations.show import is_looping
 from powerpoint.model.shape_kinds import non_visual_properties, placeholder_type, shape_address, shape_identifier, shape_kind, shape_reference
 from powerpoint.model.style import resolve_color, run_style
 from powerpoint.model.table_style_properties import described_style
@@ -27,6 +28,8 @@ def describe_presentation(presentation, numbers: list[int], detail: bool) -> dic
         "slideSize": {"w": width, "h": height, "unit": "EMU", "emuPerPoint": EMU_PER_POINT},
         "layouts": [layout.name for master in presentation.slide_masters for layout in master.slide_layouts],
     }
+    if is_looping(presentation):
+        description["loops"] = True
     sections = describe_sections(presentation)
     if sections:
         description["sections"] = sections

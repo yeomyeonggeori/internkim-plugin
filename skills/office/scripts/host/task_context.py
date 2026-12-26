@@ -18,6 +18,9 @@ class Attachment:
     text: str = ""
     is_current: bool = False
 
+    def is_at(self, file_path: Path) -> bool:
+        return bool(self.path) and Path(self.path).resolve() == file_path.expanduser().resolve()
+
 
 @dataclass(frozen=True)
 class Record:
@@ -38,6 +41,9 @@ class TaskContext:
     request: tuple = ()
     attachments: tuple = ()
     records: tuple = ()
+
+    def is_attached(self, file_path: Path) -> bool:
+        return any(attachment.is_at(file_path) for attachment in self.attachments)
 
     def records_of(self, tool: str) -> list[Record]:
         return [record for record in self.records if record.tool == tool]

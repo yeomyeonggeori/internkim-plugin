@@ -8,7 +8,7 @@ section i { font-style: normal; }
 .title { font-family: var(--display-font); font-size: var(--size-title); font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; }
 .part-sign { font-family: var(--text-font); font-size: 0.55em; font-weight: 400; letter-spacing: 0; white-space: nowrap; color: var(--muted); }
 .display { font-family: var(--display-font); font-size: var(--display); font-weight: var(--display-weight); line-height: 1.18; letter-spacing: -0.01em; }
-.lead { margin-top: 18px; max-width: 1240px; font-size: var(--size-body); line-height: 1.45; color: var(--muted); }
+.lead { margin-top: 18px; max-width: calc(var(--size-body) * 41.4); font-size: var(--size-body); line-height: 1.45; color: var(--muted); }
 .body { margin-top: 52px; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .measured .body { flex: none; }
 .caveat { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--line); font-size: var(--cell); line-height: 1.45; color: var(--ink); }
@@ -23,7 +23,6 @@ section i { font-style: normal; }
 .value.accent { color: var(--accent-large); }
 .unit, .qualifier { font-family: var(--text-font); font-size: 0.36em; font-weight: var(--strong-weight); letter-spacing: 0; }
 .figure .unit, .figure .qualifier { font-size: 0.26em; }
-.size-compact .figure-medium :is(.unit, .qualifier) { font-size: 0.4em; }
 
 .columns, .figure-columns, .step-columns { display: flex; gap: var(--gap); align-items: stretch; }
 .columns > .item, .figure-columns > .item { flex: 1 1 0; min-width: 0; }
@@ -37,12 +36,15 @@ section i { font-style: normal; }
 :is(.rows, .stacked, .names, .figure-rows, .step-rows, .step-stacked, .ask-rows) > .item { padding: calc(var(--pad) + var(--room, 0px)) 0; border-top: 1px solid var(--line); }
 :is(.rows, .stacked, .names, .figure-rows, .step-rows, .step-stacked, .asks, .ask-rows) > .item:first-child { border-top: 2px solid var(--ink); }
 :is(.rows, .ask-rows) > .item { display: flex; gap: 64px; align-items: baseline; }
-:is(.rows, .ask-rows) .head { flex: 0 0 432px; }
-.ask-rows .head { flex-basis: 560px; }
+:is(.rows, .ask-rows) .head { flex: 0 0 var(--head-width, 432px); }
+.ask-rows .head { flex-basis: var(--head-width, 560px); }
 :is(.rows, .ask-rows) .item-text { flex: 1 1 0; min-width: 0; margin-top: 0; }
 :is(.rows, .step-rows, .ask-rows) .head:only-child { flex: 1 1 0; }
-.stacked .item-text { max-width: 1180px; margin-top: 10px; }
-.names .item-head { font-size: var(--ask); line-height: 1.2; }
+.stacked .item-text { max-width: var(--line-width); margin-top: 10px; }
+:is(.names, .name-grid) .item-head { font-size: var(--ask); line-height: 1.2; }
+.name-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: var(--gap); }
+.name-grid > .item { padding: calc(var(--pad) + var(--room, 0px)) 0; border-top: 1px solid var(--line); }
+.name-grid > .item:nth-child(-n + 2) { border-top: 2px solid var(--ink); }
 
 .figure-rows > .item { display: flex; gap: 64px; align-items: center; }
 .figure-rows .amount { flex: 0 0 40%; min-width: 0; }
@@ -69,7 +71,7 @@ section i { font-style: normal; }
 .lead-figure { display: flex; gap: 88px; align-items: flex-start; }
 .first { flex: 7 1 0; min-width: 0; }
 .first .value { margin-top: 14px; }
-.first .item-text { margin-top: 36px; padding-top: 24px; border-top: 2px solid var(--ink); }
+.first .item-text { margin-top: calc(var(--number-lead) * 0.25); padding-top: 24px; border-top: 2px solid var(--ink); }
 .rest { flex: 5 1 0; min-width: 0; display: flex; flex-direction: column; gap: 36px; }
 
 table { width: 100%; border-collapse: collapse; font-size: var(--cell); line-height: 1.35; }
@@ -96,14 +98,14 @@ table tr.on-another-slide td { padding-top: 0; padding-bottom: 0; border-width: 
 .table-beside > .drawn, .chart-beside > .drawn { flex: 8 1 0; min-width: 0; }
 .table-beside > .reading, .chart-beside > .reading { flex: 4 1 0; min-width: 0; padding-top: 24px; border-top: 2px solid var(--ink); }
 .reading .item-text { font-size: var(--reading); font-weight: var(--strong-weight); line-height: 1.42; }
-.table-full > .reading { margin-top: 32px; max-width: 1180px; }
+.table-full > .reading { margin-top: 32px; max-width: var(--line-width); }
 .chart-beside, .chart-over, .drawing { flex: 1 1 auto; min-height: 0; align-items: stretch; }
 .chart-beside > .drawn, .chart-over > .drawn, .drawing > .drawn { display: flex; flex-direction: column; }
 .chart-beside > .reading { align-self: flex-start; }
 .chart-over, .drawing { display: flex; flex-direction: column; }
 .chart-over > .drawn, .drawing > .drawn { flex: 1 1 auto; min-height: 0; }
 .chart-over > .reading, .drawing > .reading { flex: none; margin-top: 28px; padding-top: 24px; border-top: 2px solid var(--ink); }
-.chart-over .item-text, .drawing .item-text { max-width: 1180px; font-size: var(--item-text); }
+.chart-over .item-text, .drawing .item-text { max-width: var(--line-width); font-size: var(--item-text); }
 figcaption { font-size: var(--size-small); line-height: 1.45; color: var(--muted); }
 
 .step-columns { gap: 0; }
@@ -115,14 +117,14 @@ figcaption { font-size: var(--size-small); line-height: 1.45; color: var(--muted
 :is(.step-rows, .step-stacked) .when { flex: 0 0 var(--when-width, auto); }
 .step-stacked .step { flex: 1 1 0; min-width: 0; }
 .step-rows .step { flex: 1 1 0; min-width: 0; margin-top: 0; display: flex; gap: 48px; align-items: baseline; }
-.step-rows .head { flex: 0 0 360px; }
+.step-rows .head { flex: 0 0 var(--head-width, 360px); }
 .step-rows .item-text { flex: 1 1 0; min-width: 0; margin-top: 0; }
 .step-rows.bare :is(.when, .item-head) { font-size: var(--ask); line-height: 1.2; }
 
 .asks > .item { padding: calc(30px + var(--room, 0px)) 0; border-top: 1px solid var(--line); }
 .ask { font-family: var(--display-font); font-size: var(--ask); font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; }
 .ask-rows .ask { font-size: var(--item-head); line-height: 1.28; letter-spacing: 0; }
-:is(.asks, .ask-rows) .item-text { max-width: 1180px; font-size: var(--reading); line-height: 1.42; }
+:is(.asks, .ask-rows) .item-text { max-width: var(--line-width); font-size: var(--reading); line-height: 1.42; }
 .asks.of-1 .ask { font-size: var(--display); font-weight: var(--display-weight); line-height: 1.18; }
 .asks.of-1 .item-text { margin-top: 28px; font-size: var(--size-lead); }
 

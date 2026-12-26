@@ -2,13 +2,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
-from delivery.claim_kinds import CLAIM, CLAIMS_PER_CALL, COMPACT_PROFILE, ERROR, MISTAKE, Claim, Judgment, Sources, Verdict, batch_state, question_key
+from delivery.claim_kinds import CLAIMS_PER_CALL, Claim, Sources, Verdict, batch_state, claim_key
 from host import script_host
 
 
 CLEARED_THRESHOLD = 0.65
 UNITS = "units"
-COMPARED_WITH_THE_SOURCES = (CLAIM, MISTAKE, ERROR)
 
 
 @dataclass(frozen=True)
@@ -48,43 +47,35 @@ SIGNED = Look(
 LOOKS = (ADDED, SIGNED)
 
 
-def looked_at_again(sources: Sources, judgment: Judgment) -> Judgment:
-    doubted = [index for index, verdict in enumerate(judgment.verdicts) if verdict.defect in COMPARED_WITH_THE_SOURCES]
-    verdicts, cost, calls = list(judgment.verdicts), judgment.cost, judgment.calls
+def looked_at_again(sources: Sources, verdicts: tuple[Verdict, ...]) -> tuple[Verdict, ...]:
+    doubted = [index for index, verdict in enumerate(verdicts) if verdict.defect]
+    cleared = set()
     for start in range(0, len(doubted), CLAIMS_PER_CALL):
         batch = doubted[start:start + CLAIMS_PER_CALL]
-        scores, spent = clearing_scores(sources, [verdicts[index].claim for index in batch])
-        for index, score in zip(batch, scores):
-            verdicts[index] = cleared(verdicts[index]) if score >= CLEARED_THRESHOLD else verdicts[index]
-        cost, calls = cost + spent, calls + 1
-    return Judgment(verdicts=verdicts, cost=cost, calls=calls)
+        scores = clearing_scores(sources, [verdicts[index].claim for index in batch])
+        cleared |= {index for index, score in zip(batch, scores) if score >= CLEARED_THRESHOLD}
+    return tuple(replace(verdict, defect="") if index in cleared else verdict for index, verdict in enumerate(verdicts))
 
 
-def cleared(verdict: Verdict) -> Verdict:
-    return replace(verdict, defect="", treatment="", is_doubted=True)
-
-
-def clearing_scores(sources: Sources, claims: list[Claim]) -> tuple[list[float], float]:
-    answer = script_host.decide(look_state(sources, claims), look_questions(len(claims)))
-    answers = answer.get("answers") or {}
-    return [sum(clearing_share(look, answers.get(look_key(index, look))) for look in LOOKS) / len(LOOKS) for index in range(len(claims))], script_host.cost_of(answer)
+def clearing_scores(sources: Sources, claims: list[Claim]) -> list[float]:
+    answers = script_host.decide(look_state(sources, claims), look_questions(len(claims))).get("answers") or {}
+    return [sum(clearing_share(look, answers.get(look_key(index, look))) for look in LOOKS) / len(LOOKS) for index in range(len(claims))]
 
 
 def look_state(sources: Sources, claims: list[Claim]) -> dict:
-    state = batch_state(COMPACT_PROFILE, sources, claims)
-    del state["kinds"]
+    state = batch_state(sources, claims)
     return state | {UNITS: state.pop("claims"), "answers": {look.name: look.answers for look in LOOKS}}
 
 
 def look_questions(count: int) -> dict:
     return {
-        look_key(index, look): script_host.choice_question(look.instructions.format(claim=f"{UNITS}.{question_key(index)}"), {name: name for name in look.answers})
+        look_key(index, look): script_host.choice_question(look.instructions.format(claim=f"{UNITS}.{claim_key(index)}"), {name: name for name in look.answers})
         for index in range(count) for look in LOOKS
     }
 
 
 def look_key(index: int, look: Look) -> str:
-    return f"{question_key(index)}.{look.name}"
+    return f"{claim_key(index)}.{look.name}"
 
 
 def clearing_share(look: Look, given: object) -> float:

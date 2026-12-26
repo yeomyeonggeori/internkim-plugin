@@ -267,6 +267,13 @@ class SlideOperationTest(KoreanDeckFixture):
         added = details["slides"][1]
         self.assertEqual((added["layout"], added["shapes"][0]["text"], added["shapes"][1]["text"]), ("Title and Content", "요약", "매출 성장\n비용 절감"))
 
+    def test_the_text_of_an_added_slide_is_set_as_on_the_slides_of_its_layout(self):
+        self.apply([{"op": "add_slide", "layout": "Title and Content", "title": "지난달", "body": "첫 줄\n둘째 줄\n셋째 줄"}])
+        self.apply([{"op": "set_paragraph", "slide": 6, "shape": 1, "spaceAfter": 12}, {"op": "set_text_style", "slide": 6, "shape": 1, "size": 17, "color": "1F3A5F"}, {"op": "set_text_style", "slide": 6, "shape": 1, "paragraph": 0, "size": 24}])
+        self.apply([{"op": "add_slide", "layout": "Title and Content", "after": 1, "title": "이번 달", "body": "새 줄\n다음 줄"}])
+        paragraphs = self.presentation().slides[1].placeholders[1].text_frame.paragraphs
+        self.assertEqual([(paragraph.text, paragraph.space_after.pt, paragraph.runs[0].font.size.pt, str(paragraph.runs[0].font.color.rgb)) for paragraph in paragraphs], [("새 줄", 12, 17, "1F3A5F"), ("다음 줄", 12, 17, "1F3A5F")])
+
     def test_an_unknown_layout_suggests_the_closest_name(self):
         envelope = self.apply([{"op": "add_slide", "layout": "Title Onl"}])
         self.assertEqual(envelope["issues"][0]["suggestion"], "did you mean 'Title Only'?")
