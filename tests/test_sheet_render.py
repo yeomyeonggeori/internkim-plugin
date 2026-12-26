@@ -87,8 +87,9 @@ class SheetPreviewTest(unittest.TestCase):
 
     def test_cells_show_their_displayed_values_and_conditional_colors(self):
         first = self.pages[0][2]
+        in_one_piece = re.sub(r"</span><span[^>]*>", "", first)
         for text in ("548,300,000", "105.4%", "2026년 10월 1일", "3분기 실적"):
-            self.assertIn(f">{text}<", first)
+            self.assertIn(f">{text}<", in_one_piece)
         self.assertRegex(first, r"color:#c00000[^>]*><span>92\.7%<")
         self.assertIn("grid-column:2 / span 1;grid-row:3 / span 1;box-sizing:border-box;background:#ffc7ce", first)
         self.assertRegex(first, r">#{2,}<")

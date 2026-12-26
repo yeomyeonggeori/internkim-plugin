@@ -12,7 +12,7 @@ from docx.styles import BabelFish
 from core.units import MILLIMETRES_PER_INCH, TWIPS_PER_INCH
 from doc.blocks.design import BULLETS, DISPLAY, POINTS_PER_MILLIMETRE, RULES, VOICES, WIDTHS, Design, Voice
 from doc.model.lists import BULLET_DEFINITION_NAME, LIST_LEVEL_COUNT, NUMBER_DEFINITION_NAME, NUMBER_FORMATS
-from fonts.preview import line_height_ratio
+from fonts.measure import line_height_ratio
 from fonts.registry import BOLD_WEIGHT, REGULAR_WEIGHT, face_facts, resolved_face, shipped_family
 from look.theme_part import theme_xml, word_theme_color
 

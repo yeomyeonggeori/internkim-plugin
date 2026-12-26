@@ -3,13 +3,12 @@ import sys
 import unicodedata
 import unittest
 
+from bundle_fixture import SHIPPED_FAMILIES
 from fontTools.pens.boundsPen import BoundsPen
 from fontTools.ttLib import TTFont
 
 SCRIPTS_PATH = Path(__file__).resolve().parents[1] / "skills" / "office" / "scripts"
 sys.path.insert(0, str(SCRIPTS_PATH))
-
-from fonts.registry import BUNDLED_FAMILIES  # noqa: E402
 
 
 # Default_Ignorable_Code_Point letters, Unicode DerivedCoreProperties.txt
@@ -63,13 +62,13 @@ def bounds(glyph_set, glyph_name: str):
 
 class BundledFontFilesTest(unittest.TestCase):
     def test_every_bundled_face_maps_only_characters_it_draws(self):
-        for family in BUNDLED_FAMILIES:
+        for family in SHIPPED_FAMILIES:
             for face in family.faces:
                 with self.subTest(face=face.file_name):
                     self.assertEqual(mapped_characters_drawing_nothing(family.path(face))[:20], [])
 
     def test_every_bundled_face_that_maps_conjoining_jamo_composes_them(self):
-        for family in BUNDLED_FAMILIES:
+        for family in SHIPPED_FAMILIES:
             for face in family.faces:
                 with self.subTest(face=face.file_name):
                     self.assertFalse(maps_jamo_it_cannot_compose(family.path(face)))

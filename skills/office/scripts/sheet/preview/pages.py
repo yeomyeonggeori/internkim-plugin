@@ -20,7 +20,7 @@ from core.office_result import Issue
 from sheet.sheet_definitions import READABLE_PRINT_POINTS, SHEET_PRINTS_SMALL, SHEET_PRINTS_WIDE
 from sheet.operations.objects import EXCEL_DEFAULT_FIT_PAGES, is_fitted_to_pages
 from sheet.operations.charts import DEFAULT_ANCHOR_GAP, anchor_cell
-from sheet.preview.colors import css_color, theme_palette, theme_title_family
+from sheet.preview.colors import css_color, theme_family, theme_palette
 from sheet.preview.conditional import ConditionalStyles
 from sheet.preview.charts import VISIBLE_PIXELS, chart_html, chart_kind, chart_title, drawing_box, image_html, is_whole
 from core.page_sizes import DEFAULT_PAPER, PAPER_BY_SPREADSHEET_CODE
@@ -39,6 +39,7 @@ BORDER_STYLES = {
 HORIZONTAL = {"left": "flex-start", "center": "center", "right": "flex-end", "centerContinuous": "center", "justify": "flex-start", "fill": "flex-start", "distributed": "center"}
 VERTICAL = {"top": "flex-start", "center": "center", "bottom": "flex-end", "justify": "flex-start", "distributed": "center"}
 HEADER_SIDES = ("left", "center", "right")
+HEADER_POINTS = 9
 HEADER_CODES = (("&P", "{page}"), ("&N", "{pages}"), ("&A", "{sheet}"), ("&F", "{file}"), ("&D", "{date}"), ("&T", ""), ("&B", ""), ("&I", ""), ("&U", ""), ("&&", "&"))
 HEADER_FORMATTING = re.compile(r'&K[0-9A-Fa-f]{6}|&"[^"]*"|&\d+|&[SXYEOHG]')
 
@@ -97,7 +98,8 @@ class SheetPreviewer:
         self.values = values
         self.file_name = file_name
         self.palette = palette
-        self.title_family = theme_title_family(workbook.loaded_theme)
+        self.title_family = theme_family(workbook.loaded_theme, "majorFont")
+        self.text_family = theme_family(workbook.loaded_theme, "minorFont")
         self.fonts = fonts
         self.preview = preview
         self.page_painted = False
@@ -176,9 +178,11 @@ class SheetPreviewer:
             for side in HEADER_SIDES:
                 part = getattr(block, side)
                 if part is not None and part.text:
-                    content = escaped(header_text(part.text).format(**substitutions))
-                    font = {"font-size": pixels(points_to_pixels(part.size)) if part.size else "12px", "font-family": css_font_family(DEFAULT_FONT.name, OFFICE_KOREAN_FAMILY), "color": f"#{part.color.lower()}" if part.color else None}
-                    parts.append(positioned(geometry.margin_left, top, geometry.content_width, content, {"text-align": side, "white-space": "pre", **font}))
+                    content = header_text(part.text).format(**substitutions)
+                    request = FontRequest(DEFAULT_FONT.name, OFFICE_KOREAN_FAMILY, part.size or HEADER_POINTS)
+                    self.fonts.use(request, content)
+                    font = {"font-size": pixels(points_to_pixels(request.size)), "font-family": css_font_family(request.latin, request.east_asia), "color": f"#{part.color.lower()}" if part.color else None}
+                    parts.append(positioned(geometry.margin_left, top, geometry.content_width, script_spans(request, content), {"text-align": side, "white-space": "pre", **font}))
         return parts
 
     def grid_html(self, frame: SheetFrame, columns: list[int], rows: list[int], scale: float) -> str:
@@ -290,15 +294,11 @@ class SheetPreviewer:
         title_height = sum(frame.heights[row] for row in rows if row in frame.title_rows) * scale
         self.page_drawings = []
         html = []
-        if getattr(frame.worksheet, "_charts", []):
-            self.fonts.width(FontRequest(OFFICE_KOREAN_FAMILY, OFFICE_KOREAN_FAMILY, 10), "가")
         for chart in getattr(frame.worksheet, "_charts", []):
             box = drawing_box(chart.anchor, frame, columns, body_rows, scale)
             if box is not None:
-                title = chart_title(chart)
-                if title:
-                    self.fonts.use(FontRequest(self.title_family, self.title_family, DEFAULT_FONT.sz, True), title)
-                html.append(chart_html(chart, box, self.values, self.palette, self.preview, scale, self.title_family))
+                families = (self.fonts.chart_family(family) for family in (self.title_family, self.text_family))
+                html.append(chart_html(chart, box, self.values, self.palette, self.preview, scale, *families))
                 self.page_drawings.append({"chart": chart_title(chart) or None, "type": chart_kind(chart), "shown": "whole" if is_whole(box, page_width, body_height) else "part, cut at the page edge"})
         for image in getattr(frame.worksheet, "_images", []):
             box = drawing_box(image.anchor, frame, columns, body_rows, scale, image)
@@ -770,6 +770,6 @@ def header_text(text: str) -> str:
 
 
 def script_spans(request: FontRequest, text: str) -> str:
-    if not draws_scripts_apart(request):
+    if not draws_scripts_apart(request, text):
         return escaped(text)
     return "".join(f'<span{style_attribute({"font-family": script_font_family(request, piece)})}>{escaped(piece)}</span>' for piece in script_runs(text))

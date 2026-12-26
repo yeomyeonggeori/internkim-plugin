@@ -8,7 +8,7 @@ from pptx.oxml.ns import qn
 from powerpoint.preview.paint import element, pixels, point_pixels
 from powerpoint.model.style import paragraph_chain, resolve_color, run_style
 from powerpoint.model.text_measure import autofit_scale, line_spacing, paragraph_spacing, paragraph_value
-from core.text_script import has_east_asian, is_east_asian
+from core.text_script import is_east_asian
 from core.units import DEFAULT_TEXT_INSETS
 from fonts.measure import font_face, line_height_points
 
@@ -143,17 +143,16 @@ def script_segments(text: str) -> list[str]:
 
 def segment_html(paint: TextPaint, text: str, style, run_properties, layout: BodyLayout, spacing: tuple[str, float]) -> str:
     bold = style.bold.value or paint.bold_by_default and (run_properties is None or run_properties.get("b") is None)
-    east_asian = has_east_asian(text)
-    face = font_face(style.font_for(text).value, bold, east_asian)
+    face = font_face(style.font_for(text).value, bold)
     paint.faces.add((style.font_for(text).value, face))
     size = style.size.value * layout.font_scale
     mode, amount = spacing
-    line_height = amount if mode == "points" else line_height_points(face, size) * amount
+    line_height = amount if mode == "points" else line_height_points(face, size, text) * amount
     color = style.color.value
     if paint.color_override and (run_properties is None or run_properties.find(qn("a:solidFill")) is None):
         color = paint.color_override
     properties = {
-        "font-family": f"'{face.family}'",
+        "font-family": face.css_families,
         "font-size": f"{point_pixels(size)}px",
         "font-weight": "700" if bold else "400",
         "font-style": "italic" if style.italic.value else None,
@@ -185,15 +184,15 @@ def bullet_html(paint: TextPaint, marker: str, paragraph, chain: list, layout: B
     style = run_style(paint.context, paint.shape_element, paragraph, first.find(qn("a:rPr")) if first is not None else None)
     color_element = next((child.find(qn("a:buClr")) for child in (entry.paragraph_properties for entry in chain) if child.find(qn("a:buClr")) is not None), None)
     color = resolve_color(paint.context, color_element[0]) if color_element is not None and len(color_element) else style.color.value
-    face = font_face(style.latin_font.value, style.bold.value, False)
+    face = font_face(style.latin_font.value, style.bold.value)
     size = style.size.value * layout.font_scale
     properties = {
         "position": "absolute",
         "left": f"{pixels(left)}px",
         "top": "0px",
-        "font-family": f"'{face.family}'",
+        "font-family": face.css_families,
         "font-size": f"{point_pixels(size)}px",
-        "line-height": f"{point_pixels(line_height_points(face, size))}px",
+        "line-height": f"{point_pixels(line_height_points(face, size, marker))}px",
         "color": color or "#000000",
     }
     return element("span", properties, html.escape(marker))

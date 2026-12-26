@@ -472,7 +472,7 @@ class PreviewTest(KoreanDeckFixture):
         label = next(span for span in self.section(document, 2).iter("span") if span.text == "매출")
         style = self.styled(label)
         self.assertEqual((style["font-size"], style["font-weight"], style["color"]), ("32.0px", "700", "#FFFFFF"))
-        self.assertEqual(style["font-family"], f"'{font_face('맑은 고딕', True, True).family}'")
+        self.assertEqual(style["font-family"], font_face("맑은 고딕", True).css_families)
         box = self.styled(label.getparent().getparent().getparent())
         self.assertEqual((box["left"], box["top"], box["width"]), ("80.0px", "208.0px", "320.0px"))
 

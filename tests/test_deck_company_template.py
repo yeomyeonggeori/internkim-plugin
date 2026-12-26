@@ -105,6 +105,20 @@ class CompanyTemplateDeckTest(unittest.TestCase):
 
 
 @unittest.skipUnless(can_render(), "needs bun, or node 18 or newer")
+class TemplateTitleFitTest(unittest.TestCase):
+    def test_a_title_fits_its_place_in_the_template_font_and_in_the_family_the_pdf_draws(self):
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        title = "The harbour line keeps its spring timetable"
+
+        def share(font: str, title: str) -> float:
+            template = template_look(company_template(directory / f"{font}.pptx", STANDARD, font), {"pages": [{"title": title}]})[0].template
+            return template.share_that_fits(template.page.title, (title,))
+
+        self.assertEqual(share("Calibri", title), share("Pretendard", title))
+        self.assertLess(share("Courier New", title.removesuffix(" timetable")), share("D2Coding", title.removesuffix(" timetable")))
+
+
+@unittest.skipUnless(can_render(), "needs bun, or node 18 or newer")
 class TemplateRefusalTest(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()

@@ -6,7 +6,6 @@ import html
 from pptx.oxml.ns import qn
 
 from charts.svg import chart_svg
-from fonts.registry import resolved_face
 from powerpoint.preview.chart_look import chart_look, chart_model
 from powerpoint.description import chart_details
 from powerpoint.model.geometry import SLIDE_FRAME, Box, Frame, child_frame, local_box, rotation_degrees
@@ -16,10 +15,11 @@ from powerpoint.preview.shapes import geometry_html
 from powerpoint.preview.tables import table_html
 from powerpoint.preview.text import TextPaint, body_html, body_layout
 from powerpoint.model.shape_kinds import placeholder_of, shape_kind
+from powerpoint.model.style import DEFAULT_LATIN_FONT, Styled, resolve_typeface
 from powerpoint.model.text_measure import grown_box, measure_text
-from core.text_script import has_east_asian
 from core.image_formats import WEB_IMAGE_CONTENT_TYPES
 from fonts.measure import font_face
+from fonts.type_setting import KERNED
 
 
 CROP_SCALE = 100000
@@ -67,6 +67,7 @@ def slide_section(presentation, slide, number: int, faces: set) -> str:
         "height": f"{pixels(presentation.slide_height)}px",
         "overflow": "hidden",
         "background-color": color or "#FFFFFF",
+        "font-feature-settings": KERNED.css,
         "margin-bottom": f"{SLIDE_GAP_PIXELS}px",
     }
     return element("section", section, "".join(layers), f' data-slide="{number}"')
@@ -165,14 +166,10 @@ def picture_html(shape, box: Box, canvas: Canvas) -> str:
 
 
 def chart_html(shape, box: Box, canvas: Canvas) -> str:
-    details = chart_details(shape.chart)
-    labels = [str(category) for category in details["categories"]] + [entry["name"] for entry in details["series"]] + [details.get("title") or ""]
-    korean = any(has_east_asian(label) for label in labels)
     own = shape.chart._chartSpace.find(f"{qn('c:txPr')}//{qn('a:defRPr')}/{qn('a:latin')}")
-    minor = canvas.context.theme_element.find(f"{qn('a:themeElements')}/{qn('a:fontScheme')}/{qn('a:minorFont')}/{qn('a:latin')}")
-    requested = next((typeface.get("typeface") for typeface in (own, minor) if typeface is not None), "sans-serif")
-    face = font_face(requested, False, korean)
-    canvas.faces.add((requested, face))
+    named = Styled(own.get("typeface") if own is not None else DEFAULT_LATIN_FONT, "chart")
+    requested = resolve_typeface(canvas.context, named, "").value
+    canvas.faces.update((requested, font_face(requested, bold)) for bold in (False, True))
     width, height = box.w * PIXELS_PER_EMU, box.h * PIXELS_PER_EMU
-    svg = chart_svg(chart_model(shape.chart, details), width, height, chart_look(shape.chart, canvas.context), resolved_face(requested).matched_family)
+    svg = chart_svg(chart_model(shape.chart, chart_details(shape.chart)), width, height, chart_look(shape.chart, canvas.context), font_face(requested, False).family)
     return element("div", placed(box, shape._element), f'<img src="{svg_uri(svg)}" style="width:{width:.2f}px;height:{height:.2f}px"/>')

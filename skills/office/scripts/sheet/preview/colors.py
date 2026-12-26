@@ -25,8 +25,8 @@ def theme_palette(theme_bytes: bytes | None) -> tuple[str, ...]:
     return tuple(colors)
 
 
-def theme_title_family(theme_bytes: bytes | None) -> str:
-    latin = etree.fromstring(theme_bytes).find(f".//{DRAWING_NAMESPACE}majorFont/{DRAWING_NAMESPACE}latin") if theme_bytes else None
+def theme_family(theme_bytes: bytes | None, slot: str) -> str:
+    latin = etree.fromstring(theme_bytes).find(f".//{DRAWING_NAMESPACE}{slot}/{DRAWING_NAMESPACE}latin") if theme_bytes else None
     return latin.get("typeface") if latin is not None else DEFAULT_FONT.name
 
 

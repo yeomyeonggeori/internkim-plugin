@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import functools
 import pathlib
 
-from fonts.truetype import ENGLISH_UNITED_STATES, FAMILY_NAME_ID, FULL_NAME_ID, SUBFAMILY_NAME_ID, TYPOGRAPHIC_FAMILY_NAME_ID, UNICODE_BMP_ENCODING, WINDOWS_PLATFORM, has_korean_code_page, license_allows_embedding
+from fonts.truetype import ENGLISH_UNITED_STATES, FAMILY_NAME_ID, FULL_NAME_ID, SUBFAMILY_NAME_ID, UNICODE_BMP_ENCODING, WINDOWS_PLATFORM, has_korean_code_page, license_allows_embedding
 from core.skill_paths import ASSETS_PATH
 
 
@@ -58,7 +58,6 @@ class BundledFamily:
 @dataclass(frozen=True)
 class FaceFacts:
     family_names: tuple[str, ...]
-    matched_family: str
     style: str
     fs_type: int
     panose: str
@@ -84,10 +83,6 @@ class ResolvedFace:
     @property
     def typeface(self) -> str:
         return typeface(self.family, self.face)
-
-    @property
-    def matched_family(self) -> str:
-        return face_facts(self.family, self.face).matched_family
 
 
 FAMILIES = (
@@ -127,6 +122,34 @@ FAMILIES = (
 BUNDLED_FAMILIES = FAMILIES
 
 
+@dataclass(frozen=True)
+class WidthMatch:
+    family: BundledFamily
+    same_widths: tuple[str, ...]
+    near_widths: tuple[str, ...] = ()
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        return (*self.family.names, *self.same_widths, *self.near_widths)
+
+    def is_near(self, name: str) -> bool:
+        return name.strip().casefold() in {near.casefold() for near in self.near_widths}
+
+
+def regular_and_bold(file_stem: str) -> tuple[BundledFace, ...]:
+    return BundledFace(REGULAR_WEIGHT, f"{file_stem}-Regular.woff2"), BundledFace(BOLD_WEIGHT, f"{file_stem}-Bold.woff2")
+
+
+WIDTH_MATCHES = (
+    WidthMatch(BundledFamily("Carlito GO", "carlito-go", SANS_BODY, regular_and_bold("CarlitoGO"), other_names=("Carlito",)), (OFFICE_FAMILY,), near_widths=("Calibri Light",)),
+    WidthMatch(BundledFamily("Caladea", "caladea", SERIF_BODY, regular_and_bold("Caladea")), ("Cambria",)),
+    WidthMatch(BundledFamily("Liberation Sans", "liberation", SANS_BODY, regular_and_bold("LiberationSans")), ("Arial", "Helvetica")),
+    WidthMatch(BundledFamily("Liberation Serif", "liberation", SERIF_BODY, regular_and_bold("LiberationSerif")), ("Times New Roman", "Times")),
+    WidthMatch(BundledFamily("Liberation Mono", "liberation", MONOSPACE, regular_and_bold("LiberationMono")), ("Courier New", "Courier")),
+)
+WIDTH_MATCH_BY_NAME = {name.casefold(): match for match in WIDTH_MATCHES for name in match.names}
+
+
 def register_runtime_family(family: BundledFamily) -> None:
     global FAMILIES
     FAMILIES = (*(known for known in FAMILIES if known.name != family.name), family)
@@ -146,6 +169,7 @@ def shipped_family(name: str) -> BundledFamily | None:
 
 
 STAND_IN_ROLES = {
+    **{name: match.family.role for name, match in WIDTH_MATCH_BY_NAME.items() if match.family.role != SANS_BODY},
     "serif": SERIF_BODY,
     "ui-serif": SERIF_BODY,
     "fangsong": SERIF_BODY,
@@ -157,9 +181,6 @@ STAND_IN_ROLES = {
     "batangche": SERIF_BODY,
     "궁서": SERIF_BODY,
     "gungsuh": SERIF_BODY,
-    "times new roman": SERIF_BODY,
-    "times": SERIF_BODY,
-    "cambria": SERIF_BODY,
     "georgia": SERIF_BODY,
     "garamond": SERIF_BODY,
     "book antiqua": SERIF_BODY,
@@ -167,8 +188,6 @@ STAND_IN_ROLES = {
     "noto serif cjk kr": SERIF_BODY,
     "apple myungjo": SERIF_BODY,
     "applemyungjo": SERIF_BODY,
-    "courier new": MONOSPACE,
-    "courier": MONOSPACE,
     "consolas": MONOSPACE,
     "menlo": MONOSPACE,
     "monaco": MONOSPACE,
@@ -230,7 +249,6 @@ def face_facts(family: BundledFamily, face: BundledFace) -> FaceFacts:
         metrics = font["OS/2"]
         return FaceFacts(
             family_names=tuple(dict.fromkeys((english_name(names, FAMILY_NAME_ID), *(record.toUnicode() for record in names.names if record.nameID == FAMILY_NAME_ID)))),
-            matched_family=english_name(names, TYPOGRAPHIC_FAMILY_NAME_ID, FAMILY_NAME_ID),
             style=english_name(names, SUBFAMILY_NAME_ID),
             fs_type=metrics.fsType,
             panose=panose_hex(metrics.panose),
@@ -271,6 +289,13 @@ def resolved_face(name: str, weight: int = REGULAR_WEIGHT) -> ResolvedFace:
         return ResolvedFace(named[0], named[1], False)
     substitute = stand_in_family(name)
     return ResolvedFace(substitute, substitute.face(weight), True)
+
+
+def width_matched_face(name: str, weight: int = REGULAR_WEIGHT) -> ResolvedFace | None:
+    match = WIDTH_MATCH_BY_NAME.get(name.strip().casefold())
+    if match is None or bundled_family(name) is not None:
+        return None
+    return ResolvedFace(match.family, match.family.face(weight), match.is_near(name))
 
 
 def drawn_family_names() -> dict[str, str]:

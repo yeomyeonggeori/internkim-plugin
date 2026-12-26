@@ -10,7 +10,6 @@ from openpyxl.utils import range_boundaries
 from charts.kinds import PERCENT_GROUPING, STACKED_GROUPINGS, plot_kind
 from charts.look import GENERAL_FORMAT, LABEL_FLAGS, ChartLook, LabelLook, TextLook, document_look
 from charts.svg import MOST_GRID_LINES, ChartModel, ChartSeries, chart_svg, nice_step, plotted_values
-from fonts.preview import DEFAULT_FAMILY
 from sheet.operations.charts import REVERSED_ORIENTATION
 from render.office_preview import data_uri, pixels, style_attribute
 from core.units import emu_to_pixels, points_to_pixels
@@ -92,13 +91,13 @@ def absolute(box: Box) -> dict:
     return {"position": "absolute", "left": pixels(box.left), "top": pixels(box.top), "width": pixels(box.width), "height": pixels(box.height)}
 
 
-def chart_html(chart, box: Box, values_workbook, palette: tuple, preview, scale: float, title_family: str) -> str:
+def chart_html(chart, box: Box, values_workbook, palette: tuple, preview, scale: float, title_family: str, text_family: str) -> str:
     model = chart_model(chart, values_workbook, preview)
     look = own_look(chart, chart_look(chart, model, palette), palette, scale)
     if takes_title_font(chart.title):
         look = replace(look, title=replace(look.title, family=title_family))
     look = replace(look, major_unit=look.major_unit or unit_with_room(model, look.value_limits, box.height / scale))
-    return f"<div{style_attribute(absolute(box))}>{chart_svg(model, box.width, box.height, look, DEFAULT_FAMILY)}</div>"
+    return f"<div{style_attribute(absolute(box))}>{chart_svg(model, box.width, box.height, look, text_family)}</div>"
 
 
 def own_look(chart, look: ChartLook, palette: tuple, scale: float) -> ChartLook:

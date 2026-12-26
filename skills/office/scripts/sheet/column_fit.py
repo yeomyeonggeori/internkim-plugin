@@ -10,6 +10,7 @@ from openpyxl.styles.fonts import DEFAULT_FONT
 from openpyxl.utils import get_column_letter
 
 from core.number_format import displayed
+from fonts.preview import keeps_named_widths
 from sheet.cell_room import CELL_PADDING_PIXELS, MAXIMUM_DIGIT_PIXELS, column_pixels, column_width, drawn_pixels, font_request
 from sheet.workbook.display_width import display_width
 
@@ -25,6 +26,7 @@ MOST_HEADER_LINES = 3
 WIDEST_FONT_SHARE = 1.15
 SPACE_BETWEEN_HEADERS = 10
 WIDEST_STAND_IN_SHARE = 1.08
+WHOLE_PIXEL_SHARE = 1.04
 
 
 Measure = Callable[[str], float]
@@ -86,7 +88,8 @@ def width_clear_of_the_next(cell, width: float) -> float:
 
 def drawn_line_count(font, text: str, pixels: float) -> int:
     request = font_request(font)
-    return len(wrapped_lines(text, pixels - 2 * CELL_PADDING_PIXELS, lambda part: drawn_pixels(request, part) * WIDEST_STAND_IN_SHARE))
+    share = WHOLE_PIXEL_SHARE if keeps_named_widths(request, text) else WIDEST_STAND_IN_SHARE
+    return len(wrapped_lines(text, pixels - 2 * CELL_PADDING_PIXELS, lambda part: drawn_pixels(request, part) * share))
 
 
 def is_formula(value: object) -> bool:

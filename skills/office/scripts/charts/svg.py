@@ -7,7 +7,8 @@ from xml.sax.saxutils import escape
 from charts.kinds import ROUND_CHART_KINDS
 from charts.look import BELOW_POSITION, LEFT_POSITION, OUTSIDE_POSITION, PERCENT_FORMAT, RIGHT_POSITION, ChartLook, PointLabel, TextLook
 from core.number_format import displayed
-from core.text_script import is_east_asian
+from core.text_script import has_east_asian, is_east_asian
+from fonts.registry import stand_in_family, width_matched_face
 
 
 EDGE = 8
@@ -155,8 +156,12 @@ def text_svg(x: float, y: float, text: str, look: TextLook, anchor: str = "middl
     if not text:
         return ""
     weight = ' font-weight="700"' if look.bold else ""
-    family = f' font-family="{escape(look.family)}"' if look.family else ""
+    family = f' font-family="{escape(family_drawing(look.family, text))}"' if look.family else ""
     return f'<text x="{x:.1f}" y="{y:.1f}"{family} font-size="{look.size:.1f}"{weight} fill="{look.color}" text-anchor="{anchor}" dominant-baseline="middle">{escape(text)}</text>'
+
+
+def family_drawing(family: str, text: str) -> str:
+    return stand_in_family(family).name if has_east_asian(text) and width_matched_face(family) is not None else family
 
 
 def text_width(text: str, look: TextLook) -> float:
