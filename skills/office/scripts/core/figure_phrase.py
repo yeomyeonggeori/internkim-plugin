@@ -8,7 +8,7 @@ from core.currencies import WRITTEN_CURRENCIES
 
 
 CURRENCY = rf"(?:[A-Z]{{0,3}}(?:{'|'.join(map(re.escape, WRITTEN_CURRENCIES))}))?"
-DIGITS = r"\d[\d,]*(?:\.\d+)?"
+DIGITS = r"\d+(?:,\d+)*(?:\.\d+)?"
 SINGLE_NUMBER = rf"[-+−±]?\s*{CURRENCY}\s*{DIGITS}"
 CONTINUED_NUMBER = rf"(?:\s?[조억만천]\s?{DIGITS}|\s?[:~–/-]\s?{DIGITS})*"
 NUMBER = re.compile(rf"{SINGLE_NUMBER}{CONTINUED_NUMBER}")

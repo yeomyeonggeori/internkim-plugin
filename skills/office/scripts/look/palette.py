@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from core.css_color import contrast_ratio, relative_luminance
+from core.css_color import contrast_ratio, hex_oklch, relative_luminance
 from look.seeds import ACCENT_CONTRAST, Seeds
 
 
@@ -11,6 +11,7 @@ READING_CONTRAST = 4.6
 FILLED_CONTRAST = 4.5
 MARK_CONTRAST = 3.1
 SHADE_STEPS = 20
+BRIGHT_LIGHTNESS, BRIGHT_CHROMA = 0.67, 0.1
 
 
 def mixed(first: str, second: str, share: float) -> str:
@@ -71,6 +72,13 @@ def print_palette(seeds: Seeds) -> dict[str, str]:
 
 def inverse_palette(colors: dict[str, str]) -> dict[str, str]:
     return palette(colors["ink"], colors["paper"], readable(colors["accent"], colors["paper"], (colors["ink"],), ACCENT_CONTRAST), colors["support"])
+
+
+def can_fill_a_page(colors: dict[str, str]) -> bool:
+    lightness, chroma, _ = hex_oklch(colors["accent"])
+    lighter = max((colors["paper"], colors["ink"]), key=relative_luminance)
+    is_bright = lightness >= BRIGHT_LIGHTNESS and chroma >= BRIGHT_CHROMA
+    return is_bright or contrast_ratio(lighter, colors["accent"]) >= FILLED_CONTRAST
 
 
 def filled_palette(colors: dict[str, str]) -> dict[str, str]:

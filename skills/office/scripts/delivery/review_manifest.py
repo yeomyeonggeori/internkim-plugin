@@ -19,8 +19,8 @@ class Question:
     def is_defect(self, option: str) -> bool:
         return option in self.options and option != self.clean_option
 
-    def asked(self, instructions: str) -> dict:
-        return script_host.choice_question(instructions, self.options)
+    def asked(self) -> dict:
+        return script_host.choice_question(self.instructions, self.options)
 
 
 @dataclass(frozen=True)
@@ -28,16 +28,13 @@ class Slide:
     number: int
     image: str = ""
     state: dict = field(default_factory=dict)
-    section: str = ""
-    source: str = ""
-    recompose: bool = False
+    page: str = ""
     measured: tuple = ()
 
 
 @dataclass(frozen=True)
 class Manifest:
     question: Question
-    deck: Question
     threshold: float
     pattern_thresholds: dict
     rounds: int
@@ -48,26 +45,11 @@ class Manifest:
     def threshold_for(self, option: str) -> float:
         return float(self.pattern_thresholds.get(option, self.threshold))
 
-    def asks_about_the_deck(self) -> bool:
-        return bool(self.deck.options)
-
-    def is_defect_option(self, option: str) -> bool:
-        return self.question.is_defect(option) or self.deck.is_defect(option)
-
-    def sections_by_number(self) -> dict[int, str]:
-        return {slide.number: slide.section for slide in self.slides}
+    def pages_by_number(self) -> dict[int, str]:
+        return {slide.number: slide.page for slide in self.slides}
 
     def slides_numbered(self, numbers) -> list[Slide]:
         return [slide for slide in self.slides if slide.number in numbers]
-
-    def page_source(self, number: int) -> str:
-        return next((slide.source for slide in self.slides if slide.number == number), "")
-
-    def slides_to_recompose(self) -> set[int]:
-        return {slide.number for slide in self.slides if slide.recompose}
-
-    def has_deck_finding(self, findings: list[dict]) -> bool:
-        return any(finding["kind"] in self.deck.options for finding in findings)
 
 
 def parse_manifest(content: str | bytes) -> Manifest:
@@ -90,9 +72,7 @@ def slide_of(document: dict) -> Slide:
         number=int(document.get("number") or 0),
         image=str(document.get("image") or ""),
         state=dict(document.get("state") or {}),
-        section=str(document.get("section") or ""),
-        source=str(document.get("source") or ""),
-        recompose=document.get("recompose") is True,
+        page=str(document.get("page") or ""),
         measured=tuple(dict(defect) for defect in document.get("measured") or ()),
     )
 
@@ -100,7 +80,6 @@ def slide_of(document: dict) -> Slide:
 def manifest_of(document: dict) -> Manifest:
     return Manifest(
         question=question_of(document.get("question")),
-        deck=question_of(document.get("deck")),
         threshold=float(document.get("threshold") or 0),
         pattern_thresholds={str(name): float(value) for name, value in (document.get("patternThresholds") or {}).items()},
         rounds=int(document.get("rounds") or 0),
@@ -115,22 +94,10 @@ def validate(manifest: Manifest) -> None:
         raise ManifestError(f"visual review manifest: cleanOption {manifest.question.clean_option!r} is not one of the options")
     if not 0 < manifest.threshold < 1:
         raise ManifestError(f"visual review manifest: threshold {manifest.threshold} is not between 0 and 1")
-    validate_deck_question(manifest)
     for option, threshold in manifest.pattern_thresholds.items():
-        if not manifest.is_defect_option(option):
+        if not manifest.question.is_defect(option):
             raise ManifestError(f"visual review manifest: patternThresholds names {option!r}, which is not a defect option")
         if not 0 < threshold < 1:
             raise ManifestError(f"visual review manifest: patternThresholds[{option!r}] {threshold} is not between 0 and 1")
     if manifest.rounds < 0:
         raise ManifestError(f"visual review manifest: rounds {manifest.rounds} is negative")
-
-
-def validate_deck_question(manifest: Manifest) -> None:
-    if not manifest.asks_about_the_deck():
-        return
-    if manifest.deck.clean_option not in manifest.deck.options:
-        raise ManifestError(f"visual review manifest: the deck question's cleanOption {manifest.deck.clean_option!r} is not one of its options")
-    for option in manifest.deck.options:
-        if option != manifest.deck.clean_option and manifest.question.is_defect(option):
-            raise ManifestError(f"visual review manifest: option {option!r} is a defect of both the slide question and the deck question")
-

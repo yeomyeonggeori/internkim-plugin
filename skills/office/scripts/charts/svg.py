@@ -5,7 +5,7 @@ import math
 from xml.sax.saxutils import escape
 
 from charts.kinds import ROUND_CHART_KINDS
-from charts.look import BELOW_POSITION, LEFT_POSITION, OUTSIDE_POSITION, PERCENT_FORMAT, ChartLook, PointLabel, TextLook
+from charts.look import BELOW_POSITION, LEFT_POSITION, OUTSIDE_POSITION, PERCENT_FORMAT, RIGHT_POSITION, ChartLook, PointLabel, TextLook
 from core.number_format import displayed
 from core.text_script import is_east_asian
 
@@ -404,7 +404,7 @@ def category_labels_svg(categories: list[str], area: Plot, horizontal: bool, loo
     if horizontal:
         return "".join(text_svg(area.left - LABEL_GAP, area.top + area.height * (index + 0.5) / count, category, look, "end") for index, category in enumerate(categories))
     step = shown_label_step(categories, area.width / count, look)
-    return "".join(text_svg(area.left + area.width * (index + 0.5) / count, area.bottom + CATEGORY_LABEL_HEIGHT / 2, category, look) for index, category in enumerate(categories) if index % step == 0)
+    return "".join(text_svg(area.left + area.width * (index + 0.5) / count, area.bottom + max(CATEGORY_LABEL_HEIGHT / 2, look.size / 2 + LABEL_GAP), category, look) for index, category in enumerate(categories) if index % step == 0)
 
 
 def shown_label_step(categories: list[str], band: float, look: TextLook) -> int:
@@ -449,10 +449,11 @@ def bar_rectangle(area: Plot, horizontal: bool, across: float, thickness: float,
 
 def bar_label_svg(text: str, label: PointLabel, centered: bool, area: Plot, horizontal: bool, span: tuple[float, float, float]) -> str:
     middle, start, end = span
-    along = (start + end) / 2 if centered else max(start, end)
+    along, beyond = ((start + end) / 2, 0) if centered else (end, 1 if end >= start else -1)
     if horizontal:
-        return text_svg(area.left + along + (0 if centered else LABEL_GAP), area.top + middle, text, label.text, "middle" if centered else "start")
-    return text_svg(area.left + middle, area.bottom - along - (0 if centered else label.text.size / 2 + LABEL_GAP), text, label.text)
+        anchor = {0: "middle", 1: "start", -1: "end"}[beyond]
+        return text_svg(area.left + along + beyond * LABEL_GAP, area.top + middle, text, label.text, anchor)
+    return text_svg(area.left + middle, area.bottom - along - beyond * (label.text.size / 2 + LABEL_GAP), text, label.text)
 
 
 def lines_svg(model: ChartModel, drawn: ChartModel, lines: list[tuple[int, ChartSeries]], order: list[int], area: Plot, scale: Scale, look: ChartLook) -> str:
@@ -501,6 +502,8 @@ def line_label_svg(model: ChartModel, index: int, position: int, point: tuple[fl
         return ""
     offset = label.text.size / 2 + LABEL_GAP
     x, y = point
+    if label.position == RIGHT_POSITION:
+        return text_svg(x + 2 * LABEL_GAP, y, label_text(model, model.series[index], position, label), label.text, "start")
     return text_svg(x, y + offset if label.position == BELOW_POSITION else y - offset, label_text(model, model.series[index], position, label), label.text)
 
 

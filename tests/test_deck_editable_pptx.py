@@ -10,14 +10,14 @@ import unittest
 from xml.etree import ElementTree
 import zipfile
 
-from staged_deck_fixture import build_deck, write_staged_deck
+from composed_deck_fixture import COVER, POINTS, build_deck, draw_pages, read_look, write_deck
 from render_fixture import can_render
 
 
 SCRIPTS_PATH = Path(__file__).resolve().parents[1] / "skills" / "office" / "scripts" / "deck"
 sys.path.insert(0, str(SCRIPTS_PATH.parent))
 
-from deck.deck_look import read_deck_look  # noqa: E402
+from deck.deck_look import as_deck_look  # noqa: E402
 from deck.pptx_export.editable import read_text_layers, write_editable_pptx  # noqa: E402
 from deck.pptx_export.theme import DeckTheme, deck_theme  # noqa: E402
 from look.plain import plain_look  # noqa: E402
@@ -36,7 +36,7 @@ NAMESPACES = {
 PACKAGE_RELATIONSHIPS = "{http://schemas.openxmlformats.org/package/2006/relationships}"
 EOT_MAGIC_NUMBER = 0x504C
 EMU_PER_PIXEL = 7620
-PLAIN_THEME = deck_theme(plain_look(), "Deck")
+PLAIN_THEME = deck_theme(as_deck_look(plain_look()), "Deck")
 DECK_LOOK = {"paper": "#F8FAFC", "ink": "#14213D", "accent": "#2563EB", "support": "#B91C1C", "display": "Paperlogy", "text": "Paperlogy"}
 DECK_STYLE = """
 section { gap: var(--s1); }
@@ -53,18 +53,18 @@ section > * { flex-shrink: 0; }
 .divider { display: inline-block; width: 3px; height: 24px; background: var(--support); margin: 4px 1.5em; }
 """
 DECK_PAGES = [
-    '<h1>샘플전자 매출은<br>3분기에 18% 늘었습니다</h1><p>박예시 · <em>전략기획팀</em></p>'
-    '<div class="byline"><span>신청 기업: 샘플전자</span><span>발표자: 박예시</span></div><p>왼쪽<span class="divider"></span>오른쪽</p>'
-    '<aside class="notes">표지 노트</aside>',
-    '<h2>성장은 두 가지에서 나왔습니다</h2>'
+    '<section><h1>샘플전자 매출은<br>3분기에 18% 늘었습니다</h1><p>박예시 · <em>전략기획팀</em></p>'
+    '<div class="byline"><span>신청 기업: 샘플전자</span><span>발표자: 박예시</span></div><p>왼쪽<span class="divider"></span>오른쪽</p></section>',
+    '<section><h2>성장은 두 가지에서 나왔습니다</h2>'
     '<ul><li>프리미엄 전환이 <strong>2배</strong> 늘었습니다</li><li>설치가 하루로 줄었습니다</li></ul>'
     '<ol start="3"><li>공공 계약 12건</li><li>자세한 표는 <a href="https://example.com/q3">부록</a>에 있습니다</li></ol>'
     '<div class="card"><span>카드 안의 문장</span></div><div class="meter"><span></span></div>'
-    '<p class="narrow">연간 물류비 4.2억원 절감 · 회수 약 4.3년</p><div class="rail"></div>',
-    '<h2>지역별 매출</h2>'
+    '<p class="narrow">연간 물류비 4.2억원 절감 · 회수 약 4.3년</p><div class="rail"></div></section>',
+    '<section><h2>지역별 매출</h2>'
     '<table><tr><th>지역</th><th>3분기</th></tr><tr><td>수도권</td><td class="number">₩25억</td></tr></table>'
-    '<div class="stamp">잠정</div><aside class="notes">표 노트</aside>',
+    '<div class="stamp">잠정</div></section>',
 ]
+NOTED_PAGES = (COVER | {"notes": "표지 노트"}, POINTS | {"notes": "요점 노트"})
 
 
 def run_properties(slide_xml: ElementTree.Element) -> list[ElementTree.Element]:
@@ -307,17 +307,14 @@ class RenderedEditablePptxTest(unittest.TestCase):
     def test_the_pptx_holds_each_slides_visible_text_in_the_deck_font_inside_the_slide(self):
         with tempfile.TemporaryDirectory() as directory:
             deck_path = Path(directory)
-            envelope = build_deck(write_staged_deck(deck_path, DECK_PAGES, DECK_STYLE, DECK_LOOK))
-            self.assertNotEqual(envelope["status"], "error", envelope["summary"])
-            theme = deck_theme(read_deck_look(deck_path)[0], "Deck")
-            layout = json.loads((deck_path / "build" / "review" / "pptx-layers" / "layout.json").read_text(encoding="utf-8"))
-            with zipfile.ZipFile(deck_path / "build" / "deck.pptx") as archive:
+            drawn = draw_pages(deck_path, DECK_PAGES, DECK_LOOK, DECK_STYLE)
+            theme = deck_theme(read_look(deck_path), "Deck")
+            layout = drawn.layout
+            with zipfile.ZipFile(drawn.pptx_path) as archive:
                 slides = [ElementTree.fromstring(archive.read(f"ppt/slides/slide{number}.xml")) for number in range(1, len(layout["slides"]) + 1)]
                 width, height = slide_size(archive)
-                notes = [notes_text(archive, number) for number in range(1, len(slides) + 1)]
             backgrounds = [read_png(deck_path / "build" / "review" / "pptx-layers" / f"background.{number:03}.png") for number in range(1, len(slides) + 1)]
-        self.assertEqual(envelope["details"]["pptx"]["textKeptAsPicture"], ["잠정"])
-        self.assertEqual(notes, ["표지 노트", "notes", "표 노트"])
+        self.assertEqual(drawn.details["textKeptAsPicture"], ["잠정"])
         self.assertEqual(table_cell_texts(slides[2]), ["지역", "3분기", "수도권", "₩25억"])
         self.assertNotIn("수도권", "".join(text_box_texts(slides[2])))
         self.assert_boxes_are_shapes_and_left_the_picture(slides, backgrounds, theme)
@@ -339,6 +336,16 @@ class RenderedEditablePptxTest(unittest.TestCase):
                     self.assertEqual(latin.replace("-lt", "-ea"), east_asian)
                 for left, top, frame_width, frame_height in shape_frames(slide):
                     self.assertTrue(0 <= left and 0 <= top and left + frame_width <= width and top + frame_height <= height)
+
+    @unittest.skipUnless(can_render(), "needs bun, or node 18 or newer")
+    def test_the_pptx_carries_the_notes_each_outline_page_writes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            deck_path = write_deck(Path(directory), NOTED_PAGES)
+            envelope = build_deck(deck_path)
+            self.assertNotEqual(envelope["status"], "error", envelope["summary"])
+            with zipfile.ZipFile(deck_path / "build" / "deck.pptx") as archive:
+                notes = [notes_text(archive, number) for number in range(1, len(NOTED_PAGES) + 1)]
+        self.assertEqual(notes, ["표지 노트", "요점 노트"])
 
     def assert_inline_rules_keep_their_own_size(self, cover: ElementTree.Element, theme: DeckTheme) -> None:
         rules = [shape.find("a:xfrm/a:ext", NAMESPACES) for shape in preset_shapes(cover, "rect") if solid_color(shape, theme) == ("B91C1C", None)]

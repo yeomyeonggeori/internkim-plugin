@@ -1,80 +1,93 @@
 from __future__ import annotations
 
-from dataclasses import asdict
+from dataclasses import dataclass, replace
+import json
 from pathlib import Path
 
-from core.office_result import ERROR, Issue, IssueKind
+from core.office_result import Issue
 from core.office_routing import LOOK_FILE_NAME
-from deck.deck_kit import KIT_PATH
-from look.charts import SERIES_TONES, series_color
-from look.derive import Look
-from look.palette import filled_palette, inverse_palette
+from deck.company_template.kept_file import kept_template
+from deck.company_template.template import Template
+from deck.page_frame import OWN_FRAME, PageFrame
+from look.choose import FileSubject, newly_chosen_look
+from look.derive import TITLE_WEIGHT, Look, SlideSizes, even
+from look.facts import brand_font
 from look.requested_look import read_requested_look
-from look.variables import color_declarations, fill_declarations, inverse_declarations, panel_declarations, rule, slide_declarations
 
 
-LOOK_STYLESHEET_PATH = KIT_PATH / "look.css"
-BLOCK = "block"
-TEXT_STYLES = ("display", "title", "heading", "lead", "body", "small", "label", "figure", "figure-medium")
-COLOR_STYLES = ("muted", "accent", "accent-text", "support-text")
-GROUND_STYLES = ("panel", "tint", "inverse", "fill")
-RULE_STYLES = ("rule", "hair", "rows")
-TABLE_STYLES = ("open", "total", "mark", "number")
-SHAPE_STYLES = ("steps", "sides")
-STYLE_NAMES = TEXT_STYLES + COLOR_STYLES + GROUND_STYLES + RULE_STYLES + TABLE_STYLES + SHAPE_STYLES
-
-LOOK_MISSING = IssueKind("LOOK_MISSING", ERROR, "look.json, what the deck looks like, is missing", "write look.json first, as references/look.md shows, then run office check look.json")
+SHOWN_IN_A_ROOM = "slides, shown on a screen in a room while someone speaks"
+STRONG_WEIGHT = 600
+SMALLEST_TITLE_TO_SIZE_BY = 44
+FROM_THE_TEMPLATE = "template"
 
 
-def read_deck_look(directory: Path) -> tuple[Look | None, list[Issue]]:
+@dataclass(frozen=True)
+class DeckLook(Look):
+    template: Template | None = None
+
+    @property
+    def frame(self) -> PageFrame:
+        return self.template.frame if self.template else OWN_FRAME
+
+    @property
+    def slide_sizes(self) -> SlideSizes:
+        sizes = super().slide_sizes
+        return replace(sizes, title=max(SMALLEST_TITLE_TO_SIZE_BY, even(self.template.page.title.size))) if self.template else sizes
+
+    @property
+    def strong_weight(self) -> int:
+        return TITLE_WEIGHT if self.template else STRONG_WEIGHT
+
+    @property
+    def display_weight(self) -> int:
+        return TITLE_WEIGHT if self.template else super().display_weight
+
+    @property
+    def page_declarations(self) -> dict[str, str]:
+        return self.frame.declarations | {"strong-weight": str(self.strong_weight)}
+
+
+def deck_look(directory: Path, document: dict) -> tuple[DeckLook | None, list[Issue]]:
+    template_path = kept_template(directory)
+    if template_path is not None:
+        return template_look(template_path, document)
+    look, issues = own_look(directory, document)
+    return look and as_deck_look(look), issues
+
+
+def as_deck_look(look: Look) -> DeckLook:
+    return DeckLook(look.seeds, look.source)
+
+
+def template_look(path: Path, document: dict) -> tuple[DeckLook | None, list[Issue]]:
+    from deck.company_template.reading import read_template
+
+    template, issues = read_template(path, document["pages"][0]["title"])
+    return template and DeckLook(template.seeds, FROM_THE_TEMPLATE, template), issues
+
+
+def own_look(directory: Path, document: dict) -> tuple[Look | None, list[Issue]]:
     path = directory / LOOK_FILE_NAME
+    if path.is_file():
+        return read_requested_look(path)
+    chosen = newly_chosen_look(path, deck_subject(document))
     if not path.is_file():
-        return None, [LOOK_MISSING.issue(f"{LOOK_FILE_NAME} was not found beside outline.json", LOOK_FILE_NAME)]
+        return chosen, []
+    set_in_the_brand_font(path)
     return read_requested_look(path)
 
 
-def look_style(look: Look) -> str:
-    return "\n".join([*look_rules(look), LOOK_STYLESHEET_PATH.read_text(encoding="utf-8")])
+def set_in_the_brand_font(path: Path) -> None:
+    font = brand_font()
+    if font:
+        seeds = json.loads(path.read_text(encoding="utf-8"))
+        path.write_text(json.dumps(seeds | {"display": font, "text": font}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def series_declarations(palette: dict[str, str]) -> dict[str, str]:
-    return {f"series-{index + 1}": f"#{series_color(palette, index)}" for index in range(len(SERIES_TONES))}
-
-
-def look_palettes(look: Look) -> tuple[dict[str, str], ...]:
-    return look.screen, inverse_palette(look.screen), filled_palette(look.screen)
-
-
-def look_rules(look: Look) -> list[str]:
-    panel, (screen, inverse, filled) = panel_declarations(look.seeds.grouping), look_palettes(look)
-    rules = [rule("section", slide_declarations(look) | series_declarations(screen)), rule(".inverse", inverse_declarations(look) | panel | series_declarations(inverse)), rule(".fill", fill_declarations(look) | panel | series_declarations(filled))]
-    if look.seeds.grouping != BLOCK:
-        return rules
-    ink, paper = f"#{look.screen['ink']}", f"#{look.screen['paper']}"
-    dark, light = {"panel-ground": ink, "panel-ink": paper}, {"panel-ground": paper, "panel-ink": ink}
-    return rules + [rule("section", dark), rule(".fill", dark), rule(".inverse", light), rule(".panel", inverse_declarations(look)), rule(".inverse .panel", color_declarations(look.screen))]
-
-
-def look_colors(look: Look) -> list[str]:
-    return sorted({color for palette in look_palettes(look) for color in (*palette.values(), *(series_color(palette, index) for index in range(len(SERIES_TONES))))})
+def deck_subject(document: dict) -> FileSubject:
+    cover, *pages = (page["title"] for page in document["pages"])
+    return FileSubject(cover, tuple(pages), SHOWN_IN_A_ROOM)
 
 
 def look_families(look: Look) -> list[str]:
     return list(dict.fromkeys((look.seeds.display, look.seeds.text, look.seeds.figures)))
-
-
-def style_sizes(look: Look) -> dict[str, int]:
-    return {name.replace("_", "-"): size for name, size in asdict(look.slide_sizes).items()}
-
-
-def look_limits(look: Look) -> dict[str, object]:
-    return {"lookSizes": style_sizes(look), "lookColors": look_colors(look), "lookFamilies": look_families(look)}
-
-
-def look_summary(look: Look) -> dict:
-    return {
-        "sizes": style_sizes(look),
-        "colors": {name: f"#{look.screen[name]}" for name in ("paper", "ink", "muted", "accent", "support")},
-        "fonts": {"display": look.seeds.display, "text": look.seeds.text},
-        "styles": list(STYLE_NAMES),
-    }

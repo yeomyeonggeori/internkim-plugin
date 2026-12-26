@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import dataclass
+import itertools
 import math
 
 from pptx.oxml.ns import qn
@@ -31,6 +32,16 @@ NO_SINGLE_OPERATION = "no single operation fits this text at a legible size: sho
 
 
 @dataclass(frozen=True)
+class Hole:
+    center: tuple[float, float]
+    radius: float
+
+    def holds(self, box: Box) -> bool:
+        corners = itertools.product((box.x, box.right), (box.y, box.bottom))
+        return all(math.dist(corner, self.center) <= self.radius for corner in corners)
+
+
+@dataclass(frozen=True)
 class Entry:
     address: str
     name: str
@@ -40,7 +51,7 @@ class Entry:
     fit: TextFit | None
     pixels: tuple[int, int] | None
     context: object
-    hole: Box | None = None
+    hole: Hole | None = None
 
     @property
     def has_text(self) -> bool:
@@ -92,15 +103,14 @@ def walk_entries(shapes, prefix: str, frame: Frame, context):
         yield Entry(address, shape.name, kind, box, element, fit, picture_pixels(shape, kind), context, doughnut_hole(shape, kind, box))
 
 
-def doughnut_hole(shape, kind: str, box: Box) -> Box | None:
+def doughnut_hole(shape, kind: str, box: Box) -> Hole | None:
     if kind != "chart":
         return None
     chart_space = shape.chart._chartSpace
     hole_size = chart_space.find(f".//{qn('c:doughnutChart')}/{qn('c:holeSize')}")
     if hole_size is None or chart_space.find(f".//{qn('c:legend')}") is not None:
         return None
-    side = int(min(box.w, box.h) * int(hole_size.get("val")) / 100 / math.sqrt(2))
-    return Box(box.x + (box.w - side) // 2, box.y + (box.h - side) // 2, side, side)
+    return Hole((box.x + box.w / 2, box.y + box.h / 2), min(box.w, box.h) * int(hole_size.get("val")) / 200)
 
 
 def slide_issues(entries: list[Entry], area: SlideArea) -> list[Issue]:
@@ -305,8 +315,7 @@ def overlap_issues(entries: list[Entry], area: SlideArea) -> list[Issue]:
 
 
 def sits_in_hole(text: Entry, chart: Entry) -> bool:
-    hole, box = chart.hole, text.visible_box
-    return hole is not None and hole.x <= box.x and hole.y <= box.y and box.right <= hole.right and box.bottom <= hole.bottom
+    return chart.hole is not None and chart.hole.holds(text.visible_box)
 
 
 def names_part_of_drawing(text: Entry, drawing: Entry) -> bool:

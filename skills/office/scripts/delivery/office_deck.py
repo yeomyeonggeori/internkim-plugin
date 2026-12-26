@@ -35,30 +35,18 @@ class OfficeDeck:
 
     def rebuilt_with(self, replacements: dict[int, str]) -> Manifest:
         words = rebuild_words(self.snapshot)
-        originals = self.write_pages(self.manifest(), replacements)
+        outline_path = Path(self.manifest().source)
+        original = outline_path.read_bytes()
+        outline_path.write_text(with_pages(original, replacements), encoding="utf-8")
         try:
             failure = self.run_office(words)
         except subprocess.TimeoutExpired:
-            restore_pages(originals)
+            outline_path.write_bytes(original)
             raise
         if failure:
-            restore_pages(originals)
+            outline_path.write_bytes(original)
             raise RebuildError("the deck rebuild failed: " + failure)
         return self.rebuilt_manifest()
-
-    def write_pages(self, manifest: Manifest, replacements: dict[int, str]) -> dict[Path, bytes]:
-        originals: dict[Path, bytes] = {}
-        try:
-            for number, section in replacements.items():
-                page = manifest.page_source(number)
-                if not page:
-                    raise RebuildError(f"slide {number} names no page file")
-                originals[Path(page)] = Path(page).read_bytes()
-                Path(page).write_text(section + "\n", encoding="utf-8")
-        except (RebuildError, OSError) as failure:
-            restore_pages(originals)
-            raise RebuildError(str(failure)) from failure
-        return originals
 
     def run_office(self, words: list[str]) -> str:
         environment = {**os.environ, REMAKE_VARIABLE: "1"}
@@ -74,9 +62,11 @@ class OfficeDeck:
         return self.manifest()
 
 
-def restore_pages(originals: dict[Path, bytes]) -> None:
-    for page, original in originals.items():
-        page.write_bytes(original)
+def with_pages(outline: bytes, replacements: dict[int, str]) -> str:
+    document = json.loads(outline)
+    for number, page in replacements.items():
+        document["pages"][number - 1] = json.loads(page)
+    return json.dumps(document, ensure_ascii=False, indent=2) + "\n"
 
 
 def rebuild_words(snapshot: dict) -> list[str]:
