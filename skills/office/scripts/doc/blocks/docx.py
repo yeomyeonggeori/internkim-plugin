@@ -91,11 +91,19 @@ def set_page(section, page: Page) -> None:
 def add_running_lines(section, kind: str, title: str) -> None:
     section.different_first_page_header_footer = bool(title)
     if title:
-        section.header.paragraphs[0].text = f"{kind}\t{title}"
+        header = section.header.paragraphs[0]
+        header.add_run(kind)
+        move_to_the_right_margin(header)
+        header.add_run(title)
         section.first_page_header.is_linked_to_previous = False
     for footer in (section.footer, section.first_page_footer) if title else (section.footer,):
         footer.is_linked_to_previous = False
-        write_with_page_fields(footer.paragraphs[0], f"\t{PAGE_COUNT}")
+        footer.paragraphs[0].alignment = ALIGNMENTS["right"]
+        write_with_page_fields(footer.paragraphs[0], PAGE_COUNT)
+
+
+def move_to_the_right_margin(paragraph: WordParagraph) -> None:
+    paragraph.add_run()._r.append(parse_xml(f'<w:ptab {nsdecls("w")} w:relativeTo="margin" w:alignment="right" w:leader="none"/>'))
 
 
 def name_document(document: Document, title: str) -> None:
@@ -279,8 +287,8 @@ def add_table(writer: WordWriter, block: Table) -> None:
         return
     grid = table_grid(writer.design, block)
     table = add_grid(writer, LOOK_TABLE, len(block.rows), grid.widths, grid.indent)
-    for row, texts, voice in zip(table.rows, block.rows, block.row_voices()):
-        for cell, text, alignment in zip(row.cells, texts, block.alignments):
+    for row, texts, voice, alignments in zip(table.rows, block.rows, block.row_voices(), block.row_alignments()):
+        for cell, text, alignment in zip(row.cells, texts, alignments):
             add_inline_runs(writer, styled_cell(writer, cell, CELL_STYLES[voice]), text)
             cell.paragraphs[0].alignment = ALIGNMENTS.get(alignment)
             if writer.has_look and voice != "cell":

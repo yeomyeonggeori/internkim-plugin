@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter
 import re
 
 from core.figure_phrase import FigurePhrase, figure_phrase
@@ -20,7 +21,7 @@ def plain(cell: str) -> str:
 
 def cell_figure(cell: str) -> FigurePhrase | None:
     phrase = figure_phrase(plain(cell))
-    is_figure = not phrase.qualifier and phrase.amount is not None and display_width(ASIDE.sub("", phrase.unit).strip()) <= UNIT_WIDTH_MAXIMUM
+    is_figure = not phrase.qualifier and phrase.amount is not None and display_width(unit_of(phrase)) <= UNIT_WIDTH_MAXIMUM
     return phrase if is_figure else None
 
 
@@ -57,9 +58,38 @@ def asks_for_writing(cells: list[str]) -> bool:
 
 
 def with_figures_aligned(rows: list[list[str]], alignments: tuple[str, ...]) -> tuple[str, ...]:
-    return tuple(alignment or ("right" if index and holds_figures(rows[1:], index) else "") for index, alignment in enumerate(alignments))
+    beside_words = columns_with_words(rows, alignments)
+    return tuple(alignment or ("right" if index in beside_words or index and holds_figures(rows[1:], index) else "") for index, alignment in enumerate(alignments))
+
+
+def columns_with_words(rows: list[list[str]], alignments: tuple[str, ...]) -> tuple[int, ...]:
+    return tuple(index for index, alignment in enumerate(alignments) if index and not alignment and shared_unit(rows[1:], index) is not None and not holds_figures(rows[1:], index))
+
+
+def row_alignments(row: list[str], alignments: tuple[str, ...], beside_words: tuple[int, ...], units: dict[int, str | None]) -> tuple[str, ...]:
+    return tuple("" if index in beside_words and is_worded(row[index], units[index]) else alignment for index, alignment in enumerate(alignments))
+
+
+def is_worded(cell: str, unit: str | None) -> bool:
+    phrase = figure_phrase(plain(cell))
+    return plain(cell) not in NO_VALUE and (phrase.amount is None or unit_of(phrase) != unit)
+
+
+def shared_unit(rows: list[list[str]], index: int) -> str | None:
+    cells = filled_cells(rows, index)
+    units = Counter(unit_of(phrase) for phrase in map(cell_figure, cells) if phrase)
+    unit, count = units.most_common(1)[0] if units else (None, 0)
+    return unit if count * 2 > len(cells) else None
+
+
+def unit_of(phrase: FigurePhrase) -> str:
+    return ASIDE.sub("", phrase.unit).strip()
 
 
 def holds_figures(rows: list[list[str]], index: int) -> bool:
-    cells = [row[index] for row in rows if index < len(row) and plain(row[index]) not in NO_VALUE]
+    cells = filled_cells(rows, index)
     return bool(cells) and all(cell_figure(cell) for cell in cells)
+
+
+def filled_cells(rows: list[list[str]], index: int) -> list[str]:
+    return [row[index] for row in rows if index < len(row) and plain(row[index]) not in NO_VALUE]

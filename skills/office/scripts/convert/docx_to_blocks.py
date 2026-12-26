@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from itertools import zip_longest
 from pathlib import Path
 
 from docx.oxml.ns import qn
@@ -62,14 +63,18 @@ def styled_texts(table: DocxTable, style: str) -> list[str]:
 def plain_table(element) -> Table:
     rows = list(element.iterchildren(qn("w:tr")))
     cells = [[visible_text(cell).strip() for cell in row.iterchildren(qn("w:tc"))] for row in rows]
-    alignment_row = rows[1] if len(rows) > 1 else rows[0] if rows else None
-    alignments = tuple(cell_alignment(cell) for cell in alignment_row.iterchildren(qn("w:tc"))) if alignment_row is not None else ()
+    alignments = tuple(shared_alignment(column) for column in zip_longest(*([cell_alignment(cell) for cell in row.iterchildren(qn("w:tc"))] for row in rows[1:] or rows)))
     return Table(cells, alignments if any(alignments) else (), has_total=bool(rows) and is_total_row(rows[-1]))
 
 
 def is_total_row(row) -> bool:
     style = row.find(f".//{qn('w:pStyle')}")
     return style is not None and style.get(qn("w:val")) == CELL_STYLES["total"].replace(" ", "")
+
+
+def shared_alignment(column: tuple[str | None, ...]) -> str:
+    alignments = {alignment for alignment in column if alignment is not None}
+    return alignments.pop() if len(alignments) == 1 else ""
 
 
 def cell_alignment(cell) -> str:

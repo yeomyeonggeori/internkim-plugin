@@ -12,7 +12,7 @@ from docx.text.paragraph import Paragraph
 from doc.blocks.markdown import Table as LookTable
 from doc.blocks.word_styles import body_style, has_look
 from doc.doc_definitions import OPERATIONS
-from doc.model.table_columns import with_figures_aligned
+from doc.model.table_columns import columns_with_words, with_figures_aligned
 from doc.model.language import make_east_asia_language_korean
 from doc.operations.formats import plan_define_style, plan_format_text, plan_set_paragraph_format
 from doc.operations.pages import plan_insert_image, plan_insert_section_break, plan_set_footer, plan_set_header, plan_set_page_setup, plan_set_watermark
@@ -170,13 +170,14 @@ def plan_insert_table(editing: DocxEditing, operation: dict, location: str) -> C
     if width == 0 or ragged:
         raise OfficeFailure(INVALID_VALUE.issue(f"{location}.rows: every row needs the header row's {width} cells", f"{location}.rows"))
     texts = [["" if value is None else str(value) for value in row] for row in rows]
+    unmarked = ("",) * width
     style = operation.get("style") or ("" if has_look(editing.document) else "Table Grid")
     if style:
         require_style(editing, style, (WD_STYLE_TYPE.TABLE,), f"{location}.style")
     place = placement(editing, operation, location)
 
     def change() -> str:
-        elements = [styled_table(editing, texts, style)] if style else written_elements(editing, [LookTable(texts, with_figures_aligned(texts, ("",) * width))], reads_markdown=False)
+        elements = [styled_table(editing, texts, style)] if style else written_elements(editing, [LookTable(texts, with_figures_aligned(texts, unmarked), columns_with_words=columns_with_words(texts, unmarked))], reads_markdown=False)
         for element in elements:
             tracked = place_new_block(editing, place, element)
         return f"inserted a {len(rows)}x{width} table{tracked}"

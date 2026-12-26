@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 from dataclasses import dataclass
+import http.client
 import json
 import os
 import urllib.error
@@ -67,7 +68,7 @@ def post(route: str, body: dict) -> dict:
             return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as error:
         raise answered_failure(route, error) from error
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as error:
+    except (OSError, http.client.HTTPException, json.JSONDecodeError) as error:
         raise HostFailure(f"the script host did not answer {route}: {error}") from error
 
 

@@ -12,6 +12,7 @@ REMOVED_RUN_CONTAINER_TAGS = frozenset({qn("w:del"), qn("w:moveFrom")})
 PAGINATION_BREAK_TYPES = ("page", "column")
 RUN_CHARACTERS = {
     qn("w:tab"): "\t",
+    qn("w:ptab"): "\t",
     qn("w:br"): "\n",
     qn("w:cr"): "\n",
     qn("w:noBreakHyphen"): "-",

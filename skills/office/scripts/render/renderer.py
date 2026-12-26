@@ -215,7 +215,12 @@ def request_json(request: RenderRequest, scratch: pathlib.Path) -> dict:
 def render_html(request: RenderRequest) -> RenderedPages:
     if not request.html_path.exists():
         raise OfficeFailure(INPUT_NOT_FOUND.issue(f"{request.html_path} does not exist", str(request.html_path)))
-    return rendered_pages(run_entry(ENTRY_SCRIPT_NAME, lambda scratch: request_json(request, scratch)))
+    rendered = rendered_pages(run_entry(ENTRY_SCRIPT_NAME, lambda scratch: request_json(request, scratch)))
+    if rendered.pdf_path and len(set(rendered.page_sizes)) > 1:
+        from render.pdf_pages import cut_to_page_sizes
+
+        cut_to_page_sizes(rendered.pdf_path, rendered.page_sizes)
+    return rendered
 
 
 def run_entry(entry_script_name: str, payload_for) -> dict:
