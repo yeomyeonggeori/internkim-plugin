@@ -24,6 +24,8 @@ function lineRects(element) {
 }
 
 const unbreakableRun = /[^\s\-–—/·,.:()]+/g;
+const wholeWord = /\S+/g;
+const nameOnAnAxis = ".kit-category";
 
 function standsOnTwoLines(rects) {
   const tops = rects.map((rect) => rect.top);
@@ -32,9 +34,10 @@ function standsOnTwoLines(rects) {
 
 function breaksWord(element) {
   const range = document.createRange();
+  const kept = element.matches(nameOnAnAxis) ? wholeWord : unbreakableRun;
   return Array.from(element.childNodes)
     .filter((node) => node.nodeType === Node.TEXT_NODE)
-    .some((node) => Array.from(node.textContent.matchAll(unbreakableRun)).some((match) => {
+    .some((node) => Array.from(node.textContent.matchAll(kept)).some((match) => {
       range.setStart(node, match.index);
       range.setEnd(node, match.index + match[0].length);
       return standsOnTwoLines(Array.from(range.getClientRects()));

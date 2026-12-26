@@ -83,6 +83,14 @@ class ChartLabelTest(unittest.TestCase):
         self.assertTrue(measured.frame.left <= name.left and name.right < first_bar, name)
         self.assertAlmostEqual(chart.plot.left / chart.width, (first_bar - measured.frame.left) / (measured.frame.right - measured.frame.left), places=2)
 
+    def test_a_name_on_an_axis_wraps_only_at_a_space(self):
+        with tempfile.TemporaryDirectory() as directory:
+            look = read_look(write_deck(Path(directory), []))
+            for names, broken in (([f"2025-{month:02}" for month in range(1, 13)], 12), ([f"2025 {month:02}" for month in range(1, 13)], 0)):
+                page = outline_of({"pages": [{"title": "Months", "chart": chart_fields("change", names, [series(list(range(12)))])}]}).pages[0]
+                measured = measured_pages([section_markup(page, 1, Setting("chart-beside", "regular", "line"), DeckFrame(DECK_TITLE, "tint"))], look, Path(directory))[0]
+                self.assertEqual(len(measured.broken_words), broken)
+
     def test_a_line_names_only_its_last_value_beside_its_last_point(self):
         chart = self.native["two lines a year long"]
         self.assertEqual(len(chart.labels), 2)

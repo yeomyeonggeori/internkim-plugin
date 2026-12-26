@@ -408,7 +408,7 @@
       gapWidth: gapWidth(bars),
       overlap: barOverlap(bars),
       colors: { series: seriesColors(plan.series.length), points: pointColors(type, plan), axis: type === "line" ? "var(--faint)" : "var(--ink)", background: "var(--paper)" },
-      text: { category: ".kit-category", legend: ".kit-legend > span, .kit-donut-legend span", share: ".kit-donut-legend b" },
+      text: { category: ".kit-category", legend: ".kit-legend > span, .kit-donut-legend span" },
     };
   }
   function unsquareRings(rings) {
