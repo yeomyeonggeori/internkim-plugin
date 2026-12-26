@@ -1,5 +1,7 @@
 import copy
 import datetime
+from pathlib import Path
+import tempfile
 import unittest
 
 from doc_fixture import run_office
@@ -47,6 +49,23 @@ def computed(formula, *columns, rows, others=(), **parts):
 ITEM, QUANTITY, PRICE = {"name": "Item"}, {"name": "Quantity", "type": "quantity"}, {"name": "Unit price", "type": "amount", "unit": "USD"}
 
 
+class TotalledTest(unittest.TestCase):
+    def total_of(self, formula, *others):
+        shops = table_of({"name": "Shop"}, {"name": "Region"}, {"name": "Visits", "type": "quantity"}, {"name": "Orders", "type": "quantity"}, *others, {"name": "Result", "formula": formula}, rows=[["Alder", "North", 40, 10], ["Birch", "South", 60, 30], ["Cedar", "North", 0, 0]])
+        declaration = workbook_of(shops, assumptions=[{"name": "Rent", "value": 900, "type": "amount", "unit": "GBP"}], views=[{"title": "Shown", "rows": ["Shop"], "measures": ["Visits", "Result"], "totals": True}])
+        placed = compile_declaration(declaration).views[0]
+        return placed.values.get((placed.total_row, placed.last_column))
+
+    def test_a_ratio_guarded_against_zero_is_worked_out_again_for_the_total(self):
+        for formula in ("if(Visits = 0, 0, Orders / Visits)", "if(Visits <> 0, Orders / Visits, 0)", "IFERROR(Orders / Visits, 0)"):
+            with self.subTest(formula=formula):
+                self.assertAlmostEqual(float(self.total_of(formula)), 40 / 100)
+
+    def test_a_share_of_one_amount_by_a_count_of_the_rows_adds_up(self):
+        self.assertEqual(self.total_of('if(Region = "North", Rent / COUNTIFS(Region, "North"), 0)'), 900)
+        self.assertIsNone(self.total_of("Rent / COUNTIFS(Region, Region)"))
+
+
 class TypedSumTest(unittest.TestCase):
     def issues(self, value):
         parts = table_of({"name": "Part"}, PRICE, rows=[["Frame", 210.4], ["Wheel", 88.25], ["Chain", 19.9]], name="Parts")
@@ -56,6 +75,26 @@ class TypedSumTest(unittest.TestCase):
         issue, = self.issues(318.55)
         self.assertEqual((issue.kind.code, "sum(Parts.Unit price)" in issue.message), ("TYPED_SUM", True))
         self.assertEqual(self.issues(318.5), [])
+
+    def test_a_figure_typed_for_one_member_is_pointed_out_too(self):
+        parts = table_of({"name": "Bike"}, {"name": "Part"}, PRICE, rows=[["Tourer", "Frame", 210.4], ["Tourer", "Chain", 19.95], ["Racer", "Frame", 640]], name="Parts")
+        bikes = table_of({"name": "Bike"}, {"name": "Parts cost", "type": "amount", "unit": "USD"}, rows=[["Tourer", 230.35], ["Racer", 640]], name="Bikes")
+        issue, = compile_declaration(workbook_of(parts, bikes)).issues
+        self.assertIn("Tourer Parts cost is sum(Parts.Unit price)", issue.message)
+        self.assertNotIn("Racer", issue.message)
+
+    def test_records_of_an_attached_table_are_not_typed_out_beside_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, "readings.csv")
+            path.write_text("Day,Meter,Reading\n1,North,410\n2,North,455\n3,North,502\n", encoding="utf-8")
+            columns = [{"name": "Day"}, {"name": "Meter"}, {"name": "Reading", "type": "quantity"}]
+            readings = {"name": "Readings", "columns": columns, "csvPath": str(path)}
+            worked_out = table_of(*columns, {"name": "Used", "type": "quantity"}, rows=[[1, "North", 410, None], [2, "North", 455, 45], [3, "North", 502, 47]], name="Usage")
+            with self.assertRaises(OfficeFailure) as raised:
+                compile_declaration(workbook_of(readings, worked_out))
+        issue = raised.exception.issues[0]
+        self.assertEqual(issue.location, "declaration.tables[1].rows")
+        self.assertIn("give Readings a formula column", issue.suggestion)
 
     def test_figures_of_different_columns_are_added_up_in_a_table_of_one_row(self):
         parts = table_of({"name": "Part"}, PRICE, rows=[["Frame", 210], ["Wheel", 88]], name="Parts")

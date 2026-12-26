@@ -29,7 +29,7 @@ from sheet.declared.schedules import ScheduleContext
 from sheet.declared.sentences import SentenceReader, sentences_of
 from sheet.declared.source_tables import SourceTable, distinct, invalid, source_table, table_shown_by
 from sheet.declared.styles import DOCUMENT_INPUT, INPUT
-from sheet.declared.typed_sums import typed_sums
+from sheet.declared.typed_twice import refuse_retyped_records, typed_sums
 from sheet.declared.views import ViewContext
 from sheet.workbook_declaration import WORKBOOK_DECLARATION
 
@@ -63,6 +63,7 @@ class Compiler:
         documents = [declared_document(entry, f"declaration.documents[{index}]", self.language) for index, entry in enumerate(with_notes_of_the_whole(declaration))]
         every_table = [*tables, *(table for document in documents for table in document.every_table)]
         self.require_distinct_tables(every_table)
+        refuse_retyped_records(every_table)
         self.require_an_answer(tables)
         self.assumptions: Assumptions = compiled_assumptions(declaration.get("assumptions") or [], self.language, "declaration.assumptions", INPUT_SHEETS[self.language], FIRST_ROW)
         self.calculation = Calculation(every_table, self.assumptions)

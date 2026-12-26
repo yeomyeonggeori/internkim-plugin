@@ -5,39 +5,74 @@ from decimal import Decimal
 
 from core.office_result import Issue
 from sheet.declared.assumptions import Assumptions
-from sheet.declared.source_tables import SourceTable, exact_number
+from sheet.declared.source_tables import Column, SourceTable, exact_number, invalid, matched_key
 from sheet.workbook_declaration import TYPED_SUM
 
 
 FEWEST_ADDED = 3
+FEWEST_OF_ONE_MEMBER = 2
 FEWEST_TELLING_DIGITS = 4
+FEWEST_SHARED_COLUMNS = 3
+SMALLEST_SHARE_OF_RECORDS = 1 / 2
 SHOWN_SUMS = 4
+WHOLE = ("", ())
+
+
+def refuse_retyped_records(tables: list[SourceTable]) -> None:
+    attached = [table for table in tables if table.is_attached]
+    for table in (table for table in tables if not table.is_attached):
+        original = next((other for other in attached if holds_its_records(table, other)), None)
+        if original is not None:
+            raise invalid(
+                f"{table.location}.rows: they type out the records of {original.name} again, with figures worked out by hand", f"{table.location}.rows",
+                f"leave {table.name} out and give {original.name} a formula column for each figure; previous(column, first value, member) reads the row above of the same member",
+            )
+
+
+def holds_its_records(table: SourceTable, original: SourceTable) -> bool:
+    shared = tuple(column.name for column in table.typed_columns if original.named(column.name) is not None and not original.named(column.name).is_computed)
+    if len(shared) < FEWEST_SHARED_COLUMNS or len(table.rows) < max(FEWEST_ADDED, SMALLEST_SHARE_OF_RECORDS * len(original.rows)):
+        return False
+    records = table.rows_by(shared)
+    return len(records) == len(table.rows) and records.keys() <= original.rows_by(shared).keys()
 
 
 def typed_sums(tables: list[SourceTable], assumptions: Assumptions) -> list[Issue]:
     sums = dict(sums_of_columns(tables))
-    found = [(label, sums[figure]) for owner, label, figure in typed_figures(tables, assumptions) if figure in sums and sums[figure][0] != owner]
+    found = [(label, sums[key]) for owner, label, keys in typed_figures(tables, assumptions) for key in keys if key in sums and sums[key][0] != owner]
     if not found:
         return []
-    listed = "; ".join(f"{label} is sum({table}.{column})" for label, (table, column) in found[:SHOWN_SUMS])
+    listed = "; ".join(f"{label} is sum({table}.{column})" for label, (table, column) in list(dict(found).items())[:SHOWN_SUMS])
     return [TYPED_SUM.issue(f"typed, and what a column adds up to: {listed}", found[0][0])]
 
 
-def sums_of_columns(tables: list[SourceTable]) -> Iterator[tuple[Decimal, tuple[str, str]]]:
+def sums_of_columns(tables: list[SourceTable]) -> Iterator[tuple[tuple, tuple[str, str]]]:
     for table in tables:
-        for column in table.columns if len(table.rows) >= FEWEST_ADDED else ():
-            values = table.numbers_in(column, column.unit) if column.holds_numbers and column.adds_up else []
-            total = sum(values, Decimal(0))
-            if len(values) == len(table.rows) and is_telling(total):
-                yield total, (table.name, column.name)
+        for column in (column for column in table.columns if column.holds_numbers and column.adds_up and not table.has_mixed_units(column)):
+            yield from ((key, (table.name, column.name)) for key in sums_of(table, column))
 
 
-def typed_figures(tables: list[SourceTable], assumptions: Assumptions) -> Iterator[tuple[str, str, Decimal]]:
-    yield from (("", name, Decimal(assumptions.value(name))) for name in assumptions.names if isinstance(assumptions.value(name), Decimal))
+def sums_of(table: SourceTable, column: Column) -> Iterator[tuple]:
+    index = table.index(column.name)
+    groups = {(*WHOLE, FEWEST_ADDED): range(len(table.rows))} | {(name, matched_key(members), FEWEST_OF_ONE_MEMBER): positions for name in table_dimensions(table) for members, positions in table.rows_by((name,)).items()}
+    for (name, members, fewest), positions in groups.items():
+        values = [exact_number(table.rows[position][index]) for position in positions if table.rows[position][index] is not None]
+        if len(values) >= fewest and is_telling(sum(values)):
+            yield name, members, sum(values)
+
+
+def typed_figures(tables: list[SourceTable], assumptions: Assumptions) -> Iterator[tuple[str, str, list[tuple]]]:
+    yield from (("", name, [(*WHOLE, assumptions.value(name))]) for name in assumptions.names if isinstance(assumptions.value(name), Decimal))
     for table in (table for table in tables if not table.is_attached):
         for column in (column for column in table.typed_columns if column.holds_numbers):
-            index = table.index(column.name)
-            yield from ((table.name, f"{table.record_label(row)} {column.name}".strip(), exact_number(row[index])) for row in table.rows if row[index] is not None)
+            for row in (row for row in table.rows if row[table.index(column.name)] is not None):
+                figure = exact_number(row[table.index(column.name)])
+                members = [(name, matched_key((row[table.index(name)],))) for name in table_dimensions(table)]
+                yield table.name, f"{table.record_label(row)} {column.name}".strip(), [(*place, figure) for place in (WHOLE, *members)]
+
+
+def table_dimensions(table: SourceTable) -> list[str]:
+    return [column.name for column in table.dimensions if column.type == "text"]
 
 
 def is_telling(figure: Decimal) -> bool:
