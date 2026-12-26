@@ -13,6 +13,7 @@ from fonts.pptx_embedding import run_font
 from deck.pptx_export.notes import noted_slide_numbers, notes_relationship_xml, write_notes_parts
 from deck.pptx_export.canvas import PRESENTATION_HEIGHT_EMU, PRESENTATION_WIDTH_EMU, xml_document
 from deck.pptx_export.layouts import COVER_LAYOUT, PAGE_LAYOUT
+from deck.pptx_export.pictures import IMAGE_RELATIONSHIP_TYPE, PICTURE, PicturePart, clear_of_pictures, picture_relationships_xml, picture_shape_xml, slide_picture_parts
 from deck.pptx_export.package import slide_document, write_pptx_static_files
 from deck.pptx_export.shapes import connectors_xml as slide_connectors_xml, shape_xml
 from deck.pptx_export.theme import DeckTheme
@@ -23,7 +24,6 @@ from fonts.truetype import TrueTypeFace
 TEXT_LAYERS_DIRECTORY_NAME = "pptx-layers"
 LAYOUT_FILE_NAME = "layout.json"
 HYPERLINK_RELATIONSHIP_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink"
-IMAGE_RELATIONSHIP_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"
 FIRST_LINK_RELATIONSHIP_NUMBER = 4
 FIRST_SHAPE_ID = 3
 TITLE_ROLES = ("cover", "title")
@@ -40,6 +40,7 @@ class TextLayers:
 class EditablePptx:
     text_box_count: int
     shape_count: int
+    picture_count: int
     connector_count: int
     chart_count: int
     table_count: int
@@ -79,7 +80,8 @@ def write_editable_pptx(layers: TextLayers, notes: list[str], pptx_path: pathlib
             first_chart_number += write_slide(archive, number, slide, background_path, context_language, bool(notes[number - 1]), first_chart_number, theme)
     return EditablePptx(
         text_box_count=sum(len(free_blocks(slide)) for slide in layers.slides),
-        shape_count=sum(len(slide["shapes"]) for slide in layers.slides),
+        shape_count=sum(shape["geometry"] != PICTURE for slide in layers.slides for shape in slide["shapes"]),
+        picture_count=sum(shape["geometry"] == PICTURE for slide in layers.slides for shape in slide["shapes"]),
         connector_count=sum(len(slide.get("connectors", [])) for slide in layers.slides),
         chart_count=chart_count(layers.slides),
         table_count=table_count(layers.slides),
@@ -96,14 +98,15 @@ def write_slide(archive: zipfile.ZipFile, number: int, slide: dict, background_p
     context = TextContext(scale, language, links, keeps_tracking=theme.template is None)
     shapes = slide["shapes"]
     connectors = slide.get("connectors", [])
-    blocks = free_blocks(slide)
+    blocks = [clear_of_pictures(block, shapes) for block in free_blocks(slide)]
     tables = slide.get("tables", [])
     first_connector_id = FIRST_SHAPE_ID + len(shapes)
     first_text_box_id = first_connector_id + len(connectors)
     first_table_id = first_text_box_id + len(blocks)
     first_chart_id = first_table_id + len(tables)
     charts = slide_chart_parts(slide.get("charts", []), first_chart_number, FIRST_LINK_RELATIONSHIP_NUMBER + len(links))
-    drawn_shapes = [(shape_xml(shape_id, shape, scale), shape.get("isInTable")) for shape_id, shape in enumerate(shapes, start=FIRST_SHAPE_ID)]
+    pictures = slide_picture_parts(shapes, background_path.parent, FIRST_LINK_RELATIONSHIP_NUMBER + len(links) + len(charts))
+    drawn_shapes = [(drawn_xml(shape_id, shape, pictures, scale), shape.get("isInTable")) for shape_id, shape in enumerate(shapes, start=FIRST_SHAPE_ID)]
     boxes = "".join(drawn for drawn, is_in_table in drawn_shapes if not is_in_table) + slide_connectors_xml(connectors, shapes, FIRST_SHAPE_ID, scale)
     boxes_in_tables = "".join(drawn for drawn, is_in_table in drawn_shapes if is_in_table)
     text_boxes = "".join(theme.referenced(text_box_xml(shape_id, block, context), block.get("role") in TITLE_ROLES) for shape_id, block in enumerate(blocks, start=first_text_box_id))
@@ -112,9 +115,21 @@ def write_slide(archive: zipfile.ZipFile, number: int, slide: dict, background_p
     if ground is None:
         archive.write(background_path, f"ppt/media/background{number}.png")
     archive.writestr(f"ppt/slides/slide{number}.xml", theme.referenced(slide_document(("" if ground else background_picture_xml()) + boxes + text_boxes + table_frames + boxes_in_tables + chart_frames_xml(charts, first_chart_id, context), background_xml(ground))))
-    archive.writestr(f"ppt/slides/_rels/slide{number}.xml.rels", slide_relationships_xml(number, slide_layout(blocks), has_notes, ground is None, links, charts))
+    archive.writestr(f"ppt/slides/_rels/slide{number}.xml.rels", slide_relationships_xml(number, slide_layout(blocks), has_notes, ground is None, links, charts, pictures))
     write_chart_parts(archive, charts, context, theme)
+    write_picture_parts(archive, pictures)
     return len(charts)
+
+
+def drawn_xml(shape_id: int, shape: dict, pictures: dict[str, PicturePart], scale: SlideScale) -> str:
+    return picture_shape_xml(shape_id, shape, pictures[shape["source"]], scale) if shape["geometry"] == PICTURE else shape_xml(shape_id, shape, scale)
+
+
+def write_picture_parts(archive: zipfile.ZipFile, pictures: dict[str, PicturePart]) -> None:
+    for part in pictures.values():
+        name = f"ppt/media/{part.file_name}"
+        if name not in archive.namelist():
+            archive.writestr(name, part.content)
 
 
 def free_blocks(slide: dict) -> list[dict]:
@@ -151,8 +166,8 @@ def slide_link_ids(slide: dict) -> dict[str, str]:
     return {href: f"rId{number}" for number, href in enumerate(hrefs, start=FIRST_LINK_RELATIONSHIP_NUMBER)}
 
 
-def slide_relationships_xml(number: int, layout: int, has_notes: bool, has_picture: bool, links: dict[str, str], charts: list[ChartPart]) -> str:
-    picture_relationship = f'<Relationship Id="rId2" Type="{IMAGE_RELATIONSHIP_TYPE}" Target="../media/background{number}.png"/>' if has_picture else ""
+def slide_relationships_xml(number: int, layout: int, has_notes: bool, has_picture: bool, links: dict[str, str], charts: list[ChartPart], pictures: dict[str, PicturePart]) -> str:
+    background_relationship = f'<Relationship Id="rId2" Type="{IMAGE_RELATIONSHIP_TYPE}" Target="../media/background{number}.png"/>' if has_picture else ""
     notes_relationship = notes_relationship_xml(number, "rId3") if has_notes else ""
     link_relationships = "".join(
         f'<Relationship Id="{relationship_id}" Type="{HYPERLINK_RELATIONSHIP_TYPE}" Target="{html.escape(href)}" TargetMode="External"/>'
@@ -161,7 +176,7 @@ def slide_relationships_xml(number: int, layout: int, has_notes: bool, has_pictu
     return xml_document(
         '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
         f'<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout{layout}.xml"/>'
-        f"{picture_relationship}{notes_relationship}{link_relationships}{chart_relationships_xml(charts)}</Relationships>"
+        f"{background_relationship}{notes_relationship}{link_relationships}{chart_relationships_xml(charts)}{picture_relationships_xml(pictures)}</Relationships>"
     )
 
 

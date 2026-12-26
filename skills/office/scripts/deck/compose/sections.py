@@ -241,7 +241,7 @@ def ground_of(page: Page, arrangement: str, frame: DeckFrame) -> str:
 def photo_markup(page: Page, is_measured: bool) -> str:
     if not page.photo:
         return ""
-    return '<div class="photo"></div>' if is_measured else f'<img class="photo" src="{escaped(page.photo)}" alt="">'
+    return '<div class="photo"></div>' if is_measured else f'<img class="photo" src="{escaped(page.photo)}" data-name="Photo" alt="">'
 
 
 def space_markup(page: Page) -> str:

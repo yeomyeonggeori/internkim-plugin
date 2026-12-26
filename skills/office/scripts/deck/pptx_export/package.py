@@ -54,6 +54,7 @@ def content_types_xml(slide_count: int, noted_slides: tuple[int, ...], layout_co
         '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
         '<Default Extension="xml" ContentType="application/xml"/>'
         '<Default Extension="png" ContentType="image/png"/>'
+        '<Default Extension="jpeg" ContentType="image/jpeg"/>'
         + ('<Default Extension="fntdata" ContentType="application/x-fontdata"/>' if has_fonts else "")
         + ('<Default Extension="xlsx" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"/>' if chart_count else "")
         + "".join(overrides)

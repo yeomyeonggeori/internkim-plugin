@@ -9,6 +9,7 @@ from fonts.registry import DECK, BundledFace, default_family
 from render.office_preview import data_uri
 from core.image_formats import WEB_IMAGE_TYPES
 from core.skill_paths import ASSETS_PATH
+from core.upright_images import upright_image_bytes
 
 
 SKILL_ASSET_MARKER = "office/assets/"
@@ -70,7 +71,7 @@ def inline_local_images(source_text: str, base_path: pathlib.Path) -> str:
         image_path = local_resource_path(match.group(1), base_path)
         if image_path is None:
             return match.group(0)
-        return f'src="{base64_data_url(image_mime_type(image_path), image_path)}" {SOURCE_ATTRIBUTE}="{match.group(1)}"'
+        return f'src="{data_uri(image_mime_type(image_path), upright_image_bytes(image_path))}" {SOURCE_ATTRIBUTE}="{match.group(1)}"'
 
     return re.sub(image_pattern, replace_image, source_text, flags=re.IGNORECASE)
 

@@ -175,6 +175,7 @@ def editable_pptx_details(written: EditablePptx, layers_path: pathlib.Path) -> d
     return {
         "textBoxes": written.text_box_count,
         "shapes": written.shape_count,
+        "pictures": written.picture_count,
         "connectors": written.connector_count,
         "charts": written.chart_count,
         "tables": written.table_count,

@@ -7,6 +7,7 @@ import json
 import pathlib
 import urllib.request
 
+from core.upright_images import upright_size
 from deck.deck_decisions import read_state, write_state
 from deck.deck_kit import KIT_MARKER
 from deck.deck_logo import Logo, cropped_logo_bytes, read_logo
@@ -114,7 +115,7 @@ def image_size(content: bytes) -> tuple[int, int]:
 
     try:
         with Image.open(io.BytesIO(content)) as image:
-            return image.size
+            return upright_size(image)
     except (UnidentifiedImageError, OSError):
         return 0, 0
 
@@ -142,7 +143,7 @@ def attached_image(attachment: dict) -> dict:
 
     path = pathlib.Path(attachment["path"])
     with Image.open(path) as image:
-        width, height = image.size
+        width, height = upright_size(image)
     return {"path": str(path), "name": attachment.get("name") or path.name, "source": "attachment", "width": width, "height": height}
 
 
