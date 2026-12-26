@@ -24,7 +24,7 @@ from sheet.declared.opening import INPUT_SHEETS, free_name, inputs_place, legend
 from sheet.declared.placed import ROWS_BETWEEN_PARTS, Mark, Placed, Spot
 from sheet.declared.places import FIRST_ROW
 from sheet.declared.plots import ChartSpot, PlacedChart, charts_beside, placed_chart
-from sheet.declared.record_views import FiguresView, RecordView, shows_each_record, summary_of
+from sheet.declared.record_views import MOST_COLUMNS_READ_AT_ONCE, FiguresView, RecordView, shows_each_record, summary_of
 from sheet.declared.schedules import ScheduleContext
 from sheet.declared.sentences import SentenceReader, sentences_of
 from sheet.declared.source_tables import SourceTable, distinct, invalid, source_table, table_shown_by
@@ -40,6 +40,7 @@ ANSWERS = ("documents", "views", "schedules")
 DOCUMENT_SCALES = (0.92, 0.86, 0.8, 0.75)
 MOST_ROWS_ABOVE_A_CHART = 32
 MOST_TINTED_ROWS = 40
+FEW_COMPARED = 3
 
 
 @dataclass(eq=False)
@@ -150,7 +151,7 @@ class Compiler:
         return [table for table in self.tables if table.document is None and table.name not in held]
 
     def declared_entries(self) -> list[Entry]:
-        views = [Entry(entry, f"declaration.views[{index}]") for index, entry in enumerate(self.declaration.get("views") or [])]
+        views = [Entry(self.on_its_side(entry, f"declaration.views[{index}]"), f"declaration.views[{index}]") for index, entry in enumerate(self.declaration.get("views") or [])]
         schedules = [Entry(entry, f"declaration.schedules[{index}]", is_schedule=True) for index, entry in enumerate(self.declaration.get("schedules") or [])]
         held: set[str] = set()
         for entry in views:
@@ -165,6 +166,13 @@ class Compiler:
         entries = [*views, *schedules]
         summaries = [Entry(declared, table.location, holds=table) for table in unnamed if table.name in self.calculation.gathering_tables and (declared := summary_of(table)) is not None]
         return [*entries[:1], *figures, *entries[1:], *summaries] if entries or self.documents or len(self.tables) > 1 else []
+
+    def on_its_side(self, view: dict, location: str) -> dict:
+        table, rows = self.table_for(view, location), view.get("rows") or []
+        compares_a_few = len(rows) == 1 and table.named(rows[0]) is not None and not table.blank_rows and len(table.members(rows[0])) <= FEW_COMPARED
+        if not compares_a_few or view.get("columns") or view.get("add") or len(view.get("measures") or []) <= MOST_COLUMNS_READ_AT_ONCE:
+            return view
+        return {name: value for name, value in view.items() if name != "rows"} | {"columns": rows[0]}
 
     def parts(self) -> list[Part]:
         drawn, parts = set(), []

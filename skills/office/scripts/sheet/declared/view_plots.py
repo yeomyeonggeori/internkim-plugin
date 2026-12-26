@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from core.text_script import has_hangul
 from sheet.declared.measures import Attribute
 from sheet.declared.member_order import is_calendar, is_sequence
 from sheet.declared.placed import cell_name
@@ -49,8 +50,12 @@ def given_members(view, column: Column) -> list:
 def column_series(view, column: int) -> Series:
     placed = view.placed
     measure = view.measure_at(placed.header_row, column)
-    header = f'"{measure.name}"' if measure.column.case else cell_name(placed.header_row, column)
+    header = f'"{measure.name}"' if measure.column.case else head_on_one_line(cell_name(placed.header_row, column), measure.name)
     return Series(placed.cells[(placed.header_row, column)] if view.is_crossed else measure.name, header, [placed.point(row, column) for row in placed.body_rows], measure.unit)
+
+
+def head_on_one_line(cell: str, name: str) -> str:
+    return f'SUBSTITUTE({cell},CHAR(10)," ")' if has_hangul(name) else cell
 
 
 def row_total_point(view, row: int) -> Point:

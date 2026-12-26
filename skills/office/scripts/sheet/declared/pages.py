@@ -8,10 +8,11 @@ from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.pagebreak import Break
 
 from core.page_sizes import DEFAULT_PAPER
+from core.text_script import has_hangul
 from core.units import PIXELS_PER_CENTIMETRE
 from look.derive import Look
 from sheet.cell_room import MAXIMUM_DIGIT_PIXELS, column_pixels, column_width
-from sheet.column_fit import is_formula, title_width, unwrapped_widths, width_clear_of_the_next
+from sheet.column_fit import drawn_lines, is_formula, title_width, unwrapped_widths, width_clear_of_the_next
 from sheet.compile_workbook import Compiler
 from sheet.declared.layout import ViewSheet
 from sheet.declared.page_plan import SURE_FIT, WIDEST_SHEET, ColumnPages, PagePlan, column_pages, page_plan
@@ -67,6 +68,8 @@ def fit_view_pages(sheet, view_sheet: ViewSheet, charts: list[PlacedChart]) -> N
     if not view_sheet.has_margin_column:
         columns = columns_on_pages(sheet, view_sheet.last_column, view_sheet.title_count)
         spread_columns(sheet, view_sheet.last_column, columns.sheet_width(plan), [placed.header_row for placed in view_sheet.placed if placed.has_header], narrowest_pixels(sheet, view_sheet, charts))
+    for placed in (placed for placed in view_sheet.placed if placed.has_header and not placed.has_even_columns):
+        part_hangul_heads(sheet, placed.header_row, view_sheet.last_column)
     fit_view_rows(sheet, view_sheet)
     lower_rows(sheet, charts, heights)
     wrap_long_title(sheet, view_sheet.last_column)
@@ -159,6 +162,15 @@ def with_parted_headers(sheet, header_rows: list[int], natural: dict[int, float]
     return parted | {column: spread[column] - spare * share for column, spare in slack.items()}
 
 
+def part_hangul_heads(sheet, header_row: int, last_column: int) -> None:
+    for head in (sheet.cell(header_row, column) for column in range(1, last_column + 1)):
+        if not isinstance(head.value, str) or is_formula(head.value) or not has_hangul(head.value):
+            continue
+        lines = drawn_lines(head.font, head.value, column_pixels(column_width(sheet, head.column)))
+        if len(lines) > 1 and " ".join(lines) == head.value:
+            head.value = "\n".join(lines)
+
+
 def narrowest_pixels(sheet, view_sheet: ViewSheet, charts: list[PlacedChart]) -> float:
     title = column_pixels(title_width(sheet.cell(1, 1))) if view_sheet.title else 0
     return max((NARROWEST_CHART_CENTIMETRES if charts else NARROWEST_TABLE_CENTIMETRES) * PIXELS_PER_CENTIMETRE, min(title, WIDEST_TITLE_CENTIMETRES * PIXELS_PER_CENTIMETRE))
@@ -220,6 +232,7 @@ def set_up_table_page(sheet, last_column: int, last_row: int, printed_row: int, 
     plan = page_plan(columns.width, [(1, printed_row)], heights, sum(heights[row] for row in repeated), pages_wide=columns.count)
     give_long_text_the_rest(sheet, last_column, header_row + 1, last_row, columns.sheet_width(plan))
     spread_columns(sheet, last_column, columns.sheet_width(plan), [header_row])
+    part_hangul_heads(sheet, header_row, last_column)
     fit_source_rows(sheet, last_row, header_row)
     set_page(sheet, plan, last_column, printed_row, columns_on_pages(sheet, last_column, KEY_COLUMNS))
     sheet.print_title_rows = f"{repeated[0]}:{repeated[-1]}"

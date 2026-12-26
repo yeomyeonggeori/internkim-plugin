@@ -136,7 +136,7 @@ def shown_assumptions(workbook: Workbook, compiler: Compiler) -> list[dict]:
 def shown_view(sheet, placed: Placed) -> dict:
     def shown(place: tuple[int, int]) -> str:
         cell = sheet.cell(*place)
-        return displayed(cell.value, placed.formats[place].code if place in placed.formats else cell.number_format).text
+        return displayed(cell.value, placed.formats[place].code if place in placed.formats else cell.number_format).text.replace("\n", " ")
 
     rows = [*([placed.group_row] if placed.group_row else []), *([placed.header_row] if placed.has_header else []), *placed.rows_with_total]
     columns = sorted({column for row, column in placed.cells if row in rows})
