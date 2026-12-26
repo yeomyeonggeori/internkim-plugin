@@ -10,7 +10,7 @@ from openpyxl.styles.fonts import DEFAULT_FONT
 from openpyxl.utils import get_column_letter
 
 from core.number_format import displayed
-from sheet.cell_room import CELL_PADDING_PIXELS, MAXIMUM_DIGIT_PIXELS, SPACE_BESIDE_A_VALUE, column_width, drawn_pixels, font_request, needed_width, raised_row_points, row_points
+from sheet.cell_room import CELL_PADDING_PIXELS, MAXIMUM_DIGIT_PIXELS, SPACE_BESIDE_A_VALUE, column_width, drawn_pixels, font_request, needed_width, on_one_line, raised_row_points, row_points
 from sheet.checks.number_display import Room, ValueOf, computed_values, narrow_numbers, rooms
 from sheet.column_fit import wrapped_lines
 from sheet.operations.edited_cells import EditedCells
@@ -47,7 +47,7 @@ def size_share(cell) -> float:
 
 
 def unbroken_pieces(cell, value: str) -> list[str]:
-    return value.split() if cell.alignment.wrap_text else [value.replace("\n", "")]
+    return value.split() if cell.alignment.wrap_text else [on_one_line(value)]
 
 
 def is_drawn_at_size(cell) -> bool:
