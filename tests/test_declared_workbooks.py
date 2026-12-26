@@ -7,7 +7,8 @@ import unittest
 from openpyxl import load_workbook
 from openpyxl.utils import range_boundaries
 
-from doc_fixture import run_office
+from doc_fixture import run_office, write_json
+from sheet.compile_workbook import compile_declaration
 
 
 DECLARATIONS = sorted((Path(__file__).parent / "fixtures" / "declared_workbooks").glob("*.workbook.json"))
@@ -40,7 +41,25 @@ class DeclaredWorkbookTest(unittest.TestCase):
                 workbook, values = load_workbook(Path(directory, "book.xlsx")), load_workbook(Path(directory, "book.xlsx"), data_only=True)
                 self.assert_every_computed_number_has_a_format(workbook, values)
                 self.assert_inputs_are_the_typed_numbers_formulas_read(workbook)
-                self.assert_every_table_stands_once(json.loads(path.read_text(encoding="utf-8")), result["details"])
+                declaration = json.loads(path.read_text(encoding="utf-8"))
+                self.assert_every_table_stands_once(declaration, result["details"])
+                self.assert_formulas_give_the_compiled_values(declaration, workbook, values)
+
+    def test_a_total_rate_reads_the_sums_of_columns_that_show_no_total(self):
+        packed = {"name": "Packing", "columns": [{"name": "Line"}, {"name": "Packed", "type": "quantity"}, {"name": "Damaged", "type": "quantity"}, {"name": "Damage rate", "formula": "Damaged / Packed"}], "rows": [["Alder", 400, 10], ["Birch", 600, 40]]}
+        declaration = {"kind": "workbook", "language": "en", "tables": [packed], "views": [{"title": "Damage", "rows": ["Line"], "measures": ["Packed", "Damage rate"], "totals": True}]}
+        with tempfile.TemporaryDirectory() as directory:
+            write_json(Path(directory, "book.json"), declaration)
+            result = run_office(["create", "book.xlsx", "book.json"], directory)
+            self.assertEqual(result["details"]["views"][0]["rows"][-1], ["Total", "1,000", "", "5.0%"])
+            self.assert_formulas_give_the_compiled_values(declaration, *(load_workbook(Path(directory, "book.xlsx"), data_only=data_only) for data_only in (False, True)))
+
+    def assert_formulas_give_the_compiled_values(self, declaration, workbook, values):
+        for placed in compile_declaration(declaration).views:
+            for (row, column), expected in placed.values.items():
+                cell = workbook[placed.spot.sheet].cell(row, column)
+                if is_formula(cell) and expected is not None:
+                    self.assertAlmostEqual(values[placed.spot.sheet].cell(row, column).value, float(expected), 6, f"{placed.title} {cell.coordinate}")
 
     def assert_every_computed_number_has_a_format(self, workbook, values):
         for cell in filter(is_formula, cells_of(workbook)):

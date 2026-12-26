@@ -36,7 +36,7 @@ class RecordView(ViewContext):
 
     def write_measure(self, measure: Measure, places: list[tuple[int, int]]) -> None:
         totals = [place for place in places if self.shown[place].is_total]
-        if self.is_named(measure):
+        if self.is_totalled(measure):
             super().write_measure(measure, totals)
         else:
             self.placed.cells |= dict.fromkeys(totals)
@@ -49,8 +49,13 @@ class RecordView(ViewContext):
         for position, row in enumerate(self.placed.body_rows):
             self.write_record_cell((row, places[0][1]), position, attribute)
 
-    def is_named(self, measure: Measure) -> bool:
-        return measure.name == self.entry.get("measure") or measure.name in (self.entry.get("measures") or [])
+    def is_totalled(self, measure: Measure) -> bool:
+        return measure.column.type == "amount" or measure.name == self.entry.get("measure") or measure.name in (self.entry.get("measures") or [])
+
+    def place_of(self, name: str, place: tuple[int, int]) -> tuple[int, int] | None:
+        found = super().place_of(name, place)
+        is_left_out = self.shown[place].is_total and not self.is_totalled(self.measure(name, self.location))
+        return None if is_left_out else found
 
     def write_record_cell(self, place: tuple[int, int], position: int, measure: Measure) -> None:
         write_table_cell(self, place, position, measure)
