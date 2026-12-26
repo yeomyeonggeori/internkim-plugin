@@ -13,7 +13,10 @@ CONDITION_TAG = re.compile(r"\[(?P<comparison><=|>=|<>|[<>=])(?P<limit>-?\d+(?:\
 COMPARISONS = {"<": operator.lt, "<=": operator.le, ">": operator.gt, ">=": operator.ge, "=": operator.eq, "<>": operator.ne}
 CURRENCY_TAG = re.compile(r"\[\$([^\]-]*)(-[^\]]*)?\]")
 ELAPSED_TAG = re.compile(r"\[(h+|m+|s+)\]", re.IGNORECASE)
-DATE_TOKEN = re.compile(r"yyyy|yy|mmmmm|mmmm|mmm|mm|m|dddd|ddd|dd|d|hh|h|ss|s|am/pm|a/p|0+|\.0+", re.IGNORECASE)
+DATE_TOKEN = re.compile(r"yyyy|yy|mmmmm|mmmm|mmm|mm|m|dddd|ddd|dd|d|aaaa|aaa|hh|h|ss|s|am/pm|a/p|0+|\.0+", re.IGNORECASE)
+LOCALE_TAG = re.compile(r"\[\$[^\]-]*-([^\]]+)\]")
+KOREAN_LOCALE = re.compile(r"0*412|ko.*", re.IGNORECASE)
+KOREAN_WEEKDAY_TOKEN = "aaa"
 DATE_LETTERS = set("ymdhs")
 KOREAN_DATE_FORMAT = "yyyy-mm-dd"
 KOREAN_DATE_TIME_FORMAT = "yyyy-mm-dd hh:mm"
@@ -167,7 +170,7 @@ def rounded_digits(value: float, decimals: int) -> str:
 
 def is_date_section(section: str) -> bool:
     text = literal_text_without_quotes(section).lower()
-    return any(letter in text for letter in DATE_LETTERS) and "general" not in text
+    return (any(letter in text for letter in DATE_LETTERS) or KOREAN_WEEKDAY_TOKEN in text) and "general" not in text
 
 
 def literal_text_without_quotes(section: str) -> str:
@@ -180,11 +183,12 @@ def date_section(number_format: str) -> str:
 
 
 def formatted_date(value, section: str) -> str:
+    locale = LOCALE_TAG.search(section)
     moment = value if isinstance(value, datetime.datetime) else datetime.datetime.combine(value, datetime.time()) if isinstance(value, datetime.date) else datetime.datetime.combine(EXCEL_EPOCH.date(), value)
     section = ELAPSED_TAG.sub(lambda match: match.group(1), CURRENCY_TAG.sub("", section_color(section)[0]))
     has_meridiem = "am/pm" in section.lower() or "a/p" in section.lower()
     tokens = date_tokens(section)
-    return "".join(date_token_text(token, kind, moment, has_meridiem) for token, kind in tokens)
+    return "".join(date_token_text(token, kind, moment, has_meridiem, locale and locale[1]) for token, kind in tokens)
 
 
 def date_tokens(section: str) -> list[tuple[str, str]]:
@@ -225,19 +229,22 @@ def minutes_marked(tokens: list[tuple[str, str]]) -> list[tuple[str, str]]:
     return marked
 
 
-def date_token_text(token: str, kind: str, moment: datetime.datetime, has_meridiem: bool) -> str:
+def date_token_text(token: str, kind: str, moment: datetime.datetime, has_meridiem: bool, locale: str | None) -> str:
     if kind == "literal":
         return token
     if kind == "minute":
         return f"{moment.minute:0{len(token)}d}"
     lowered = token.lower()
     hour = moment.hour % 12 or 12 if has_meridiem else moment.hour
+    is_korean = locale is not None and KOREAN_LOCALE.fullmatch(locale) is not None
+    half = ("오전", "오후") if is_korean or locale is None else ("AM", "PM")
+    month, weekday = (f"{moment.month}월", WEEKDAYS[moment.weekday()]) if is_korean else (moment.strftime("%B"), moment.strftime("%A"))
     values = {
         "yyyy": f"{moment.year:04d}", "yy": f"{moment.year % 100:02d}",
-        "mmmmm": moment.strftime("%B")[0], "mmmm": f"{moment.month}월", "mmm": f"{moment.month}월", "mm": f"{moment.month:02d}", "m": str(moment.month),
-        "dddd": WEEKDAYS[moment.weekday()], "ddd": WEEKDAYS[moment.weekday()][0], "dd": f"{moment.day:02d}", "d": str(moment.day),
+        "mmmmm": moment.strftime("%B")[0], "mmmm": month, "mmm": month[:3], "mm": f"{moment.month:02d}", "m": str(moment.month),
+        "dddd": weekday, "ddd": weekday[:1] if is_korean else weekday[:3], "aaaa": WEEKDAYS[moment.weekday()], "aaa": WEEKDAYS[moment.weekday()][0], "dd": f"{moment.day:02d}", "d": str(moment.day),
         "hh": f"{hour:02d}", "h": str(hour), "ss": f"{moment.second:02d}", "s": str(moment.second),
-        "am/pm": "오전" if moment.hour < 12 else "오후", "a/p": "오전" if moment.hour < 12 else "오후",
+        "am/pm": half[moment.hour // 12], "a/p": half[moment.hour // 12],
     }
     if lowered.startswith(".0"):
         return "." + f"{moment.microsecond / 1e6:.{len(token) - 1}f}"[2:]
