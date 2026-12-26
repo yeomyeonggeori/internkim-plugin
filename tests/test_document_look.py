@@ -209,6 +209,11 @@ class CompositionTest(unittest.TestCase):
             "## A\n\n## B\n": ["", ""],
             "## 1. A\n\n## 2. B\n\n## Notes\n": ["1", "2", ""],
             "## Week 1\n\n## Week 2\n\n## Week 3\n": ["", "", ""],
+            "## 3 — A\n\n## 1 — B\n\n## 2 — C\n\n## Notes\n": ["3", "1", "2", ""],
+            "## A. North\n\n## B. South\n\n## C. East\n": ["A", "B", "C"],
+            "## 제1조 목적\n\n## 제2조 적용\n\n## 제3조 시행\n": ["", "", ""],
+            "## 3 rooms left\n\n## Food\n\n## Travel\n": ["1", "2", "3"],
+            "## Cost\n\n## Time\n\n## Risk\n\n## Annex B\n": ["1", "2", "3", ""],
         }
         for markdown, numbers in cases.items():
             with self.subTest(markdown):

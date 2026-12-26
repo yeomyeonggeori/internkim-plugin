@@ -18,6 +18,7 @@ from look.theme_part import theme_xml, word_theme_color
 
 
 TWIPS_PER_MILLIMETRE = TWIPS_PER_INCH / MILLIMETRES_PER_INCH
+NUMBER_COLOR = "accent-text"
 SINGLE_LINE = 240
 LOOK_TABLE, FIELD_TABLE, FIGURE_TABLE = "Look Table", "Look Fields", "Look Figures"
 BODY_STYLE = "Body Text"
@@ -238,7 +239,7 @@ def styles_xml(design: Design, number_width: float) -> str:
 
 def numbering_xml(design: Design, number_width: float) -> str:
     width = number_width / POINTS_PER_MILLIMETRE
-    section = f'<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:pStyle w:val="Heading1"/><w:suff w:val="tab"/><w:lvlText w:val="%1"/><w:lvlJc w:val="left"/><w:pPr>{indent_xml(width, 0, width)}</w:pPr><w:rPr><w:color {color_attributes(design, "accent-text")}/></w:rPr></w:lvl>'
+    section = f'<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:pStyle w:val="Heading1"/><w:suff w:val="tab"/><w:lvlText w:val="%1"/><w:lvlJc w:val="left"/><w:pPr>{indent_xml(width, 0, width)}</w:pPr><w:rPr><w:color {color_attributes(design, NUMBER_COLOR)}/></w:rPr></w:lvl>'
     lists = ((BULLET_LIST, BULLET_DEFINITION_NAME, [("bullet", symbol) for symbol in BULLETS]), (NUMBER_LIST, NUMBER_DEFINITION_NAME, NUMBER_FORMATS))
     definitions = f'<w:abstractNum w:abstractNumId="{SECTION_NUMBERS}"><w:multiLevelType w:val="multilevel"/><w:name w:val="office-sections"/>{section}</w:abstractNum>'
     definitions += "".join(f'<w:abstractNum w:abstractNumId="{identifier}"><w:multiLevelType w:val="hybridMultilevel"/><w:name w:val="{name}"/>{"".join(list_level_xml(design, level, *levels[level]) for level in range(LIST_LEVEL_COUNT))}</w:abstractNum>' for identifier, name, levels in lists)

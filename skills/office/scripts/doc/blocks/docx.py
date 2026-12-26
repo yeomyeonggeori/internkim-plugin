@@ -17,17 +17,18 @@ from docx.text.paragraph import Paragraph as WordParagraph
 from core.office_result import Issue
 from core.office_theme import HYPERLINK_COLOR
 from doc.blocks.charts import Chart
-from doc.blocks.composition import Caption, FieldStrip, FigureRow, Kind, Lead, Section, Title, document_title, introduces, running_kind, running_title
+from doc.blocks.composition import FOLLOWS_THE_STYLE, Caption, FieldStrip, FigureRow, Kind, Lead, Section, Title, document_title, introduces, running_kind, running_title
 from doc.blocks.design import POINTS_PER_MILLIMETRE, WIDTHS, Design, Page
 from doc.blocks.grids import field_grid, figure_grid, is_kept_whole, number_width, table_grid, unit_gap, when_width, with_shared_edges
 from doc.blocks.latex_math import OMML_NAMESPACE, LatexNotReadable, latex_omml
 from doc.blocks.markdown import CodeBlock, Equation, Image, ListItem, PageBreak, Paragraph, Quote, Table, ThematicBreak, inline_segments, link_parts, local_image_problem, math_latex, strip_inline_markers
+from doc.blocks.section_numbers import without_its_number
 from doc.blocks.spacing import space_above
 from doc.blocks.stationery import LetterheadBlock, SignatureBlock
 from doc.blocks.stationery_docx import add_letterhead, add_signature
 from doc.blocks.steps import Steps
 from doc.blocks.unbroken import unbroken
-from doc.blocks.word_styles import BODY_STYLE, CELL_STYLES, FIELD_TABLE, FIGURE_TABLE, LOOK_TABLE, STEP_STYLE, cell_borders_xml, color_attributes, elements, group_end_xml, has_look, table_borders_xml, twips, write_look
+from doc.blocks.word_styles import BODY_STYLE, CELL_STYLES, FIELD_TABLE, FIGURE_TABLE, LOOK_TABLE, NUMBER_COLOR, STEP_STYLE, cell_borders_xml, color_attributes, elements, group_end_xml, has_look, table_borders_xml, twips, write_look
 from doc.doc_definitions import IMAGE_UNAVAILABLE
 from doc.model.charts import add_chart_part, drawing_run, next_drawing_id, specification
 from doc.model.defaults import CODE_FONT, name_fonts, set_theme_font_language
@@ -55,6 +56,8 @@ class WordWriter:
     previous: object = None
     reads_markdown: bool = True
     is_continuing: bool = False
+    number_width: float = 0.0
+    counts_sections: bool = False
 
     @property
     def has_look(self) -> bool:
@@ -79,8 +82,13 @@ def word_document(blocks: list, design: Design, source_directory: Path) -> tuple
         add_running_lines(document.sections[0], running_kind(blocks), running_title(blocks))
     name_document(document, document_title(blocks))
     drop_template_parts(document)
-    writer = WordWriter(document, design, source_directory)
+    writer = WordWriter(document, design, source_directory, number_width=numbers, counts_sections=count_up(blocks))
     return document, add_blocks(writer, blocks)
+
+
+def count_up(blocks: list) -> bool:
+    numbers = [block.number for block in blocks if isinstance(block, Section) and block.number]
+    return numbers == [str(count) for count in range(1, len(numbers) + 1)]
 
 
 def set_page(section, page: Page) -> None:
@@ -191,21 +199,26 @@ def add_lead(writer: WordWriter, block: Lead) -> None:
 
 def add_section(writer: WordWriter, block: Section) -> None:
     paragraph = writer.paragraph(f"Heading {block.level}")
-    add_inline_runs(writer, paragraph, unbroken(block.text))
-    if block.level == 1 and not block.number and is_numbered_style(paragraph.style):
-        unnumber(paragraph)
+    is_counted = is_numbered_style(paragraph.style) and (block.number == FOLLOWS_THE_STYLE or writer.counts_sections and bool(block.number))
+    if is_numbered_style(paragraph.style) and not is_counted:
+        write_number(writer, paragraph, block.number)
+    add_inline_runs(writer, paragraph, unbroken(without_its_number(block.text) if is_counted else block.text))
 
 
 def is_numbered_style(style) -> bool:
     return style.element.pPr is not None and style.element.pPr.numPr is not None
 
 
-def unnumber(paragraph: WordParagraph) -> None:
+def write_number(writer: WordWriter, paragraph: WordParagraph, number: str) -> None:
     properties = paragraph._p.get_or_add_pPr()
     properties.get_or_add_numPr().get_or_add_numId().val = 0
+    width = str(twips(writer.number_width / POINTS_PER_MILLIMETRE)) if number else "0"
     indent = properties.get_or_add_ind()
-    indent.set(qn("w:left"), "0")
-    indent.set(qn("w:hanging"), "0")
+    indent.set(qn("w:left"), width)
+    indent.set(qn("w:hanging"), width)
+    if number:
+        paragraph.paragraph_format.tab_stops.add_tab_stop(Pt(writer.number_width))
+        paragraph._p.append(parse_xml(f'<w:r {nsdecls("w")}><w:rPr><w:color {color_attributes(writer.design, NUMBER_COLOR)}/></w:rPr><w:t>{escape(number)}</w:t><w:tab/></w:r>'))
 
 
 def add_paragraph(writer: WordWriter, block: Paragraph) -> None:

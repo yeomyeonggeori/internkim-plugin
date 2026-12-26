@@ -9,6 +9,7 @@ from core.figure_phrase import FigurePhrase, figure_phrase, holds_a_number
 from doc.blocks.charts import Chart
 from doc.blocks.figures import Figures
 from doc.blocks.markdown import CodeBlock, Equation, Heading, Image, ListItem, Paragraph, Quote, Table, ThematicBreak, emphasized_whole, strip_inline_markers
+from doc.blocks.section_numbers import section_numbers
 from doc.blocks.stationery import LetterheadBlock, SignatureBlock
 from doc.blocks.steps import Step, Steps
 from doc.blocks.writing_grid import crossed
@@ -22,17 +23,13 @@ FACT_WIDTH_MAXIMUM = 160
 DIGIT = re.compile(r"\d")
 INTRODUCTION_WIDTH_MAXIMUM = 200
 SECTION_DEPTH = 3
-NUMBERED_SECTIONS_MINIMUM = 3
 LETTER_OPENING_BLOCKS = 2
 FOLLOWS_THE_STYLE = "auto"
-COUNTING_WORDS = 2
 SUMMED_ROWS_MINIMUM = 3
 SUMMED_COLUMNS_MINIMUM = 2
 FIELD_PAIR = re.compile(r"\*\*(?P<label>[^*\n]+?)\s*(?:[:：]\*\*|\*\*\s*[:：])[ \t]*(?P<value>[^\n]*)")
 FIELD_SEPARATOR = re.compile(r"(?:\s*[\n·|/,]\s*|[ \t]{2,})(?=\*\*)")
 PLAIN_FIELD_PAIR = re.compile(r"(?P<label>[^:：*\n]{1,24}?)\s*[:：][ \t]+(?P<value>\S[^\n]*)")
-ORDINAL = re.compile(r"(\d+)[.)]\s+")
-ENUMERATION_LETTER = re.compile(r"(\w)[.)]\s")
 
 
 @dataclass(frozen=True)
@@ -325,41 +322,8 @@ def sections_leveled(blocks: list, is_authored: bool) -> list:
 
 
 def numbered(sections: list[Section]) -> list[Section]:
-    leading = [section for section in sections if section.level == 1]
-    ordinals = [ORDINAL.match(section.text) for section in leading]
-    written = [int(ordinal[1]) for ordinal in ordinals if ordinal]
-    if written:
-        return [with_written_number(section) for section in sections] if written == list(range(1, len(written) + 1)) else sections
-    if len(leading) < NUMBERED_SECTIONS_MINIMUM or counts_itself([section.text for section in leading]):
-        return sections
-    numbers = iter(range(1, len(leading) + 1))
-    return [replace(section, number=str(next(numbers))) if section.level == 1 else section for section in sections]
-
-
-def with_written_number(section: Section) -> Section:
-    ordinal = ORDINAL.match(section.text) if section.level == 1 else None
-    return replace(section, number=ordinal[1], text=section.text[ordinal.end():]) if ordinal else section
-
-
-def counts_itself(headings: list[str]) -> bool:
-    letters = [ENUMERATION_LETTER.match(heading) for heading in headings]
-    return sum(1 for letter in letters if letter) > 1 or any(count_up([heading.split()[position:position + 1] for heading in headings]) for position in range(COUNTING_WORDS))
-
-
-def count_up(words: list[list[str]]) -> bool:
-    counts = [count for count in (numeral(word) for found in words for word in found) if count is not None]
-    return len(counts) > 1 and counts == list(range(counts[0], counts[0] + len(counts)))
-
-
-def numeral(word: str) -> int | None:
-    digits = re.search(r"\d+", word)
-    if digits:
-        return int(digits[0])
-    values = [UNICODE_NUMERALS.get(character) for character in word]
-    return next((value for value in values if value is not None), None)
-
-
-UNICODE_NUMERALS = {chr(start + offset): offset + 1 for start, count in ((0x2160, 12), (0x2460, 20)) for offset in range(count)}
+    numbers = iter(section_numbers([section.text for section in sections if section.level == 1]))
+    return [replace(section, number=number, text=text) for section in sections for number, text in [next(numbers) if section.level == 1 else ("", section.text)]]
 
 
 def document_title(blocks: list) -> str:
