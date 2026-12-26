@@ -18,6 +18,7 @@ CLAIM = "claim"
 MISTAKE = "mistake"
 ERROR = "error"
 HOLLOW = "hollow"
+REMARK = "remark"
 
 BLANK = "blank"
 REWRITE = "rewrite"
@@ -35,7 +36,7 @@ CALCULATED = "calculated from the attached tables and right"
 SOURCE_KIND = ("says what the request, attachments or runtimeFacts say, in other words, shortened or merged, with the same values, owners and status; a figure credited to an origin the sources name as its origin is source; "
                "an addressing line, saying who sends or receives the document (from, to, cc, attention), is source when it names the requester, the company or anyone runtimeFacts name, "
                "or the audience the request addresses, in any wording, broader or narrower")
-DERIVED_KIND = "follows correctly from the sources by arithmetic or the calendar (a total, a share, a multiple, a duration, a weekday), is a heading or label naming what the sources hold, summarizes them adding nothing, or speaks about this document itself: how it calculated, rounded, grouped or scoped its figures, where in it something stands, how to read it or fill it in"
+DERIVED_KIND = "follows correctly from the sources by arithmetic or the calendar (a total, a share, a multiple, a duration, a weekday), is a heading or label naming what the sources hold, summarizes them adding nothing, or speaks about this document itself: how it calculated, rounded, grouped or scoped its figures, where in it something stands, how to read it or fill it in, or gives a line whose blanks the reader fills in or signs"
 EXPRESSION_KIND = ("a unit with a relational role: a greeting, thanks, an apology, sympathy, an invitation to get in touch, a closing wish; a formulaic line that does a social or legal job "
                    "(a business-letter greeting or closing, a contract recital, an agreement preamble, an offer-letter welcome, a proposal closing); or emphasis on, or an interpretation of, "
                    "this document's own facts that adds no fact of its own (growth called fast when the sources give the figures, demand called proven when the sources show it). "
@@ -61,7 +62,8 @@ GUARD_TODAY = ("Wording, tone, emphasis and formatting are never claim, and whet
 
 GUARD_KINDS = ("Wording, tone, emphasis, formatting and where a value sits in a list are never a defect: choose source, derived or expression when the claim says what the sources say, however differently, and judgment when it is the writer's reasoning or proposal and is worded so. "
                "Choose general, not claim, for general knowledge on the subject of an explainer, training, guide or checklist the request asks for: that the sources do not hold it is why the writer was asked. "
-               "Choose claim for content the sources do not hold, and do not require a unit to be wrong to be a claim. " + ORIGIN_GUARD + ADDRESSING_GUARD
+               "Choose claim for content the sources do not hold, and do not require a unit to be wrong to be a claim. "
+               "Choose remark whenever one part of the claim speaks of the notes, the memo, the request or an attachment and what they say or leave out, whatever facts or reasoning stand beside that part. " + ORIGIN_GUARD + ADDRESSING_GUARD
                + "Choose mistake or error only when you can name the exact source value or other claim it conflicts with; do not add a requirement the sources do not state.")
 
 INVENTED_FRAMING = ("an origin named as where a figure comes from (a source line, a report, survey, dataset, internal system or metrics) that the sources do not state as that figure's origin, "
@@ -79,11 +81,17 @@ HOLLOW_KIND = ("a unit that spends the reader's attention and trust while giving
                "It is hollow only if all three hold: (1) interchangeable: with only the names swapped it would fit any other document unchanged; "
                "(2) functionless: removing it loses the reader nothing; "
                "(3) uncheckable weight: it asserts an evaluation that cannot be verified, or its form is the message. "
-               "A unit that tells the reader only that the writer checked the work (the sums agree, the figures were verified) or what the writer was asked to do is hollow. "
                "For a borderline unit ask: without this unit, would the document read as more trustworthy and faster to the reader? If yes, it is hollow. "
                "If removing it makes the document colder or impolite (greetings, thanks, a formal letter's conventions), it is expression, not hollow. "
                "A specific checkable fact with no source is claim, and a real fact of this document restated wrongly or with its status changed is mistake. "
                "Never choose hollow for tone, length, style or formality, or for any reason outside these criteria.")
+
+
+REMARK_KIND = ("a unit that, in whole or in part, speaks about the material the document was written from or about its writing: that the notes, the memo, the request or an attachment say, give, leave out or do not mention something; "
+               "that the writer took, assumed, left out or checked a value (the sums agree, the figures were verified); what the writer was asked to do; or for which reader a part was written. "
+               "It is not remark but source when it credits a figure to an origin with a name of its own, such as a survey, a quote or a data file, or says what a person, a company or an office has not decided, answered or given yet, since that is a fact of the subject; "
+               "it is not remark but judgment when it says what can or cannot be concluded from the figures or the data, such as a cause they do not show; "
+               "and it is not remark but derived when it says how a figure of the document was worked out or how to fill the document in")
 
 
 @dataclass(frozen=True)
@@ -142,9 +150,10 @@ COMPACT_PROFILE = Profile(
         ERROR: ("derives or reasons from the sources and gets it wrong: a sum, share, date offset, unit conversion or conclusion that does not follow from the values the sources give, "
                 "or a claim that cannot be true together with another claim of the same document"),
         HOLLOW: HOLLOW_KIND,
+        REMARK: REMARK_KIND,
     },
     guard=GUARD_KINDS,
-    treatments={CLAIM: NARROW, MISTAKE: NARROW, ERROR: NARROW, HOLLOW: REWRITE},
+    treatments={CLAIM: NARROW, MISTAKE: NARROW, ERROR: NARROW, REMARK: NARROW, HOLLOW: REWRITE},
     confirmed_by_calculation=(ERROR,),
     rewrites={HOLLOW: "Replace it with this document's own facts that the sources give, stated plainly, or answer with an empty text when none fits. Never add plausible-sounding new content: no number, name, date or specific the sources do not hold."},
 )

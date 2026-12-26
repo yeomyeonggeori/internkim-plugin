@@ -138,10 +138,10 @@ class JudgeTest(unittest.TestCase):
                 judge(Sources(), [claim("x")])
 
     def test_each_defect_kind_is_routed_to_its_treatment(self):
-        kinds = {"c": "claim", "m": "mistake", "e": "error", "h": "hollow", "g": "general", "j": "judgment"}
+        kinds = {"c": "claim", "m": "mistake", "e": "error", "r": "remark", "h": "hollow", "g": "general", "j": "judgment"}
         with FakeHost(decide=kind_answers(kinds)):
             judgment = judge(Sources(), [claim(text) for text in kinds])
-        self.assertEqual({verdict.claim.text: verdict.treatment for verdict in judgment.verdicts}, {"c": "blank", "m": "blank", "e": "", "h": "rewrite", "g": "", "j": ""})
+        self.assertEqual({verdict.claim.text: verdict.treatment for verdict in judgment.verdicts}, {"c": "blank", "m": "blank", "e": "", "r": "blank", "h": "rewrite", "g": "", "j": ""})
         self.assertEqual([verdict.claim.text for verdict in judgment.verdicts if verdict.is_doubted], ["e"])
 
     def test_a_defect_split_across_kinds_is_flagged_as_the_strongest(self):
@@ -172,10 +172,10 @@ class SecondLookTest(unittest.TestCase):
         return {verdict.claim.text: verdict.treatment for verdict in judgment.verdicts}, [{unit["text"] for unit in body["state"][UNITS].values()} for body in second_looks]
 
     def test_a_doubted_claim_stands_only_when_both_questions_clear_it(self):
-        kinds = {"회원 34명 중 21명은 처음입니다": "mistake", "점검이 줄어 듭니다 매일": "claim", "담당자가 직접 정한 요금입니다": "claim", "새로운 시대를 엽니다 함께": "hollow", "10월 20일": "source"}
+        kinds = {"회원 34명 중 21명은 처음입니다": "mistake", "점검이 줄어 듭니다 매일": "claim", "담당자가 직접 정한 요금입니다": "claim", "새로운 시대를 엽니다 함께": "hollow", "날짜는 메모에 없습니다": "remark", "10월 20일": "source"}
         clearing = {"회원 34명 중 21명은 처음입니다": self.BOTH, "점검이 줄어 듭니다 매일": {"signed": "agrees"}, "담당자가 직접 정한 요금입니다": {"added": "nothing", "signed": "asks"}}
         treatments, asked = self.looked_at(kinds, clearing)
-        self.assertEqual(treatments, {"회원 34명 중 21명은 처음입니다": "", "점검이 줄어 듭니다 매일": "narrow", "담당자가 직접 정한 요금입니다": "narrow", "새로운 시대를 엽니다 함께": "rewrite", "10월 20일": ""})
+        self.assertEqual(treatments, {"회원 34명 중 21명은 처음입니다": "", "점검이 줄어 듭니다 매일": "narrow", "담당자가 직접 정한 요금입니다": "narrow", "새로운 시대를 엽니다 함께": "rewrite", "날짜는 메모에 없습니다": "narrow", "10월 20일": ""})
         self.assertEqual(asked, [set(clearing)])
 
     def test_a_cleared_figure_is_still_recomputed(self):
