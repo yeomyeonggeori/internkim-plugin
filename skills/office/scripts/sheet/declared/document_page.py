@@ -32,12 +32,12 @@ FEWEST_NUMBERED_LINES = 10
 NUMBER_COLUMN_CHARACTERS = 6
 FACTS_ACROSS, FACTS_ACROSS_A_NARROW_TABLE, NARROW_TABLE_COLUMNS = 3, 2, 5
 BOLD_SHARE = 1.18
-TITLE_SHARE_OF_BODY = 2.2
+TITLE_SHARE_OF_BODY = 3.0
 SENDER_SHARE_OF_BODY = BOLD_SHARE * styles.LEADING_FACT_POINTS / styles.BODY_POINTS
 SPACE_AROUND_NUMBERS = 3
 NARROWEST_FIGURE_TO_WRITE = 9
 ROW_HEIGHTS = {styles.DOCUMENT_TITLE: 40, styles.DOCUMENT_SENDER: 40, styles.FACT_NAME: 15, styles.FACT: 27, styles.LEADING_FACT: 27, styles.DOCUMENT_HEADER: 24, styles.HEADER: 22, styles.GRAND_TOTAL: 28}
-FONTS = {styles.DOCUMENT_HEADER: (styles.HEADER_POINTS, True), styles.HEADER: (styles.HEADER_POINTS, True), styles.LEADING_FACT: (styles.LEADING_FACT_POINTS, True), styles.DOCUMENT_SENDER: (styles.LEADING_FACT_POINTS, True), styles.NOTE: (styles.NOTE_POINTS, False)}
+FONTS = {styles.DOCUMENT_HEADER: (styles.HEADER_POINTS, True), styles.HEADER: (styles.HEADER_POINTS, True), styles.LEADING_FACT: (styles.LEADING_FACT_POINTS, True), styles.DOCUMENT_SENDER: (styles.LEADING_FACT_POINTS, True), styles.DOCUMENT_TITLE: (TITLE_SHARE_OF_BODY * styles.BODY_POINTS / BOLD_SHARE, True), styles.NOTE: (styles.NOTE_POINTS, False)}
 VERTICAL = {styles.FACT_NAME: "bottom", styles.FACT: "top", styles.LEADING_FACT: "top"}
 SPACE_POINTS = 10
 NOTHING_IN_WORDS = f'"{NOTHING_DUE}"'
@@ -325,10 +325,19 @@ class DocumentPage:
 
     def title_blocks(self) -> Iterator[Block]:
         title, sender = self.document.title, self.document.entry.get("from")
-        spans = spans_fitting([text_characters(title) * TITLE_SHARE_OF_BODY, *([text_characters(sender) * SENDER_SHARE_OF_BODY] if sender else [])], self.widths) if len(self.widths) > 1 else [(0, 0)]
-        yield Block(1, 1, spans[0][1] + 1, title, styles.DOCUMENT_TITLE, shown=title)
-        if sender and len(spans) > 1:
-            yield Block(1, spans[1][0] + 1, spans[1][1] + 1, sender, styles.DOCUMENT_SENDER, "right", shown=sender, wraps=True)
+        title_end = self.title_end(title, sender) if sender else self.last_column
+        yield Block(1, 1, title_end, title, styles.DOCUMENT_TITLE, shown=title, wraps=True)
+        if title_end < self.last_column:
+            yield Block(1, title_end + 1, self.last_column, sender, styles.DOCUMENT_SENDER, "right", shown=sender, wraps=True)
+
+    def title_end(self, title: str, sender: str) -> int:
+        needed_by_title = text_characters(title) * TITLE_SHARE_OF_BODY + padding(0)
+        needed_by_sender = max(map(text_characters, sender.splitlines())) * SENDER_SHARE_OF_BODY + padding(0)
+        ends = range(1, self.last_column)
+        beside_sender = max((end for end in ends if sum(self.widths[end:]) >= needed_by_sender), default=1)
+        if sum(self.widths[:beside_sender]) >= needed_by_title:
+            return beside_sender
+        return next((end for end in ends if sum(self.widths[:end]) >= needed_by_title), max(ends, default=1))
 
     def fact_blocks(self) -> Iterator[Block]:
         for index, fact in enumerate(self.facts):

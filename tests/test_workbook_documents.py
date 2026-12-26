@@ -2,6 +2,7 @@ import copy
 from pathlib import Path
 
 from openpyxl import load_workbook
+from openpyxl.utils import get_column_letter
 
 from doc_fixture import run_office
 from sheet.declaration_claims import declaration_claims
@@ -59,6 +60,18 @@ class DocumentTest(CompiledOnce):
         self.assertEqual(result["details"]["views"][0]["facts"], [["Quoted", "2027-05-04"], ["Valid until", "2027-06-03"]])
         self.assertTrue(any(cell.value == "=$A$4+30" for cell in sheet[4]))
         self.assertIn("Sample Roofing", {claim["text"] for claim in declaration_claims(QUOTE | {"documents": [document]})})
+
+    def test_the_title_takes_the_room_its_sender_leaves_and_a_long_one_a_second_line(self):
+        def opened(title):
+            self.create(QUOTE | {"documents": [QUOTE["documents"][0] | {"title": title, "from": "Sample Roofing"}]}, "titled")
+            sheet = load_workbook(self.directory / "titled.xlsx").worksheets[0]
+            return sheet, next(merged for merged in sheet.merged_cells.ranges if merged.min_row == 1 and merged.min_col == 1)
+
+        sheet, span = opened("Quotation QT-2027-118")
+        widths = [sheet.column_dimensions[get_column_letter(column)].width for column in range(1, sheet.max_column + 1)]
+        self.assertGreater(sum(widths[:span.max_col]), 2 * sum(widths[span.max_col:]))
+        longer, _ = opened("Quotation for the repair of the slate roof, the lead flashing and the cast iron gutters")
+        self.assertGreater(longer.row_dimensions[1].height, 1.5 * sheet.row_dimensions[1].height)
 
     def test_the_document_opens_the_workbook_and_its_items_stand_only_there(self):
         self.assertEqual(self.workbook.sheetnames, ["Roof repair quotation"])
