@@ -24,8 +24,8 @@ MOST_ITEMS_WITHOUT_A_MOMENT = 0.25
 PERCENT_UNIT = "%"
 
 
-def localized(text: object, language: str) -> str:
-    return text.get(language) or next(iter(text.values()), "") if isinstance(text, dict) else str(text)
+def localized(text: object, language: str) -> str | list:
+    return text.get(language) or next(iter(text.values()), "") if isinstance(text, dict) else text
 
 
 class MarkdownDocument:
@@ -58,10 +58,17 @@ class MarkdownDocument:
         self.add(LetterheadBlock(letterhead_of(self.company(), labels)).source(), "")
 
     def part_signature(self, part: dict) -> None:
-        lines = tuple(line for line in (self.template(template) for template in part["lines"]) if line is not None)
-        seal_mark = localized(part.get("sealMark", ""), self.language)
+        self.add(SignatureBlock(self.signer(part), part.get("align", "center")).source(), "")
+
+    def signer(self, part: dict) -> Signer:
+        named = part.get("signer") or {}
+        if self.instance.given.get(named.get("field")):
+            return Signer(self.signature_lines(named["lines"]))
         stamp_path = existing_file(self.company().get("stampPath")) if part.get("stamp") else ""
-        self.add(SignatureBlock(Signer(lines, seal_mark, stamp_path), part.get("align", "center")).source(), "")
+        return Signer(self.signature_lines(part["lines"]), localized(part.get("sealMark", ""), self.language), stamp_path)
+
+    def signature_lines(self, templates: list) -> tuple[str, ...]:
+        return tuple(line for line in map(self.template, templates) if line is not None)
 
     def part_enclosures(self, part: dict) -> None:
         names = [name for name in self.instance.given.get(part["field"]) or [] if name]
