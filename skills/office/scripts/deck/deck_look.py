@@ -59,10 +59,10 @@ class DeckLook(Look):
         return self.frame.declarations | {"strong-weight": str(self.strong_weight)}
 
 
-def deck_look(directory: Path, document: dict) -> tuple[DeckLook | None, list[Issue]]:
+def deck_look(directory: Path, document: dict, may_ask: bool) -> tuple[DeckLook | None, list[Issue]]:
     path, template_path = directory / LOOK_FILE_NAME, kept_template(directory)
     kept = kept_showing(path)
-    shown = kept or asked_showing()
+    shown = kept or (asked_showing() if may_ask or not path.is_file() else "")
     look, issues = template_look(template_path, document) if template_path else own_look(path, document, shown or IN_A_ROOM)
     if look is None:
         return None, issues

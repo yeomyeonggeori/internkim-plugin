@@ -758,9 +758,9 @@
     return node.nodeType === textNodeType ? node : lastTextNode(node.lastChild);
   }
 
-  function raiseSmallUnits() {
-    document.querySelectorAll(".value :is(.unit, .qualifier)").forEach((unit) => {
-      if (fontSize(unit) < settingSize(unit.closest("section"), "note")) unit.style.setProperty("font-size", "var(--note)");
+  function raiseSmallShares() {
+    document.querySelectorAll(".value :is(.unit, .qualifier), .part-sign").forEach((share) => {
+      if (fontSize(share) < settingSize(share.closest("section"), "size-small")) share.style.setProperty("font-size", "var(--size-small)");
     });
   }
 
@@ -1292,7 +1292,7 @@
       document.body.setAttribute("data-kit-prepared", "true");
       drawLogos();
       document.querySelectorAll("section figure[data-chart]").forEach(renderChart);
-      raiseSmallUnits();
+      raiseSmallShares();
       spaceDigits();
       separateUnits();
     }

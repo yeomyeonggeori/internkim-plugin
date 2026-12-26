@@ -98,7 +98,7 @@ def check_outline(request: DeckRequest, may_ask: bool) -> DeckCheck:
     document, problems = read_outline(request.outline_path)
     if document is None:
         return DeckCheck(stage_result(request.outline_path, problems, ""))
-    look, issues = deck_look(request.directory, document)
+    look, issues = deck_look(request.directory, document, may_ask)
     if look is None:
         return DeckCheck(stage_result(request.directory / LOOK_FILE_NAME, issues, ""))
     outline, refusals = checked_outline(document, listed_photos())
