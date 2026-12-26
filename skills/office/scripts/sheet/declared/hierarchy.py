@@ -48,6 +48,13 @@ def line_levels(expressions: Mapping[str, object], units: Mapping[str, Unit], re
     return levels | dict.fromkeys(sums, SUBTOTAL) | dict.fromkeys(results, RESULT) | dict.fromkeys(results[-1:], TOTAL)
 
 
+def list_levels(expressions: Mapping[str, object], units: Mapping[str, Unit], read_in: Mapping[str, set[str]]) -> dict[str, LineLevel]:
+    *_, last = units
+    levels = line_levels(expressions, units, read_in)
+    gathered = {name: LINE if level in (RESULT, TOTAL) and len(read_in[name]) < FEWEST_ADDED_LINES else level for name, level in levels.items()}
+    return {name: RESULT if level == TOTAL and name != last else level for name, level in gathered.items()}
+
+
 def is_shared_out(expression) -> bool:
     if isinstance(expression, Call) and expression.function in ROUNDING_FUNCTIONS:
         return is_shared_out(expression.arguments[0])

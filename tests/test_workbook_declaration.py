@@ -87,6 +87,14 @@ class ViewValueTest(DeclaredWorkbookFixture):
         view = self.create(stock)["details"]["views"][0]
         self.assertTrue(view["notes"][0].endswith("Not given: Counted, Cost (P-2)"), view["notes"])
 
+    def test_a_word_left_empty_is_no_missing_value_and_a_list_with_none_of_its_own_names_none(self):
+        columns = [{"name": "Code"}, {"name": "Cost", "type": "amount", "unit": "USD"}, {"name": "Flag", "type": "text", "formula": 'if(Cost > 7, "Dear", "")'}]
+        stock = {"name": "Stock", "columns": columns, "rows": [["P-1", 8], ["P-2", None], ["P-3", 6]]}
+        figures = {"name": "Figures", "columns": [{"name": "Mean cost", "type": "amount", "unit": "USD", "formula": "average(Stock.Cost)"}], "rows": [[]]}
+        views = self.create({"kind": "workbook", "language": "en", "tables": [stock, figures], "views": [{"title": "Costs", "rows": ["Code"], "measures": ["Cost", "Flag"], "totals": True}]})["details"]["views"]
+        counted = "* Only the values given are counted in."
+        self.assertEqual([view["notes"][0] for view in views], [f"{counted} Not given: Cost (P-2)", counted])
+
     def test_a_period_with_no_rows_is_blank(self):
         self.create(sales_declaration([BY_QUARTER]))
         self.assertIsNone(self.table_rows()[4][2])

@@ -52,6 +52,13 @@ class WorkbookLookTest(DeclaredWorkbookFixture):
         styles = self.styles_by_label(workbook["Plan"])
         self.assertEqual({name: styles[name] for name in "pqrstuv"}, {"p": "Row", "q": "Detail", "r": "Detail", "s": "Subtotal", "t": "Subtotal", "u": "Total", "v": "Row"})
 
+    def test_a_figure_worked_out_from_one_other_closes_nothing_in_a_list(self):
+        sites = {"name": "Sites", "columns": [{"name": "Site"}, {"name": "Visits", "type": "quantity"}], "rows": [["North", 3], ["South", 4]]}
+        figures = {"name": "Figures", "columns": [{"name": "Income", "type": "quantity"}, {"name": "Costs", "type": "quantity"}, {"name": "Kept", "formula": "Income - Costs"}, {"name": "Left of target", "formula": "50 - Income"}, {"name": "Half", "formula": "Costs * 0.5"}], "rows": [[40, 12]]}
+        _, workbook = self.build({"kind": "workbook", "language": "en", "tables": [sites, figures], "views": [{"title": "By site", "rows": ["Site"], "measures": ["Visits"]}]})
+        styles = {row[0].value: row[1].style for sheet in workbook.worksheets for row in sheet.iter_rows(max_col=2)}
+        self.assertEqual([styles[name] for name in ("Kept", "Left of target", "Half")], ["Subtotal", "Row", "Row"])
+
     def test_every_color_comes_from_the_theme_and_the_theme_from_the_look(self):
         write_json(Path(self.directory.name, "orchard.json"), ORCHARD)
         result, workbook = self.build({**schedule(3, ROWS, marks=[{"when": "u < 0"}]), "charts": [{"view": "Plan", "type": "line"}]}, "--look", "orchard.json")

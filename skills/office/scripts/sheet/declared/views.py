@@ -7,7 +7,7 @@ from openpyxl.utils import get_column_letter
 
 from schemas.expression import Call, Path, parse_expression, referenced_paths
 from sheet.declared.comparisons import CHANGE_FUNCTIONS, SHARE_FUNCTION, add_comparisons
-from sheet.declared.hierarchy import LINE, TOTAL, LineLevel, line_levels
+from sheet.declared.hierarchy import LINE, TOTAL, LineLevel, list_levels
 from sheet.declared.measures import Attribute, Measure
 from sheet.declared.member_order import in_reading_order, is_sequence, is_year
 from sheet.declared.places import Place
@@ -22,7 +22,7 @@ from sheet.declared.view_plots import plot_of
 
 BLANK_MEMBER = {"ko": "(미기재)", "en": "(blank)"}
 STEP_WORDS = {"ko": "항목", "en": "Item"}
-PARTIAL_NOTES = {"ko": "* 주어진 값만 계산했습니다. 주어지지 않은 값: {labels}", "en": "* Only the values given are counted in. Not given: {labels}"}
+PARTIAL_NOTES = {"ko": ("* 주어진 값만 계산했습니다.", "주어지지 않은 값: {labels}"), "en": ("* Only the values given are counted in.", "Not given: {labels}")}
 
 
 @dataclass(frozen=True)
@@ -193,7 +193,7 @@ class ViewContext:
         expressions = {measure.name: measure.column.expression for measure in self.measures if measure.column.expression is not None}
         units = {measure.name: measure.unit for measure in self.measures}
         read_in = {name: {other for other in referenced_paths(expression) if other in units} for name, expression in expressions.items()}
-        levels = line_levels(expressions, units, read_in)
+        levels = list_levels(expressions, units, read_in)
         return {row: levels.get(measure.name, LINE) for row, measure in zip(body_rows, self.measures)}
 
     def shown_cells(self) -> dict[tuple[int, int], Shown]:
@@ -337,11 +337,16 @@ class ViewContext:
         if self.placed.partial:
             row = self.placed.last_row + 1
             self.placed.note_rows.append(row)
-            self.placed.put(row, self.placed.first_column, PARTIAL_NOTES[self.language].format(labels=", ".join(self.values_not_given())))
+            self.placed.put(row, self.placed.first_column, self.partial_note())
+
+    def partial_note(self) -> str:
+        counted, not_given = PARTIAL_NOTES[self.language]
+        labels = ", ".join(self.values_not_given())
+        return f"{counted} {not_given.format(labels=labels)}" if labels else counted
 
     def values_not_given(self) -> list[str]:
         measures_missing = {}
-        for measure in self.measures:
+        for measure in (measure for measure in self.measures if not isinstance(measure, Attribute)):
             measures_missing.setdefault(measure.records_missing(), []).append(measure.name)
         return [f"{', '.join(distinct(names))} ({shortened_list(list(records), self.language)})" for records, names in measures_missing.items() if records]
 
