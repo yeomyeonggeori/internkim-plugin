@@ -14,7 +14,7 @@ UNIT_DESCRIPTION = "amount: a currency code such as USD, or the source's unit su
 
 DECLARED_COLUMN = Record("column", "one column of a table", (
     Field("name", Text(non_empty=True), "the header, in the reader's words; formulas use it as it is", required=True),
-    Field("type", Choice(COLUMN_TYPES), "default text; a formula's type is worked out"),
+    Field("type", Choice(COLUMN_TYPES), "default text, also for a number that only names or ranks, such as a floor; a formula's type is worked out"),
     Field("formula", Text(non_empty=True), "what every row computes, such as Quantity * Unit price; rows hold no cell for it"),
     Field("role", Choice(("dimension", "measure")), "dimension: what rows are grouped by; measure: what a view combines; default by type: numbers are measures"),
     Field("unit", Text(), UNIT_DESCRIPTION),
@@ -26,7 +26,7 @@ DECLARED_TABLE = Record("table", "one row per record as the source gives it, or 
     Field("name", Text(non_empty=True), "its heading and its sheet's name", required=True),
     Field("columns", ListOf(DECLARED_COLUMN, non_empty=True), "in order", required=True),
     Field("rows", ListOf(ListOf(CellValue())), "the records the request's text gives, names and codes spelled as it spells them; one cell per column without a formula, null for unknown, 0 for none; a number in another unit than its column's with that unit, such as \"4%\" in a column of dollars"),
-    Field("csvPath", Text(non_empty=True), "an attached CSV or TSV, read as it is; never type out its rows, counts or sums; formula columns stand beside its own, such as TEXT(Sent, \"yyyy-mm\") to group by month"),
+    Field("csvPath", Text(non_empty=True), "an attached CSV or TSV, read as it is; its rows, counts and sums are never typed out: formula columns stand beside its own, such as TEXT(Sent, \"yyyy-mm\") to group by month"),
     Field("blankRows", Number(minimum=1, maximum=200, integer=True), "empty rows after the records for a person to fill in, as in a log or a form; what it adds up by, such as each site, is a table of its own that lists the sites, with a column sum(Log.Hours), and no view"),
 ))
 
@@ -75,7 +75,7 @@ DECLARED_DOCUMENT = Record("document", "a sheet a person sends or prints, such a
     Field("groupBy", Text(non_empty=True), "a text column of items that heads the groups, each with its subtotal"),
     Field("totals", ListOf(TOTAL_STEP), "from the items to the grand total"),
     Field("tables", ListOf(DECLARED_TABLE), "tables under the totals, such as a payment plan"),
-    Field("notes", ListOf(Text(non_empty=True)), "terms the request gives that stand nowhere else on the sheet"),
+    Field("notes", ListOf(Text(non_empty=True)), "terms the request gives for its reader that stand nowhere else on it; never how it calculates"),
 ))
 
 DECLARED_ASSUMPTION = Record("assumption", "one input a person may change; formulas read it by name", (
@@ -123,7 +123,7 @@ WORKBOOK_DECLARATION = Record("workbook declaration", "the document, or else the
     Field("tables", ListOf(DECLARED_TABLE), "the records, and the lists other tables look values up in"),
     Field("assumptions", ListOf(DECLARED_ASSUMPTION), "single values a person may change: a rate, a price, a target"),
     Field("scenarios", ListOf(SCENARIO), "two or more cases to compare, such as before and after; each formula is written once, as if there were one case; Cost (Before) is that case's figure, as in Cost (After) - Cost (Before)"),
-    Field("views", ListOf(DECLARED_VIEW), "the summaries; the first holds the columns the request asks for; a document needs none"),
+    Field("views", ListOf(DECLARED_VIEW), "the summaries; the first holds the columns the request asks for, and one more may answer what its reader asks next, such as why, or what would change it; a document needs none"),
     Field("schedules", ListOf(DECLARED_SCHEDULE), "the forecasts, models and repayment plans"),
     Field("charts", ListOf(DECLARED_CHART), "the charts"),
     Field("notes", ListOf(Text(non_empty=True)), "what the request says a reader must know; never how the workbook works, which it says itself"),
