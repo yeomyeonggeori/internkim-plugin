@@ -277,7 +277,7 @@ class SourceTableTest(LayoutFixture):
         sheet = self.build(declaration(data, [{"title": "By store", "rows": ["Store"], "measures": ["Sales"], "totals": True}]))
         self.assertEqual([other.title for other in sheet.parent.worksheets], ["By store"])
         row = next(row for row in range(1, sheet.max_row) if sheet.cell(row, 1).value == "Alpha")
-        self.assertEqual([sheet.cell(row, column).value for column in range(1, 5)], ["Alpha", 2, 3, f"=B{row}*C{row}"])
+        self.assertEqual([sheet.cell(row, column).value for column in range(1, 5)], ["Alpha", 2, 3, f"=ROUND(B{row}*C{row},2)"])
         self.assertEqual(self.inputs(sheet), [f"B{row}", f"C{row}", f"B{row + 1}", f"C{row + 1}"])
         self.assertEqual([sheet.cell(row + 2, column).value for column in (2, 4)], [None, f"=SUM($D${row}:$D${row + 1})"])
         self.assertIn("Tinted cells are inputs. Change one", self.text_of(sheet))

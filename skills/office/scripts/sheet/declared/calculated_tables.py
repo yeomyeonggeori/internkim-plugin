@@ -182,8 +182,9 @@ class Calculation:
         return self.tables[column.table].named(column.name).unit
 
     def is_printed_amount(self, column: ComputedColumn) -> bool:
-        unit = self.unit_of(column)
-        return self.tables[column.table].document is not None and unit.currency is not None and not unit.each
+        table, unit = self.tables[column.table], self.unit_of(column)
+        is_a_line_of_money = table.document is not None or not table.has_one_row and table.named(column.name).adds_up
+        return is_a_line_of_money and unit.currency is not None and not unit.each
 
     def columns_per_unit(self) -> set[tuple[str, str]]:
         found = set()
