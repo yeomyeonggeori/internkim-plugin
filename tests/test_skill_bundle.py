@@ -21,6 +21,7 @@ RUNTIME_SKILL_NAMES = ("office", "dataroom")
 CLAUDE_MANIFEST_PATH = REPOSITORY_PATH / ".claude-plugin" / "plugin.json"
 REGISTRY_LISTING_PATH = REPOSITORY_PATH / "server.json"
 INSTALLED_PLUGINS_PATH = REPOSITORY_PATH / "plugins"
+OWN_PATH = re.compile(r"([^\s`\"'(]*?)((?:references|scripts|assets)/[\w./-]*\w)")
 AGENT_PLUGINS_SCHEMA = re.compile(r"^https://agent-plugins\.org/schemas/[0-9]+\.[0-9]+\.[0-9]+/(plugin|mcp)\.schema\.json$")
 MARKETPLACE_PATHS = (
     REPOSITORY_PATH / ".claude-plugin" / "marketplace.json",
@@ -191,6 +192,20 @@ def uses_modern_annotations(path):
 
 def postpones_annotations(path):
     return "from __future__ import annotations" in path.read_text(encoding="utf-8")
+
+
+def own_paths(skill_path):
+    instructions = (skill_path / "SKILL.md").read_text(encoding="utf-8").split("\n---\n", 1)[1]
+    return OWN_PATH.findall(instructions)
+
+
+class SkillPathTest(unittest.TestCase):
+    def test_every_file_of_its_own_a_skill_names_starts_at_the_skill_folder_and_exists(self):
+        for skill_path in sorted(path.parent for path in SKILLS_PATH.glob("*/SKILL.md")):
+            for start, name in own_paths(skill_path):
+                with self.subTest(skill=skill_path.name, path=name):
+                    self.assertEqual(start, "<skill>/", "a host replaces <skill> with the folder; any other path is read from the person's home")
+                    self.assertTrue((skill_path / name).exists())
 
 
 class HostNeutralEnvironmentTest(unittest.TestCase):

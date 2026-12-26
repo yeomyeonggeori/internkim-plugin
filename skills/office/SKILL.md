@@ -15,16 +15,16 @@ One command, `<skill>/scripts/office <verb> <file> [options]`, makes and checks 
 
 | Work | Command | Reference |
 | --- | --- | --- |
-| Report, weekly report, status update, memo, postmortem, letter, or official notice on letterhead (공문), as .docx or .pdf | `merge intl/report` or `merge intl/letter` with the given values | `references/schemas.md` |
-| Page people look at, as PDF: announcement, poster, flyer, invitation, one-pager, datasheet, menu, programme | `create <title>.pdf <title>.html`, a page you design | `references/page.md` |
-| Other long-form document, as .docx or .pdf | `create <title>.docx <title>.md` | `references/doc.md` |
+| Report, weekly report, status update, memo, postmortem, letter, or official notice on letterhead (공문), as .docx or .pdf | `merge intl/report` or `merge intl/letter` with the given values | `<skill>/references/schemas.md` |
+| Page people look at, as PDF: announcement, poster, flyer, invitation, one-pager, datasheet, menu, programme | `create <title>.pdf <title>.html`, a page you design | `<skill>/references/page.md` |
+| Other long-form document, as .docx or .pdf | `create <title>.docx <title>.md` | `<skill>/references/doc.md` |
 | Change an existing .docx, .xlsx, .pptx or .pdf | `read`, then `apply` | the format's reference |
-| Read, look at or take apart an existing PDF | `read`, `render` | `references/pdf.md` |
-| New workbook, from the request or an attached CSV or TSV: data, summaries, comparisons, forecasts, charts | `create <title>.xlsx <title>.workbook.json` | `references/schemas.md` |
-| Change a workbook the person already has | `read`, then `apply` | `references/sheet.md` |
-| Deck, presentation, PPTX | `outline.json`, checked, then `create build/<deck>.pptx .` | `references/deck.md` |
-| Fill a user's .docx, .xlsx or .pptx template | `merge` | `references/doc.md` |
-| Quote, invoice, meeting minutes or another document the form catalog has, PDF unless another format is named: transaction statement, purchase order, approval request, expense approval, business trip report, leave request, employment certificate, career certificate, power of attorney, offer letter, employment contract, NDA, MOU, service agreement | `merge <jurisdiction>/<form>` | `references/paperwork.md` |
+| Read, look at or take apart an existing PDF | `read`, `render` | `<skill>/references/pdf.md` |
+| New workbook, from the request or an attached CSV or TSV: data, summaries, comparisons, forecasts, charts | `create <title>.xlsx <title>.workbook.json` | `<skill>/references/schemas.md` |
+| Change a workbook the person already has | `read`, then `apply` | `<skill>/references/sheet.md` |
+| Deck, presentation, PPTX | `outline.json`, checked, then `create build/<deck>.pptx .` | `<skill>/references/deck.md` |
+| Fill a user's .docx, .xlsx or .pptx template | `merge` | `<skill>/references/doc.md` |
+| Quote, invoice, meeting minutes or another document the form catalog has, PDF unless another format is named: transaction statement, purchase order, approval request, expense approval, business trip report, leave request, employment certificate, career certificate, power of attorney, offer letter, employment contract, NDA, MOU, service agreement | `merge <jurisdiction>/<form>` | `<skill>/references/paperwork.md` |
 | Another format of a file | `convert` | `office guide convert` |
 | Verify before attaching | `check`, `render` | the format's reference |
 
@@ -44,8 +44,8 @@ A document the catalog has belongs to `merge <jurisdiction>/<form>` whatever wor
 
 **Results.** Every command prints one JSON result: `status` is ok, warning, or error, and each issue carries a stable `code`, a `location`, a `suggestion` sentence, and `fix`: operations to pass as they are to `apply` on the same file once any `<value>` is filled in. `<skill>/scripts/office guide <kind>` indexes a kind of file's commands and codes, `guide <verb> <kind>` one command's fields, and `guide <verb> <kind> <operation>` one operation's.
 
-**Verify before attaching.** Run `check` on the final file and look at the pages `render` draws, except a deck whose build result names `visualReview`, as `references/deck.md` says. Pass each source name, date, total, and key label as its own `--required-text`; a value is matched whole, commas included. A file made by `merge <schema>` or from a workbook declaration needs neither: code drew its layout from your values, so read its result's `blanks` and `views` and deliver it, without `check` or `render`. A page made from HTML was checked as it was drawn: look at the images its result names. Read every warning, revise real problems, then attach only the accepted final output.
-**Look.** The command chooses each file's look from the request and the file's own headings and keeps it beside the file. When the person asks for a color, a mood or a font, or wants files to match, read `references/look.md`. Never set a color, a font or a size outside the look.
+**Verify before attaching.** Run `check` on the final file and look at the pages `render` draws, except a deck whose build result names `visualReview`, as `<skill>/references/deck.md` says. Pass each source name, date, total, and key label as its own `--required-text`; a value is matched whole, commas included. A file made by `merge <schema>` or from a workbook declaration needs neither: code drew its layout from your values, so read its result's `blanks` and `views` and deliver it, without `check` or `render`. A page made from HTML was checked as it was drawn: look at the images its result names. Read every warning, revise real problems, then attach only the accepted final output.
+**Look.** The command chooses each file's look from the request and the file's own headings and keeps it beside the file. When the person asks for a color, a mood or a font, or wants files to match, read `<skill>/references/look.md`. Never set a color, a font or a size outside the look.
 
 **Fonts.** The skill ships its fonts and draws every page with them; `<skill>/scripts/office guide` lists each family and its kind. A .docx or .pptx carries the shipped fonts it uses; a workbook cannot, so its cells keep Office's own. Pass a font path only when the user supplies a font file.
 
