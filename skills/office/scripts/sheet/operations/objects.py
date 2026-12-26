@@ -19,7 +19,7 @@ from sheet.workbook.access import column_index, parse_cell, parse_range, sheet_o
 
 
 TABLE_NAME = re.compile(r"^[A-Za-z_\u0080-￿][A-Za-z0-9_.\u0080-￿]*$")
-DEFAULT_TABLE_STYLE = "TableStyleMedium2"
+DEFAULT_TABLE_STYLE = "TableStyleLight1"
 EXTERNAL_LINK = re.compile(r"^(https?://|mailto:|file:)", re.IGNORECASE)
 COMMENT_WIDTH = 240
 COMMENT_HEIGHT = 90
@@ -85,10 +85,15 @@ def plan_add_table(workbook, operation: dict, location: str) -> Change:
         let_table_style_show(worksheet, bounds)
         if worksheet.auto_filter.ref and ranges_overlap(worksheet.auto_filter.ref, reference):
             worksheet.auto_filter.ref = None
-        style = TableStyleInfo(name=operation.get("style", DEFAULT_TABLE_STYLE), showRowStripes=operation.get("bandedRows", True), showColumnStripes=False, showFirstColumn=False, showLastColumn=False)
+        style = TableStyleInfo(name=operation.get("style") or own_table_style(workbook), showRowStripes=operation.get("bandedRows", True), showColumnStripes=False, showFirstColumn=False, showLastColumn=False)
         worksheet.add_table(Table(displayName=name, ref=reference, tableStyleInfo=style))
         return f"added table {name} over {worksheet.title}!{reference}"
     return change
+
+
+def own_table_style(workbook) -> str:
+    styles = (table.tableStyleInfo for worksheet in workbook.worksheets for table in worksheet.tables.values())
+    return next((style.name for style in styles if style is not None and style.name), DEFAULT_TABLE_STYLE)
 
 
 def let_table_style_show(worksheet, bounds: tuple[int, int, int, int]) -> None:

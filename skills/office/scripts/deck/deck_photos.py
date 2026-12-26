@@ -22,10 +22,10 @@ EMPTY_STYLE_PATTERN = re.compile(r"\s*style\s*=\s*([\"'])\s*\1", re.IGNORECASE)
 
 @functools.lru_cache(maxsize=None)
 def focal_point(path: pathlib.Path) -> tuple[int, int]:
-    from PIL import Image, ImageFilter
+    from PIL import Image, ImageFilter, ImageOps
 
     with Image.open(path) as image:
-        sample = image.convert("L")
+        sample = ImageOps.exif_transpose(image).convert("L")
     sample.thumbnail((SAMPLE_SIDE, SAMPLE_SIDE))
     energy = sample.filter(ImageFilter.FIND_EDGES)
     width, height = energy.size

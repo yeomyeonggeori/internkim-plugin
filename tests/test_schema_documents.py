@@ -2,6 +2,7 @@ from datetime import date
 from decimal import Decimal
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -13,8 +14,13 @@ from doc_fixture import OFFICE_ENTRY, write_json
 from task_context_fixture import environment_with_context, write_context_at
 
 from core.office_result import OfficeFailure
+from doc.blocks.markdown import parse_markdown
+from doc.blocks.steps import Steps
+from schemas.document_language import document_language
+from schemas.document_layout import MarkdownDocument, column_header
 from schemas.expression import Scope, evaluate, parse_expression
 from schemas.given_values import blank_fields, input_json_schema, normalized_values, validated_values
+from schemas.known_values import RuntimeContext
 from schemas.resolution import Instance, compute_derived, render_template
 from schemas.schema_document import load_schema, schema_from_document
 from schemas.typed_values import BLANK
@@ -347,7 +353,50 @@ class ReportMergeTest(unittest.TestCase):
             self.assertEqual(result["status"], "ok", result)
             completed = subprocess.run([sys.executable, str(OFFICE_ENTRY), "read", "status.pdf"], capture_output=True, text=True, cwd=directory)
             text = json.loads(completed.stdout)["details"]["pages"][0]["text"]
-            self.assertIn("Period: September 30, 2026\n", text)
+            self.assertIn("Period September 30, 2026\n", text)
+
+    def test_a_report_names_an_author_only_when_the_request_names_one(self):
+        for language, author, line in (("en", "Riley Sample", "Prepared by Riley Sample"), ("en", None, ""), ("ko", "박예시", "작성자 박예시"), ("ko", None, "")):
+            with self.subTest(language=language, author=author), tempfile.TemporaryDirectory() as directory:
+                write_json(Path(directory, "values.json"), {"language": language, "title": "Outage", "sections": []} | ({"author": author} if author else {}))
+                write_json(Path(directory, "context.json"), runtime_context() | {"requester": {"name": "이샘플"}})
+                result = run_office_with_context(["merge", "intl/report", "values.json", "status.html"], directory, Path(directory, "context.json"))
+                shown = " ".join(re.sub(r"<[^>]+>", " ", Path(directory, "status.html").read_text(encoding="utf-8").split("<body")[1]).split())
+                self.assertIn(line, shown)
+                self.assertEqual(any(label in shown for label in ("Prepared by", "작성자", "이샘플")), bool(line))
+                self.assertEqual(result["details"]["blanks"], [])
+
+    def test_a_requester_is_written_only_in_a_script_the_reader_can_read(self):
+        for language, name, is_written in (("en", "Jordan Example", True), ("en", "이샘플", False), ("en", "jordan", False), ("ko", "이샘플", True), ("ko", "sample_01", False)):
+            with self.subTest(language=language, name=name):
+                self.assertEqual(RuntimeContext(requester_name=name).value("requester", language), name if is_written else "")
+
+    def test_an_item_that_says_when_stands_beside_its_time_as_the_request_writes_it(self):
+        items = [{"text": "Alert fired", "when": "14:02"}, {"text": "Traffic moved", "when": "2026-09-30 14:20", "owner": "Riley Sample"}, {"text": "Review", "when": "the first week of October", "due": "9 October"}, {"text": "Write it up", "due": "2026-10-16"}, {"text": "Read it out", "when": "11-14/11-15"}, {"text": "Report sent", "when": None}]
+        given = {"language": "en", "title": "Outage", "sections": [{"heading": "Log", "blocks": [{"type": "items", "items": items}]}]}
+        written = MarkdownDocument(Instance(load_schema("intl/report"), given, {"date": date(2026, 10, 4)}, "en")).render().text()
+        steps = next(block for block in parse_markdown(written) if isinstance(block, Steps))
+        self.assertEqual([(step.when, step.text) for step in steps.entries], [
+            ("14:02", "Alert fired"), ("September 30, 2026 14:20", "Traffic moved — Owner Riley Sample"), ("the first week of October", "Review — Due 9 October"), ("Due October 16, 2026", "Write it up"), ("November 14 – November 15", "Read it out"), ("", "Report sent"),
+        ])
+
+    def test_a_list_in_which_few_items_say_when_stays_a_list_and_keeps_the_time(self):
+        items = [{"text": "The second pump was off", "when": "13:45"}, {"text": "Nobody had a gauge", "owner": "Riley Sample"}, {"text": "The rule was not on the wall", "when": None}]
+        given = {"language": "en", "title": "Flood", "sections": [{"heading": "What made it harder", "blocks": [{"type": "items", "items": items}]}]}
+        written = MarkdownDocument(Instance(load_schema("intl/report"), given, {"date": date(2026, 10, 4)}, "en")).render().text()
+        self.assertIn("- The second pump was off — 13:45\n- Nobody had a gauge — Owner Riley Sample\n- The rule was not on the wall\n", written)
+
+    def test_a_report_that_names_no_language_is_labelled_in_the_one_it_is_written_in(self):
+        report = {"title": "Roof repair", "sections": [{"heading": "Work", "blocks": [{"type": "paragraph", "text": "The slates over the porch are loose, says 이샘플."}]}]}
+        korean = {"title": "지붕 수리", "sections": [{"heading": "내용", "blocks": [{"type": "paragraph", "text": "현관 위 기와가 헐겁습니다."}]}]}
+        schema = load_schema("intl/report")
+        self.assertEqual([document_language(schema, given) for given in (report, korean, {**korean, "language": "en"}, {})], ["en", "ko", "en", "ko"])
+
+    def test_a_currency_heads_its_column_as_the_reader_writes_it(self):
+        for language, unit, head in (("ko", "KRW", "Cost (원)"), ("en", "KRW", "Cost (KRW)"), ("en", "USD", "Cost ($)"), ("en", "CHF", "Cost (CHF)")):
+            with self.subTest(language=language, unit=unit):
+                self.assertEqual(column_header({"name": "Cost", "type": "amount", "unit": unit}, language), head)
+        self.assertEqual(column_header({"name": "Cost (USD)", "type": "amount", "unit": "USD"}, "en"), "Cost (USD)")
 
     def test_a_table_cell_left_null_is_a_blank_and_its_total_stays_blank(self):
         values = {"language": "en", "title": "Status", "sections": [{"heading": "Spend", "blocks": [{"type": "table", "columns": [{"name": "Item", "type": "text"}, {"name": "Cost", "type": "amount", "unit": "USD", "summed": True}], "rows": [["A", 10], ["B", None]]}]}]}
@@ -357,6 +406,16 @@ class ReportMergeTest(unittest.TestCase):
             result = run_office_with_context(["merge", "intl/report", "values.json", "status.docx"], directory, Path(directory, "context.json"))
             self.assertEqual(result["status"], "ok", result)
             self.assertEqual([blank["label"] for blank in result["details"]["blanks"]], ["B Cost"])
+
+    def test_a_column_of_values_nobody_gave_is_drawn_with_room_to_write_them(self):
+        table = {"type": "table", "columns": [{"name": "Item", "type": "text"}, {"name": "Agreed cost", "type": "amount", "unit": "USD"}], "rows": [["Awning", None], ["Sign", None]]}
+        with tempfile.TemporaryDirectory() as directory:
+            write_json(Path(directory, "values.json"), {"language": "en", "title": "Shop front", "sections": [{"heading": "Work", "blocks": [table]}]})
+            write_json(Path(directory, "context.json"), runtime_context())
+            result = run_office_with_context(["merge", "intl/report", "values.json", "front.docx"], directory, Path(directory, "context.json"))
+            rows = Document(str(Path(directory, "front.docx"))).tables[-1].rows
+        self.assertEqual([blank["label"] for blank in result["details"]["blanks"]][:2], ["Awning Agreed cost", "Sign Agreed cost"])
+        self.assertEqual([(row.cells[1].text, row.height is not None) for row in rows[1:]], [("", True), ("", True)])
 
     def test_a_total_row_adds_only_the_columns_said_to_add_up(self):
         columns = [{"name": "Depot", "type": "text"}, {"name": "Orders", "type": "quantity", "summed": True}, {"name": "Average wait (days)", "type": "quantity", "unit": "days", "overall": 2.4}, {"name": "Score", "type": "quantity"}]
@@ -371,8 +430,8 @@ class ReportMergeTest(unittest.TestCase):
         self.assertEqual(rows[1:], [["East", "30", "2.0", "4"], ["West", "10", "3.6", "5"], ["Total", "40", "2.4", ""]])
 
     def test_an_emptied_unit_leaves_no_shell_and_an_emptied_section_keeps_one_line_to_fill(self):
-        values = {"language": "ko", "title": "안내", "sections": [
-            {"heading": "기대 효과", "blocks": [{"type": "items", "items": [{"text": None, "percent": None}, {"text": None}]}]},
+        values = {"language": "ko", "title": "안내", "summary": "시범 운영을 알립니다.", "sections": [
+            {"heading": "기대 효과", "blocks": [{"type": "items", "items": [{"text": None, "status": None}, {"text": None}]}]},
             {"heading": "개요", "blocks": [{"type": "paragraph", "text": "시범 운영을 합니다."}, {"type": "paragraph", "text": None}, {"type": "items", "items": [{"text": "개발팀"}, {"text": None}]}]},
             {"heading": "기타", "blocks": [{"type": "paragraph", "text": None}]},
         ]}
@@ -395,7 +454,7 @@ class ReportMergeTest(unittest.TestCase):
             self.assertEqual(result["status"], "ok", result)
             completed = subprocess.run([sys.executable, str(OFFICE_ENTRY), "read", "memo.docx"], capture_output=True, text=True, cwd=directory)
             text = json.dumps(json.loads(completed.stdout)["details"]["blocks"], ensure_ascii=False)
-        self.assertIn(f"수신: {BLANK}", text)
+        self.assertIn(f'"수신", "{BLANK}"', text)
 
 
 if __name__ == "__main__":

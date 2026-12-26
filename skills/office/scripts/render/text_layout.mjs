@@ -149,6 +149,7 @@ export function extractTextLayout({ exportedTextAttribute, exportedListAttribute
       color: style.webkitTextFillColor || style.color,
       opacity: round(opacity),
       letterSpacingPx: style.letterSpacing === "normal" ? 0 : round(pixels(style.letterSpacing)),
+      isKerned: style.fontKerning !== "none",
       underline: decorations.has("underline"),
       strike: decorations.has("line-through"),
       baseline: style.verticalAlign === "super" ? "super" : style.verticalAlign === "sub" ? "sub" : "",
@@ -160,6 +161,12 @@ export function extractTextLayout({ exportedTextAttribute, exportedListAttribute
     const halfLeading = lineHeightPx ? (lineHeightPx - rect.height) / 2 : 0;
     return { top: rect.top - halfLeading, bottom: rect.bottom + halfLeading, left: rect.left, right: rect.right, halfLeading };
   };
+
+  const middleOf = (rect) => (rect.top + rect.bottom) / 2;
+
+  const tallestOnTheirLine = (rects) => rects.filter((rect) => !rects.some((other) => other.height > rect.height + 1 && other.top <= middleOf(rect) && middleOf(rect) <= other.bottom));
+
+  const lineBoxesOf = (rects, lineHeightPx) => tallestOnTheirLine(rects).map((rect) => lineBoxOf(rect, lineHeightPx));
 
   const lineHeightOf = (style) => (style.lineHeight === "normal" ? 0 : pixels(style.lineHeight));
 
@@ -357,8 +364,8 @@ export function extractTextLayout({ exportedTextAttribute, exportedListAttribute
     const style = getComputedStyle(container);
     const lineHeightPx = lineHeightOf(style);
     const rects = items.flatMap((item) => item.rects || []);
-    const lineBoxes = rects.map((rect) => lineBoxOf(rect, lineHeightPx));
-    const lines = unionOf(lineBoxes);
+    const lineBoxes = lineBoxesOf(rects, lineHeightPx);
+    const lines = { ...unionOf(lineBoxes), left: unionOf(rects).left, right: unionOf(rects).right };
     const { padding, content, insets } = boxesOf(container);
     const declaredAlignment = alignmentOf(style);
     const singleLine = lineCountOf(rects) === 1;
@@ -404,7 +411,7 @@ export function extractTextLayout({ exportedTextAttribute, exportedListAttribute
       const style = getComputedStyle(item);
       const lineHeightPx = lineHeightOf(style);
       const items = itemsByContainer.get(item);
-      const lineBoxes = items.flatMap((entry) => entry.rects || []).map((rect) => lineBoxOf(rect, lineHeightPx));
+      const lineBoxes = lineBoxesOf(items.flatMap((entry) => entry.rects || []), lineHeightPx);
       const lines = unionOf(lineBoxes);
       const { content } = boxesOf(item);
       const bullet = bulletOf(item);
@@ -453,6 +460,13 @@ export function extractTextLayout({ exportedTextAttribute, exportedListAttribute
     }
   };
 
+  const roleOf = (container, section) => {
+    if (container.closest("[data-title]")) return section.getAttribute("data-type") === "cover" ? "cover" : "title";
+    if (container.closest(".cover-said, .statement-said")) return "subtitle";
+    if (container.closest(".kit-foot-title")) return "footer";
+    return container.closest(".kit-page-number") ? "slideNumber" : "";
+  };
+
   const cellOf = (container) => (nativeCellAttribute && container.closest(`[${nativeCellAttribute}]`)?.getAttribute(nativeCellAttribute)) || null;
 
   const describeSlide = (section) => {
@@ -483,7 +497,7 @@ export function extractTextLayout({ exportedTextAttribute, exportedListAttribute
       }
       const isPure = !containers.some((other) => other !== container && container.contains(other));
       markExported(itemsByContainer.get(container));
-      blocks.push({ ...describeBlock(container, itemsByContainer.get(container), section, isPure), cell: cellOf(container) });
+      blocks.push({ ...describeBlock(container, itemsByContainer.get(container), section, isPure), cell: cellOf(container), role: roleOf(container, section) });
     }
     return {
       width: round(origin.width),

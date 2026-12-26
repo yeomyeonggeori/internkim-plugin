@@ -9,7 +9,7 @@ import sys
 import tempfile
 import unittest
 
-from free_deck_fixture import write_free_deck
+from composed_deck_fixture import COVER, write_deck
 
 from bundle_fixture import bundled_files
 
@@ -21,6 +21,7 @@ RUNTIME_SKILL_NAMES = ("office", "dataroom")
 CLAUDE_MANIFEST_PATH = REPOSITORY_PATH / ".claude-plugin" / "plugin.json"
 REGISTRY_LISTING_PATH = REPOSITORY_PATH / "server.json"
 INSTALLED_PLUGINS_PATH = REPOSITORY_PATH / "plugins"
+OWN_PATH = re.compile(r"([^\s`\"'(]*?)((?:references|scripts|assets)/[\w./-]*\w)")
 AGENT_PLUGINS_SCHEMA = re.compile(r"^https://agent-plugins\.org/schemas/[0-9]+\.[0-9]+\.[0-9]+/(plugin|mcp)\.schema\.json$")
 MARKETPLACE_PATHS = (
     REPOSITORY_PATH / ".claude-plugin" / "marketplace.json",
@@ -79,7 +80,6 @@ class OfficeEntryTest(unittest.TestCase):
         self.assertEqual([verb.name for verb in VERBS if f"office {verb.name}" not in documents and verb.name not in listed], [])
 
 
-DECK_SECTIONS = ["<h1>매출이 6% 늘었습니다</h1><p>이샘플</p>"]
 QUOTE = {
     "form": "kr/quote",
     "title": "견 적 서",
@@ -92,7 +92,7 @@ QUOTE = {
 
 
 def prepare_deck_restore(directory):
-    write_free_deck(directory, DECK_SECTIONS)
+    write_deck(directory, [COVER])
     subprocess.run([sys.executable, str(OFFICE_SCRIPTS_PATH / "office"), "create", "build/deck.html", "."], capture_output=True, check=True, cwd=directory)
     return ["convert", "build/deck.html", "restored.html"]
 
@@ -129,6 +129,15 @@ class PackageFreeCommandTest(unittest.TestCase):
                     completed = subprocess.run([str(interpreter), str(OFFICE_SCRIPTS_PATH / "office"), *arguments], capture_output=True, text=True, cwd=working_directory, env=environment)
                     self.assertNotIn("ModuleNotFoundError", completed.stderr)
                     self.assertEqual(json.loads(completed.stdout)["status"], "ok", completed.stdout)
+
+
+    def test_the_guide_answers_without_the_skill_packages(self):
+        with tempfile.TemporaryDirectory() as directory:
+            interpreter = bare_interpreter(Path(directory) / "bare")
+            for topic in (["design"], ["check", "slides"], ["workbook"]):
+                with self.subTest(topic):
+                    completed = subprocess.run([str(interpreter), str(OFFICE_SCRIPTS_PATH / "office"), "guide", *topic], capture_output=True, text=True, cwd=directory)
+                    self.assertEqual(completed.returncode, 0, completed.stderr[-400:])
 
 
 OWNED_LITERALS = {
@@ -183,6 +192,20 @@ def uses_modern_annotations(path):
 
 def postpones_annotations(path):
     return "from __future__ import annotations" in path.read_text(encoding="utf-8")
+
+
+def own_paths(skill_path):
+    instructions = (skill_path / "SKILL.md").read_text(encoding="utf-8").split("\n---\n", 1)[1]
+    return OWN_PATH.findall(instructions)
+
+
+class SkillPathTest(unittest.TestCase):
+    def test_every_file_of_its_own_a_skill_names_starts_at_the_skill_folder_and_exists(self):
+        for skill_path in sorted(path.parent for path in SKILLS_PATH.glob("*/SKILL.md")):
+            for start, name in own_paths(skill_path):
+                with self.subTest(skill=skill_path.name, path=name):
+                    self.assertEqual(start, "<skill>/", "a host replaces <skill> with the folder; any other path is read from the person's home")
+                    self.assertTrue((skill_path / name).exists())
 
 
 class HostNeutralEnvironmentTest(unittest.TestCase):

@@ -17,7 +17,6 @@ MAKING_VERBS = ("merge", "create")
 MADE_KEY = "made"
 LEFTOVERS_KEY = "reviewLeftovers"
 REVIEW_BUDGET_SECONDS = 75
-RECOMPOSE_BUDGET_SECONDS = 45
 
 
 def finished(result: Result) -> Result:
@@ -29,9 +28,9 @@ def finished(result: Result) -> Result:
     if review is not None:
         snapshot[LEFTOVERS_KEY] = review.leftovers
     write_source(file_path, snapshot)
-    if review is None:
-        return result
-    return replace(result, details=dict(result.details or {}) | {"visualReview": review.to_json()})
+    told = {"visualReview": review, "leftOut": facts_left_out(file_path, snapshot)}
+    learned = {name: told_about.to_json() for name, told_about in told.items() if told_about is not None}
+    return replace(result, details=dict(result.details or {}) | learned) if learned else result
 
 
 def made_path(result: Result) -> Path | None:
@@ -45,25 +44,23 @@ def made_path(result: Result) -> Path | None:
 
 def reviewed_deck(file_path: Path):
     snapshot = read_source(file_path)
-    if not snapshot.get("visualReview") or not script_host.is_present() or load_task_context() is None:
+    if is_remake() or not snapshot.get("visualReview") or not script_host.is_present() or load_task_context() is None:
         return None
-    from delivery.office_deck import OfficeDeck
     from delivery.visual_review import review_deck
 
-    if not is_remake():
-        return review_deck(file_path, snapshot, time.monotonic() + REVIEW_BUDGET_SECONDS)
-    if not slides_to_recompose(OfficeDeck(file_path, snapshot)):
+    return review_deck(file_path, snapshot, time.monotonic() + REVIEW_BUDGET_SECONDS)
+
+
+def facts_left_out(file_path: Path, snapshot: dict):
+    context = load_task_context()
+    if is_remake() or context is None or not script_host.is_present():
         return None
-    return review_deck(file_path, snapshot, time.monotonic() + RECOMPOSE_BUDGET_SECONDS, is_recompose_only=True)
-
-
-def slides_to_recompose(deck) -> set[int]:
-    from delivery.review_manifest import ManifestError
+    from delivery.left_out import left_out
 
     try:
-        return deck.manifest().slides_to_recompose()
-    except (ManifestError, OSError):
-        return set()
+        return left_out(context, file_path, snapshot)
+    except (script_host.HostFailure, script_host.HostUnavailable):
+        return None
 
 
 def file_digest(file_path: Path) -> str:

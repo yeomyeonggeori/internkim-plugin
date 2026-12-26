@@ -11,7 +11,13 @@ from sheet.formulas.names import name_issues, names_already_broken
 from sheet.formulas.references import COLUMN_AXIS, ROW_AXIS, Shift
 from core.office_operations import Change, OperationSet
 from core.office_result import OfficeFailure
+from sheet.hand_sheets import hand_made_sheets, refuse_own_look
 from sheet.operations.charts import plan_add_chart, plan_delete_chart, plan_edit_chart
+from sheet.checks.number_display import computed_values
+from sheet.operations.edited_cells import EditedCells, sheets_before
+from sheet.operations.fitting import fit_saved_columns, fit_texts, widened_columns
+from sheet.operations.row_fitting import fit_saved_rows, keep_automatic_heights
+from sheet.operations.header_alignment import align_over_numbers, prepared_headers
 from sheet.operations.data import plan_find_replace, plan_sort_range
 from sheet.sheet_definitions import CIRCULAR_REFERENCE, CONTENT_DROPPED, CONTENT_WOULD_BE_LOST, OPERATIONS
 from sheet.operations.formatting import plan_format_range, plan_hide_columns, plan_hide_rows, plan_hide_sheet, plan_merge_cells, plan_set_row_height, plan_unmerge_cells
@@ -22,11 +28,11 @@ from sheet.operations.drawings import plan_add_image, plan_add_shape
 from sheet.operations.ranges import plan_clear_range, plan_convert_to_values, plan_copy_range, plan_fill_range, plan_set_filter_criteria
 from sheet.operations.sparklines import plan_add_sparklines
 from sheet.operations.sheets import plan_add_defined_name, plan_delete_defined_name, plan_delete_sheet, plan_duplicate_sheet, plan_move_sheet, plan_protect_sheet, validate_sheet_name
-from sheet.operations.styling import data_bounds, style_written_cells
+from sheet.operations.styling import HeaderOverFormulas, data_bounds, style_written_cells
 from sheet.workbook.access import column_index, open_workbook, parse_cell, parse_range, resolve_sheet, sheet_of
 from sheet.workbook.fidelity import EditRecord, preserve_source_content
 from sheet.workbook.package import Package, read_package, write_package
-from sheet.operations.structure import isolate_column, rename_sheet_references, shift_workbook
+from sheet.operations.structure import rename_sheet_references, set_column_width, shift_workbook
 from sheet.formulas.evaluation import evaluate_workbook
 from sheet.operations.written_cells import require_writable
 
@@ -41,19 +47,40 @@ class SheetEditing:
     package_patches: list = field(default_factory=list)
     reserved_names: set = field(default_factory=set)
     warnings: list = field(default_factory=list)
+    widened: dict[str, dict[str, int]] = field(default_factory=dict)
+    grown: dict[str, dict[str, float]] = field(default_factory=dict)
+    before: dict = field(default_factory=dict)
+    headers: list[HeaderOverFormulas] = field(default_factory=list)
+    compiled_sheets: frozenset[str] = frozenset()
+
+    @property
+    def hand_made(self) -> list:
+        return hand_made_sheets(self.workbook, self.compiled_sheets, frozenset(sheet.title for sheet in self.before)) if self.compiled_sheets else []
 
 
 def load_editing(path: str, allows_loss: bool = False) -> SheetEditing:
     workbook = open_workbook(path)
-    return SheetEditing(workbook, read_package(path), allows_loss, path)
+    package = read_package(path)
+    return SheetEditing(workbook, package, allows_loss, path, before=sheets_before(workbook, package))
 
 
-def save_editing(editing: SheetEditing, path: str) -> list:
+def save_editing(editing: SheetEditing, path: str, is_fitted: bool = True) -> list:
     refuse_new_formula_names(editing)
+    edited = EditedCells(editing.before, editing.source_path)
+    texts = fit_texts(editing.workbook, edited) if is_fitted else {}
+    headers = prepared_headers(editing.workbook, editing.headers)
     evaluation = save_workbook_with_values(editing.workbook, path)
     refuse_new_circular_references(editing, evaluation)
     issues = [issue for issue in evaluation_issues(evaluation) if issue.kind is not CIRCULAR_REFERENCE]
     output = read_package(path)
+    if headers:
+        align_over_numbers(output, headers, computed_values(evaluation))
+    if is_fitted:
+        results = fit_saved_columns(output, editing.workbook, edited, evaluation)
+        editing.widened = widened_columns([texts, results], edited)
+        editing.grown = fit_saved_rows(output, editing.workbook, edited, evaluation)
+    else:
+        keep_automatic_heights(output, editing.workbook, edited)
     for patch in editing.package_patches:
         patch(output)
     lost = preserve_source_content(editing.source, output, editing.record) if editing.source is not None else []
@@ -94,8 +121,8 @@ def store_value(cell, value, value_type) -> None:
     cell.value = written_value(value)
 
 
-def plan_set_cell(workbook, operation: dict, location: str) -> Change:
-    worksheet = sheet_of(workbook, operation, location)
+def plan_set_cell(editing: SheetEditing, operation: dict, location: str) -> Change:
+    worksheet = sheet_of(editing.workbook, operation, location)
     row, column = parse_cell(operation["cell"], f"{location}.cell")
     require_writable(operation.get("value"), f"{location}.value", keeps_text=operation.get("type") == "text")
 
@@ -103,25 +130,25 @@ def plan_set_cell(workbook, operation: dict, location: str) -> Change:
         existing = data_bounds(worksheet)
         cell = worksheet.cell(row=row, column=column)
         store_value(cell, operation.get("value"), operation.get("type"))
-        style_written_cells(worksheet, [cell], existing)
+        editing.headers += style_written_cells(worksheet, [cell], existing)
         return f"set {worksheet.title}!{operation['cell'].upper()}"
     return change
 
 
-def plan_set_range(workbook, operation: dict, location: str) -> Change:
-    worksheet = sheet_of(workbook, operation, location)
+def plan_set_range(editing: SheetEditing, operation: dict, location: str) -> Change:
+    worksheet = sheet_of(editing.workbook, operation, location)
     first_cell = parse_cell(operation["cell"], f"{location}.cell")
-    return plan_written_rows(worksheet, first_cell, operation["values"], operation.get("type"), f"{location}.values")
+    return plan_written_rows(editing, worksheet, first_cell, operation["values"], operation.get("type"), f"{location}.values")
 
 
-def plan_append_rows(workbook, operation: dict, location: str) -> Change:
-    worksheet = sheet_of(workbook, operation, location)
+def plan_append_rows(editing: SheetEditing, operation: dict, location: str) -> Change:
+    worksheet = sheet_of(editing.workbook, operation, location)
     bounds = data_bounds(worksheet)
     first_cell = (bounds[2] + 1, bounds[1]) if bounds else (1, 1)
-    return plan_written_rows(worksheet, first_cell, operation["rows"], operation.get("type"), f"{location}.rows")
+    return plan_written_rows(editing, worksheet, first_cell, operation["rows"], operation.get("type"), f"{location}.rows")
 
 
-def plan_written_rows(worksheet, first_cell: tuple[int, int], rows: list, value_type: str | None, location: str) -> Change:
+def plan_written_rows(editing: SheetEditing, worksheet, first_cell: tuple[int, int], rows: list, value_type: str | None, location: str) -> Change:
     first_row, first_column = first_cell
     for row_offset, values in enumerate(rows):
         for column_offset, value in enumerate(values):
@@ -135,9 +162,16 @@ def plan_written_rows(worksheet, first_cell: tuple[int, int], rows: list, value_
                 cell = worksheet.cell(row=first_row + row_offset, column=first_column + column_offset)
                 store_value(cell, value, value_type)
                 written.append(cell)
-        style_written_cells(worksheet, written, existing)
+        editing.headers += style_written_cells(worksheet, written, existing)
         return f"wrote {len(rows)} rows from {worksheet.title}!{get_column_letter(first_column)}{first_row}"
     return change
+
+
+def plan_dressed_range(editing: SheetEditing, operation: dict, location: str) -> Change:
+    worksheet = sheet_of(editing.workbook, operation, location)
+    if worksheet in editing.hand_made:
+        refuse_own_look(worksheet, operation, location)
+    return plan_format_range(editing.workbook, operation, location)
 
 
 def plan_set_column_width(workbook, operation: dict, location: str) -> Change:
@@ -145,14 +179,9 @@ def plan_set_column_width(workbook, operation: dict, location: str) -> Change:
     index = column_index(operation["column"], f"{location}.column")
 
     def change() -> str:
-        dimension = isolate_column(worksheet, index) if has_group_over(worksheet, index) else worksheet.column_dimensions[get_column_letter(index)]
-        dimension.width = operation["width"]
+        set_column_width(worksheet, index, operation["width"])
         return f"set column {get_column_letter(index)} of {worksheet.title} to width {operation['width']}"
     return change
-
-
-def has_group_over(worksheet, index: int) -> bool:
-    return any((dimension.min or 1) <= index <= (dimension.max or dimension.min or 1) for dimension in worksheet.column_dimensions.values())
 
 
 def plan_freeze_panes(workbook, operation: dict, location: str) -> Change:
@@ -225,10 +254,10 @@ def plan_recalculate(workbook, operation: dict, location: str) -> Change:
 
 
 SHEET_OPERATIONS = OperationSet(OPERATIONS, {
-    "set_cell": on_workbook(plan_set_cell),
-    "set_range": on_workbook(plan_set_range),
-    "append_rows": on_workbook(plan_append_rows),
-    "format_range": on_workbook(plan_format_range),
+    "set_cell": plan_set_cell,
+    "set_range": plan_set_range,
+    "append_rows": plan_append_rows,
+    "format_range": plan_dressed_range,
     "set_column_width": on_workbook(plan_set_column_width),
     "freeze_panes": on_workbook(plan_freeze_panes),
     "set_auto_filter": on_workbook(plan_set_auto_filter),

@@ -99,8 +99,14 @@ def place_in_table(rows: list, row_index: int, column_index: int) -> tuple:
     return cell_place(rows[row_index], column_index, {"name": header})
 
 
-def cell_text(text: str, changes: dict[str, str], path: str) -> str:
-    return changed_text(text, changes, path) or BLANK
+def changed_cells(rows: list, changes: dict[str, str], path: str) -> list[tuple[int, int, str]]:
+    after = [[changed_text(str(cell or ""), changes, f"{path}/{row}/{column}") for column, cell in enumerate(cells)] for row, cells in enumerate(rows)]
+    return [(row, column, after[row][column] or ("" if has_other_values(after, column) else BLANK))
+            for row, cells in enumerate(rows) for column in range(len(cells)) if touches(changes, f"{path}/{row}/{column}")]
+
+
+def has_other_values(rows: list[list[str]], column: int) -> bool:
+    return any(column < len(row) and row[column].strip() for row in rows[1:])
 
 
 def read_docx(file_path: Path) -> dict:
@@ -156,8 +162,7 @@ def body_operations(blocks: list[dict], changes: dict[str, str]) -> list[dict]:
     for block in blocks:
         path = f"docx/{block['index']}"
         if block.get("kind") == "table":
-            operations += [{"op": "set_cell", "block": block["index"], "row": row, "column": column, "text": cell_text(str(cell), changes, f"{path}/{row}/{column}")}
-                           for row, cells in enumerate(block.get("cells") or []) for column, cell in enumerate(cells) if touches(changes, f"{path}/{row}/{column}")]
+            operations += [{"op": "set_cell", "block": block["index"], "row": row, "column": column, "text": text} for row, column, text in changed_cells(block.get("cells") or [], changes, path)]
         elif block.get("text") and touches(changes, path):
             texts[block["index"]] = changed_text(block["text"], changes, path) or ("" if block.get("kind") == "heading" else emptied_line(block["text"]))
     for slot in fill_slots(blocks, texts):
@@ -218,8 +223,7 @@ def pptx_operations(file_path: Path, changes: dict[str, str]) -> list[dict]:
     operations = []
     for slide, shape in pptx_shapes(file_path):
         path = f"pptx/{slide}/{shape['index']}"
-        operations += [{"op": "set_table_cell", "slide": slide, "shape": str(shape["index"]), "row": row, "column": column, "text": cell_text(str(cell), changes, f"{path}/{row}/{column}")}
-                       for row, cells in enumerate(shape.get("rows") or []) for column, cell in enumerate(cells) if touches(changes, f"{path}/{row}/{column}")]
+        operations += [{"op": "set_table_cell", "slide": slide, "shape": str(shape["index"]), "row": row, "column": column, "text": text} for row, column, text in changed_cells(shape.get("rows") or [], changes, path)]
         if shape.get("text") and touches(changes, path):
             text = changed_text(shape["text"], changes, path) or emptied_line(shape["text"])
             operations.append({"op": "set_text", "slide": slide, "shape": str(shape["index"]), "text": text} if text else {"op": "delete_shape", "slide": slide, "shape": str(shape["index"])})

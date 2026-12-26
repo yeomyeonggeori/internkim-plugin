@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from itertools import takewhile
 
+from doc.preview.css import border_width
 from doc.preview.model import (
     BoxItem, CellBlock, ChartItem, FieldItem, ImageItem, LineBreakItem, NoteReferenceItem, PageBreakBlock, ParagraphBlock, TabItem, TableBlock, TextItem, TextStyle,
 )
+from core.text_script import is_breaking_space
 from core.units import twips_to_pixels
 from fonts.measure import split_breakable
 from fonts.preview import FontRegistry, is_ideograph_piece
@@ -13,7 +16,8 @@ from fonts.preview import FontRegistry, is_ideograph_piece
 DEFAULT_TAB_PIXELS = 48
 SINGLE_LINE_TWIPS = 240
 LABEL_GAP_PIXELS = 6
-FIELD_SAMPLE = {"page": "9", "pages": "99"}
+ROUNDING_PIXELS = 0.01
+FIELD_SAMPLE = {"page": "9", "pages": "9"}
 
 
 @dataclass
@@ -26,7 +30,7 @@ class Fragment:
     item: object = None
     is_space: bool = False
     is_ideograph: bool = False
-    tab_kind: str = "left"
+    fills_line: bool = False
     inner: list = field(default_factory=list)
 
 
@@ -55,7 +59,7 @@ class ParagraphLayout:
 
     @property
     def height(self) -> float:
-        return self.block.space_before + sum(line.height for line in self.lines) + self.block.space_after
+        return self.block.space_before + self.block.border_space("top") + sum(line.height for line in self.lines) + self.block.border_space("bottom") + self.block.space_after
 
 
 @dataclass
@@ -115,7 +119,7 @@ class Layout:
         if isinstance(item, TextItem):
             return [self.text_fragment(piece, item.style) for piece in split_breakable(item.text)]
         if isinstance(item, TabItem):
-            return [Fragment("tab", 0, 0, style=item.style)]
+            return [Fragment("tab", 0, 0, style=item.style, item=item)]
         if isinstance(item, LineBreakItem):
             return [Fragment("break", 0, self.fonts.line_height(item.style.font), style=item.style)]
         if isinstance(item, ImageItem):
@@ -123,13 +127,13 @@ class Layout:
             return [Fragment("image", item.width * scale, item.height * scale, item=item)]
         if isinstance(item, ChartItem):
             scale = min(1.0, available / item.width) if item.width > available > 0 else 1.0
-            return [Fragment("chart", item.width * scale, item.height * scale, item=item, text=self.fonts.korean_family())]
+            return [Fragment("chart", item.width * scale, item.height * scale, item=item, text=self.fonts.chart_family(item.family))]
         if isinstance(item, BoxItem):
             inner = self.blocks(item.blocks, item.width)
             height = max(item.height, sum(layout.height for layout in inner))
             return [Fragment("box", min(item.width, available), height, item=item, inner=inner)]
         if isinstance(item, FieldItem):
-            return [Fragment("field", self.fonts.width(item.style.font, FIELD_SAMPLE[item.kind]), self.fonts.line_height(item.style.font, "9"), style=item.style, item=item)]
+            return [Fragment("field", self.text_width(item.style, FIELD_SAMPLE[item.kind]), self.fonts.line_height(item.style.font, "9"), style=item.style, item=item)]
         if isinstance(item, NoteReferenceItem):
             text = str(item.number)
             return [Fragment("note", self.fonts.width(item.style.font, text), self.fonts.line_height(item.style.font, text), text=text, style=item.style, item=item)]
@@ -138,13 +142,16 @@ class Layout:
     def text_fragment(self, piece: str, style: TextStyle) -> Fragment:
         return Fragment(
             "text",
-            self.fonts.width(style.font, piece),
+            self.text_width(style, piece),
             self.fonts.line_height(style.font, piece),
             text=piece,
             style=style,
-            is_space=piece.isspace(),
+            is_space=is_breaking_space(piece),
             is_ideograph=is_ideograph_piece(piece),
         )
+
+    def text_width(self, style: TextStyle, text: str) -> float:
+        return self.fonts.width(style.font, text.upper() if style.is_capital else text) + style.letter_spacing * len(text)
 
     def label_fragment(self, block: ParagraphBlock) -> list[Fragment]:
         if not block.label or block.label_style is None:
@@ -167,9 +174,12 @@ class Layout:
                 current, start = [], other_start
                 continue
             if fragment.kind == "tab":
-                fragment.width = self.tab_width(block, start + sum(item.width for item in current), fragments[index + 1:], right_limit)
+                position = start + sum(item.width for item in current)
+                stop, kind = tab_stop(block, fragment.item, position, right_limit)
+                fragment.width = tab_width(stop, kind, position, fragments[index + 1:], right_limit)
+                fragment.fills_line = kind == "right" and stop >= right_limit
             current.append(fragment)
-            if fragment.is_space or sum(item.width for item in trimmed(current)) <= right_limit - start:
+            if fragment.is_space or sum(item.width for item in trimmed(current)) <= right_limit - start + ROUNDING_PIXELS:
                 continue
             cut = last_break(current)
             if cut:
@@ -177,21 +187,6 @@ class Layout:
                 current, start = current[cut:], other_start
         lines.append(Line(current, start, right_limit - start, 0))
         return lines
-
-    def tab_width(self, block: ParagraphBlock, position: float, following: list[Fragment], right_limit: float) -> float:
-        stop, kind = next(((stop, kind) for stop, kind in block.tab_stops if stop > position + 0.5), (None, "left"))
-        if stop is None:
-            stop = (int(position // DEFAULT_TAB_PIXELS) + 1) * DEFAULT_TAB_PIXELS
-            kind = "left"
-        if kind in ("right", "center", "decimal"):
-            segment = 0.0
-            for fragment in following:
-                if fragment.kind in ("tab", "break"):
-                    break
-                segment += fragment.width
-            shift = segment if kind in ("right", "decimal") else segment / 2
-            return max(0.0, min(stop, right_limit) - position - shift)
-        return max(0.0, stop - position)
 
     def line_height(self, block: ParagraphBlock, line: Line) -> float:
         natural = max((fragment.height for fragment in line.fragments if fragment.height), default=0) or self.fonts.line_height(block.base_style.font)
@@ -218,6 +213,20 @@ class Layout:
         return TableLayout(block, heights, cell_layouts)
 
 
+def tab_stop(block: ParagraphBlock, tab: TabItem, position: float, right_limit: float) -> tuple[float, str]:
+    if tab.margin_alignment:
+        return {"right": right_limit, "center": right_limit / 2}.get(tab.margin_alignment, 0.0), tab.margin_alignment
+    next_default = (int(position // DEFAULT_TAB_PIXELS) + 1) * DEFAULT_TAB_PIXELS
+    return next(((stop, kind) for stop, kind in block.tab_stops if stop > position + 0.5), (next_default, "left"))
+
+
+def tab_width(stop: float, kind: str, position: float, following: list[Fragment], right_limit: float) -> float:
+    if kind not in ("right", "center", "decimal"):
+        return max(0.0, stop - position)
+    segment = sum(fragment.width for fragment in takewhile(lambda fragment: fragment.kind not in ("tab", "break"), following))
+    return max(0.0, min(stop, right_limit) - position - (segment / 2 if kind == "center" else segment))
+
+
 def fitted_to(table: TableBlock, available: float) -> TableBlock:
     room = available - max(table.indent, 0)
     width = sum(table.columns)
@@ -231,7 +240,7 @@ def cell_content_width(table: TableBlock, cell: CellBlock) -> float:
 
 
 def cell_height(cell: CellBlock, layouts: list) -> float:
-    return sum(layout.height for layout in layouts) + cell.padding[0] + cell.padding[2]
+    return sum(layout.height for layout in layouts) + cell.padding[0] + cell.padding[2] + border_width(cell.borders.get("top")) + border_width(cell.borders.get("bottom"))
 
 
 def last_break(fragments: list[Fragment]) -> int:

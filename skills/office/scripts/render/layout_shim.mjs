@@ -282,9 +282,16 @@ export function createLayout({ window, document, renderer, styleTexts, viewport,
     return isLowered && measured.children.length === 1 && !measured.runs.length ? measured.children[0] : measured;
   }
 
+  // @takumi-rs/core 2.14 measures the text a box holds from the corner of its content, and draws it inside the border and the padding.
+  function runsInsideContent(measured, element, margins) {
+    const content = contentRect(element, { left: margins.left, top: margins.top, right: 0, bottom: 0 });
+    return { ...measured, runs: measured.runs.map((run) => ({ ...run, x: run.x + content.left, y: run.y + content.top })) };
+  }
+
   function mapElement(outer, element, layout, isInlineLevel = false) {
     if (isHidden(element)) return;
-    layout.boxes.set(element, rectFromMeasured(outer, isInlineLevel ? marginsOf(element) : noInset));
+    const margins = isInlineLevel ? marginsOf(element) : noInset;
+    layout.boxes.set(element, rectFromMeasured(outer, margins));
     if (isInlineLevel && !outer.children.length && !outer.runs.length) return mapSealedBox(element, layout);
     const measured = contentOf(outer, element);
     const { entries, ownsText } = boxEntries(element);
@@ -293,7 +300,7 @@ export function createLayout({ window, document, renderer, styleTexts, viewport,
       layout.unmapped.push(`${describeElement(element)}: predicted ${entries.length} boxes, measured ${children.length}`);
       return;
     }
-    if (ownsText) assignRuns(measured, inlineTextNodes(Array.from(element.childNodes)), layout, element);
+    if (ownsText) assignRuns(measured === outer ? runsInsideContent(measured, element, margins) : measured, inlineTextNodes(Array.from(element.childNodes)), layout, element);
     entries.forEach((entry, index) => {
       if (entry.element) mapElement(children[index], entry.element, layout, entry.isInlineLevel);
       else mapAnonymous(children[index], entry.anonymous, layout, element);
@@ -523,12 +530,13 @@ function installOn(prototype, layout) {
 }
 
 function installRange(document, textRects) {
+  const textNodesUnder = (node) => (node.nodeType === 3 ? [node] : Array.from(node.childNodes).flatMap(textNodesUnder));
   document.createRange = () => {
     const range = { node: null, start: 0, end: Infinity };
     range.selectNodeContents = (node) => Object.assign(range, { node, start: 0, end: Infinity });
     range.setStart = (node, offset) => Object.assign(range, { node, start: offset });
     range.setEnd = (node, offset) => Object.assign(range, { node, end: offset });
-    range.getClientRects = () => (range.node && range.node.nodeType === 3 ? textRects(range.node, range.start, range.end).map(domRect) : []);
+    range.getClientRects = () => (range.node ? textNodesUnder(range.node).flatMap((node) => textRects(node, range.start, range.end)).map(domRect) : []);
     range.getBoundingClientRect = () => domRect(union(range.getClientRects()) || emptyRect);
     range.detach = () => {};
     return range;

@@ -5,8 +5,10 @@ from pathlib import Path
 import re
 
 from doc.blocks.charts import FENCE, parse_chart_fence
+from doc.blocks.figures import FIGURES_FENCE_OPENING, parse_figures_fence
 from doc.blocks.stationery import stationery_block, stationery_fence_kind
-from doc.model.table_columns import with_figures_aligned
+from doc.blocks.steps import STEPS_FENCE_OPENING, parse_steps_fence
+from doc.model.table_columns import row_alignments, shared_unit
 from schemas.typed_values import BLANK
 
 
@@ -15,10 +17,11 @@ LIST_PATTERN = re.compile(r"^(\s*)([-*]|\d+[.)])\s+(.*)$")
 THEMATIC_BREAK_PATTERN = re.compile(r"^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$")
 IMAGE_LINE_PATTERN = re.compile(r"^\s*!\[([^\]]*)\]\(([^)\s]+)\)\s*$")
 LINK_PATTERN = re.compile(r"\[([^\]]+)\]\(([^)\s]+)\)")
-CHART_FENCE_OPENING = f"{FENCE}chart"
+DATA_FENCES = {f"{FENCE}chart": parse_chart_fence, FIGURES_FENCE_OPENING: parse_figures_fence, STEPS_FENCE_OPENING: parse_steps_fence}
 INLINE_MATH = r"\$(?=[^\s$])(?:\\.|[^$\\\n])+?(?<=[^\s\\])\$(?!\d)"
 INLINE_PATTERN = re.compile(rf"({INLINE_MATH}|\[[^\]]+\]\([^)\s]+\)|\*\*.+?\*\*|\*.+?\*|`.+?`)")
 INLINE_MATH_PATTERN = re.compile(INLINE_MATH)
+EMPHASIZED_WHOLE_PATTERN = re.compile(r"\*([^*\n]+)\*")
 DISPLAY_MATH_FENCE = "$$"
 CELL_LINE_BREAK_PATTERN = re.compile(r"[ \t]*<br\s*/?>[ \t]*", re.IGNORECASE)
 
@@ -37,6 +40,20 @@ class Heading:
 class Table:
     rows: list[list[str]]
     alignments: tuple[str, ...] = ()
+    has_total: bool = False
+    widths_points: tuple[float, ...] = ()
+    write_in_columns: tuple[int, ...] = ()
+    columns_with_words: tuple[int, ...] = ()
+    takes_full_width: bool = False
+    group_ends: tuple[int, ...] = ()
+
+    def row_voices(self) -> list[str]:
+        last = len(self.rows) - 1
+        return ["header" if index == 0 else "total" if self.has_total and index == last else "cell" for index in range(last + 1)]
+
+    def row_alignments(self) -> list[tuple[str, ...]]:
+        units = {index: shared_unit(self.rows[1:], index) for index in self.columns_with_words}
+        return [self.alignments, *(row_alignments(row, self.alignments, self.columns_with_words, units) for row in self.rows[1:])]
 
 
 @dataclass(frozen=True)
@@ -44,6 +61,7 @@ class ListItem:
     marker: str
     level: int
     text: str
+    starts_list: bool = False
 
     @property
     def is_numbered(self) -> bool:
@@ -68,6 +86,11 @@ class Paragraph:
 
 @dataclass(frozen=True)
 class ThematicBreak:
+    pass
+
+
+@dataclass(frozen=True)
+class PageBreak:
     pass
 
 
@@ -97,8 +120,8 @@ def parse_markdown(markdown_text: str) -> list:
         if not stripped:
             index += 1
             continue
-        if stripped.lower() == CHART_FENCE_OPENING:
-            block, index = chart_block(lines, index)
+        if stripped.lower() in DATA_FENCES:
+            block, index = data_block(lines, index)
             blocks.append(block)
             continue
         if stationery_fence_kind(stripped):
@@ -135,9 +158,9 @@ def equation_block(lines: list[str], index: int):
     return Equation(" ".join(part for part in body if part).strip()), end + 1
 
 
-def chart_block(lines: list[str], index: int):
+def data_block(lines: list[str], index: int):
     end = next((position for position in range(index + 1, len(lines)) if lines[position].strip() == FENCE), len(lines))
-    return parse_chart_fence(lines[index + 1:end], index + 1), end + 1
+    return DATA_FENCES[lines[index].strip().lower()](lines[index + 1:end], index + 1), end + 1
 
 
 def code_block(lines: list[str], index: int):
@@ -161,8 +184,14 @@ def next_block(lines: list[str], index: int, list_match, list_indents: list[int]
     if list_match:
         return ListItem(list_match.group(2), list_level(list_indents, len(list_match.group(1))), list_match.group(3)), index + 1
     if stripped.startswith(">"):
-        return Quote(stripped.lstrip("> ").strip()), index + 1
+        return quote_block(lines, index)
     return paragraph_block(lines, index)
+
+
+def quote_block(lines: list[str], index: int):
+    end = next((position for position in range(index, len(lines)) if not lines[position].strip().startswith(">")), len(lines))
+    quoted = [line.strip().lstrip("> ").strip() for line in lines[index:end]]
+    return Quote("\n".join(line for line in quoted if line)), end
 
 
 def table_block(lines: list[str], index: int):
@@ -173,7 +202,7 @@ def table_block(lines: list[str], index: int):
     dividers = [line for line in table_lines if is_divider_row(line)]
     alignments = tuple(column_alignment(cell) for cell in split_table_row(dividers[0])) if dividers else ()
     rows = [split_table_row(line) for line in table_lines if not is_divider_row(line)]
-    return Table(rows, with_figures_aligned(rows, alignments)), index
+    return Table(rows, alignments), index
 
 
 def column_alignment(divider_cell: str) -> str:
@@ -234,6 +263,11 @@ def math_latex(segment: str) -> str | None:
 def link_parts(segment: str) -> tuple[str, str] | None:
     match = LINK_PATTERN.fullmatch(segment)
     return (match.group(1), match.group(2)) if match else None
+
+
+def emphasized_whole(text: str) -> str:
+    match = EMPHASIZED_WHOLE_PATTERN.fullmatch(text.strip())
+    return match.group(1).strip() if match else ""
 
 
 def strip_inline_markers(text: str) -> str:

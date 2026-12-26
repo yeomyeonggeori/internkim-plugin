@@ -2,7 +2,7 @@ export const exportedShapeAttribute = "data-internkim-pptx-shape";
 export const exportedBeforeShapeAttribute = "data-internkim-pptx-shape-before";
 export const exportedAfterShapeAttribute = "data-internkim-pptx-shape-after";
 
-export function extractBoxLayout({ exportedShapeAttribute, exportedBeforeShapeAttribute, exportedAfterShapeAttribute, nativeTableAttribute, pages }) {
+export function extractBoxLayout({ exportedShapeAttribute, exportedBeforeShapeAttribute, exportedAfterShapeAttribute, nativeTableAttribute, isRasterImage, pages }) {
   const replacedTags = new Set(["IMG", "SVG", "CANVAS", "VIDEO", "IFRAME", "OBJECT", "EMBED", "PICTURE", "INPUT", "BUTTON", "SELECT", "TEXTAREA", "MATH", "AUDIO"]);
   const skippedTags = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "HEAD", "META", "LINK", "TITLE"]);
   const pseudoAttributes = { "::before": exportedBeforeShapeAttribute, "::after": exportedAfterShapeAttribute };
@@ -23,9 +23,7 @@ export function extractBoxLayout({ exportedShapeAttribute, exportedBeforeShapeAt
     return transform.startsWith("matrix(") && values[0] === 1 && values[1] === 0 && values[2] === 0 && values[3] === 1;
   };
 
-  const drawsAsPicture = (element, style) =>
-    replacedTags.has(element.tagName.toUpperCase()) ||
-    element instanceof SVGElement ||
+  const isChangedByStyle = (style) =>
     !hasOnlyTranslation(style.transform) ||
     style.filter !== "none" ||
     style.backdropFilter && style.backdropFilter !== "none" ||
@@ -35,6 +33,8 @@ export function extractBoxLayout({ exportedShapeAttribute, exportedBeforeShapeAt
     style.perspective !== "none" ||
     style.writingMode !== "horizontal-tb" ||
     (style.webkitBackgroundClip || style.backgroundClip) === "text";
+
+  const drawsAsPicture = (element, style) => replacedTags.has(element.tagName.toUpperCase()) || element instanceof SVGElement || isChangedByStyle(style);
 
   const isSkipped = (element) => skippedTags.has(element.tagName.toUpperCase()) || element.classList.contains("notes");
 
@@ -265,6 +265,44 @@ export function extractBoxLayout({ exportedShapeAttribute, exportedBeforeShapeAt
     return [...(fill ? [{ geometry: "rect", box: relative(rect, origin), fill, line: null }] : []), ...rulesOf(sides, rect, opacity, origin)];
   };
 
+  const imageFits = ["cover", "contain", "fill"];
+
+  const isWholeImage = (item, section, rect) =>
+    !item.pseudo &&
+    item.element.tagName.toUpperCase() === "IMG" &&
+    isRasterImage(item.element.getAttribute("src")) &&
+    imageFits.includes(item.style.objectFit) &&
+    !isChangedByStyle(item.style) &&
+    !hasPictureOnlyPaint(item.style) &&
+    !isInsidePicture({ element: item.element.parentElement }, section) &&
+    !isClippedByAncestor(item, rect, section) &&
+    opacityOf(item, section) === 1;
+
+  const contentRect = (rect, style) => ({
+    left: rect.left + pixels(style.paddingLeft) + pixels(style.borderLeftWidth),
+    top: rect.top + pixels(style.paddingTop) + pixels(style.borderTopWidth),
+    right: rect.right - pixels(style.paddingRight) - pixels(style.borderRightWidth),
+    bottom: rect.bottom - pixels(style.paddingBottom) - pixels(style.borderBottomWidth),
+  });
+
+  const imageShape = (item, rect, origin) => {
+    const { element, style } = item;
+    const plate = paintsBox(style) ? boxShapes(item, rect, 1, origin) : [];
+    const outline = plate?.length ? { geometry: "rect" } : geometryOf(cornerRadii(style, rect.right - rect.left, rect.bottom - rect.top), rect.right - rect.left, rect.bottom - rect.top);
+    if (!plate || plate.length > 1 || !outline) return null;
+    return {
+      geometry: "picture",
+      box: relative(contentRect(rect, style), origin),
+      outline,
+      plate: plate[0] || null,
+      fit: style.objectFit,
+      focus: style.objectPosition.split(" ").map((share) => parseFloat(share) / 100),
+      source: element.getAttribute("src"),
+      name: element.getAttribute("data-name") || "Picture",
+      description: element.getAttribute("alt") || "",
+    };
+  };
+
   const inflateByShadow = (rect, boxShadow) => {
     if (!boxShadow || boxShadow === "none") return rect;
     const extent = Math.max(0, ...boxShadow.split(/,(?![^(]*\))/).map((shadow) => (shadow.match(/-?[\d.]+px/g) || []).reduce((sum, length) => sum + Math.abs(parseFloat(length)), 0)));
@@ -291,9 +329,12 @@ export function extractBoxLayout({ exportedShapeAttribute, exportedBeforeShapeAt
 
   const classify = (item, section, origin) => {
     const style = item.style;
-    if (nativeTableAttribute && item.element.closest(`[${nativeTableAttribute}]`)) return { kind: "none" };
+    const isInTable = Boolean(nativeTableAttribute && item.element.closest(`[${nativeTableAttribute}]`));
+    if (isInTable && tableTags.has(item.element.tagName)) return { kind: "none" };
     if (item.pseudo && style.visibility !== "visible") return { kind: "none" };
     const { rect, exact } = rectOf(item);
+    const image = isWholeImage(item, section, rect) ? imageShape(item, rect, origin) : null;
+    if (image) return { kind: "shape", rect, shapes: [image] };
     if (isInsidePicture(item, section)) return { kind: "picture", rect: inflateByShadow(rect, style.boxShadow) };
     if (item.pseudo && pseudoText(style)) return { kind: "picture", rect };
     if (style.display === "contents" || !paintsBox(style) || rect.right <= rect.left || rect.bottom <= rect.top) return { kind: "none" };
@@ -302,7 +343,7 @@ export function extractBoxLayout({ exportedShapeAttribute, exportedBeforeShapeAt
     if (opacity <= 0) return { kind: "none" };
     if (!exact || hasPictureOnlyPaint(style) || isClippedByAncestor(item, rect, section)) return { kind: "picture", rect: inflateByShadow(rect, style.boxShadow) };
     const shapes = boxShapes(item, rect, opacity, origin);
-    return shapes ? { kind: "shape", rect, shapes } : { kind: "picture", rect };
+    return shapes ? { kind: "shape", rect, shapes: shapes.map((shape) => (isInTable ? { ...shape, isInTable } : shape)) } : { kind: "picture", rect };
   };
 
   const overlaps = (first, second) => first.left < second.right && second.left < first.right && first.top < second.bottom && second.top < first.bottom;
@@ -340,6 +381,7 @@ export function hideExportedBoxes({ exportedShapeAttribute, exportedBeforeShapeA
     `[${exportedShapeAttribute}] { ${hidden} }`,
     `[${exportedBeforeShapeAttribute}]::before { ${hidden} }`,
     `[${exportedAfterShapeAttribute}]::after { ${hidden} }`,
+    `img[${exportedShapeAttribute}] { visibility: hidden !important; }`,
   ];
   const stylesheet = document.createElement("style");
   stylesheet.textContent = rules.join("\n");

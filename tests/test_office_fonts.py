@@ -3,45 +3,48 @@ import re
 import sys
 import unittest
 
-from bundle_fixture import bundled_files
+from bundle_fixture import SHIPPED_FAMILIES, bundled_files, shipped_faces
 
 
 OFFICE_SCRIPTS_PATH = Path(__file__).resolve().parents[1] / "skills" / "office" / "scripts"
 sys.path.insert(0, str(OFFICE_SCRIPTS_PATH))
 
-from fonts.registry import CSS_GENERIC_FAMILIES, DECK, FAMILIES, FONT_DIRECTORY, ROLE_GENERIC_FAMILIES, default_family, renderer_fonts, resolved_face  # noqa: E402
+from fonts.registry import CSS_GENERIC_FAMILIES, DECK, FAMILIES, FONT_DIRECTORY, ROLE_GENERIC_FAMILIES, default_family, name_records, renderer_fonts, resolved_face  # noqa: E402
 
+LICENSE_NAME_ID = 13
 HANGUL_SYLLABLES = range(0xAC00, 0xD7A4)
 DECK_KIT_STYLE = OFFICE_SCRIPTS_PATH.parent / "assets" / "deck-kit" / "deck-kit.css"
 TEXT_LAYOUT_SCRIPT = OFFICE_SCRIPTS_PATH / "render" / "text_layout.mjs"
-FAMILY_NOTES = ("OFL.txt", "README.md")
+LICENSES = {"OFL.txt": "SIL Open Font License, Version 1.1", "LICENSE.txt": "Apache License"}
 
 
 def shipped_font_files() -> set[Path]:
-    return {path for path in bundled_files(FONT_DIRECTORY) if path.name not in FAMILY_NOTES}
+    return {path for path in bundled_files(FONT_DIRECTORY) if path.name not in (*LICENSES, "README.md")}
 
 
-def registered_font_files() -> set[Path]:
-    return {family.path(face) for family in FAMILIES for face in family.faces}
+def license_note(family) -> str:
+    return " ".join(record.toUnicode() for record in name_records(family.path(family.faces[0])) if record.nameID == LICENSE_NAME_ID)
 
 
 class BundledFontRegistryTest(unittest.TestCase):
     def test_the_registry_names_every_shipped_font_file_and_nothing_else(self):
-        self.assertEqual(shipped_font_files(), registered_font_files())
+        self.assertEqual(shipped_font_files(), shipped_faces())
 
-    def test_every_family_ships_its_license_and_a_readme_naming_each_file(self):
-        for family in FAMILIES:
+    def test_every_family_ships_the_license_its_file_names_and_a_readme_naming_each_file(self):
+        for family in SHIPPED_FAMILIES:
             with self.subTest(family=family.name):
                 directory = FONT_DIRECTORY / family.directory
-                self.assertIn("SIL Open Font License, Version 1.1", (directory / "OFL.txt").read_text(encoding="utf-8"))
+                license_name = next(name for name in LICENSES if (directory / name).exists())
+                self.assertIn(LICENSES[license_name], (directory / license_name).read_text(encoding="utf-8"))
+                self.assertEqual("Apache" in license_note(family), license_name == "LICENSE.txt")
                 readme = (directory / "README.md").read_text(encoding="utf-8")
-                for path in {path for path in registered_font_files() if path.parent == directory}:
+                for path in {path for path in shipped_faces() if path.parent == directory}:
                     self.assertIn(f"`{path.name}`", readme)
 
     def test_every_face_draws_every_hangul_syllable(self):
         from fontTools.ttLib import TTFont
 
-        for path in sorted(path for path in registered_font_files() if path.suffix != ".woff2"):
+        for path in sorted({path for family in FAMILIES for path in map(family.path, family.faces) if path.suffix != ".woff2"}):
             with self.subTest(font=path.name):
                 with TTFont(str(path), lazy=True) as font:
                     covered = font.getBestCmap()
@@ -71,7 +74,7 @@ class FontNamesOutsidePythonTest(unittest.TestCase):
     def test_the_deck_kit_names_no_font_of_its_own(self):
         declarations = re.findall(r"font-family:\s*([^;}]+)", DECK_KIT_STYLE.read_text(encoding="utf-8"))
         self.assertTrue(declarations)
-        self.assertTrue(all(declaration.strip().startswith("var(--font-") for declaration in declarations), declarations)
+        self.assertTrue(all(re.fullmatch(r"var\(--(?:display|text|figure)-font\)", declaration.strip()) for declaration in declarations), declarations)
 
     def test_the_page_layout_script_knows_the_same_generic_families(self):
         listed = re.search(r"genericFamilies = new Set\(\[([^\]]*)\]\)", TEXT_LAYOUT_SCRIPT.read_text(encoding="utf-8")).group(1)

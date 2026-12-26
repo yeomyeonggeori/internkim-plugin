@@ -1,21 +1,31 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections import Counter
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
 from decimal import Context, Decimal
 import re
 
-from core.currencies import CURRENCY_SYMBOLS, WRITTEN_CURRENCIES, currency_code, minor_unit_digits
-from schemas.typed_values import parse_number, with_unit
+from charts.numbers import UNICODE_MINUS
+from core.currencies import CURRENCY_SYMBOLS, MINOR_UNIT_DIGITS, SYMBOL_LOCALES, WON_SUFFIX, WRITTEN_CURRENCIES, currency_code, minor_unit_digits
+from schemas.typed_values import NUMBER_TYPES, parse_number, with_unit
 from sheet.workbook.cell_values import DISPLAYED_NUMBER, MAXIMUM_SIGNIFICANT_DIGITS
 
 
 MAXIMUM_DECIMALS = 6
 COMPUTED_DECIMALS = 1
+MOST_EXACT_DECIMALS = 2
 UNNOTICED_ROUNDING = Decimal("0.01")
 NOTHING_DUE = "–"
+OWN_DECIMALS = "[>=1000]#,##0;General"
+SMALLEST_GROUPED = 1000
+NAMED_CURRENCIES = frozenset((*CURRENCY_SYMBOLS, *MINOR_UNIT_DIGITS))
 WON = "KRW"
-WON_SUFFIX = "원"
+LOCALE_SYMBOL = re.compile(r"\[\$([^\]-]+)-[^\]]*\]")
 LEADING_NUMBER = re.compile(r"-?\d[\d,]*(?:\.\d+)?")
+RATE_UNIT = re.compile(r"(?P<paid>\S+?)\s*(?:/|\bper\b)\s*(?P<each>\S.*)")
+MOST_TELLING_DECIMALS = 4
+TELLING_DIGITS = 2
 
 
 @dataclass(frozen=True)
@@ -24,13 +34,82 @@ class Unit:
     name: str = ""
 
     @property
+    def is_number(self) -> bool:
+        return self.type in NUMBER_TYPES
+
+    @property
+    def money(self) -> str | None:
+        code = currency_code(self.name.partition("/")[0])
+        return code if self.type == "amount" or code in NAMED_CURRENCIES else None
+
+    @property
     def currency(self) -> str | None:
-        return currency_code(self.name) if self.type == "amount" else None
+        return self.money if self.type == "amount" else None
+
+    @property
+    def each(self) -> str:
+        return self.name.partition("/")[2] if self.currency else ""
+
+    @property
+    def without_rate(self) -> Unit:
+        return Unit(self.type, self.currency) if self.each else self
+
+
+TEXT, DATE = Unit("text"), Unit("date")
+
+
+@dataclass(frozen=True)
+class NumberFormat:
+    digits: str
+    symbol: str = ""
+    suffix: str = ""
+    nothing: str = ""
+    mark: str = ""
+    is_signed: bool = True
+    keeps_own_decimals: bool = False
+
+    @property
+    def code(self) -> str:
+        if not self.is_signed:
+            return self.digits
+        if self.keeps_own_decimals and not self.mark:
+            return OWN_DECIMALS
+        shown = f"{self.symbol}{self.digits}{self.suffix}{self.mark}"
+        return ";".join(section for section in (shown, f'"{UNICODE_MINUS}"{shown}', self.nothing) if section)
+
+    @property
+    def decimals(self) -> int:
+        return len(self.digits.partition(".")[2])
+
+    @property
+    def spoken(self) -> str:
+        literal = LOCALE_SYMBOL.sub(lambda symbol: f'"{symbol.group(1)}"', self.symbol)
+        return replace(self, symbol=literal).code.replace('""', "")
+
+    @property
+    def bare(self) -> NumberFormat:
+        return replace(self, symbol="")
+
+    def marked(self, mark: str) -> NumberFormat:
+        return replace(self, mark=f'"{mark}"')
+
+    @property
+    def unmarked(self) -> NumberFormat:
+        return replace(self, mark="")
+
+
+DAY_FORMAT = NumberFormat("yyyy-mm-dd", is_signed=False)
 
 
 def declared_unit(value_type: str, name: str) -> Unit:
-    unit = Unit(value_type, name.strip())
-    return Unit(value_type, unit.currency) if unit.currency else unit
+    paid, each = rate_parts(name.strip())
+    unit = Unit(value_type, paid)
+    return Unit(value_type, "/".join(part for part in (unit.currency, each) if part)) if unit.currency else Unit(value_type, name.strip())
+
+
+def rate_parts(name: str) -> tuple[str, str]:
+    rate = RATE_UNIT.fullmatch(name)
+    return (rate["paid"], rate["each"]) if rate else (name, "")
 
 
 def written_number(text: str) -> tuple[Decimal, Unit | None] | None:
@@ -42,6 +121,10 @@ def written_number(text: str) -> tuple[Decimal, Unit | None] | None:
     if leading is None or any(character.isdigit() for character in name):
         return None
     return parse_number(leading.group(), text), trailing_unit(name)
+
+
+def figures_in(text: str) -> set[tuple[Decimal, Unit | None]]:
+    return {(abs(displayed_value(match)), displayed_unit(match)) for match in DISPLAYED_NUMBER.finditer(text)}
 
 
 def displayed_value(match) -> Decimal:
@@ -58,7 +141,8 @@ def displayed_unit(match) -> Unit | None:
 
 
 def trailing_unit(name: str) -> Unit:
-    is_currency = name in WRITTEN_CURRENCIES or name in CURRENCY_SYMBOLS or name == WON
+    paid, _ = rate_parts(name)
+    is_currency = paid in WRITTEN_CURRENCIES or paid in CURRENCY_SYMBOLS or paid == WON
     return declared_unit("amount" if is_currency else "quantity", name)
 
 
@@ -75,9 +159,21 @@ def given_decimals(unit: Unit, values: list[Decimal]) -> int:
 def computed_decimals(unit: Unit, values: list[Decimal], given: int = 0) -> int:
     if unit.type == "percent":
         return max(COMPUTED_DECIMALS, given)
-    smallest = minor_unit_digits(unit.currency) if unit.currency else COMPUTED_DECIMALS
-    is_whole = all(round(value, smallest) == round(value) for value in values)
-    return given if is_whole else max(given, smallest)
+    smallest = minor_unit_digits(unit.money) if unit.money else exact_decimals(values)
+    is_whole = all(round(value, smallest) == round(value) for value in values) and not telling_decimals(values)
+    return given if is_whole else max(given, smallest, telling_decimals(values))
+
+
+def telling_decimals(values: list[Decimal]) -> int:
+    sizes = [abs(value) for value in values if value]
+    if not sizes or max(sizes) >= 1:
+        return 0
+    return min(TELLING_DIGITS - 1 - min(sizes).adjusted(), MOST_TELLING_DECIMALS)
+
+
+def exact_decimals(values: list[Decimal]) -> int:
+    digits = max(map(fraction_digits, values), default=0)
+    return digits if digits <= MOST_EXACT_DECIMALS else COMPUTED_DECIMALS
 
 
 def projected_decimals(unit: Unit, values: list[Decimal], given: int) -> int:
@@ -85,34 +181,61 @@ def projected_decimals(unit: Unit, values: list[Decimal], given: int) -> int:
     return given if is_unnoticed else computed_decimals(unit, values, given)
 
 
-def projected_amount_format(unit: Unit, decimals: int) -> str:
-    amount = number_format(unit, decimals)
-    return f'{amount};-{amount};"{NOTHING_DUE}"'
+def projected_amount_format(unit: Unit, decimals: int) -> NumberFormat:
+    return replace(number_format(unit, decimals), nothing=f'"{NOTHING_DUE}"')
 
 
-def number_format(unit: Unit, decimals: int) -> str:
+def number_format(unit: Unit, decimals: int) -> NumberFormat:
     places = "." + "0" * decimals if decimals else ""
     if unit.type == "percent":
-        return f"0{places}%"
-    symbol = CURRENCY_SYMBOLS.get(unit.currency)
-    return f'"{symbol}"#,##0{places}' if symbol else f"#,##0{places}"
+        return NumberFormat(f"0{places}%")
+    symbol = f"[${CURRENCY_SYMBOLS[unit.currency]}-{SYMBOL_LOCALES[unit.currency]}]" if unit.currency in CURRENCY_SYMBOLS else ""
+    return NumberFormat(f"#,##0{places}", symbol)
 
 
-def labelled_format(unit: Unit, decimals: int, language: str) -> str:
+def shows_own_decimals(unit: Unit, values: list[Decimal]) -> bool:
+    are_counts = unit.type == "quantity" and not unit.name
+    fractions = [value for value in values if value % 1]
+    return are_counts and 0 < len(fractions) < len(values) and all(abs(value) < SMALLEST_GROUPED for value in fractions)
+
+
+def labelled_format(unit: Unit, decimals: int, language: str) -> NumberFormat:
     digits = number_format(unit, decimals)
-    if not unit.name or unit.type == "percent" or unit.currency in CURRENCY_SYMBOLS:
+    if not unit.name or unit.type == "percent":
         return digits
-    if unit.currency and unit_label(unit, language) == unit.currency:
-        return f'"{unit.currency} "{digits}'
-    return digits + '"' + with_unit("", unit_label(unit, language)).replace('"', "") + '"'
+    each = f'"/{unit.each}"' if unit.each else ""
+    if unit.currency in CURRENCY_SYMBOLS:
+        return replace(digits, suffix=each)
+    if unit.currency and unit_label(unit.without_rate, language) == unit.currency:
+        return replace(digits, symbol=f'"{unit.currency} "', suffix=each)
+    return replace(digits, suffix='"' + with_unit("", unit_label(unit, language)).replace('"', "") + '"')
 
 
 def unit_label(unit: Unit, language: str) -> str:
-    return WON_SUFFIX if unit.currency == WON and language == "ko" else unit.name
+    _, per, each = unit.name.partition("/")
+    return f"{WON_SUFFIX}{per}{each}" if language == "ko" and unit.money == WON else unit.name
+
+
+def shared_unit(units: Iterable[Unit], runs_down: bool) -> Unit | None:
+    counted = [unit for unit in units if unit.is_number and unit.type != "percent"]
+    named = Counter(unit for unit in counted if unit.name)
+    leading = max(named, key=lambda unit: (named[unit], unit.type == "amount"), default=None)
+    is_true_of_the_rest = all(unit.name for unit in counted) if runs_down else len(set(counted)) == 1
+    return leading if leading is None or leading.currency in CURRENCY_SYMBOLS or is_true_of_the_rest else None
+
+
+def caption_unit(unit: Unit | None, units: Iterable[tuple[str, Unit]], language: str) -> str:
+    if unit is None or unit.currency in CURRENCY_SYMBOLS or all(names_unit(name, unit_label(unit, language)) for name, other in units if other == unit):
+        return ""
+    return unit_label(unit, language)
+
+
+def names_unit(name: str, label: str) -> bool:
+    return re.search(rf"(?<!\w){re.escape(label)}(?!\w)", name, re.IGNORECASE) is not None
 
 
 def header_with_unit(name: str, unit: Unit, language: str) -> str:
-    label = unit_label(unit, language)
-    if unit.type == "percent" or not label or label.casefold() in name.casefold():
+    label = unit_label(unit.without_rate if unit.each and names_unit(name, unit.each) else unit, language)
+    if unit.type == "percent" or not label or names_unit(name, label):
         return name
     return f"{name} ({label})"

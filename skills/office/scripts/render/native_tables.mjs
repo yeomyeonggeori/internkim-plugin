@@ -15,7 +15,7 @@ export function extractNativeTables({ pages }) {
     return legacy ? parseFloat(legacy[1]) : 1;
   };
 
-  const rowsOf = (table) => Array.from(table.querySelectorAll("tr")).filter((row) => row.closest("table") === table);
+  const rowsOf = (table) => Array.from(table.querySelectorAll("tr")).filter((row) => row.closest("table") === table && getComputedStyle(row).visibility !== "collapse");
 
   const cellsOf = (row) => Array.from(row.children).filter((cell) => cell.tagName === "TD" || cell.tagName === "TH");
 

@@ -1,44 +1,102 @@
 from __future__ import annotations
 
-import re
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass
+from math import ceil
 
-from sheet.workbook.display_width import display_width
-
-
-QUOTED_TEXT = re.compile(r'"([^"]*)"')
-CURRENCY_BRACKET = re.compile(r"\[\$([^\]-]*)[^\]]*\]")
-OTHER_BRACKET = re.compile(r"\[[^\]]*\]")
-PADDING = re.compile(r"_.")
-FILL = re.compile(r"\*.")
-ESCAPED = re.compile(r"\\(.)")
-PLACEHOLDERS = re.compile(r"[0#?.,]")
-TRAILING_SCALING_COMMAS = re.compile(r"[0#?](,+)(?![0#?,])")
+from core.office_result import Issue
+from sheet.cell_room import SPACE_BESIDE_A_VALUE, column_width, is_hidden_column, needed_width, style_key, widest_number
+from sheet.formulas.evaluation import NUMBER
+from sheet.sheet_definitions import NUMBER_TOO_WIDE
 
 
-def displayed_number_width(value: float, number_format: str) -> int:
-    sections = number_format.split(";")
-    section = sections[1] if value < 0 and len(sections) > 1 else sections[0]
-    sign_width = 1 if value < 0 and len(sections) == 1 else 0
-    cleaned = cleaned_section(section)
-    if "general" in cleaned.lower():
-        return 0
-    return sign_width + digits_width(abs(value), cleaned) + display_width(PLACEHOLDERS.sub("", cleaned))
+ValueOf = Callable[[object], object]
 
 
-def cleaned_section(section: str) -> str:
-    text = ESCAPED.sub(lambda match: match.group(1), section)
-    text = QUOTED_TEXT.sub(lambda match: match.group(1), text)
-    text = CURRENCY_BRACKET.sub(lambda match: match.group(1), text)
-    text = OTHER_BRACKET.sub("", text)
-    text = FILL.sub("", text)
-    return PADDING.sub(" ", text)
+def computed_values(evaluation) -> ValueOf:
+    def value_of(cell):
+        if cell.data_type != "f":
+            return cell.value
+        value = evaluation.values.get((cell.parent.title, cell.coordinate))
+        if value is None:
+            return None
+        return float(value.text) if value.cell_type == NUMBER else value.text
+
+    return value_of
 
 
-def digits_width(value: float, cleaned: str) -> int:
-    scaled = value * 100 if "%" in cleaned else value
-    scaling = TRAILING_SCALING_COMMAS.search(cleaned)
-    if scaling:
-        scaled = scaled / 1000 ** len(scaling.group(1))
-    decimals = len(re.findall(r"[0#?]", cleaned.split(".", 1)[1])) if "." in cleaned else 0
-    uses_thousands = bool(re.search(r"[0#?],[0#?]", cleaned))
-    return len(f"{scaled:,.{decimals}f}" if uses_thousands else f"{scaled:.{decimals}f}")
+@dataclass(frozen=True)
+class Grid:
+    widths: dict[int, float]
+    merged: frozenset[tuple[int, int]]
+    last_column: int
+
+
+@dataclass(frozen=True)
+class Room:
+    grid: Grid
+    columns: tuple[int, ...]
+    width: float
+    is_merged: bool = False
+    rows: int = 1
+
+
+def grid_of(worksheet, spans: dict) -> Grid:
+    last_column = worksheet.max_column
+    widths = {column: column_width(worksheet, column) for column in range(1, last_column + 1) if not is_hidden_column(worksheet, column)}
+    return Grid(widths, frozenset(place for merged in spans.values() for place in merged.cells), last_column)
+
+
+def rooms(worksheet, cells: Iterable | None = None) -> Iterator[tuple[object, Room]]:
+    spans = {(merged.min_row, merged.min_col): merged for merged in worksheet.merged_cells.ranges}
+    grid = grid_of(worksheet, spans)
+    alone = {column: Room(grid, (column,), width) for column, width in grid.widths.items()}
+    for cell in list(worksheet._cells.values()) if cells is None else cells:
+        place = cell.row, cell.column
+        if cell.value is None or place in grid.merged and place not in spans:
+            continue
+        room = merged_room(grid, spans[place]) if place in spans else alone.get(cell.column)
+        if room is not None and room.columns:
+            yield cell, room
+
+
+def merged_room(grid: Grid, merged) -> Room:
+    columns = tuple(column for column in range(merged.min_col, merged.max_col + 1) if column in grid.widths)
+    return Room(grid, columns, sum(grid.widths[column] for column in columns), True, merged.max_row - merged.min_row + 1)
+
+
+def narrow_numbers(worksheet, value_of: ValueOf, cells: Iterable | None = None) -> Iterator[tuple[object, int, Room]]:
+    needed_by_look: dict = {}
+    for cell, room in rooms(worksheet, cells):
+        value = value_of(cell)
+        if value is None or isinstance(value, (str, bool)):
+            continue
+        look = style_key(cell), value
+        if look not in needed_by_look:
+            needed_by_look[look] = number_width(cell, value)
+        if needed_by_look[look] > room.width:
+            yield cell, needed_by_look[look], room
+
+
+def number_width(cell, value) -> int:
+    widest = None if cell.alignment.shrink_to_fit else widest_number(value, cell.number_format)
+    return needed_width(cell.font, widest) if widest else 0
+
+
+def number_width_issues(workbook, evaluation) -> list[Issue]:
+    return [issue for worksheet in workbook.worksheets for issue in narrow_column_issues(worksheet, computed_values(evaluation))]
+
+
+def narrow_column_issues(worksheet, value_of: ValueOf) -> list[Issue]:
+    widest = {}
+    for cell, needed, room in narrow_numbers(worksheet, value_of):
+        if needed - room.width > widest.get(cell.column, (None, 0))[1]:
+            widest[cell.column] = (cell, needed - room.width, room)
+    return [too_wide_issue(worksheet, *widest[column]) for column in sorted(widest)]
+
+
+def too_wide_issue(worksheet, cell, shortfall: float, room: Room) -> Issue:
+    location = f"{worksheet.title}!{cell.coordinate}"
+    width = ceil(column_width(worksheet, cell.column) + shortfall) + SPACE_BESIDE_A_VALUE
+    widening = {"op": "set_column_width", "sheet": worksheet.title, "column": cell.column_letter, "width": width}
+    return NUMBER_TOO_WIDE.issue(f"{location} needs a width of {room.width + shortfall:.3g} in its font, and it has {room.width:.3g}", location, fix=[widening])

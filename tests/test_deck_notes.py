@@ -15,7 +15,10 @@ WRITE_AND_READ_BACK = """
 import json, sys
 from pathlib import Path
 sys.path[:0] = [{scripts_path!r}, {tests_path!r}]
+from deck.deck_look import as_deck_look
 from deck.pptx_export.editable import read_text_layers, write_editable_pptx
+from deck.pptx_export.theme import deck_theme
+from look.plain import plain_look
 from png_fixture import write_png
 from pptx import Presentation
 from deck.slide_source import split_slide_sources
@@ -31,7 +34,7 @@ slides = [{{"width": 1600, "height": 900, "visibleText": "본문", "pictureTexts
 (layers_path / "layout.json").write_text(json.dumps({{"language": "ko", "slides": slides}}), encoding="utf-8")
 for number in range(1, len(notes) + 1):
     write_png(layers_path / f"background.{{number:03}}.png", 32, 18, [[(255, 255, 255, 255)] * 32 for _ in range(18)])
-write_editable_pptx(read_text_layers(Path("review"), len(notes)), notes, Path("editable.pptx"))
+write_editable_pptx(read_text_layers(Path("review"), len(notes)), notes, Path("editable.pptx"), deck_theme(as_deck_look(plain_look()), "Deck"))
 print(json.dumps([slide.notes_slide.notes_text_frame.text if slide.has_notes_slide else None for slide in Presentation("editable.pptx").slides], ensure_ascii=False))
 """
 

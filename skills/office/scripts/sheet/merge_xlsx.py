@@ -7,17 +7,22 @@ import tempfile
 from lxml import etree
 from openpyxl.utils import get_column_letter
 
-from sheet.formulas.cache import cache_formula_values
+from sheet.formulas.cache import evaluation_issues, store_formula_values
 from core.office_arguments import route_arguments
 from core.office_operations import apply_batch, save_atomically
-from core.office_result import Result, read_json_file, run_command
+from core.office_result import Issue, Result, read_json_file, run_command
 from core.office_schema import require_valid
 from sheet.formulas.references import ROW_AXIS, parse_end, rebuild_reference, reference_parts, same_sheet, unquote_sheet_name
+from sheet.operations.edited_cells import EditedCells, sheets_before_filling
+from sheet.operations.fitting import fit_saved_columns
+from sheet.operations.row_fitting import fit_saved_rows
 from sheet.operations.operation_set import SHEET_OPERATIONS, load_editing, save_editing
 from sheet.operations.structure import rewrite_chart_references, rewrite_defined_names, rewrite_formulas
 from core.template_merge import MERGE_VALUES, MISSING, PLACEHOLDER, MergeReport, fill_text_nodes, repeated_list_name, whole_placeholder, write_package
 from core.office_outputs import same_kind_output
+from sheet.workbook.access import open_workbook
 from sheet.workbook.package import MAIN_NAMESPACE, read_package, worksheet_parts
+from sheet.workbook.package import write_package as save_package
 
 
 SHARED_STRINGS_PART = "xl/sharedStrings.xml"
@@ -37,8 +42,9 @@ def main() -> Result:
             report.mark_used(list_name)
         parts = merged_parts(template_path, report)
         report.require_complete()
-        issues = save_atomically(lambda path: write_filled_workbook(template_path, parts, path), output_path)
-    return Result(summary=f"filled {report.filled} placeholders into {output_path}", output_path=output_path, issues=(*issues, *report.unused_issues()), details={"placeholders": sorted(report.placeholder_names)})
+        grown: dict[str, dict[str, float]] = {}
+        issues = save_atomically(lambda path: write_filled_workbook(template_path, parts, grown, path), output_path)
+    return Result(summary=f"filled {report.filled} placeholders into {output_path}", output_path=output_path, issues=(*issues, *report.unused_issues()), details={"placeholders": sorted(report.placeholder_names), **({"grownRows": grown} if grown else {})})
 
 
 def expanded_template(template_path: str, values: dict, expanded_path: str) -> tuple[str, set[str]]:
@@ -48,7 +54,7 @@ def expanded_template(template_path: str, values: dict, expanded_path: str) -> t
         return template_path, set()
     for worksheet, row_number, list_name in sorted(list_rows, key=lambda entry: (entry[0].title, -entry[1])):
         expand_list_row(editing, worksheet, row_number, list_name, len(values[list_name]))
-    save_editing(editing, expanded_path)
+    save_editing(editing, expanded_path, is_fitted=False)
     return expanded_path, {list_name for _, _, list_name in list_rows}
 
 
@@ -207,9 +213,16 @@ def preserve_spaces(nodes: list) -> None:
         node.set(PRESERVE_SPACE, "preserve")
 
 
-def write_filled_workbook(template_path: str, parts: dict[str, bytes], output_path: str):
+def write_filled_workbook(template_path: str, parts: dict[str, bytes], grown: dict[str, dict[str, float]], output_path: str) -> list[Issue]:
     write_package(template_path, parts, output_path)
-    return cache_formula_values(output_path)
+    evaluation = store_formula_values(output_path)
+    package = read_package(output_path)
+    filled = open_workbook(output_path)
+    edited = EditedCells(sheets_before_filling(filled, open_workbook(template_path), read_package(template_path)), template_path)
+    fit_saved_columns(package, filled, edited, evaluation)
+    grown.update(fit_saved_rows(package, filled, edited, evaluation))
+    save_package(package, output_path)
+    return evaluation_issues(evaluation)
 
 
 def qualified(tag: str) -> str:

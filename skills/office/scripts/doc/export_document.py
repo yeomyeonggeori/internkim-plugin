@@ -3,64 +3,74 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from balance.fit import fit_rhythm
 from balance.measure import measure_docx
 from balance.rhythm import Rhythm
-from fonts.docx_embedding import save_document
-from doc.blocks.writers import embedded_image, html_document
-from doc.blocks.docx import DEFAULT_DOCUMENT_FONT, markdown_document
-from doc.blocks.pdf import DocumentFonts, render_document_pdf
+from doc.blocks.composition import composed, document_title
+from doc.blocks.design import Design, Page
+from doc.blocks.docx import word_document
+from doc.blocks.fences import require_valid_fences
+from doc.blocks.fitting import fitted_rhythm
+from doc.blocks.html_page import html_page
 from doc.blocks.latex_math import math_issues
-from doc.blocks.markdown import Heading, parse_markdown
-from doc.blocks.charts import require_valid_charts
+from doc.blocks.markdown import parse_markdown
+from doc.blocks.pdf import render_document_pdf
+from doc.checks.authored import require_sound
+from doc.document_look import LookChoice, document_design
+from fonts.docx_embedding import save_document
 from core.office_arguments import route_arguments
 from core.office_inputs import read_text_input
-from fonts.registry import BODY_SIZE_POINTS
 from core.office_result import Issue, Result, run_command
+from look.choose import look_details
+
+
+KEPT_FREE_FOR_OTHER_VIEWERS = 0.04
 
 
 def main() -> Result:
-    arguments = route_arguments("create", "md", font=DEFAULT_DOCUMENT_FONT, font_size=BODY_SIZE_POINTS)
+    arguments = route_arguments("create", "md")
     markdown_path = Path(arguments.source)
     output_path = Path(arguments.output)
-    output_format = output_path.suffix.lower().lstrip(".")
     blocks = parse_markdown(read_text_input(arguments.source))
-    require_valid_charts(blocks, markdown_path.name)
+    require_valid_fences(blocks, markdown_path.name)
+    issues, details = export_document(composed(blocks), output_path, markdown_path.parent, look_choice(arguments))
+    return Result(summary=f"created {output_path} from {markdown_path}", output_path=str(output_path), issues=tuple(issues), details=details)
+
+
+def look_choice(arguments) -> LookChoice:
+    draws_with_a_file = arguments.font_path and arguments.output.lower().endswith(".pdf")
+    return LookChoice(Path(arguments.look) if arguments.look else None, arguments.font or "", arguments.font_size, Path(arguments.font_path) if draws_with_a_file else None)
+
+
+def export_document(blocks: list, output_path: Path, source_directory: Path, choice: LookChoice = LookChoice(), page: Page = Page()) -> tuple[list[Issue], dict]:
+    issues = require_sound(blocks)
+    design = document_design(blocks, output_path, choice, page)
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    issues = WRITERS[output_format](blocks, output_path, markdown_path.parent, arguments)
-    return Result(summary=f"created {output_path} from {markdown_path}", output_path=str(output_path), issues=(*math_issues(blocks, output_format), *issues))
+    issues += write_document(blocks, output_path, source_directory, design, choice.font_path)
+    return issues, {"look": look_details(design.look, output_path, choice.path)}
 
 
-def write_docx(blocks: list, output_path: Path, source_directory: Path, arguments) -> list[Issue]:
+def write_document(blocks: list, output_path: Path, source_directory: Path, design: Design, font_path: Path | None = None) -> list[Issue]:
+    output_format = output_path.suffix.lower().lstrip(".")
+    title = document_title(blocks) or output_path.stem
+    if output_format == "pdf":
+        written = render_document_pdf(blocks, output_path, source_directory, title, design, font_path)
+    elif output_format == "html":
+        output_path.write_text(html_page(blocks, design, title, source_directory), encoding="utf-8")
+        written = []
+    else:
+        written = write_docx(blocks, output_path, source_directory, design)
+    return [*math_issues(blocks, output_format), *written]
+
+
+def write_docx(blocks: list, output_path: Path, source_directory: Path, design: Design) -> list[Issue]:
     def draw_at(rhythm: Rhythm):
-        document, _ = markdown_document(blocks, arguments.font, arguments.font_size, source_directory, rhythm)
-        save_document(document, output_path)
+        word_document(blocks, design.at(rhythm), source_directory)[0].save(output_path)
         return measure_docx(output_path)
 
-    document, issues = markdown_document(blocks, arguments.font, arguments.font_size, source_directory, fit_rhythm(draw_at))
+    rhythm, fit_issues = fitted_rhythm(blocks, design, draw_at, KEPT_FREE_FOR_OTHER_VIEWERS)
+    document, issues = word_document(blocks, design.at(rhythm), source_directory)
     save_document(document, output_path)
-    return issues
-
-
-def write_pdf(blocks: list, output_path: Path, source_directory: Path, arguments) -> list[Issue]:
-    return export_pdf(blocks, output_path, source_directory, arguments.font_path or "")
-
-
-def write_html(blocks: list, output_path: Path, source_directory: Path, arguments) -> list[Issue]:
-    page = html_document([embedded_image(block, source_directory) for block in blocks], document_title(blocks, output_path))
-    output_path.write_text(page, encoding="utf-8")
-    return []
-
-
-def export_pdf(blocks: list, output_path: Path, source_directory: Path, font_path_argument: str) -> list[Issue]:
-    return render_document_pdf(blocks, output_path, source_directory, document_title(blocks, output_path), DocumentFonts(font_path=Path(font_path_argument) if font_path_argument else None))
-
-
-def document_title(blocks: list, output_path: Path) -> str:
-    return next((block.text for block in blocks if isinstance(block, Heading)), output_path.stem)
-
-
-WRITERS = {"docx": write_docx, "pdf": write_pdf, "html": write_html}
+    return [*issues, *fit_issues]
 
 
 if __name__ == "__main__":

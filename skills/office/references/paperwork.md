@@ -4,7 +4,7 @@ A company form is named `<jurisdiction>/<form>`, such as `kr/quote` or `intl/inv
 
 ## Catalog and specs
 
-SKILL.md says how the company's working language picks `kr` or `intl`, and nothing here changes that choice. A form `<skill>/scripts/office guide schema` lists is filled as `references/schemas.md` says. For any other, read the form's spec first at `references/paperwork/<jurisdiction>/<form>.md`; it is the source of truth for required content, fixed wording, output format, and the values JSON. A `kr` spec quotes in Korean what the form prints and explains it in English; write every `<placeholder>` value in Korean. `<skill>/scripts/office guide form` lists every form, what each jurisdiction prints and computes, and the fields of the bundled contract templates.
+SKILL.md says how the company's working language picks `kr` or `intl`, and nothing here changes that choice. A form `<skill>/scripts/office guide schema` lists is filled as `office guide schemas` says. For any other, run `office guide <jurisdiction>/<form>` first; the spec it prints is the source of truth for required content, fixed wording, output format, and the values JSON. A `kr` spec quotes in Korean what the form prints and explains it in English; write every `<placeholder>` value in Korean. `<skill>/scripts/office guide form` lists every form, what each jurisdiction prints and computes, and the fields of the bundled contract templates.
 
 ## Workflow
 

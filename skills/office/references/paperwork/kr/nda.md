@@ -5,7 +5,7 @@ filename: 비밀유지협약서_<counterpart>_<YYYYMMDD>.docx
 
 ## Purpose
 
-The standard non-disclosure agreement the Ministry of SMEs and Startups recommends, made from the bundled `nda` template. Its wording is mutual: either side may disclose and receive. Every variable term of its articles is a value below; `references/paperwork.md` says how a requested clause replaces or joins the template's.
+The standard non-disclosure agreement the Ministry of SMEs and Startups recommends, made from the bundled `nda` template. Its wording is mutual: either side may disclose and receive. Every variable term of its articles is a value below; `office guide paperwork` says how a requested clause replaces or joins the template's.
 
 ## Required terms (confirm with the requester)
 

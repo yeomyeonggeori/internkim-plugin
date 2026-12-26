@@ -7,11 +7,10 @@ import json
 import pathlib
 import urllib.request
 
-from deck.deck_decisions import decided, read_state, request_wordings, write_state
+from core.upright_images import upright_size
+from deck.deck_decisions import read_state, write_state
 from deck.deck_kit import KIT_MARKER
 from deck.deck_logo import Logo, cropped_logo_bytes, read_logo
-from deck.design_system import DesignSystem, design_style
-from deck.typeface import TYPEFACE, decided_type
 from host import script_host
 from host.task_context import state_directory
 from schemas.known_values import RuntimeContext, load_runtime_context
@@ -29,14 +28,12 @@ HOST_ERRORS = (script_host.HostFailure, script_host.HostUnavailable)
 
 @dataclass(frozen=True)
 class DeckPreparation:
-    type_option: str
     logo: Logo | None
     images: tuple[dict, ...]
     unreadable_images: tuple[str, ...]
 
     def to_json(self) -> dict:
-        record = {"type": self.type_option, "images": [image["path"] for image in self.images]}
-        return record | ({"logo": str(self.logo.path)} if self.logo else {})
+        return {"images": [image["path"] for image in self.images]} | ({"logo": str(self.logo.path)} if self.logo else {})
 
 
 def prepare_deck(context: RuntimeContext | None = None) -> DeckPreparation:
@@ -45,19 +42,14 @@ def prepare_deck(context: RuntimeContext | None = None) -> DeckPreparation:
     logo_path = context.logo_path()
     logo = read_logo(logo_path) if logo_path else None
     images, unreadable = image_candidates(context, prepared.get("images") or [])
-    return DeckPreparation(prepared_type(), logo, images, unreadable)
-
-
-def prepared_type() -> str:
-    return decided_type((read_state(PREPARATION_FILE) or {}).get("deckDesign"))
+    return DeckPreparation(logo, images, unreadable)
 
 
 def ensure_prepared() -> None:
     if not script_host.is_present() or state_directory() is None or read_state(PREPARATION_FILE) is not None:
         return
     keep_company_profile()
-    images = gathered_data_room_images()
-    write_state(PREPARATION_FILE, {"deckDesign": decided_design(images), "images": images})
+    write_state(PREPARATION_FILE, {"images": gathered_data_room_images()})
 
 
 def keep_company_profile() -> None:
@@ -123,19 +115,9 @@ def image_size(content: bytes) -> tuple[int, int]:
 
     try:
         with Image.open(io.BytesIO(content)) as image:
-            return image.size
+            return upright_size(image)
     except (UnidentifiedImageError, OSError):
         return 0, 0
-
-
-def decided_design(images: list[dict]) -> dict:
-    described = [{"name": image["name"], "title": image.get("title", ""), "summary": image.get("summary", ""), "folder": image.get("folder", ""), "width": image["width"], "height": image["height"]} for image in images]
-    return decided({"request": request_wordings(), "images": described + attached_images_for_decision()}, TYPEFACE)
-
-
-def attached_images_for_decision() -> list[dict]:
-    context = load_runtime_context() or RuntimeContext()
-    return [{"name": attachment["name"], "source": "attachment"} for attachment in context.attachments if pathlib.Path(attachment["name"]).suffix.lower() in IMAGE_SUFFIXES]
 
 
 def text_of(value: object) -> str:
@@ -161,17 +143,15 @@ def attached_image(attachment: dict) -> dict:
 
     path = pathlib.Path(attachment["path"])
     with Image.open(path) as image:
-        width, height = image.size
+        width, height = upright_size(image)
     return {"path": str(path), "name": attachment.get("name") or path.name, "source": "attachment", "width": width, "height": height}
 
 
-def kit_additions(preparation: DeckPreparation, system: DesignSystem | None) -> str:
-    style = f"<style {KIT_MARKER}>\n{design_style(system)}\n</style>\n" if system else ""
-    return style + logo_script(preparation)
+def kit_additions(logo: Logo | None, style: str) -> str:
+    return f"<style {KIT_MARKER}>\n{style}</style>\n{logo_script(logo)}"
 
 
-def logo_script(preparation: DeckPreparation) -> str:
-    logo = preparation.logo
+def logo_script(logo: Logo | None) -> str:
     if logo is None:
         return ""
     document = {

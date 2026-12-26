@@ -1,0 +1,285 @@
+{
+ "kind": "workbook",
+ "title": "July charter margins by boat",
+ "language": "en",
+ "tables": [
+  {
+   "name": "Skippers",
+   "columns": [
+    {
+     "name": "Skipper"
+    },
+    {
+     "name": "Hourly rate",
+     "type": "amount",
+     "unit": "USD"
+    }
+   ],
+   "rows": [
+    [
+     "Ines Sample",
+     34
+    ],
+    [
+     "Tom Example",
+     31
+    ],
+    [
+     "Rae Placeholder",
+     28
+    ]
+   ]
+  },
+  {
+   "name": "Trips",
+   "columns": [
+    {
+     "name": "Date",
+     "type": "date"
+    },
+    {
+     "name": "Boat"
+    },
+    {
+     "name": "Skipper"
+    },
+    {
+     "name": "Hours",
+     "type": "quantity",
+     "unit": "hours"
+    },
+    {
+     "name": "Fuel",
+     "type": "quantity",
+     "unit": "L"
+    },
+    {
+     "name": "Fare",
+     "type": "amount",
+     "unit": "USD"
+    },
+    {
+     "name": "Crew cost",
+     "formula": "Hours * Skippers.Hourly rate * (1 + On-costs)"
+    },
+    {
+     "name": "Fuel cost",
+     "formula": "Fuel * Fuel price"
+    },
+    {
+     "name": "Margin",
+     "formula": "Fare - Crew cost - Fuel cost"
+    },
+    {
+     "name": "Margin rate",
+     "formula": "Margin / Fare"
+    }
+   ],
+   "rows": [
+    [
+     "2027-07-02",
+     "Kittiwake",
+     "Ines Sample",
+     6,
+     84,
+     980
+    ],
+    [
+     "2027-07-03",
+     "Petrel",
+     "Tom Example",
+     4,
+     61,
+     520
+    ],
+    [
+     "2027-07-03",
+     "Gannet",
+     "Rae Placeholder",
+     8,
+     190,
+     1150
+    ],
+    [
+     "2027-07-05",
+     "Kittiwake",
+     "Tom Example",
+     5,
+     70,
+     840
+    ],
+    [
+     "2027-07-06",
+     "Shearwater",
+     "Ines Sample",
+     7.5,
+     132,
+     1480
+    ],
+    [
+     "2027-07-08",
+     "Petrel",
+     "Rae Placeholder",
+     3.5,
+     49,
+     430
+    ],
+    [
+     "2027-07-09",
+     "Gannet",
+     "Ines Sample",
+     9,
+     221,
+     1210
+    ],
+    [
+     "2027-07-10",
+     "Kittiwake",
+     "Rae Placeholder",
+     6,
+     88,
+     990
+    ],
+    [
+     "2027-07-12",
+     "Shearwater",
+     "Tom Example",
+     8,
+     140,
+     1560
+    ],
+    [
+     "2027-07-13",
+     "Petrel",
+     "Tom Example",
+     4.5,
+     66,
+     540
+    ],
+    [
+     "2027-07-15",
+     "Gannet",
+     "Rae Placeholder",
+     7,
+     176,
+     980
+    ],
+    [
+     "2027-07-17",
+     "Kittiwake",
+     "Ines Sample",
+     5.5,
+     75,
+     900
+    ],
+    [
+     "2027-07-19",
+     "Shearwater",
+     "Ines Sample",
+     6,
+     101,
+     1240
+    ],
+    [
+     "2027-07-20",
+     "Petrel",
+     "Rae Placeholder",
+     4,
+     58,
+     470
+    ],
+    [
+     "2027-07-23",
+     "Gannet",
+     "Tom Example",
+     8.5,
+     205,
+     1090
+    ],
+    [
+     "2027-07-24",
+     "Kittiwake",
+     "Tom Example",
+     6,
+     82,
+     960
+    ],
+    [
+     "2027-07-27",
+     "Shearwater",
+     "Rae Placeholder",
+     7,
+     128,
+     1390
+    ],
+    [
+     "2027-07-30",
+     "Petrel",
+     "Ines Sample",
+     5,
+     72,
+     610
+    ]
+   ]
+  }
+ ],
+ "assumptions": [
+  {
+   "name": "On-costs",
+   "value": "18%",
+   "type": "percent",
+   "note": "added to skipper pay for insurance and pension"
+  },
+  {
+   "name": "Fuel price",
+   "value": 1.92,
+   "type": "amount",
+   "unit": "USD",
+   "note": "per litre at the marina pump"
+  },
+  {
+   "name": "Target margin",
+   "value": "45%",
+   "type": "percent",
+   "note": "boats under it are marked"
+  }
+ ],
+ "views": [
+  {
+   "title": "July charter margins by boat",
+   "rows": [
+    "Boat"
+   ],
+   "measures": [
+    "Hours",
+    "Fare",
+    "Crew cost",
+    "Fuel cost",
+    "Margin",
+    "Margin rate"
+   ],
+   "totals": true,
+   "marks": [
+    {
+     "when": "Margin rate < Target margin",
+     "means": "problem"
+    }
+   ],
+   "says": [
+    "{count(Margin rate < Target margin)} of {count()} boats are under the {Target margin} margin target: {which(Margin rate < Target margin)}.",
+    "July fares came to {total(Fare)} and left {total(Margin)} after crew and fuel; {whereHighest(Margin)} earned the most, {highest(Margin)}."
+   ]
+  },
+  {
+   "title": "Pay by skipper",
+   "rows": [
+    "Skipper"
+   ],
+   "measures": [
+    "Hours",
+    "Crew cost"
+   ],
+   "totals": true
+  }
+ ]
+}

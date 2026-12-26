@@ -5,7 +5,7 @@ filename: 용역계약서_<counterpart>_<YYYYMMDD>.docx
 
 ## Purpose
 
-A service agreement in standard practice, made from the bundled `service-agreement` template. Every variable term of its articles is a value below; `references/paperwork.md` says how a requested clause replaces or joins the template's.
+A service agreement in standard practice, made from the bundled `service-agreement` template. Every variable term of its articles is a value below; `office guide paperwork` says how a requested clause replaces or joins the template's.
 
 ## Required terms (confirm with the requester)
 

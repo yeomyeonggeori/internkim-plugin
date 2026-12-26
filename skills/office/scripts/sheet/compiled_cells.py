@@ -18,6 +18,10 @@ class CompiledCells:
     declaration: str
     ranges: tuple[tuple[str, str], ...]
 
+    @property
+    def sheets(self) -> frozenset[str]:
+        return frozenset(sheet_name for sheet_name, _ in self.ranges)
+
     def values(self, workbook) -> dict:
         values = {}
         for sheet_name, cell_range in self.ranges:

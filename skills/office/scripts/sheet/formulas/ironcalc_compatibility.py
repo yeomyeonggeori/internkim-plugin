@@ -2,13 +2,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import lru_cache
+from itertools import pairwise
 import re
 
 from sheet.formulas.functions import DYNAMIC_ARRAY_FUNCTIONS, EXCEL_FUNCTIONS, FUTURE_FUNCTIONS, SPILL_REFERENCE_FUNCTION, WORKSHEET_ONLY_FUNCTIONS, stored_function_name
 from sheet.formulas.references import REFERENCE_ERROR, rewrite_formula
 from openpyxl.formula.tokenizer import Token
 
-from sheet.formulas.tree import Call, Group, calls_in, meaningful, parse_formula, render, text_literal, tokens_in
+from sheet.formulas.tree import Call, Group, calls_in, meaningful, parse_formula, render, sibling_nodes, text_literal, tokens_in
 
 
 ROUNDING_FUNCTIONS = frozenset(("ROUND", "ROUNDUP", "ROUNDDOWN"))
@@ -20,6 +21,7 @@ SCALED_ROUNDING = (
     "{function}(_xlpm.internkimvalue*10^_xlpm.internkimdigits,0)/10^_xlpm.internkimdigits,"
     "{function}(_xlpm.internkimvalue/10^-_xlpm.internkimdigits,0)*10^-_xlpm.internkimdigits))"
 )
+OPERATORS_BINDING_A_PRODUCT = ("/", "^")
 SINGLE_CRITERIA_FUNCTIONS = frozenset(("COUNTIF", "SUMIF", "AVERAGEIF"))
 FIRST_CRITERIA_RANGE = {"COUNTIF": 0, "SUMIF": 0, "AVERAGEIF": 0, "COUNTIFS": 0, "SUMIFS": 1, "AVERAGEIFS": 1, "MAXIFS": 1, "MINIFS": 1}
 UNSUPPORTED_ERRORS = frozenset(("#NAME?", "#N/IMPL!"))
@@ -74,7 +76,21 @@ def prepare(formula: str, allows_user_functions: bool) -> Preparation:
     if any(call.function in unsupported_functions() - REWRITTEN_FUNCTIONS for call in calls) or not all(map(is_text_computable, calls)):
         return Preparation(formula, False, None, ())
     criteria = tuple(pair for call in calls for pair in criteria_pairs(call))
+    multiply_for_double_negation(nodes)
     return Preparation("=" + render(nodes, evaluation_call), True, None, criteria)
+
+
+def multiply_for_double_negation(nodes: list) -> None:
+    # IronCalc 0.8.3 gives 0 for a negated range, so SUMPRODUCT(--(A1:A9>0)) is evaluated as SUMPRODUCT(1*(A1:A9>0))
+    for siblings in sibling_nodes(nodes):
+        for index, (first, second) in enumerate(pairwise(siblings)):
+            before = siblings[index - 1] if index else None
+            if is_negation(first) and is_negation(second) and getattr(before, "value", "") not in OPERATORS_BINDING_A_PRODUCT:
+                first.value, second.value = "1", "*"
+
+
+def is_negation(node: object) -> bool:
+    return isinstance(node, Token) and node.type == Token.OP_PRE and node.value == "-"
 
 
 def constant_names(workbook, sheet: str) -> dict:

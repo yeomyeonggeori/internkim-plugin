@@ -1,8 +1,13 @@
+import sys
 import unittest
 
 from openpyxl import load_workbook
 
-from sheet_fixture import WorkbookFixture, run_office, run_office_python, write_json
+from sheet_fixture import SCRIPTS_PATH, WorkbookFixture, run_office_python
+
+sys.path.insert(0, str(SCRIPTS_PATH))
+
+from core.css_color import contrast_ratio, hex_oklch  # noqa: E402
 
 
 STYLED_WORKBOOK = """
@@ -65,10 +70,11 @@ class InsertedCellsTest(WorkbookFixture):
 
 
 def rule_of(cell):
-    return (cell.border.left.style, cell.border.top.style, cell.alignment.vertical, cell.alignment.wrap_text)
+    return (cell.border.left.style, cell.border.top.style, cell.border.bottom.style, cell.fill.fill_type, cell.alignment.wrap_text)
 
 
-DEFAULT_RULE = ("thin", "thin", "top", True)
+DEFAULT_RULE = (None, None, "thin", None, True)
+OWN_HEADER_COLOR = "FF7A1F3D"
 
 
 class DefaultTableStyleTest(WorkbookFixture):
@@ -96,7 +102,7 @@ class DefaultTableStyleTest(WorkbookFixture):
         ])["Sales"]
         for address in ("C1", "C2", "A4", "B4", "C4"):
             self.assertEqual(rule_of(sheet[address]), DEFAULT_RULE, address)
-        self.assertEqual((sheet["C1"].font.b, sheet["C1"].fill.fgColor.rgb), (sheet["A1"].font.b, sheet["A1"].fill.fgColor.rgb))
+        self.assertEqual((sheet["C1"].font.b, sheet["C1"].border.bottom.color.theme), (True, sheet["A1"].border.bottom.color.theme))
         self.assertEqual(sheet["B4"].number_format, "#,##0")
 
     def test_a_block_written_to_a_new_sheet_becomes_a_table(self):
@@ -105,6 +111,17 @@ class DefaultTableStyleTest(WorkbookFixture):
         self.assertEqual({rule_of(cell) for row in sheet.iter_rows() for cell in row}, {DEFAULT_RULE})
         self.assertTrue(sheet["A1"].font.b)
         self.assertFalse(sheet["A2"].font.b)
+
+    def test_a_new_table_takes_the_style_the_workbook_already_has(self):
+        self.apply([{"op": "format_range", "sheet": "Sales", "range": "A1:B1", "fill": OWN_HEADER_COLOR[2:], "fontColor": "FFFFFF"}])
+        sheet = self.apply([{"op": "add_sheet", "name": "Costs"}, {"op": "set_range", "sheet": "Costs", "cell": "A1", "values": [["item", "cost"], ["rent", 300], ["total", "=SUM(B2:B2)"]]}])["Costs"]
+        self.assertEqual([sheet[cell].fill.fgColor.rgb for cell in ("A1", "B1")], [f"00{OWN_HEADER_COLOR[2:]}"] * 2)
+        self.assertIsNone(sheet["A2"].fill.fill_type)
+        self.assertEqual(sheet["B3"].number_format, "#,##0")
+
+    def test_a_native_table_is_ruled_unless_the_workbook_has_a_table_style(self):
+        sheet = self.apply([{"op": "add_table", "sheet": "Sales", "range": "A1:B3", "style": "TableStyleDark3"}, {"op": "add_table", "sheet": "Calculated", "range": "A1:B3"}])["Calculated"]
+        self.assertEqual([table.tableStyleInfo.name for table in sheet.tables.values()], ["TableStyleDark3"])
 
     def test_cells_far_from_any_table_a_lone_cell_and_styled_cells_are_left_alone(self):
         workbook = self.apply([
@@ -120,26 +137,68 @@ class DefaultTableStyleTest(WorkbookFixture):
         self.assertFalse(workbook["Notes"]["A1"].has_style)
 
 
+class HeaderAlignmentTest(WorkbookFixture):
+    def alignments(self):
+        self.apply([
+            {"op": "add_sheet", "name": "Totals"},
+            {"op": "set_range", "sheet": "Totals", "cell": "A1", "values": [["Item", "Typed", "Summed", "Verdict"], ["A", 3, "=B2*2", '=IF(B2>2,"high","low")'], ["B", 4, "=B3*2", '=IF(B3>2,"high","low")']]},
+        ])
+        return [cell.alignment.horizontal for cell in load_workbook(self.directory / "book.xlsx")["Totals"][1]]
+
+    def test_a_header_stands_over_its_column_whether_it_holds_values_or_formulas(self):
+        self.create_workbook([{"title": "Notes", "rows": [["Nothing to follow here"]]}])
+        self.assertEqual(self.alignments(), [None, "right", "right", None])
+
+    def test_a_new_sheet_keeps_the_way_the_workbook_aligns_its_own_headers(self):
+        run_office_python("""
+            from openpyxl import Workbook
+            from openpyxl.styles import Alignment, Font
+            workbook = Workbook()
+            for row in (["Name", "Units"], ["A", 1], ["B", 2]):
+                workbook.active.append(row)
+            for cell in workbook.active[1]:
+                cell.font, cell.alignment = Font(bold=True), Alignment(horizontal="center")
+            workbook.save("book.xlsx")
+        """, self.directory)
+        self.assertEqual(self.alignments(), ["center"] * 4)
+
+
 class ChartColorTest(WorkbookFixture):
-    def charts(self):
+    def charts(self, header_fill=None, **header_font):
         self.create_workbook([{"title": "Sales", "rows": [["month", "Seoul", "Busan"], ["Jan", 10, 5], ["Feb", 12, 6], ["Mar", 9, 7]]}])
+        run_office_python(f"""
+            from openpyxl import load_workbook
+            from openpyxl.styles import Font, PatternFill
+            workbook = load_workbook("book.xlsx")
+            for cell in workbook["Sales"][1]:
+                cell.font = Font(**{header_font!r})
+                cell.fill = PatternFill("solid", fgColor={header_fill!r}) if {header_fill!r} else PatternFill()
+            workbook.save("book.xlsx")
+        """, self.directory)
         operations = [{"op": "add_chart", "sheet": "Sales", "type": kind, "range": "A1:C4", "anchor": anchor} for kind, anchor in (("bar", "F2"), ("line", "F20"), ("pie", "F40"))]
         self.assertEqual(self.apply(operations)["status"], "ok")
         return load_workbook(self.directory / "book.xlsx")["Sales"]._charts
 
-    def test_every_series_has_its_own_explicit_color(self):
-        bar, line, _ = self.charts()
-        bar_colors = [series.graphicalProperties.solidFill.srgbClr for series in bar.series]
-        line_colors = [series.graphicalProperties.line.solidFill.srgbClr for series in line.series]
-        self.assertEqual(len(set(bar_colors)), 2)
-        self.assertEqual(bar_colors, line_colors)
-        self.assertTrue(all(len(color) == 6 for color in bar_colors))
+    def fills(self, chart):
+        return [series.graphicalProperties.solidFill for series in chart.series]
 
-    def test_every_pie_slice_has_its_own_explicit_color(self):
-        pie = self.charts()[2]
-        colors = [point.graphicalProperties.solidFill.srgbClr for point in pie.series[0].dPt]
-        self.assertEqual(len(colors), 3)
-        self.assertEqual(len(set(colors)), 3)
+    def test_a_chart_of_an_unstyled_table_takes_the_accents_of_the_theme(self):
+        bar, line, pie = self.charts()
+        self.assertEqual([fill.schemeClr.val for fill in self.fills(bar)], ["accent1", "accent2"])
+        self.assertEqual([series.graphicalProperties.line.solidFill.schemeClr.val for series in line.series], ["accent1", "accent2"])
+        self.assertEqual([point.graphicalProperties.solidFill.schemeClr.val for point in pie.series[0].dPt], ["accent1", "accent2", "accent3"])
+
+    def test_a_chart_takes_the_color_of_the_header_it_draws(self):
+        for header in ({"header_fill": "2F5D50", "color": "FFFFFF"}, {"color": "2F5D50"}):
+            with self.subTest(header):
+                first, second = (fill.srgbClr for fill in self.fills(self.charts(**header)[0]))
+                self.assertEqual(first, "2F5D50")
+                self.assertNotEqual(second, first)
+
+    def test_a_pale_header_lends_its_hue_at_a_strength_that_shows(self):
+        first = self.fills(self.charts(header_fill="FCE4D6")[0])[0].srgbClr
+        self.assertAlmostEqual(hex_oklch(first)[2], hex_oklch("FCE4D6")[2], delta=15)
+        self.assertGreaterEqual(contrast_ratio(first, "FFFFFF"), 3)
 
 
 if __name__ == "__main__":

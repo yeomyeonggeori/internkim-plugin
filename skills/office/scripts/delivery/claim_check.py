@@ -9,8 +9,8 @@ import sys
 
 from core.source_snapshot import SOURCE_SUFFIX, read_source
 from delivery.attachment_text import attachment_tables, attachment_text
-from deck.deck_claims import renumbered_path, renumbered_place, slide_index_of
-from deck.page_blanks import slides_a_blanking_removes
+from deck.compose.blanks import BlankedOutline, pages_a_blanking_removes
+from deck.compose.claims import page_index
 from delivery.claim_kinds import REWRITE, AttachmentText, Claim, Judgment, Sources, Verdict, judge
 from delivery.claim_rewrites import Outcome, treat
 from delivery.deck_refusal import is_deck, may_refuse, remember_refusal
@@ -113,7 +113,7 @@ def act_on_flagged(check: ClaimCheck, file_path: Path, snapshot: dict, treated: 
         return
     verdicts = treated.blank + treated.removed
     paths = [verdict.claim.path for verdict in verdicts]
-    losing = slides_a_blanking_removes(Path(snapshot["deck"]), paths) if paths and snapshot.get("deck") else []
+    losing = pages_a_blanking_removes(Path(snapshot["deck"]), paths) if paths and snapshot.get("deck") else []
     if paths and is_deck(file_path, snapshot) and refuses(check, file_path, snapshot, verdicts, losing):
         return
     words = remake_words(snapshot, file_path, paths, treated.replaced)
@@ -140,9 +140,9 @@ def refuses(check: ClaimCheck, file_path: Path, snapshot: dict, verdicts: list[V
 
 
 def on_the_remade_deck(verdicts: list[Verdict], losing: list[dict]) -> list[Verdict]:
-    gone = {slide_index_of(slide["field"]) for slide in losing}
-    moved = [(verdict, renumbered_path(verdict.claim.path, gone)) for verdict in verdicts]
-    return [replace(verdict, claim=replace(verdict.claim, path=path, at=renumbered_place(verdict.claim.at, verdict.claim.path, path))) for verdict, path in moved if path is not None]
+    remade = BlankedOutline({}, frozenset(page_index(slide["field"]) for slide in losing))
+    moved = [(verdict, remade.path_after(verdict.claim.path)) for verdict in verdicts]
+    return [replace(verdict, claim=replace(verdict.claim, path=path, at=remade.place_after(verdict.claim.at, verdict.claim.path))) for verdict, path in moved if path is not None]
 
 
 def judge_what_the_blanks_left(check: ClaimCheck, file_path: Path, sources: Sources, newly_removed: list[Verdict]) -> None:
@@ -189,7 +189,7 @@ def parent_path(path: str) -> str:
 
 
 def claims_marked_free(claims: list[Claim]) -> list[Claim]:
-    return [Claim(path=claim.path, text=claim.text, at=claim.at, is_free=is_sentence_path(claim.path)) for claim in claims]
+    return [replace(claim, is_free=is_sentence_path(claim.path)) for claim in claims]
 
 
 def is_sentence_path(path: str) -> bool:

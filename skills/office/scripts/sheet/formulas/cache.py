@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from openpyxl.worksheet.formula import ArrayFormula
 
+from sheet.formulas.chart_values import store_chart_values
 from sheet.formulas.dynamic_arrays import cell_element, dynamic_array_cell_metadata, mark_array_formula
 from sheet.formulas.functions import is_dynamic_array_formula
 from core.office_result import Issue
@@ -41,6 +42,7 @@ def store_formula_values(path: str) -> Evaluation:
     package = read_package(path)
     store_values(package, evaluation)
     write_package(package, path)
+    store_chart_values(path)
     return evaluation
 
 

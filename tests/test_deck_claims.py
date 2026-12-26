@@ -1,117 +1,76 @@
-from pathlib import Path
-import sys
+import copy
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills" / "office" / "scripts"))
-
-from deck.deck_claims import blank_labels, blanked_deck, deck_claims
-
-DECK = """<!doctype html>
-<html lang="ko">
-<head><meta charset="utf-8"><title>견본테크 투자 제안</title></head>
-<body data-theme="corporate">
-<section data-layout="cover">
-  <h1>견본테크, 3년 만에 매출 <em>4.5배</em></h1>
-  <p class="lead">검증된 수요 위에서 성장합니다. 2025년 흑자를 달성했습니다.</p>
-  <aside class="notes">매출 10억에서 45억.</aside>
-</section>
-<section data-layout="chart">
-  <h2>매출이 3년 연속 늘었습니다</h2>
-  <figure data-chart="column" data-labels="2023, 2024, 2025" data-values="10, 21, 45" data-unit="억"><figcaption>연도별 매출</figcaption></figure>
-  <div class="insight"><p class="value">92%</p><p>재계약률</p></div>
-</section>
-<section data-layout="closing">
-  <h2>50억으로 다음 성장을 엽니다</h2>
-  <ol><li>R&amp;D 30억</li><li>국내 시장 점유율 1위</li></ol>
-  <table><tr><th>용도</th><td>영업 20억</td></tr></table>
-</section>
-</body>
-</html>
-"""
+from composed_deck_fixture import SCRIPTS_PATH  # noqa: F401
+from deck.compose.blanks import blanked_outline, moved_blanks, removed_pages  # noqa: E402
+from deck.compose.claims import outline_claims  # noqa: E402
 
 
-def claim_at(text):
-    return next(claim for claim in deck_claims(DECK) if claim["text"] == text)
+DECK = {"pages": [
+    {"title": "견본테크, 3년 만에 매출 4.5배", "lead": "검증된 수요 위에서 성장합니다. 2025년 흑자를 달성했습니다.", "notes": "매출 10억에서 45억."},
+    {"title": "매출이 3년 연속 늘었습니다", "chart": {"shows": "change", "unit": "억", "labels": ["2023", "2024", "2025"], "series": [{"values": [10, 21, 45]}], "highlight": "2025", "reading": "두 해 만에 네 배가 넘었습니다."}},
+    {"title": "고객이 남습니다", "figures": [{"value": "92%", "label": "재계약률"}, {"value": "2.1%", "label": "월 해지율", "text": "업계 평균은 모릅니다."}]},
+    {"title": "50억으로 다음 성장을 엽니다", "points": [{"head": "제품", "text": "연구개발에 30억을 씁니다."}, {"head": "영업", "text": "국내 시장 점유율 1위를 지킵니다."}]},
+    {"title": "용도", "table": {"columns": ["용도", "금액"], "rows": [["제품", "30억"], ["영업", "20억"]], "reading": "제품에 더 씁니다."}},
+]}
 
 
-class FreeMarkupClaimTest(unittest.TestCase):
-    def test_text_written_straight_into_a_div_or_span_is_a_claim(self):
-        page = """<html lang="ko"><head><title>견본</title></head><body><section>
-<h2>세 가지 문제</h2>
-<div class="row"><div class="card">여름 고온으로 착과율 저하</div><div class="card"><span class="number">18%</span><span>수확량 증가</span></div></div>
-<p>매출이 <b>4.5배</b> 늘었습니다</p>
-</section></body></html>"""
-        texts = [claim["text"] for claim in deck_claims(page)]
-        self.assertIn("여름 고온으로 착과율 저하", texts)
-        self.assertIn("18%", texts)
-        self.assertIn("수확량 증가", texts)
-        self.assertIn("매출이 4.5배 늘었습니다", texts)
-        self.assertNotIn("4.5배", texts)
+def claim_at(text: str) -> dict:
+    return next(claim for claim in outline_claims(DECK) if claim["text"] == text)
 
 
-class DeckClaimTest(unittest.TestCase):
-    def test_every_written_unit_is_a_claim_and_speaker_notes_are_not(self):
-        texts = [claim["text"] for claim in deck_claims(DECK)]
-        self.assertIn("견본테크, 3년 만에 매출 4.5배", texts)
-        self.assertIn("2025년 흑자를 달성했습니다.", texts)
-        self.assertIn("2025 45억", texts)
-        self.assertIn("92%", texts)
-        self.assertIn("영업 20억", texts)
+def blanked(paths: list[str], replacements: dict[str, str] | None = None) -> list[dict]:
+    return blanked_outline(copy.deepcopy(DECK), paths, replacements or {}).document["pages"]
+
+
+class OutlineClaimTest(unittest.TestCase):
+    def test_every_statement_a_page_shows_is_a_claim_and_speaker_notes_are_not(self):
+        texts = [claim["text"] for claim in outline_claims(DECK)]
+        for shown in ("견본테크, 3년 만에 매출 4.5배", "2025년 흑자를 달성했습니다.", "45억", "92%", "20억", "두 해 만에 네 배가 넘었습니다."):
+            self.assertIn(shown, texts)
         self.assertNotIn("매출 10억에서 45억.", texts)
 
-    def test_a_chart_claim_keeps_grouped_numbers_whole(self):
-        grouped = DECK.replace('data-labels="2023, 2024, 2025" data-values="10, 21, 45"', 'data-labels="Q1 2026, Q2 2026, Q3 2026" data-values="3,100, 3,500, 4,200"')
-        texts = [claim["text"] for claim in deck_claims(grouped)]
-        self.assertEqual([text for text in texts if text.startswith("Q")], ["Q1 2026 3,100억", "Q2 2026 3,500억", "Q3 2026 4,200억"])
+    def test_a_claim_names_its_slide_its_part_and_what_the_value_belongs_to(self):
+        self.assertEqual(claim_at("92%")["at"], "슬라이드 3 수치 > 재계약률")
+        self.assertEqual(claim_at("21억")["at"], "슬라이드 2 차트 > 2024")
+        self.assertEqual(claim_at("20억")["at"], "슬라이드 5 표 > 영업 > 금액")
+        english = outline_claims({"pages": [{"title": "Plan"}, {"title": "Two halls", "points": [{"head": "North hall", "text": "It holds 620."}]}]})
+        self.assertEqual(english[-1]["at"], "slide 2 point > North hall")
 
-    def test_each_plotted_value_is_its_own_claim_as_its_axis_shows_it(self):
-        def chart_claims(figure):
-            page = f'<html lang="ko"><head><title>견본</title></head><body><section><h2>현재 성과</h2>{figure}</section></body></html>'
-            return [(claim["at"], claim["text"]) for claim in deck_claims(page) if claim["at"].endswith("차트")]
 
-        shares = chart_claims('<figure data-chart="column" data-labels="도입 농가, 수확량 증가" data-values="64, 17" data-unit="%"></figure>')
-        self.assertEqual(shares, [("슬라이드 1 차트", "도입 농가 64%"), ("슬라이드 1 차트", "수확량 증가 17%")])
-        worded = chart_claims('<figure data-chart="column" data-labels="Q1 2026" data-values="3100" data-unit="paying cafés"></figure>')
-        self.assertEqual([text for _, text in worded], ["Q1 2026 3100 paying cafés"])
-        two_axes = chart_claims('<figure data-chart="combo" data-labels="1Q, 2Q" data-series="매출: 10, 12; 이익률: 3, 4" data-unit="억, %"></figure>')
-        self.assertEqual([text for _, text in two_axes], ["1Q 매출 10억", "2Q 매출 12억", "1Q 이익률 3%", "2Q 이익률 4%"])
+class BlankedOutlineTest(unittest.TestCase):
+    def test_a_blanked_sentence_leaves_the_rest_of_its_text(self):
+        self.assertEqual(blanked([claim_at("2025년 흑자를 달성했습니다.")["path"]])[0]["lead"], "검증된 수요 위에서 성장합니다.")
 
-    def test_a_claim_names_its_slide_and_role_in_the_deck_language(self):
-        self.assertEqual(claim_at("92%")["at"], "슬라이드 2 수치")
-        self.assertEqual(claim_at("국내 시장 점유율 1위")["at"], "슬라이드 3 항목")
+    def test_a_point_that_loses_its_text_keeps_its_head_and_one_that_loses_its_head_goes(self):
+        self.assertEqual(blanked([claim_at("국내 시장 점유율 1위를 지킵니다.")["path"]])[3]["points"][1]["head"], "영업")
+        self.assertEqual([point["head"] for point in blanked(["pages[3].points[1].head"])[3]["points"]], ["제품"])
 
-    def test_a_blank_sentence_leaves_the_rest_of_its_paragraph(self):
-        result = blanked_deck(DECK, [claim_at("2025년 흑자를 달성했습니다.")["path"]])
-        self.assertIn('<p class="lead">검증된 수요 위에서 성장합니다.</p>', result)
+    def test_a_figure_without_its_value_goes_and_the_other_stays(self):
+        self.assertEqual([figure["value"] for figure in blanked([claim_at("92%")["path"]])[2]["figures"]], ["2.1%"])
 
-    def test_a_blank_item_is_removed_and_a_title_value_or_cell_keeps_its_frame(self):
-        paths = [claim_at(text)["path"] for text in ("국내 시장 점유율 1위", "92%", "영업 20억", "50억으로 다음 성장을 엽니다")]
-        result = blanked_deck(DECK, paths)
-        self.assertIn("<ol><li>R&amp;D 30억</li></ol>", result)
-        self.assertIn('<p class="value"></p>', result)
-        self.assertIn("<td></td>", result)
-        self.assertIn("<h2></h2>", result)
+    def test_a_chart_loses_the_label_whose_value_is_blanked(self):
+        chart = blanked([claim_at("45억")["path"]])[1]["chart"]
+        self.assertEqual((chart["labels"], chart["series"][0]["values"], "highlight" in chart), (["2023", "2024"], [10, 21], False))
 
-    def test_an_unsupported_chart_takes_its_slide_with_it(self):
-        paths = [claim_at("2024 21억")["path"], claim_at("92%")["path"]]
-        result = blanked_deck(DECK, paths)
-        self.assertNotIn('data-layout="chart"', result)
-        self.assertEqual(result.count("<section"), 2)
-        self.assertIn("국내 시장 점유율 1위", result)
+    def test_a_page_left_with_its_title_alone_goes_and_the_cover_stays(self):
+        blanking = blanked_outline(copy.deepcopy(DECK), ["pages[2].figures[0].value", "pages[2].figures[1].value", "pages[0].lead#0", "pages[0].lead#1"], {})
+        self.assertEqual([page["title"] for page in blanking.document["pages"]], ["견본테크, 3년 만에 매출 4.5배", "매출이 3년 연속 늘었습니다", "50억으로 다음 성장을 엽니다", "용도"])
+        self.assertEqual(removed_pages(DECK, blanking), [{"field": "pages[2]", "label": '슬라이드 "고객이 남습니다"', "withdrawn": "slide"}])
 
-    def test_the_deck_title_shown_in_every_footer_is_a_claim(self):
-        self.assertEqual(claim_at("견본테크 투자 제안"), {"path": "deck.title", "at": "발표 자료 제목", "text": "견본테크 투자 제안"})
+    def test_blanks_after_a_page_taken_out_name_the_slide_as_the_deck_now_numbers_it(self):
+        blanking = blanked_outline(copy.deepcopy(DECK), ["pages[2].figures[0].value", "pages[2].figures[1].value"], {})
+        moved = moved_blanks([{"field": "pages[4].table.rows[1][1]", "label": "슬라이드 5 표 > 영업 > 금액"}, {"field": "pages[2].figures[0].value", "label": "슬라이드 3 수치 > 재계약률"}], blanking)
+        self.assertEqual(moved, [{"field": "pages[3].table.rows[1][1]", "label": "슬라이드 4 표 > 영업 > 금액"}])
 
-    def test_a_blank_cover_title_takes_the_deck_title_when_that_is_supported(self):
-        cover = claim_at("견본테크, 3년 만에 매출 4.5배")["path"]
-        self.assertIn("<h1>견본테크 투자 제안</h1>", blanked_deck(DECK, [cover]))
-        both = blanked_deck(DECK, [cover, "deck.title"])
-        self.assertIn("<h1></h1>", both)
-        self.assertIn("<title></title>", both)
+    def test_a_replacement_takes_the_place_of_the_statement_alone(self):
+        pages = blanked([], {"pages[0].lead#0": "계약으로 확인한 수요입니다.", "pages[1].chart.series[0].values[1]": "22억", "pages[3].title": "다음 성장 계획"})
+        self.assertEqual(pages[0]["lead"], "계약으로 확인한 수요입니다. 2025년 흑자를 달성했습니다.")
+        self.assertEqual(pages[1]["chart"]["series"][0]["values"], [10, 22, 45])
+        self.assertEqual(pages[3]["title"], "다음 성장 계획")
 
-    def test_each_blank_is_listed_with_its_place(self):
-        path = claim_at("92%")["path"]
-        self.assertEqual(blank_labels(DECK, [path]), [{"field": path, "label": "슬라이드 2 수치", "withdrawn": "text"}])
+    def test_nothing_changes_when_nothing_is_blanked(self):
+        self.assertEqual(blanked([]), DECK["pages"])
 
 
 if __name__ == "__main__":

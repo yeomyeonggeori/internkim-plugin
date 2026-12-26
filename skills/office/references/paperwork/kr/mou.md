@@ -5,7 +5,7 @@ filename: 업무협약서_<counterpart organization>_<YYYYMMDD>.docx
 
 ## Purpose
 
-A memorandum of understanding recording that two organizations intend to cooperate in a field, made from the bundled `mou` template. It confirms the will to cooperate rather than fixing concrete rights and duties. Every variable term of its articles is a value below; `references/paperwork.md` says how a requested clause replaces or joins the template's.
+A memorandum of understanding recording that two organizations intend to cooperate in a field, made from the bundled `mou` template. It confirms the will to cooperate rather than fixing concrete rights and duties. Every variable term of its articles is a value below; `office guide paperwork` says how a requested clause replaces or joins the template's.
 
 ## Required terms (confirm with the requester)
 

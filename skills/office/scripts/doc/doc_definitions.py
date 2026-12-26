@@ -13,6 +13,7 @@ from core.template_merge import LIST_NEEDS_A_ROW, MERGE_VALUES, TEMPLATE_SYNTAX_
 from core.table_labels import CELL_ADDRESS_FIELDS
 from core.text_checks import FORBIDDEN_TEXT_PRESENT, PLACEHOLDER_LEFT, REQUIRED_TEXT_MISSING
 from core.image_formats import PICTURE_FORMATS_TEXT
+from look.derive import LARGE_TEXT
 
 
 DOCUMENT_FONT = default_family(SANS_BODY).name
@@ -39,9 +40,8 @@ BLOCK = Variant(
         Record("numbered", "a numbered list", (
             Field("items", ListOf(Text(non_empty=True)), "one entry per item"),
         )),
-        Record("table", "a bordered table whose first row is the shaded header", (
+        Record("table", "a table whose first row is the header", (
             Field("rows", TABLE_ROWS, "every row the same width, header row first", required=True),
-            Field("style", Text(), "Word table style name, default Table Grid"),
             Field("columnWidthsInches", ListOf(Number(minimum=0)), "one width per column; without it, or when it does not match the row width, columns are sized by what they hold"),
         )),
         Record("pageBreak", "start a new page", ()),
@@ -50,12 +50,12 @@ BLOCK = Variant(
 
 PAGE = Record("page", "page setup on A4", (
     Field("orientation", Choice(("portrait", "landscape")), "default portrait"),
-    Field("marginInches", Number(minimum=0), "every margin, default 1"),
+    Field("marginInches", Number(minimum=0), "every margin; the look sets its own when left out"),
 ))
 
 DOCUMENT_SPECIFICATION = Record("document", "the JSON spec office create builds a .docx from", (
-    Field("title", Text(), "centered title above the first block"),
-    Field("fontName", Text(non_empty=True), f"font for body and headings, default {DOCUMENT_FONT}"),
+    Field("title", Text(), "the title above the first block"),
+    Field("fontName", Text(non_empty=True), "the one font of the file, only when the person asked for it by name"),
     Field("fontSize", Number(minimum=1), f"body size in points, default {BODY_SIZE_POINTS}"),
     Field("page", PAGE, "page setup"),
     Field("blocks", ListOf(BLOCK, non_empty=True), "the content", required=True),
@@ -63,8 +63,9 @@ DOCUMENT_SPECIFICATION = Record("document", "the JSON spec office create builds 
 
 DOCUMENT_EMPTY = IssueKind("DOCUMENT_EMPTY", ERROR, "the document has no visible paragraph text", "add the content blocks, then rebuild")
 DOCUMENT_SPARSE = IssueKind("DOCUMENT_SPARSE", WARNING, "the document has fewer than three visible paragraphs", "check that every section of the source made it in")
-BODY_SIZE_UNUSUAL = IssueKind("BODY_SIZE_UNUSUAL", WARNING, "normal text is outside 9-12.5 pt", "set the body size to about 10-11 pt")
-LINE_SPACING_UNUSUAL = IssueKind("LINE_SPACING_UNUSUAL", WARNING, "normal line spacing is outside 1.0-1.25", "set line spacing to about 1.05-1.2")
+BODY_SIZE_MINIMUM, BODY_SIZE_MAXIMUM = 9.0, LARGE_TEXT["body"]
+BODY_SIZE_UNUSUAL = IssueKind("BODY_SIZE_UNUSUAL", WARNING, f"normal text is outside {BODY_SIZE_MINIMUM:g}-{BODY_SIZE_MAXIMUM:g} pt", f"set the body size to about 10-11 pt, or {BODY_SIZE_MAXIMUM:g} pt for readers who see poorly")
+LINE_SPACING_UNUSUAL = IssueKind("LINE_SPACING_UNUSUAL", WARNING, "normal line spacing is outside 1.0-1.6", "set line spacing to about 1.15-1.4")
 MARGIN_TOO_NARROW = IssueKind("MARGIN_TOO_NARROW", WARNING, "a section margin is under 0.5 inch", "widen the margin to 0.7-1 inch")
 MARGIN_TOO_WIDE = IssueKind("MARGIN_TOO_WIDE", WARNING, "a section margin is over 1.25 inches", "narrow the margin to 0.7-1 inch")
 NO_STRUCTURED_TABLE = IssueKind("NO_STRUCTURED_TABLE", WARNING, "no table has more than one row", "put structured facts in a real table when the source has them")
@@ -142,7 +143,7 @@ FIELD_KINDS = ("DATE", "TIME", "CREATEDATE", "SAVEDATE", "PAGE", "NUMPAGES", "SE
 NOTE_KIND = Field("kind", Choice(("footnote", "endnote")), "which kind of note", required=True)
 NOTE_ID = Field("note", Number(minimum=1, integer=True), "note id from office read", required=True)
 TO_BLOCK = Field("toBlock", BLOCK_INDEX, "last block of the range, default block")
-MARKDOWN = Field("markdown", Text(non_empty=True), "Markdown: # headings, paragraphs, - or 1. lists, | tables |, > quotes, ![alt](local path) pictures and ```chart blocks", required=True)
+MARKDOWN = Field("markdown", Text(non_empty=True), "Markdown as in the .md the file came from (under a title, ## is Heading 1): headings, paragraphs, - or 1. lists, | tables |, > quotes, ![alt](local path) pictures and ```chart blocks", required=True)
 CHART_SERIES = Record("series", "one data series", (
     Field("name", Text(non_empty=True), "series name shown in the legend", required=True),
     Field("values", ListOf(Number(), non_empty=True), "one plain number per category; the unit goes in the title", required=True),
@@ -184,7 +185,7 @@ OPERATIONS = Variant(
             INSERT_BEFORE,
             INSERT_AT,
             Field("text", Text(), "paragraph text", required=True),
-            Field("style", Text(non_empty=True), "paragraph style name, default Normal"),
+            Field("style", Text(non_empty=True), "paragraph style name, default the document's body style"),
         )),
         Record("insert_heading", "insert a heading", (
             INSERT_AFTER,
@@ -205,7 +206,7 @@ OPERATIONS = Variant(
             INSERT_BEFORE,
             INSERT_AT,
             Field("rows", TABLE_ROWS, "every row the same width, header row first", required=True),
-            Field("style", Text(non_empty=True), "table style name, default Table Grid"),
+            Field("style", Text(non_empty=True), "table style name, default the document's own table look"),
         )),
         Record("insert_page_break", "insert a page break", (INSERT_AFTER, INSERT_BEFORE)),
         Record("delete_block", "delete a block", (TARGET_BLOCK,)),
@@ -466,12 +467,21 @@ CHECK_ISSUE_KINDS = (
 
 MERGE_ISSUE_KINDS = (UNRESOLVED_PLACEHOLDER, UNUSED_VALUE, LIST_NEEDS_A_ROW, TEMPLATE_SYNTAX_ERROR)
 
-CHART_BLOCK_INVALID = IssueKind("CHART_BLOCK_INVALID", ERROR, "a ```chart block in the Markdown does not parse or its numbers do not line up, so nothing was written", "fix the line the message names: type:, labels: and values: (or series: name: 1, 2; other: 3, 4) with plain numbers")
+CHART_BLOCK_INVALID = IssueKind("CHART_BLOCK_INVALID", ERROR, "a chart's lines do not parse or its numbers do not line up, so nothing was written", "fix the line the message names: type:, labels: and values: (or series: name: 1, 2; other: 3, 4) with plain numbers")
+FIGURES_BLOCK_INVALID = IssueKind("FIGURES_BLOCK_INVALID", ERROR, "a ```figures block does not hold one to four lines of label | figure, so nothing was written", "change only the lines named: shorten that figure without altering its number, date or unit, or leave the line out and state it in the text")
+STEPS_BLOCK_INVALID = IssueKind("STEPS_BLOCK_INVALID", ERROR, "a ```steps block holds a line that is not when | what, so nothing was written", "write each line as when | what, with the time, date or period first; a line without one starts with |")
+SHEET_RUNS_OVER = IssueKind("SHEET_RUNS_OVER", WARNING, "a sheet to fill in by hand does not fit on one page", "when it is to be one page, say what stands around the table in that many lines less and build it again; its margins, spacing and row height are already as small as they can be written in")
+TABLE_COLUMN_EMPTY = IssueKind("TABLE_COLUMN_EMPTY", ERROR, "a column of a table is empty in every row, so nothing was written", "leave the column out; when a person is to write in it by hand, every cell holds ___ alone")
+FIGURES_BELOW_A_HEADING = IssueKind("FIGURES_BELOW_A_HEADING", ERROR, "large figures stand under a heading, so nothing was written", "move them up under the title, before the first heading, and leave out the ones the document does not turn on")
+FACT_REPEATED = IssueKind("FACT_REPEATED", ERROR, "the title block and what follows it give the same labeled facts, so nothing was written", "keep each fact where it is and take the repeated lines out; a section that held only them goes too")
+VALUE_REPEATED = IssueKind("VALUE_REPEATED", WARNING, "a section gives values the title block already gives, under labels of its own", "take the lines out that tell the reader the same thing again; harmless where the value means something else there")
+OPENING_WITHOUT_LEAD = IssueKind("OPENING_WITHOUT_LEAD", WARNING, "the document starts on its sections without saying what it comes to", "write one short paragraph under the title: the outcome, or what is proposed, what it costs and the decision wanted; harmless for a contract, a form or a list")
 IMAGE_UNAVAILABLE = IssueKind("IMAGE_UNAVAILABLE", WARNING, "a Markdown image is not a readable local file, so its alt text was written instead", "fix the image path relative to the Markdown file, or save a remote image locally first")
 GLYPH_NOT_COVERED = IssueKind("GLYPH_NOT_COVERED", WARNING, "some characters have no glyph in any font the PDF carries, so they print as empty boxes", "replace those characters, such as an emoji or a rare Hanja, with words")
 
 MATH_NOT_CONVERTED = IssueKind("MATH_NOT_CONVERTED", WARNING, "a $...$ or $$...$$ formula is not LaTeX the converter reads, so its source text was written as it is", "fix the LaTeX with standard commands such as \\frac, \\sqrt, \\sum, ^ and _, or write the formula in words")
-EXPORT_ISSUE_KINDS = (CHART_BLOCK_INVALID, IMAGE_UNAVAILABLE, MATH_NOT_CONVERTED, RENDERER_UNAVAILABLE, RENDER_FAILED, GLYPH_NOT_COVERED)
+AUTHORED_ISSUE_KINDS = (TABLE_COLUMN_EMPTY, FIGURES_BELOW_A_HEADING, FACT_REPEATED, VALUE_REPEATED, OPENING_WITHOUT_LEAD)
+EXPORT_ISSUE_KINDS = (CHART_BLOCK_INVALID, FIGURES_BLOCK_INVALID, STEPS_BLOCK_INVALID, *AUTHORED_ISSUE_KINDS, SHEET_RUNS_OVER, IMAGE_UNAVAILABLE, MATH_NOT_CONVERTED, RENDERER_UNAVAILABLE, RENDER_FAILED, GLYPH_NOT_COVERED)
 
 CHART_FENCE_KEYS = {
     "type": f"one of {', '.join(DOCUMENT_CHART_KINDS)}; the deck's stacked and donut work too",
@@ -487,6 +497,11 @@ CHART_KEYS = tuple(CHART_FENCE_KEYS)
 
 def markdown_lines() -> list[str]:
     return [
+        "  office guide doc shows the title block: its kind, title, outcome, labelled facts and figures",
+        "  three or more ## sections are numbered for you",
+        "  *a line* directly above or below a table, chart or picture is its caption",
+        "  a column's unit goes once in its header, as Cost ($); a last row in **bold** is the total",
+        "  a ```steps fence holds one when | what line per event or act, the time, date or period first, and sets it in a column of its own",
         "  a ```chart fence holds one key: value per line and becomes a native Word chart:",
         *(f"    {key}: {meaning}" for key, meaning in CHART_FENCE_KEYS.items()),
         "  LaTeX in $...$, or alone on a $$...$$ line, becomes a Word equation",
@@ -505,7 +520,7 @@ GUIDE_INPUTS = (
 GUIDE_ISSUES = (
     ("create", "md", EXPORT_ISSUE_KINDS),
     ("check", "docx", CHECK_ISSUE_KINDS + tuple(kind for kind in QUALITY_ISSUE_KINDS + (EAST_ASIA_FONT_MISSING,) if kind not in CHECK_ISSUE_KINDS)),
-    ("apply", "docx", OPERATION_ISSUE_KINDS),
+    ("apply", "docx", (*OPERATION_ISSUE_KINDS, TABLE_COLUMN_EMPTY)),
     ("merge", "docx", MERGE_ISSUE_KINDS),
     ("render", "docx", PREVIEW_ISSUE_KINDS),
 )

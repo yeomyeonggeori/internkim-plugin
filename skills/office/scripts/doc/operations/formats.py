@@ -8,7 +8,7 @@ from docx.shared import Inches, Pt, RGBColor
 from docx.text.run import Run
 
 from doc.operations.editing import DocxEditing, require_style, resolve_block, resolve_paragraph
-from doc.model.text import PARAGRAPH_TAG, live_runs, run_text
+from doc.model.text import PARAGRAPH_TAG, live_runs, run_text, paragraph_text
 from doc.operations.tracking import record_paragraph_property_change, record_run_property_change, runs_between, snapshot_paragraph_properties, snapshot_run_properties, split_runs_at
 from core.office_operations import TARGET_NOT_FOUND, Change
 from core.office_result import INVALID_VALUE, MISSING_FIELD, OfficeFailure
@@ -67,7 +67,7 @@ def paragraphs_within(element) -> list:
 def matching_runs(paragraph, find: str | None) -> list:
     if not find:
         return [run for run in live_runs(paragraph) if run_text(run)]
-    text = "".join(run_text(run) for run in live_runs(paragraph))
+    text = paragraph_text(paragraph)
     spans = []
     position = text.find(find)
     while position >= 0:

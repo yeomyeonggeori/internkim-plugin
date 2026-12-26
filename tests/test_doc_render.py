@@ -1,4 +1,5 @@
 import base64
+from dataclasses import replace
 import io
 import json
 import os
@@ -9,10 +10,17 @@ import sys
 import tempfile
 import unittest
 
+from docx import Document
 from PIL import Image
+import pypdfium2
 
-from doc_fixture import OFFICE_ENTRY, SCRIPTS_PATH, run_office, run_office_python
+from doc_fixture import OFFICE_ENTRY, SCRIPTS_PATH, run_office, run_office_python, write_json
 from render_fixture import assert_pages_drawn, can_render, pdf_page_count
+from core.units import points_to_pixels
+from doc.model.lists import start_list
+from doc.preview.layout import BreakLayout as ParagraphBreak, cell_height
+from doc.preview.model import CellBlock
+from doc.preview.numbering import Numbering
 
 
 REPORT = """
@@ -117,7 +125,7 @@ class DocumentPreviewTest(unittest.TestCase):
             "from doc.preview.document import DocxModelBuilder\n"
             "from fonts.preview import FontRegistry\n"
             "pages = Paginator(Layout(FontRegistry())).paginate(DocxModelBuilder(Path('보고서.docx')).sections())\n"
-            "print(json.dumps([(sum(item.height for item in page.placed), page.body_bottom - page.body_top) for page in pages]))\n"
+            "print(json.dumps([(sum(item.height for item in page.placed) - page.placed[-1].layout.block.space_after, page.body_bottom - page.body_top) for page in pages]))\n"
         )
         completed = subprocess.run([sys.executable, str(OFFICE_ENTRY), "python", "-c", code], capture_output=True, text=True, cwd=self.directory, check=True)
         for used, available in json.loads(completed.stdout):
@@ -191,6 +199,61 @@ for cell, text in zip(table.rows[0].cells, ["출장비 정산서", "결재", "�
 document.save("넓은표.docx")
 print((section.page_width - section.left_margin - section.right_margin) / 635)
 """
+
+
+def page_number_gaps(pdf_path):
+    with pypdfium2.PdfDocument(pdf_path) as document:
+        return [page.get_width() - page_number_right_edge(page.get_textpage()) for page in document]
+
+
+def page_number_right_edge(text_page):
+    text = text_page.get_text_range()
+    shown = re.search(r"\d+ /\s+\d+$", text)
+    boxes = [text_page.get_charbox(index) for index in range(*shown.span()) if text[index].isdigit()]
+    assert max(box[1] for box in boxes) - min(box[1] for box in boxes) < 1, "the page number is broken over two lines"
+    return boxes[-1][2]
+
+
+@unittest.skipUnless(can_render(), "needs bun, or node 18 or newer")
+class PageNumberPlaceTest(unittest.TestCase):
+    def drawn(self, markdown, *batches):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        path = Path(directory.name, "구역.docx")
+        path.with_suffix(".md").write_text(markdown, encoding="utf-8")
+        run_office(["create", path.name, "구역.md"], directory.name)
+        for operations in batches:
+            write_json(Path(directory.name, "ops.json"), operations)
+            self.assertEqual(run_office(["apply", path.name, "ops.json"], directory.name)["status"], "ok")
+        run_office(["render", path.name], directory.name)
+        return page_number_gaps(Path(directory.name, "구역-preview", "구역.pdf")), Document(str(path)).sections
+
+    def assert_at_the_margin(self, gaps, sections):
+        for gap, section in zip(gaps, sections, strict=True):
+            self.assertAlmostEqual(gap, section.right_margin.pt, delta=2)
+
+    def test_every_section_has_its_page_number_at_its_own_right_margin(self):
+        gaps, sections = self.drawn(
+            "# 점검\n\n표가 가운데 있습니다.\n\n## 앞\n\n앞 문단\n\n| 가 | 나 |\n|---|---|\n| 하나 | 둘 |\n\n## 뒤\n\n뒤 문단\n",
+            [{"op": "insert_section_break", "after": 4}, {"op": "insert_section_break", "after": 3}],
+            [{"op": "set_page_setup", "section": 1, "orientation": "landscape", "pageNumberStart": 1388}],
+        )
+        self.assertEqual([section.page_width > section.page_height for section in sections], [False, True, False])
+        self.assert_at_the_margin(gaps, sections)
+
+    def test_a_page_number_wider_than_one_digit_stays_on_the_line_of_its_right_tab(self):
+        self.assert_at_the_margin(*self.drawn(
+            "# 점검\n\n한 쪽입니다.\n\n## 앞\n\n앞 문단\n",
+            [{"op": "set_footer", "text": "\t{PAGE} / {NUMPAGES}", "page": page, "align": "left"} for page in ("default", "first")] + [{"op": "set_page_setup", "pageNumberStart": 1388}],
+        ))
+
+
+class RowHeightTest(unittest.TestCase):
+    def test_a_row_is_as_tall_as_its_text_and_the_borders_drawn_inside_it(self):
+        thin, thick = {"style": "single", "size": 8}, {"style": "single", "size": 24}
+        cell = CellBlock(0, 0, 1, 1, [], (2, 0, 3, 0), borders={"top": thin, "bottom": thick, "right": thick})
+        self.assertAlmostEqual(cell_height(cell, [ParagraphBreak(20)]), 20 + 2 + 3 + points_to_pixels(1) + points_to_pixels(3))
+        self.assertAlmostEqual(cell_height(replace(cell, borders={"top": {"style": "nil", "size": 24}}), [ParagraphBreak(20)]), 25)
 
 
 class OverWideTableTest(unittest.TestCase):
@@ -300,7 +363,7 @@ document.save("빠듯한.docx")
 
 STRADDLING_TABLES = """
 from docx import Document
-from doc.model.tables import format_table
+from doc.model.tables import format_plain_table, keep_rows_together
 
 for name, is_kept in (("묶은표.docx", True), ("풀린표.docx", False)):
     document = Document()
@@ -309,11 +372,29 @@ for name, is_kept in (("묶은표.docx", True), ("풀린표.docx", False)):
     table = document.add_table(rows=9, cols=2)
     for number, row in enumerate(table.rows):
         row.cells[0].text, row.cells[1].text = f"지점 {number}" if number else "지점", str(number)
-    format_table(table)
+    format_plain_table(table)
+    keep_rows_together(table, is_kept_whole=True)
     if not is_kept:
         for keep in table._tbl.xpath(".//w:keepNext"):
             keep.getparent().remove(keep)
     document.save(name)
+"""
+
+
+INTRODUCED_TABLE = """
+from docx import Document
+from doc.model.tables import keep_rows_together
+
+document = Document()
+for index in range(20):
+    document.add_paragraph(f"본문 문단 {index}")
+document.add_heading("일정", 2)
+document.add_paragraph("시각은 모두 현지 시각이다.").paragraph_format.keep_with_next = True
+table = document.add_table(rows=9, cols=2)
+for number, row in enumerate(table.rows):
+    row.cells[0].text, row.cells[1].text = f"14:0{number}", f"순서 {number}"
+keep_rows_together(table, is_kept_whole=True)
+document.save("소개된표.docx")
 """
 
 
@@ -339,6 +420,11 @@ class PaginationTest(unittest.TestCase):
         self.assertIn("다음 단계", pages[1])
         self.assertNotIn("다음 단계", pages[0])
 
+    def test_a_heading_and_the_line_under_it_move_with_the_table_they_introduce(self):
+        run_office_python(INTRODUCED_TABLE, self.directory)
+        pages = self.page_texts("소개된표.docx")
+        self.assertEqual([(text in pages[0], text in pages[1]) for text in ("일정", "시각은 모두 현지 시각이다.", "순서 0")], [(False, True)] * 3)
+
     def test_a_kept_heading_stays_with_a_last_line_whose_space_after_runs_past_the_page(self):
         run_office_python(KEPT_HEADING, self.directory)
         pages = self.page_texts("빠듯한.docx")
@@ -357,6 +443,15 @@ class PaginationTest(unittest.TestCase):
         completed = subprocess.run([sys.executable, str(OFFICE_ENTRY), "python", "-c", reader], capture_output=True, text=True, check=True, cwd=self.directory, env={**os.environ, "PYTHONPATH": str(SCRIPTS_PATH)})
         first_item, second_item = json.loads(completed.stdout)
         self.assertEqual((first_item[1], second_item[0]), (0, 0))
+
+
+class ListNumberTest(unittest.TestCase):
+    def test_a_second_numbered_list_shows_its_own_first_number(self):
+        document = Document()
+        numbering = document.part.numbering_part.element
+        first, second = start_list(document, True), start_list(document, True)
+        shown = Numbering(numbering)
+        self.assertEqual([shown.label(str(number), 0).text for number in (first, first, second, second)], ["1.", "2.", "1.", "2."])
 
 
 def washed_pixel(base64_png):

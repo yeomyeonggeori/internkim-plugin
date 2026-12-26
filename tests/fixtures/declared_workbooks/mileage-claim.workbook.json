@@ -1,0 +1,134 @@
+{
+ "kind": "workbook",
+ "title": "Expense claim, May",
+ "language": "en",
+ "assumptions": [
+  {
+   "name": "Mileage rate",
+   "value": 0.45,
+   "type": "amount",
+   "unit": "GBP",
+   "note": "per mile"
+  },
+  {
+   "name": "Advance received",
+   "value": 150,
+   "type": "amount",
+   "unit": "GBP"
+  }
+ ],
+ "documents": [
+  {
+   "title": "Expense claim, May",
+   "facts": [
+    {
+     "name": "Claimant",
+     "value": "Jo Sample, field surveyor"
+    },
+    {
+     "name": "Period",
+     "value": "2027-05-01 to 2027-05-31"
+    },
+    {
+     "name": "Approved by",
+     "value": null
+    },
+    {
+     "name": "Balance to pay",
+     "value": "{Balance to pay}"
+    }
+   ],
+   "items": {
+    "name": "Claim lines",
+    "columns": [
+     {
+      "name": "Kind"
+     },
+     {
+      "name": "Date",
+      "type": "date"
+     },
+     {
+      "name": "Purpose"
+     },
+     {
+      "name": "Miles",
+      "type": "quantity",
+      "unit": "miles"
+     },
+     {
+      "name": "Receipt",
+      "type": "amount",
+      "unit": "GBP"
+     },
+     {
+      "name": "Claim",
+      "formula": "Miles * Mileage rate + Receipt"
+     }
+    ],
+    "rows": [
+     [
+      "Travel by car",
+      "2027-05-04",
+      "Site survey, Example Quarry",
+      62,
+      0
+     ],
+     [
+      "Travel by car",
+      "2027-05-11",
+      "Client meeting, Sampleton",
+      38,
+      0
+     ],
+     [
+      "Travel by car",
+      "2027-05-19",
+      "Boundary check, Placeholder Farm",
+      115,
+      0
+     ],
+     [
+      "Receipts",
+      "2027-05-11",
+      "Parking, Sampleton",
+      null,
+      8.5
+     ],
+     [
+      "Receipts",
+      "2027-05-19",
+      "Lunch on site",
+      null,
+      11.2
+     ],
+     [
+      "Receipts",
+      "2027-05-27",
+      "Survey stakes",
+      null,
+      46
+     ]
+    ]
+   },
+   "groupBy": "Kind",
+   "totals": [
+    {
+     "name": "Total claim",
+     "formula": "sum(Claim lines.Claim)"
+    },
+    {
+     "name": "Less advance",
+     "formula": "-Advance received"
+    },
+    {
+     "name": "Balance to pay",
+     "formula": "Total claim + Less advance"
+    }
+   ],
+   "notes": [
+    "Receipts are attached in date order."
+   ]
+  }
+ ]
+}

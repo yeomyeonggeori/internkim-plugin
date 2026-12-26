@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+from core.text_script import with_plain_spaces
+
+
 def joined_text(runs: list) -> str:
-    return "".join(run.text for run in runs)
+    return with_plain_spaces("".join(run.text for run in runs))
 
 
 def replace_in_runs(runs: list, find: str, replace: str) -> int:

@@ -126,7 +126,7 @@ class ObjectTest(OperationFixture):
         self.edit([{"op": "add_table", "range": "A1:D7", "name": "Sales_Table"}])
         sheet = self.workbook()["Sales"]
         table = sheet.tables["Sales_Table"]
-        self.assertEqual((table.ref, table.tableStyleInfo.name, sheet.auto_filter.ref), ("A1:D7", "TableStyleMedium2", None))
+        self.assertEqual((table.ref, table.tableStyleInfo.name, sheet.auto_filter.ref), ("A1:D7", "TableStyleLight1", None))
         self.assertIsNone(sheet["A1"].fill.fill_type)
 
     def test_a_table_needs_distinct_headers(self):
@@ -262,7 +262,7 @@ class ChartTest(OperationFixture):
         bars = self.chart_xml(1)
         self.assertLess(bars.index('<a:srgbClr val="1F4E79"/>'), bars.index('<a:srgbClr val="F59E0B"/>'))
         pie = self.chart_xml(2)
-        self.assertEqual(re.findall(r'<dPt><idx val="(\d)"/><spPr><a:solidFill[^>]*><a:srgbClr val="(\w+)"/>', pie), [("0", "111111"), ("1", "222222"), ("2", "10B981")])
+        self.assertEqual(re.findall(r'<dPt><idx val="(\d)"/><spPr><a:solidFill[^>]*><a:(?:srgb|scheme)Clr val="(\w+)"/>', pie), [("0", "111111"), ("1", "222222"), ("2", "accent3")])
         self.edit([{"op": "edit_chart", "chart": 0, "colors": ["AA0000"]}])
         self.assertIn('<a:srgbClr val="AA0000"/>', self.chart_xml(1))
         issue = self.refused([{"op": "edit_chart", "chart": 0, "colors": ["red"]}])

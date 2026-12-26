@@ -8,7 +8,10 @@ import zipfile
 from doc_fixture import run_office
 
 
-from doc.blocks.writers import html_table  # noqa: E402
+from doc.blocks.composition import composed  # noqa: E402
+from doc.blocks.html import document_html  # noqa: E402
+from doc.blocks.markdown import Table  # noqa: E402
+from doc.document_look import plain_design  # noqa: E402
 
 MARKDOWN = "# 견적\n\n| 품목 | 수량 | 금액 |\n| :--- | :---: | ---: |\n| 유지보수 | 1 | 1,200,000 |\n| 교육 | 2 | 300,000 |\n"
 
@@ -30,7 +33,8 @@ class TableAlignmentTest(unittest.TestCase):
         self.assertIn("| :--- | :---: | ---: |", (self.directory / "back.md").read_text(encoding="utf-8"))
 
     def test_html_cells_carry_the_alignment(self):
-        self.assertIn('<td style="text-align:right">', html_table([["금액"], ["1"]], ("right",)))
+        blocks = composed([Table([["금액"], ["1"]], ("right",))])
+        self.assertRegex(document_html(blocks, plain_design(blocks)), r'<td class="cell" style="[^"]*text-align: right">1</td>')
 
 
 if __name__ == "__main__":

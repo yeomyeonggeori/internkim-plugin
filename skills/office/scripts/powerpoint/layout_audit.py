@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import dataclass
+import itertools
 import math
 
 from pptx.oxml.ns import qn
@@ -15,7 +16,7 @@ from powerpoint.model.shape_kinds import shape_address, shape_kind, shape_refere
 from powerpoint.model.text_measure import TextFit, grown_box, grows_with_text, largest_text_size, measure_text, wraps
 from powerpoint.operations.text import apply_run_style, character_properties
 from core.units import EMU_PER_POINT
-from core.image_formats import OFFICE_PICTURE_CONTENT_TYPES
+from core.image_formats import OFFICE_PICTURE_CONTENT_TYPES, SVG_BLIP_NAMESPACE
 
 
 EDGE_TOLERANCE = EMU_PER_POINT
@@ -26,7 +27,18 @@ SHRINK_STEP = 0.05
 SHRINK_STEPS = 10
 MEDIA_KINDS = {"picture", "chart", "table", "diagram", "media", "object"}
 CROP_SCALE = 100000
+SVG_BLIP = f"{{{SVG_BLIP_NAMESPACE}}}svgBlip"
 NO_SINGLE_OPERATION = "no single operation fits this text at a legible size: shorten it, or split it across slides"
+
+
+@dataclass(frozen=True)
+class Hole:
+    center: tuple[float, float]
+    radius: float
+
+    def holds(self, box: Box) -> bool:
+        corners = itertools.product((box.x, box.right), (box.y, box.bottom))
+        return all(math.dist(corner, self.center) <= self.radius for corner in corners)
 
 
 @dataclass(frozen=True)
@@ -39,7 +51,7 @@ class Entry:
     fit: TextFit | None
     pixels: tuple[int, int] | None
     context: object
-    hole: Box | None = None
+    hole: Hole | None = None
 
     @property
     def has_text(self) -> bool:
@@ -91,15 +103,14 @@ def walk_entries(shapes, prefix: str, frame: Frame, context):
         yield Entry(address, shape.name, kind, box, element, fit, picture_pixels(shape, kind), context, doughnut_hole(shape, kind, box))
 
 
-def doughnut_hole(shape, kind: str, box: Box) -> Box | None:
+def doughnut_hole(shape, kind: str, box: Box) -> Hole | None:
     if kind != "chart":
         return None
     chart_space = shape.chart._chartSpace
     hole_size = chart_space.find(f".//{qn('c:doughnutChart')}/{qn('c:holeSize')}")
     if hole_size is None or chart_space.find(f".//{qn('c:legend')}") is not None:
         return None
-    side = int(min(box.w, box.h) * int(hole_size.get("val")) / 100 / math.sqrt(2))
-    return Box(box.x + (box.w - side) // 2, box.y + (box.h - side) // 2, side, side)
+    return Hole((box.x + box.w / 2, box.y + box.h / 2), min(box.w, box.h) * int(hole_size.get("val")) / 200)
 
 
 def slide_issues(entries: list[Entry], area: SlideArea) -> list[Issue]:
@@ -292,7 +303,7 @@ def overlap_issues(entries: list[Entry], area: SlideArea) -> list[Issue]:
     issues = []
     for index, first in enumerate(content):
         for second in content[index + 1:]:
-            if not first.has_text and not second.has_text or sits_in_hole(first, second) or sits_in_hole(second, first):
+            if not first.has_text and not second.has_text or sits_in_hole(first, second) or sits_in_hole(second, first) or names_part_of_drawing(second, first):
                 continue
             shared = first.visible_box.intersection(second.visible_box)
             if shared is None or shared.area < OVERLAP_RATIO * min(first.visible_box.area, second.visible_box.area):
@@ -304,8 +315,14 @@ def overlap_issues(entries: list[Entry], area: SlideArea) -> list[Issue]:
 
 
 def sits_in_hole(text: Entry, chart: Entry) -> bool:
-    hole, box = chart.hole, text.visible_box
-    return hole is not None and hole.x <= box.x and hole.y <= box.y and box.right <= hole.right and box.bottom <= hole.bottom
+    return chart.hole is not None and chart.hole.holds(text.visible_box)
+
+
+def names_part_of_drawing(text: Entry, drawing: Entry) -> bool:
+    if not text.has_text or drawing.has_text or drawing.element.find(f".//{SVG_BLIP}") is None:
+        return False
+    box, area = text.visible_box, drawing.box
+    return area.x <= box.x + box.w / 2 <= area.right and area.y <= box.y + box.h / 2 <= area.bottom
 
 
 def separation_fix(first: Entry, second: Entry, area: SlideArea, content: list[Entry]) -> dict:

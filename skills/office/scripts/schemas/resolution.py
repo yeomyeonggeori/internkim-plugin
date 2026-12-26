@@ -36,7 +36,7 @@ class Instance:
             return row[rest]
         if row is not None and name in row:
             return row[name]
-        if name in self.given:
+        if self.given.get(name) is not None or name in self.given and head not in self.known:
             return self.given[name]
         if name in self.derived:
             return self.derived[name]

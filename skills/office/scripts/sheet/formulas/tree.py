@@ -98,13 +98,6 @@ def render_node(node: Node, transform: Transform | None) -> str:
     return node.value
 
 
-def rewrite_calls(formula: str, transform: Transform) -> str:
-    nodes = parse_formula(formula)
-    if nodes is None:
-        return formula
-    return "=" + render(nodes, transform)
-
-
 def calls_in(nodes: list[Node]) -> Iterator[Call]:
     for node in nodes:
         if isinstance(node, Call):
@@ -115,15 +108,15 @@ def calls_in(nodes: list[Node]) -> Iterator[Call]:
             yield from calls_in(node.nodes)
 
 
-def tokens_in(nodes: list[Node]) -> Iterator[Token]:
+def sibling_nodes(nodes: list[Node]) -> Iterator[list[Node]]:
+    yield nodes
     for node in nodes:
-        if isinstance(node, Call):
-            for argument in node.arguments:
-                yield from tokens_in(argument)
-        elif isinstance(node, Group):
-            yield from tokens_in(node.nodes)
-        else:
-            yield node
+        for inner in node.arguments if isinstance(node, Call) else [node.nodes] if isinstance(node, Group) else []:
+            yield from sibling_nodes(inner)
+
+
+def tokens_in(nodes: list[Node]) -> Iterator[Token]:
+    return (node for siblings in sibling_nodes(nodes) for node in siblings if isinstance(node, Token))
 
 
 def meaningful(nodes: list[Node]) -> list[Node]:

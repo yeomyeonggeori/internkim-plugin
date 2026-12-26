@@ -22,9 +22,12 @@ FORCED_ORPHAN = """
 import sys
 from pathlib import Path
 from doc.blocks.markdown import Heading, Paragraph
-from doc.blocks.pdf import PageLayout, render_document_pdf
-blocks = [Heading(1, "Title")] + [Paragraph("filler paragraph " * 12) for _ in range(int(sys.argv[2]))]
-render_document_pdf(blocks, Path(sys.argv[1]), Path("."), "Title", layout=PageLayout(is_balanced=False))
+from doc.blocks.composition import composed
+from doc.blocks.design import Page
+from doc.blocks.pdf import render_document_pdf
+from doc.document_look import plain_design
+blocks = composed([Heading(1, "Title")] + [Paragraph("filler paragraph " * 12) for _ in range(int(sys.argv[2]))])
+render_document_pdf(blocks, Path(sys.argv[1]), Path("."), "Title", plain_design(blocks, page=Page(is_balanced=False)))
 """
 
 
@@ -70,7 +73,23 @@ class FitRhythmTest(unittest.TestCase):
         self.assertEqual(len(draw(rhythm)), 1)
         self.assertLess(rhythm.tightness, 1.0)
 
-    def test_an_overflow_tightening_cannot_absorb_stays_neutral(self):
+    def test_a_last_page_tightening_cannot_remove_is_filled_with_the_mildest_loosening(self):
+        def draw(candidate: Rhythm):
+            return [page(1, 1.0), page(2, 0.25 - 0.2 * candidate.tightness)]
+
+        rhythm = fit_rhythm(draw)
+        self.assertGreaterEqual(draw(rhythm)[-1].fill, 0.3)
+        self.assertGreater(rhythm.tightness, -0.3)
+
+    def test_a_full_single_page_is_tightened_until_the_share_asked_for_is_free(self):
+        def draw(candidate: Rhythm):
+            return [page(1, 0.99 - slack * candidate.tightness)]
+
+        for slack, expected in ((0.1, 0.96), (0.01, 0.98)):
+            with self.subTest(slack=slack):
+                self.assertAlmostEqual(draw(fit_rhythm(draw, kept_free=0.04))[0].fill, expected, delta=0.004)
+
+    def test_an_overflow_no_rhythm_can_settle_stays_neutral(self):
         self.assertEqual(fit_rhythm(lambda candidate: [page(1, 1.0), page(2, 0.1)]), Rhythm())
 
     def test_a_substantial_last_page_is_left_alone(self):
@@ -168,7 +187,7 @@ class RenderedBalanceTest(unittest.TestCase):
 class StylingTest(unittest.TestCase):
     def test_document_styles_carry_no_one_sided_accent(self):
         office = Path(__file__).resolve().parents[1] / "skills" / "office"
-        sources = [office / "assets" / "document-pdf" / "document-pdf.css", office / "scripts" / "doc" / "blocks" / "writers.py"]
+        sources = [office / "assets" / "document-pdf" / "document-pdf.css", office / "scripts" / "doc" / "blocks" / "design.py", office / "scripts" / "doc" / "blocks" / "html.py"]
         for source in sources:
             with self.subTest(source.name):
                 text = source.read_text(encoding="utf-8")

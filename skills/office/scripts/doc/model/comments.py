@@ -11,7 +11,7 @@ from lxml import etree
 
 from doc.model.parts import create_part, read_root, related_part, write_root
 from doc.operations.editing import DocxEditing, resolve_paragraph
-from doc.model.text import REMOVED_RUN_CONTAINER_TAGS, RUN_TAG, live_runs, run_text, visible_text
+from doc.model.text import REMOVED_RUN_CONTAINER_TAGS, RUN_TAG, live_runs, paragraph_text, run_text, visible_text
 from doc.operations.tracking import runs_between, split_runs_at
 from core.office_operations import OPERATION_NOT_APPLICABLE, TARGET_NOT_FOUND, Change
 from core.office_result import MISSING_FIELD, OfficeFailure
@@ -169,7 +169,7 @@ def anchor_span(paragraph_element, operation: dict, location: str) -> tuple[int,
     find = operation.get("find")
     if not find:
         return None
-    text = "".join(run_text(run) for run in live_runs(paragraph_element))
+    text = paragraph_text(paragraph_element)
     starts = occurrence_starts(text, find)
     occurrence = operation.get("occurrence") or 1
     if occurrence > len(starts):

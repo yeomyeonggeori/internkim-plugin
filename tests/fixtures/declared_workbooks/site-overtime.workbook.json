@@ -1,0 +1,172 @@
+{
+ "kind": "workbook",
+ "title": "Week 14 crew pay",
+ "language": "en",
+ "assumptions": [
+  {
+   "name": "Daily hours before overtime",
+   "value": 8,
+   "type": "quantity",
+   "unit": "hours"
+  },
+  {
+   "name": "Overtime multiplier",
+   "value": 1.5,
+   "type": "quantity"
+  }
+ ],
+ "tables": [
+  {
+   "name": "Crew",
+   "columns": [
+    {
+     "name": "Worker"
+    },
+    {
+     "name": "Trade"
+    },
+    {
+     "name": "Hourly rate",
+     "type": "amount",
+     "unit": "GBP"
+    }
+   ],
+   "rows": [
+    [
+     "Dana Sample",
+     "Bricklayer",
+     21.5
+    ],
+    [
+     "Lee Example",
+     "Labourer",
+     14.8
+    ],
+    [
+     "Kit Placeholder",
+     "Carpenter",
+     23
+    ]
+   ]
+  },
+  {
+   "name": "Time sheet",
+   "columns": [
+    {
+     "name": "Day"
+    },
+    {
+     "name": "Worker"
+    },
+    {
+     "name": "Hours",
+     "type": "quantity",
+     "unit": "hours"
+    },
+    {
+     "name": "Overtime hours",
+     "formula": "max(Hours - Daily hours before overtime, 0)"
+    },
+    {
+     "name": "Pay",
+     "formula": "(Hours + Overtime hours * (Overtime multiplier - 1)) * Crew.Hourly rate"
+    }
+   ],
+   "rows": [
+    [
+     "Mon",
+     "Dana Sample",
+     8
+    ],
+    [
+     "Mon",
+     "Lee Example",
+     9.5
+    ],
+    [
+     "Mon",
+     "Kit Placeholder",
+     8
+    ],
+    [
+     "Tue",
+     "Dana Sample",
+     10
+    ],
+    [
+     "Tue",
+     "Lee Example",
+     8
+    ],
+    [
+     "Tue",
+     "Kit Placeholder",
+     7.5
+    ],
+    [
+     "Wed",
+     "Dana Sample",
+     8
+    ],
+    [
+     "Wed",
+     "Lee Example",
+     8
+    ],
+    [
+     "Wed",
+     "Kit Placeholder",
+     11
+    ],
+    [
+     "Thu",
+     "Dana Sample",
+     9
+    ],
+    [
+     "Thu",
+     "Lee Example",
+     10
+    ],
+    [
+     "Thu",
+     "Kit Placeholder",
+     8
+    ],
+    [
+     "Fri",
+     "Dana Sample",
+     6
+    ],
+    [
+     "Fri",
+     "Lee Example",
+     8
+    ],
+    [
+     "Fri",
+     "Kit Placeholder",
+     8
+    ]
+   ]
+  }
+ ],
+ "views": [
+  {
+   "title": "Week 14 crew pay",
+   "rows": [
+    "Worker"
+   ],
+   "measures": [
+    "Hours",
+    "Overtime hours",
+    "Pay"
+   ],
+   "totals": true,
+   "says": [
+    "Week 14 pay comes to {total(Pay)} for {total(Hours)}, of which {total(Overtime hours)} are overtime.",
+    "{whereHighest(Overtime hours)} worked the most overtime, {highest(Overtime hours)}."
+   ]
+  }
+ ]
+}

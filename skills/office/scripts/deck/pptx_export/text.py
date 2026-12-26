@@ -5,7 +5,8 @@ import html
 
 from core.css_color import Color, parse_css_color
 from fonts.pptx_embedding import RunFont, run_font
-from deck.pptx_export.package import PRESENTATION_HEIGHT_EMU, PRESENTATION_WIDTH_EMU
+from deck.pptx_export.canvas import PRESENTATION_HEIGHT_EMU, PRESENTATION_WIDTH_EMU
+from deck.pptx_export.layouts import COVER_SUBTITLE, COVER_TITLE, FOOTER, SLIDE_NUMBER, SLIDE_NUMBER_FIELD, TITLE, placeholder_tag
 from core.text_script import is_east_asian
 from core.units import EMU_PER_POINT
 from core.xml_text import text_content
@@ -13,9 +14,11 @@ from core.xml_text import text_content
 
 LINE_WIDTH_SLACK_RATIO = 0.01
 AUTOSPACE_GAP_EM = 0.25
+PLACEHOLDERS = {"cover": COVER_TITLE, "subtitle": COVER_SUBTITLE, "title": TITLE, "footer": FOOTER, "slideNumber": SLIDE_NUMBER}
+TEXT_BOX = "Text"
 LANGUAGE_TAGS = {"ko": "ko-KR", "en": "en-US", "ja": "ja-JP", "zh": "zh-CN"}
 BASELINE_SHIFTS = {"super": "30000", "sub": "-25000"}
-KERNING_FROM_ONE_POINT = "100"
+KERNING_FROM_ONE_POINT, WITHOUT_KERNING = "100", "0"
 HYPERLINK_IN_TEXT_COLOR = (
     '<a:extLst><a:ext uri="{A12FA001-AC4F-418D-AE19-62706E023703}">'
     '<ahyp:hlinkClr xmlns:ahyp="http://schemas.microsoft.com/office/drawing/2018/hyperlinkcolor" val="tx"/>'
@@ -27,15 +30,16 @@ HYPERLINK_IN_TEXT_COLOR = (
 class SlideScale:
     width_pixels: float
     height_pixels: float
+    canvas: tuple[int, int] = (PRESENTATION_WIDTH_EMU, PRESENTATION_HEIGHT_EMU)
 
     def x(self, pixels: float) -> int:
-        return round(pixels * PRESENTATION_WIDTH_EMU / self.width_pixels)
+        return round(pixels * self.canvas[0] / self.width_pixels)
 
     def y(self, pixels: float) -> int:
-        return round(pixels * PRESENTATION_HEIGHT_EMU / self.height_pixels)
+        return round(pixels * self.canvas[1] / self.height_pixels)
 
     def hundredths_of_point(self, pixels: float) -> int:
-        return round(pixels * PRESENTATION_WIDTH_EMU / self.width_pixels / EMU_PER_POINT * 100)
+        return round(pixels * self.canvas[0] / self.width_pixels / EMU_PER_POINT * 100)
 
 
 @dataclass(frozen=True)
@@ -51,6 +55,7 @@ class TextContext:
     scale: SlideScale
     language: str
     link_ids: dict[str, str]
+    keeps_tracking: bool = True
 
 
 def language_tag(document_language: str) -> str:
@@ -68,12 +73,19 @@ def text_box_xml(shape_id: int, block: dict, context: TextContext) -> str:
     )
     paragraphs = "".join(paragraph_xml(paragraph, block, context) for paragraph in block["paragraphs"])
     return (
-        f'<p:sp><p:nvSpPr><p:cNvPr id="{shape_id}" name="Editable Overlay"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>'
+        f"<p:sp>{non_visual_xml(shape_id, block.get('role', ''))}"
         f'<p:spPr><a:xfrm><a:off x="{scale.x(frame.left)}" y="{scale.y(frame.top)}"/>'
         f'<a:ext cx="{scale.x(frame.right - frame.left)}" cy="{scale.y(frame.bottom - frame.top)}"/></a:xfrm>'
         '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></p:spPr>'
         f"<p:txBody>{body_properties}<a:lstStyle/>{paragraphs}</p:txBody></p:sp>"
     )
+
+
+def non_visual_xml(shape_id: int, role: str) -> str:
+    placeholder = PLACEHOLDERS.get(role)
+    if placeholder is None:
+        return f'<p:nvSpPr><p:cNvPr id="{shape_id}" name="{TEXT_BOX} {shape_id}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>'
+    return f'<p:nvSpPr><p:cNvPr id="{shape_id}" name="{placeholder.name} {shape_id}"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr>{placeholder_tag(placeholder)}</p:nvPr></p:nvSpPr>'
 
 
 def placed_frame(block: dict, scale: SlideScale) -> tuple[Rectangle, Rectangle]:
@@ -127,7 +139,8 @@ def script_transitions(text: str) -> int:
 
 def paragraph_xml(paragraph: dict, block: dict, context: TextContext) -> str:
     text_runs = [run for run in paragraph["runs"] if not run.get("isBreak")]
-    runs = "".join(line_break_xml(paragraph["runs"], index, context) if run.get("isBreak") else run_xml(run, context) for index, run in enumerate(paragraph["runs"]))
+    text_run = slide_number_xml if block.get("role") == "slideNumber" else run_xml
+    runs = "".join(line_break_xml(paragraph["runs"], index, context) if run.get("isBreak") else text_run(run, context) for index, run in enumerate(paragraph["runs"]))
     end_properties = run_properties_xml(text_runs[-1], context, "a:endParaRPr", with_link=False) if text_runs else ""
     return f"<a:p>{paragraph_properties_xml(paragraph, block, context)}{runs}{end_properties}</a:p>"
 
@@ -163,6 +176,10 @@ def run_xml(run: dict, context: TextContext) -> str:
     return f"<a:r>{run_properties_xml(run, context, 'a:rPr', with_link=True)}<a:t>{text_content(run['text'])}</a:t></a:r>"
 
 
+def slide_number_xml(run: dict, context: TextContext) -> str:
+    return f"{SLIDE_NUMBER_FIELD}{run_properties_xml(run, context, 'a:rPr', with_link=False)}<a:t>{text_content(run['text'])}</a:t></a:fld>"
+
+
 def line_break_xml(runs: list[dict], index: int, context: TextContext) -> str:
     neighbor = next((run for run in reversed(runs[:index]) if not run.get("isBreak")), None) or next((run for run in runs[index:] if not run.get("isBreak")), None)
     if neighbor is None:
@@ -193,11 +210,11 @@ def run_attributes(run: dict, font: RunFont, context: TextContext) -> str:
         attributes.append('u="sng"')
     if run["strike"]:
         attributes.append('strike="sngStrike"')
-    if run["letterSpacingPx"]:
+    if run["letterSpacingPx"] and context.keeps_tracking:
         attributes.append(f'spc="{context.scale.hundredths_of_point(run["letterSpacingPx"])}"')
     if run["baseline"]:
         attributes.append(f'baseline="{BASELINE_SHIFTS[run["baseline"]]}"')
-    attributes.append(f'kern="{KERNING_FROM_ONE_POINT}" dirty="0"')
+    attributes.append(f'kern="{KERNING_FROM_ONE_POINT if run.get("isKerned", True) else WITHOUT_KERNING}" dirty="0"')
     return " " + " ".join(attributes)
 
 

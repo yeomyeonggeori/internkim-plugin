@@ -4,12 +4,13 @@ from charts.svg import chart_svg
 from doc.preview.layout import BreakLayout, Fragment, Line, ParagraphLayout, TableLayout, trimmed
 from doc.preview.pagination import NOTE_SEPARATOR_PIXELS, Page, ParagraphSlice, TableSlice
 from doc.preview.css import border_value
-from doc.preview.model import FieldItem, TableBlock
+from doc.preview.model import FieldItem, ParagraphBlock, TableBlock
 from render.office_preview import escaped, page_section, pixels, positioned, style_attribute
 from fonts.preview import draws_scripts_apart, script_font_family, script_runs
 
 
 FLEX_ALIGNMENT = {"center": "center", "right": "flex-end"}
+TAB_SLACK_PIXELS = 0.5
 VERTICAL_JUSTIFY = {"top": "flex-start", "center": "center", "bottom": "flex-end"}
 
 
@@ -63,14 +64,13 @@ class PageWriter:
 
     def paragraph_html(self, layout: ParagraphLayout, first: int, last: int, space_before_suppressed: bool = False) -> str:
         block = layout.block
-        declarations = {
-            "padding-top": pixels(block.space_before) if first == 0 and block.space_before and not space_before_suppressed else None,
-            "padding-bottom": pixels(block.space_after) if last == len(layout.lines) and block.space_after else None,
-            "background": block.background,
-            **{f"border-{side}": border_value(block.borders.get(side)) for side in ("top", "bottom", "left", "right") if border_value(block.borders.get(side))},
+        is_start, is_end = first == 0, last == len(layout.lines)
+        spacing = {
+            "padding-top": pixels(block.space_before) if is_start and block.space_before and not space_before_suppressed else None,
+            "padding-bottom": pixels(block.space_after) if is_end and block.space_after else None,
         }
         lines = "".join(self.line_html(block.align, line) for line in layout.lines[first:last])
-        return f"<div{style_attribute(declarations)}>{lines}</div>"
+        return f"<div{style_attribute(spacing)}>{panel_html(block, layout.width, lines, is_start, is_end)}</div>"
 
     def line_html(self, align: str, line: Line) -> str:
         fragments = trimmed(line.fragments)
@@ -87,6 +87,8 @@ class PageWriter:
             declarations["word-spacing"] = justify_spacing(fragments, line.available)
         if any(fragment.kind in ("image", "box", "chart") for fragment in fragments):
             declarations.update({"display": "flex", "align-items": "flex-end", "justify-content": FLEX_ALIGNMENT.get(align, "flex-start")})
+        if any(fragment.fills_line for fragment in fragments):
+            declarations.update({"display": "flex", "align-items": "baseline"})
         return f"<div{style_attribute(declarations)}>{self.fragments_html(fragments)}</div>"
 
     def fragments_html(self, fragments: list[Fragment]) -> str:
@@ -115,8 +117,10 @@ class PageWriter:
         return str(self.shown_number if isinstance(item, FieldItem) and item.kind == "page" else self.page_count)
 
     def object_html(self, fragment: Fragment) -> str:
+        if fragment.fills_line:
+            return f'<span{style_attribute({"flex": "1 1 0px"})}></span>'
         if fragment.kind == "tab":
-            return f'<span{style_attribute({"display": "inline-block", "width": pixels(fragment.width)})}></span>'
+            return f'<span{style_attribute({"display": "inline-block", "width": pixels(max(0.0, fragment.width - TAB_SLACK_PIXELS))})}></span>'
         if fragment.kind == "image":
             return f'<img src="{fragment.item.source}"{style_attribute({"width": pixels(fragment.width), "height": pixels(fragment.height), "vertical-align": "bottom"})}>'
         if fragment.kind == "chart":
@@ -166,12 +170,32 @@ class PageWriter:
         return f"<div{style_attribute(declarations)}>{self.layouts_html(layouts)}</div>"
 
 
+def panel_html(block: ParagraphBlock, width: float, lines: str, is_start: bool, is_end: bool) -> str:
+    sides = [side for side, is_shown in (("top", is_start), ("right", True), ("bottom", is_end), ("left", True)) if is_shown and border_value(block.borders.get(side))]
+    if not sides and not block.background:
+        return lines
+    reach = {side: block.border_space(side) if side in sides else 0.0 for side in ("top", "right", "bottom", "left")}
+    left = min(block.indent_left, block.indent_left - block.hanging + block.first_line) - reach["left"]
+    panel = {
+        "position": "absolute",
+        "left": pixels(left),
+        "top": "0",
+        "bottom": "0",
+        "width": pixels(width - left - block.indent_right + reach["right"]),
+        "box-sizing": "border-box",
+        "background": block.background,
+        **{f"border-{side}": border_value(block.borders[side]) for side in sides},
+    }
+    text = {"position": "relative", "padding-top": pixels(reach["top"]), "padding-bottom": pixels(reach["bottom"])}
+    return f'<div style="position:relative"><div{style_attribute(panel)}></div><div{style_attribute(text)}>{lines}</div></div>'
+
+
 def span(text: str, style) -> str:
     if not text:
         return ""
     if style is None:
         return escaped(text)
-    if not draws_scripts_apart(style.font):
+    if not draws_scripts_apart(style.font, text):
         return f"<span{style_attribute(style.declarations())}>{escaped(text)}</span>"
     return "".join(f'<span{style_attribute({**style.declarations(), "font-family": script_font_family(style.font, piece)})}>{escaped(piece)}</span>' for piece in script_runs(text))
 

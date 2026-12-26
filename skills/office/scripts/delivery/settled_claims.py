@@ -5,13 +5,14 @@ from dataclasses import replace
 from delivery.claim_kinds import CLAIM, CORRECT, ERROR, Claim, Judgment, Sources, Verdict, judge
 from delivery.claim_rewrites import recompute
 from delivery.figure_check import CONTRADICTED, VERIFIED, FigureCheck, check_figures
+from delivery.second_look import looked_at_again
 from host import script_host
 
 
 def settled(sources: Sources, claims: list[Claim]) -> tuple[Judgment, str]:
     judgment = judge(sources, claims)
     problems = []
-    for settle in (settled_by_calculation, recompute):
+    for settle in (looked_at_again, settled_by_calculation, recompute):
         try:
             judgment = settle(sources, judgment)
         except script_host.HostUnavailable:

@@ -1,10 +1,22 @@
 import re
+import sys
 import unittest
 import zipfile
 
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
+from openpyxl.styles import Alignment
+from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.pagebreak import Break
+import pypdfium2
 
-from sheet_fixture import WorkbookFixture, run_office, run_office_python
+from sheet_fixture import SCRIPTS_PATH, WorkbookFixture, run_office, run_office_python
+
+sys.path.insert(0, str(SCRIPTS_PATH))
+
+from fonts.preview import FontRegistry  # noqa: E402
+from render.office_preview import Preview  # noqa: E402
+from sheet.preview.colors import theme_palette  # noqa: E402
+from sheet.preview.pages import SheetPreviewer  # noqa: E402
 
 ROW_EMU = 190500
 CHART_AT_ROW = r"""
@@ -40,7 +52,50 @@ chart.add_data(Reference(sheet, min_col=2, min_row=1, max_row=4), titles_from_da
 sheet.add_chart(chart, TwoCellAnchor(_from=AnchorMarker(col=3, row=2), to=AnchorMarker(col=9, row={end_row}, rowOff={end_offset})))
 workbook.save("book.xlsx")
 """
+LONG_TEXT = "Weighed on the depot scale before wrapping"
 MONTHS = [["month", "sales", "margin"], ["Jan", 120, 0.21], ["Feb", 150, 0.24], ["Mar", 90, 0.18], ["Apr", 170, 0.27]]
+
+
+def ink_heights(page, print_scale: int) -> list[int]:
+    image = page.render(scale=400 / print_scale).to_pil().convert("L")
+    inked = [low < 128 for low, _ in (image.crop((0, row, image.width, row + 1)).getextrema() for row in range(image.height))]
+    return [len(run) for run in "".join("x" if has_ink else " " for has_ink in inked).split()]
+
+
+class RunningTextTest(unittest.TestCase):
+    def laid_out(self, cell, text=LONG_TEXT, last_row=4, **alignment):
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.append(["parcel", None, "weight"])
+        sheet[f"C{last_row}"] = 1
+        sheet[cell] = text
+        sheet[cell].alignment = Alignment(**alignment)
+        previewer = SheetPreviewer(workbook, workbook, "", theme_palette(workbook.loaded_theme), FontRegistry(), Preview(title=""))
+        return previewer, previewer.sheet_pages(sheet, sheet)
+
+    def printed_cells(self, pages):
+        return [f"{get_column_letter(columns[0])}{rows[0]}:{get_column_letter(columns[-1])}{rows[-1]}" for _, columns, rows, _, _ in pages]
+
+    def test_the_pages_reach_as_far_as_a_text_runs_over_empty_cells(self):
+        for name, cell, arguments, expected in (
+            ("on from the last column", "C2", {}, "A1:G4"),
+            ("on from the first column", "A3", {}, "A1:E4"),
+            ("to both sides of a centred cell", "C2", {"horizontal": "center"}, "A1:E4"),
+            ("to the left of a right-aligned cell", "C2", {"horizontal": "right"}, "A1:C4"),
+            ("wrapped", "C2", {"wrap_text": True}, "A1:C4"),
+            ("turned", "C2", {"textRotation": 90}, "A1:C4"),
+            ("shrunk to its cell", "C2", {"shrink_to_fit": True}, "A1:C4"),
+            ("up to a neighbour with a value", "A4", {}, "A1:C4"),
+            ("a formula written longer than its result", "C2", {"text": f'=IF(A1="", "{LONG_TEXT}", "no")'}, "A1:C4"),
+        ):
+            with self.subTest(name):
+                self.assertEqual(self.printed_cells(self.laid_out(cell, **arguments)[1]), [expected])
+
+    def test_a_text_running_over_the_page_edge_goes_on_only_on_the_page_beside_it(self):
+        previewer, pages = self.laid_out("A60", f"{LONG_TEXT}, {LONG_TEXT}, {LONG_TEXT}", last_row=58)
+        self.assertEqual(self.printed_cells(pages), ["A1:J46", "A47:J60", "K47:M60"])
+        drawn = [LONG_TEXT in previewer.page_html(number, 3, *page) for number, page in enumerate(pages, start=1)]
+        self.assertEqual(drawn, [False, True, True])
 
 
 class RenderedPagesTest(WorkbookFixture):
@@ -51,6 +106,21 @@ class RenderedPagesTest(WorkbookFixture):
 
     def chart_svgs(self, preview):
         return re.findall(r"<svg.*?</svg>", preview, flags=re.DOTALL)
+
+    def test_a_print_area_is_read_on_a_sheet_whose_name_holds_a_comma(self):
+        self.create_workbook([{"title": "Sales, 2027", "rows": MONTHS}])
+        self.apply([{"op": "set_page_setup", "printArea": "A1:B3"}])
+        envelope, _ = self.render()
+        self.assertEqual([page["cells"] for page in envelope["details"]["pageContents"]], ["A1:B3"])
+
+    def test_a_note_under_a_table_of_ours_is_drawn_whole_and_cut_at_a_print_area(self):
+        self.create_workbook([{"title": "Sales", "rows": MONTHS}])
+        self.apply([{"op": "set_cell", "sheet": "Sales", "cell": "A8", "value": LONG_TEXT}])
+        envelope, _ = self.render()
+        self.assertEqual([page["cells"] for page in envelope["details"]["pageContents"]], ["A1:E8"])
+        self.apply([{"op": "set_page_setup", "printArea": "A1:C8"}])
+        envelope, _ = self.render()
+        self.assertEqual([page["cells"] for page in envelope["details"]["pageContents"]], ["A1:C8"])
 
     def test_a_combo_chart_draws_its_bars_and_its_line_on_a_second_axis(self):
         self.create_workbook([{"title": "Sales", "rows": MONTHS}])
@@ -132,7 +202,14 @@ class RenderedPagesTest(WorkbookFixture):
     def test_a_merged_title_does_not_grow_its_row(self):
         heading = "판매 실적 원본 데이터 (판매실적_2026.csv · 2026-04~2026-09)"
         self.create_workbook([{"title": "Sales", "heading": heading, "rows": MONTHS}])
-        self.apply([{"op": "merge_cells", "range": "A1:C1"}, {"op": "format_range", "range": "A1", "wrapText": True}])
+        run_office_python("""
+            from openpyxl import load_workbook
+            from openpyxl.styles import Alignment
+            workbook = load_workbook("book.xlsx")
+            workbook["Sales"].merge_cells("A1:C1")
+            workbook["Sales"]["A1"].alignment = Alignment(wrap_text=True)
+            workbook.save("book.xlsx")
+        """, self.directory)
         _, preview = self.render()
         first_row = re.search(r"grid-template-rows:([\d.]+)px", preview).group(1)
         self.assertLess(float(first_row), 30)
@@ -243,6 +320,41 @@ class RenderedPagesTest(WorkbookFixture):
 
 
 SHARES = [["분기", "국내", "해외"], ["1분기", 30, 10], ["2분기", 20, 20], ["3분기", 45, 5]]
+
+
+class PrintedTextTest(WorkbookFixture):
+    def printed(self, workbook):
+        workbook.save(self.directory / "book.xlsx")
+        run_office(["convert", "book.xlsx", "book.pdf"], self.directory)
+        return pypdfium2.PdfDocument(self.directory / "book.pdf")
+
+    def test_a_letter_whole_at_full_size_is_whole_at_every_print_scale(self):
+        scales = (100, 83, 60, 46)
+        workbook = Workbook()
+        for scale in scales:
+            sheet = workbook.create_sheet(f"at {scale}")
+            sheet.page_setup.scale = scale
+            for row in range(1, 13):
+                sheet.cell(row, 1, "훌륭 Hj")
+        workbook.remove(workbook.worksheets[0])
+        full, *shrunken = [ink_heights(page, scale) for page, scale in zip(self.printed(workbook), scales, strict=True)]
+        self.assertEqual(len(full), 12)
+        for scale, heights in zip(scales[1:], shrunken, strict=True):
+            with self.subTest(scale=scale):
+                self.assertEqual(len(heights), 12)
+                self.assertGreaterEqual(min(heights), min(full) - 2)
+
+    def test_a_turned_heading_is_in_the_pdf_on_every_page(self):
+        workbook = Workbook()
+        sheet = workbook.active
+        for number in range(3):
+            row = number * 5 + 1
+            sheet.row_dimensions[row].height = 60
+            for column, degrees in enumerate((90, 180, 45), 1):
+                sheet.cell(row, column, f"turned{degrees}").alignment = Alignment(textRotation=degrees)
+            sheet.row_breaks.append(Break(id=row + 4))
+        words = [sorted(page.get_textpage().get_text_range().split()) for page in self.printed(workbook)]
+        self.assertEqual(words, [["turned180", "turned45", "turned90"]] * 3)
 
 
 class PercentChartTest(WorkbookFixture):

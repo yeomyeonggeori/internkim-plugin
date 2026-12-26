@@ -1,0 +1,131 @@
+{
+ "kind": "workbook",
+ "title": "Q1 sales commission",
+ "language": "en",
+ "tables": [
+  {
+   "name": "Commission tiers",
+   "columns": [
+    {
+     "name": "Sales from",
+     "type": "amount",
+     "unit": "USD"
+    },
+    {
+     "name": "Rate",
+     "type": "percent"
+    }
+   ],
+   "rows": [
+    [
+     0,
+     "2%"
+    ],
+    [
+     40000,
+     "3.5%"
+    ],
+    [
+     80000,
+     "5%"
+    ],
+    [
+     120000,
+     "6.5%"
+    ]
+   ]
+  },
+  {
+   "name": "Sales team",
+   "columns": [
+    {
+     "name": "Rep"
+    },
+    {
+     "name": "Region"
+    },
+    {
+     "name": "Sales",
+     "type": "amount",
+     "unit": "USD"
+    },
+    {
+     "name": "Quota",
+     "type": "amount",
+     "unit": "USD"
+    },
+    {
+     "name": "Attainment",
+     "formula": "Sales / Quota"
+    },
+    {
+     "name": "Commission rate",
+     "formula": "LOOKUP(Sales, Commission tiers.Sales from, Commission tiers.Rate)",
+     "type": "percent"
+    },
+    {
+     "name": "Commission",
+     "formula": "Sales * Commission rate"
+    }
+   ],
+   "rows": [
+    [
+     "Avery Sample",
+     "North",
+     132400,
+     110000
+    ],
+    [
+     "Blake Example",
+     "North",
+     76900,
+     90000
+    ],
+    [
+     "Casey Placeholder",
+     "South",
+     41250,
+     60000
+    ],
+    [
+     "Devon Demo",
+     "South",
+     98700,
+     90000
+    ],
+    [
+     "Emery Specimen",
+     "West",
+     38100,
+     60000
+    ]
+   ]
+  }
+ ],
+ "views": [
+  {
+   "title": "Q1 sales commission",
+   "rows": [
+    "Rep"
+   ],
+   "measures": [
+    "Sales",
+    "Quota",
+    "Attainment",
+    "Commission rate",
+    "Commission"
+   ],
+   "totals": true,
+   "marks": [
+    {
+     "when": "Attainment < 1",
+     "means": "notice"
+    }
+   ],
+   "says": [
+    "Commission for the quarter is {total(Commission)} on {total(Sales)} of sales.",
+    "{count(Attainment < 1)} of {count()} reps are under quota: {which(Attainment < 1)}."
+   ]
+  }
+ ]
+}

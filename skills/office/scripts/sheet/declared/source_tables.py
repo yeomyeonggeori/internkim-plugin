@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import csv
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 import datetime
 from functools import cached_property
@@ -15,14 +15,14 @@ from core.excel_limits import fitting_sheet_name
 from core.office_inputs import read_text_input
 from core.office_result import OfficeFailure
 from schemas.typed_values import NUMBER_TYPES, parse_number
-from sheet.declared.units import Unit, declared_unit, given_decimals, header_with_unit, labelled_format, number_format, written_number
-from sheet.declared.vocabulary import COUNTED
+from sheet.declared.places import ListPlace, Place
+from sheet.declared.units import NumberFormat, Unit, computed_decimals, declared_unit, given_decimals, header_with_unit, labelled_format, minor_unit_digits, number_format, shows_own_decimals, written_number
+from sheet.declared.vocabulary import ADDS_UP, COUNTED, RATIO
 from sheet.workbook.cell_values import ISO_DATE, MAXIMUM_SIGNIFICANT_DIGITS, count_significant_digits, typed_date
 from sheet.workbook_declaration import DECLARATION_INVALID
 
 
-HEADER_ROW = 2
-FIRST_ROW = HEADER_ROW + 1
+ROWS_BEFORE_NOTES = 2
 WHOLE_NUMBER = re.compile(r"-?(0|[1-9][0-9]*)")
 
 
@@ -36,6 +36,10 @@ def quoted(sheet_name: str) -> str:
 
 def distinct(values) -> list:
     return list(dict.fromkeys(values))
+
+
+def matched_key(members: tuple) -> tuple:
+    return tuple(member.casefold() if isinstance(member, str) else member for member in members)
 
 
 def plain_number(number: Decimal) -> int | float:
@@ -54,7 +58,20 @@ class Column:
     unit: Unit
     combine: str | None
     keeps_order: bool
-    letter: str
+    formula: str | None = None
+    case: str = ""
+    base: str = ""
+    at: int | None = None
+    behavior: str = ADDS_UP
+    expression: object = None
+
+    @property
+    def is_computed(self) -> bool:
+        return self.formula is not None
+
+    @property
+    def ratio(self) -> object | None:
+        return self.expression if self.behavior == RATIO else None
 
     @property
     def holds_numbers(self) -> bool:
@@ -62,7 +79,7 @@ class Column:
 
     @property
     def adds_up(self) -> bool:
-        return self.combine is not None or self.unit.type != "percent"
+        return self.combine is not None or self.behavior == ADDS_UP and self.unit.type != "percent"
 
 
 @dataclass
@@ -71,15 +88,111 @@ class SourceTable:
     columns: list[Column]
     rows: list[list]
     language: str
+    place: Place
     cell_units: dict = field(default_factory=dict)
+    notes: list[str] = field(default_factory=list)
+    location: str = ""
+    columns_field: str = "columns"
+    heading_column: str | None = None
+    document: str | None = None
+    is_attached: bool = False
+    blank_rows: int = 0
+    formulas: dict[tuple[int, str], str] = field(default_factory=dict)
+    partial: set[tuple[int, str]] = field(default_factory=set)
+    left_empty: set[tuple[int, str]] = field(default_factory=set)
+    working: frozenset[str] = frozenset()
+
+    @property
+    def shown_columns(self) -> list[Column]:
+        return self.columns[:len(self.columns) - len(self.working)]
+
+    def set_working_columns_last(self, names: frozenset[str]) -> None:
+        order = sorted(range(len(self.columns)), key=lambda index: self.columns[index].name in names)
+        located = [column if column.at is not None else replace(column, at=index) for index, column in enumerate(self.columns)]
+        self.columns, self.rows, self.working = [located[index] for index in order], [[row[index] for index in order] for row in self.rows], names
+        self.place = replace(self.place, letters=letters_of(self.columns))
 
     @property
     def sheet(self) -> str:
-        return fitting_sheet_name(self.name)
+        return self.place.sheet
+
+    @property
+    def row_count(self) -> int:
+        return len(self.rows) + self.blank_rows
 
     @property
     def last_row(self) -> int:
-        return max(FIRST_ROW, FIRST_ROW + len(self.rows) - 1)
+        return self.first_row + max(self.row_count - 1, 0)
+
+    @property
+    def first_row(self) -> int:
+        return self.place.first_row
+
+    @property
+    def header_row(self) -> int:
+        return self.first_row - 1
+
+    @property
+    def last_record_row(self) -> int:
+        return self.header_row + len(self.rows)
+
+    @property
+    def has_one_row(self) -> bool:
+        return self.row_count == 1 and bool(self.rows)
+
+    @property
+    def holds_single_figures(self) -> bool:
+        typed = self.typed_columns
+        return self.has_one_row and not (any(column.holds_numbers for column in typed) and any(column.type == "text" for column in typed))
+
+    def location_of(self, name: str) -> str:
+        declared_at = self.named(name).at
+        return f"{self.location}.{self.columns_field}[{self.index(name) if declared_at is None else declared_at}]"
+
+    @property
+    def typed_columns(self) -> list[Column]:
+        return [column for column in self.columns if not column.is_computed]
+
+    def cell(self, name: str, position: int) -> str:
+        letter, row = self.place.address(name, position)
+        return f"{letter}{row}"
+
+    def fixed_cell(self, name: str, position: int) -> str:
+        letter, row = self.place.address(name, position)
+        return f"{quoted(self.sheet)}!${letter}${row}"
+
+    def content(self, position: int, column: Column) -> object:
+        return self.formulas.get((position, column.name)) if column.is_computed else self.value(position, column.name)
+
+    def value(self, position: int, name: str) -> object:
+        return self.rows[position][self.index(name)] if position < len(self.rows) else None
+
+    def is_list_of(self, name: str) -> bool:
+        return [column.name for column in self.typed_columns] == [name] and len(self.rows_by((name,))) == len(self.rows) > 0
+
+    def holds_days(self, column: Column) -> bool:
+        return any(isinstance(row[self.index(column.name)], datetime.date) for row in self.rows)
+
+    def typed_cells(self, position: int) -> list[str]:
+        return [self.cell(column.name, position) for column in self.typed_columns if column.name != self.heading_column]
+
+    @property
+    def computed_values(self) -> dict[tuple[int, int], object]:
+        computed = [(index, column) for index, column in enumerate(self.columns, start=1) if column.is_computed]
+        return {(self.first_row + position, index): row[index - 1] for index, _ in computed for position, row in enumerate(self.rows)}
+
+    def is_partial_at(self, name: str, positions: list[int]) -> bool:
+        given = [self.rows[position][self.index(name)] is not None for position in positions]
+        return any(given) and not all(given) or any((position, name) in self.partial for position in positions)
+
+    @property
+    def last_printed_row(self) -> int:
+        return max(self.last_row, *self.note_rows) if self.notes else self.last_row
+
+    @property
+    def note_rows(self) -> range:
+        first = self.last_row + ROWS_BEFORE_NOTES
+        return range(first, first + len(self.notes))
 
     @property
     def dimensions(self) -> list[Column]:
@@ -89,8 +202,21 @@ class SourceTable:
         return next((column for column in self.columns if column.name == name), None)
 
     def range(self, name: str) -> str:
-        letter = self.named(name).letter
-        return f"{quoted(self.sheet)}!${letter}${FIRST_ROW}:${letter}${self.last_row}"
+        if name == self.heading_column and self.place.has_subtotals:
+            raise invalid(f"{self.location}: {name!r} heads the groups of {self.name}, so it has no cell beside each line to be read by", self.location, "read the lines by another column, or leave groupBy out")
+        (letter, first), (_, last) = (self.place.address(name, position) for position in (0, max(self.row_count - 1, 0)))
+        return f"{quoted(self.sheet)}!${letter}${first}:${letter}${last}"
+
+    @property
+    def cells_without_a_value(self) -> list[dict]:
+        return [
+            {"field": f"{self.sheet}!{self.cell(column.name, position)}", "label": f"{self.record_label(row)} {column.name}".strip()}
+            for index, column in enumerate(self.columns) if not column.is_computed
+            for position, row in enumerate(self.rows) if row[index] is None and (position, column.name) not in self.left_empty
+        ]
+
+    def blanks_in(self, column_names: set[str]) -> set[tuple[int, str]]:
+        return {(position, column.name) for index, column in enumerate(self.columns) if column.name in column_names and not column.is_computed for position, row in enumerate(self.rows) if row[index] is None}
 
     def record_label(self, row: list) -> str:
         members = [row[self.index(name)] for name in self.identifying_dimensions]
@@ -98,7 +224,8 @@ class SourceTable:
 
     @cached_property
     def identifying_dimensions(self) -> tuple[str, ...]:
-        names = tuple(dimension.name for dimension in self.dimensions)
+        typed = [column for column in self.dimensions if not column.is_computed] or self.columns[:1]
+        names = tuple(dimension.name for dimension in sorted(typed, key=lambda column: column.name == self.heading_column))
         leading = (names[:count] for count in range(1, len(names) + 1))
         return next((chosen for chosen in leading if len(self.rows_by(chosen)) == len(self.rows)), names)
 
@@ -124,6 +251,21 @@ class SourceTable:
     def grouped_rows(self) -> dict:
         return {}
 
+    def matched_rows(self, dimensions: tuple[str, ...], members: tuple) -> list[int]:
+        if dimensions not in self.rows_by_matched_key:
+            groups = defaultdict(list)
+            for known, positions in self.rows_by(dimensions).items():
+                groups[matched_key(known)] += positions
+            self.rows_by_matched_key[dimensions] = dict(groups)
+        return self.rows_by_matched_key[dimensions].get(matched_key(members), [])
+
+    @cached_property
+    def rows_by_matched_key(self) -> dict:
+        return {}
+
+    def members_at(self, position: int, names: tuple[str, ...]) -> tuple:
+        return tuple(self.rows[position][self.index(name)] for name in names)
+
     def rows_where(self, members: dict) -> list[int]:
         return self.rows_by(tuple(members)).get(tuple(members.values()), []) if members else list(range(len(self.rows)))
 
@@ -144,26 +286,56 @@ class SourceTable:
         if unit.type not in NUMBER_TYPES:
             return 0
         sharing = [other for other in self.columns if other.holds_numbers] if unit.currency else [column]
-        return given_decimals(unit, [value for other in sharing for value in self.numbers_in(other, unit)])
+        given = given_decimals(unit, [value for other in sharing if not other.is_computed for value in self.numbers_in(other, unit)])
+        given = max(given, minor_unit_digits(unit.currency)) if self.blank_rows and unit.currency else given
+        return max((computed_decimals(unit, self.numbers_in(other, unit), given) for other in sharing if other.is_computed), default=given)
 
     def numbers_in(self, column: Column, unit: Unit) -> list[Decimal]:
         index = self.index(column.name)
         return [exact_number(row[index]) for position, row in enumerate(self.rows) if row[index] is not None and self.unit_at(position, column) == unit]
 
-    def format(self, column: Column, unit: Unit, decimals: int) -> str:
+    def cell_format(self, position: int, column: Column) -> NumberFormat:
+        unit = self.unit_at(position, column)
+        shown_as = self.format(column, unit, self.decimals_by_unit.get((column.name, unit), 0))
+        return replace(shown_as, keeps_own_decimals=True) if (column.name, unit) in self.uneven_counts else shown_as
+
+    @cached_property
+    def uneven_counts(self) -> set[tuple[str, Unit]]:
+        to_come = {(column.name, column.unit) for column in self.columns if self.blank_rows and column.type == "quantity" and (not column.is_computed or column.behavior == ADDS_UP and self.decimals(column, column.unit) == 0 and "/" not in column.formula)}
+        return to_come | {(column.name, unit) for column in self.typed_columns if column.holds_numbers for unit in self.units(column) if shows_own_decimals(unit, self.numbers_in(column, unit))}
+
+    @cached_property
+    def decimals_by_unit(self) -> dict[tuple[str, Unit], int]:
+        return {(column.name, unit): self.decimals(column, unit) for column in self.columns if column.holds_numbers for unit in {*self.units(column), column.unit}}
+
+    def format(self, column: Column, unit: Unit, decimals: int) -> NumberFormat:
         return labelled_format(unit, decimals, self.language) if self.has_mixed_units(column) else number_format(unit, decimals)
 
     def header(self, column: Column) -> str:
+        name = f"{column.base} · {column.case}" if column.case else column.name
         if column.type not in NUMBER_TYPES or column.combine == COUNTED or self.has_mixed_units(column):
-            return column.name
-        return header_with_unit(column.name, column.unit, self.language)
+            return name
+        return header_with_unit(name, column.unit, self.language)
 
 
-def declared_column(entry: dict, index: int) -> Column:
-    column_type = entry.get("type") or "text"
+def letters_of(columns: list[Column]) -> dict[str, str]:
+    return {column.name: get_column_letter(index) for index, column in enumerate(columns, start=1)}
+
+
+def table_shown_by(view: dict, columns: dict[str, set[str]]) -> str | None:
+    if view.get("table"):
+        return view["table"]
+    dimensions = {*(view.get("rows") or []), *([view["columns"]] if view.get("columns") else [])}
+    measures = {*([view["measure"]] if view.get("measure") else []), *(view.get("measures") or [])}
+    having_rows = [name for name, named in columns.items() if dimensions <= named]
+    return next((name for holds in (measures.issubset, measures.intersection) for name in having_rows if holds(columns[name])), next(iter(columns), None))
+
+
+def declared_column(entry: dict) -> Column:
+    column_type = entry.get("type") or (None if entry.get("formula") else "text")
     combine = entry.get("combine")
-    role = entry.get("role") or ("measure" if column_type in NUMBER_TYPES or combine else "dimension")
-    return Column(entry["name"], column_type, role, declared_unit(column_type, entry.get("unit") or ""), combine, bool(entry.get("ordered")), get_column_letter(index + 1))
+    role = entry.get("role") or (None if column_type is None else "measure" if column_type in NUMBER_TYPES or combine else "dimension")
+    return Column(entry["name"], column_type, role, declared_unit(column_type, entry.get("unit") or ""), combine, bool(entry.get("ordered")), entry.get("formula"), entry.get("case", ""), entry.get("base", ""), entry.get("at"))
 
 
 def typed_cell(column: Column, value: object, location: str) -> tuple[object, Unit | None]:
@@ -195,28 +367,30 @@ def delimited_records(csv_path: str) -> list[list[str]]:
     return list(csv.reader(io.StringIO(text, newline=""), delimiter=delimiter))[1:]
 
 
-def source_table(entry: dict, location: str, language: str) -> SourceTable:
-    columns = [declared_column(column, index) for index, column in enumerate(entry["columns"])]
+def source_table(entry: dict, location: str, language: str, **placing) -> SourceTable:
+    columns = [declared_column(column) for column in entry["columns"]]
+    typed = [column for column in columns if not column.is_computed]
     records = delimited_records(entry["csvPath"]) if entry.get("csvPath") else entry.get("rows") or []
-    rows, cell_units = [], {}
+    rows, cell_units, left_empty = [], {}, set()
     for position, record in enumerate(records):
         row_location = f"{location}.rows[{position}]"
-        if len(record) != len(columns):
-            raise invalid(f"{row_location}: {len(record)} cells for {len(columns)} columns", row_location)
-        cells = [typed_cell(column, value, f"{row_location}[{index}]") for index, (column, value) in enumerate(zip(columns, record))]
-        rows.append([value for value, _ in cells])
-        cell_units.update({(position, column.name): unit for column, (_, unit) in zip(columns, cells) if unit is not None})
-    return with_settled_units(SourceTable(entry["name"], columns, rows, language, cell_units))
+        if len(record) != len(typed):
+            raise invalid(f"{row_location}: {len(record)} cells for {len(typed)} typed columns ({', '.join(column.name for column in typed)}); a column with a formula takes no cell", row_location)
+        cells = {column.name: typed_cell(column, value, f"{row_location}[{index}]") for index, (column, value) in enumerate(zip(typed, record))}
+        rows.append([cells[column.name][0] if column.name in cells else None for column in columns])
+        cell_units.update({(position, name): unit for name, (_, unit) in cells.items() if unit is not None})
+        left_empty |= {(position, column.name) for column, value in zip(typed, record) if value == "" and column.type == "text" and not entry.get("csvPath")}
+    return with_settled_units(SourceTable(entry["name"], columns, rows, language, ListPlace(fitting_sheet_name(entry["name"]), letters_of(columns)), cell_units, location=location, is_attached=bool(entry.get("csvPath")), blank_rows=entry.get("blankRows") or 0, left_empty=left_empty, **placing))
 
 
 def with_settled_units(table: SourceTable) -> SourceTable:
     columns = [with_unit_of_cells(table, column) for column in table.columns]
     declared = {column.name: column.unit for column in columns}
     cell_units = {place: unit for place, unit in table.cell_units.items() if unit != declared[place[1]]}
-    return SourceTable(table.name, columns, table.rows, table.language, cell_units)
+    return replace(table, columns=columns, cell_units=cell_units)
 
 
 def with_unit_of_cells(table: SourceTable, column: Column) -> Column:
     units = table.units(column) if column.type in NUMBER_TYPES else set()
     unit = next(iter(units)) if len(units) == 1 else column.unit
-    return Column(column.name, unit.type if column.type in NUMBER_TYPES else column.type, column.role, unit, column.combine, column.keeps_order, column.letter)
+    return replace(column, type=unit.type if column.type in NUMBER_TYPES else column.type, unit=unit)

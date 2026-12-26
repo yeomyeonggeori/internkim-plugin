@@ -37,8 +37,8 @@ def described(*answers: dict):
     return answer
 
 
-def status_of(unit: dict, text: str = "1 visit") -> str:
-    claim = Claim(path="a", text=text)
+def status_of(unit: dict, text: str = "") -> str:
+    claim = Claim(path="a", text=text or " and ".join([*(given["stated"] for given in unit.get("figures", ())), "visits were counted at every clinic."]))
     with FakeHost(generate=described({"unit0": unit})):
         return check_figures(SOURCES, [claim]).status(claim)
 
@@ -79,6 +79,36 @@ class FigureCheckTest(unittest.TestCase):
         with FakeHost(generate=described({"unit0": {"figures": [visits]}}, {"unit0": {"figures": [visits, missed]}})):
             self.assertEqual(check_figures(SOURCES, [claim]).correction(claim), "90 is stated but the calculation gives 100")
 
+    def test_a_statement_is_verified_only_when_each_of_its_numbers_is_accounted_for(self):
+        north = figure("100", filters=(test_on("clinic", "equals", "North"),))
+        self.assertEqual(status_of({"figures": [north]}, "North had 100 visits"), VERIFIED)
+        self.assertEqual(status_of({"figures": [north]}, "North had 100 visits, 2.5 a day more than South"), UNSETTLED)
+        claim = Claim(path="a", text="North had 100 visits against a goal of 120.0")
+        given = Sources(request=("Our goal was 120 visits.",), attachments=SOURCES.attachments)
+        with FakeHost(generate=described({"unit0": {"figures": [north]}})):
+            self.assertEqual(check_figures(given, [claim]).status(claim), VERIFIED)
+
+    def test_a_date_that_selects_the_rows_is_accounted_for(self):
+        april = figure("500", filters=(test_on("day", "atLeast", "2026-04-01"),))
+        self.assertEqual(status_of({"figures": [april]}, "4월 이후 방문은 500건"), VERIFIED)
+        self.assertEqual(status_of({"figures": [april]}, "9월 이후 방문은 500건"), UNSETTLED)
+
+    def test_a_multiple_said_in_a_word_is_calculated_and_held_to_a_tenth(self):
+        south, north, april = (test_on("clinic", "equals", "South"),), (test_on("clinic", "equals", "North"),), (test_on("day", "atLeast", "2026-04-01"),)
+        march = (*south, test_on("day", "atMost", "2026-03-31"))
+        cases = (
+            ("South fell to half of March in April", "0.5", (*south, *april), march, VERIFIED),
+            ("South had tripled the visits of the North clinic", "3", south, north, CONTRADICTED),
+            ("South had fifteen times the visits of North", "15", south, north, VERIFIED),
+            ("April doubled the visits of the first week", "2", april, (test_on("day", "equals", "2026-03-09"),), CONTRADICTED),
+        )
+        for text, stated, filters, base, status in cases:
+            with self.subTest(text):
+                self.assertEqual(status_of({"figures": [figure(stated, filters=filters, relation="timesBase", base=base)]}, text), status)
+        claim = Claim(path="a", text="Visits doubled from the North clinic to the South one")
+        with FakeHost(generate=described({"unit0": {"figures": [figure("2", filters=south, relation="timesBase", base=north)]}})):
+            self.assertIn("the calculation gives 15.0 times", check_figures(SOURCES, [claim]).correction(claim))
+
     def test_the_highest_group_is_calculated(self):
         ranking = {"table": "visits.csv", "groupColumn": "clinic", "place": "highest", "measure": VISITS_SUM, "filters": []}
         self.assertEqual(status_of({"rankings": [ranking | {"member": "South"}]}), VERIFIED)
@@ -93,7 +123,7 @@ class FigureCheckTest(unittest.TestCase):
 
         def judge_answer(body: dict) -> dict:
             answers = {}
-            for name, unit in body["state"]["claims"].items():
+            for name, unit in body["state"].get("claims", {}).items():
                 is_claim = "figures" not in unit or "merger" in unit["text"]
                 answers[name] = {"choice": "claim" if is_claim else "source", "probabilities": {"claim": 0.9} if is_claim else {"source": 1.0}}
             return {"answers": answers}

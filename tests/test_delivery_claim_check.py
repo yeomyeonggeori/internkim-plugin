@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 
-from host_fixture import FakeHost
+from host_fixture import FakeHost, HostAnswer
 from task_context_fixture import environment_with_context, write_task_context
 
 SCRIPTS_PATH = Path(__file__).resolve().parents[1] / "skills" / "office" / "scripts"
@@ -15,6 +15,7 @@ sys.path.insert(0, str(SCRIPTS_PATH))
 from delivery import claim_kinds  # noqa: E402
 from delivery.claim_kinds import COMPACT_PROFILE, TODAY_PROFILE, AttachmentText, Claim, Sources, judge  # noqa: E402
 from delivery.claim_rewrites import recompute, treat  # noqa: E402
+from delivery.second_look import UNITS  # noqa: E402
 from delivery.settled_claims import settled  # noqa: E402
 from host import script_host  # noqa: E402
 
@@ -29,8 +30,25 @@ NOTICE = {
 }
 
 
-def kind_answers(kinds: dict, default: str = "source"):
+def is_second_look(body: dict) -> bool:
+    return UNITS in body["state"]
+
+
+def look_answers(clearing: dict):
     def answer(body: dict) -> dict:
+        answers = {}
+        for question in body["questions"]:
+            name, look = question.split(".")
+            chosen = clearing.get(body["state"][UNITS][name]["text"], {}).get(look, "adds")
+            answers[question] = {"type": "choice", "choice": chosen, "probabilities": {chosen: 0.9}}
+        return {"answers": answers, "modelName": "jev", "usage": {"costUSD": 0.001}}
+    return answer
+
+
+def kind_answers(kinds: dict, default: str = "source", clearing: dict | None = None):
+    def answer(body: dict) -> dict:
+        if is_second_look(body):
+            return look_answers(clearing or {})(body)
         answers = {}
         for name in body["questions"]:
             text = body["state"]["claims"][name]["text"]
@@ -120,10 +138,10 @@ class JudgeTest(unittest.TestCase):
                 judge(Sources(), [claim("x")])
 
     def test_each_defect_kind_is_routed_to_its_treatment(self):
-        kinds = {"c": "claim", "m": "mistake", "e": "error", "h": "hollow", "g": "general", "j": "judgment"}
+        kinds = {"c": "claim", "m": "mistake", "e": "error", "r": "remark", "h": "hollow", "g": "general", "j": "judgment"}
         with FakeHost(decide=kind_answers(kinds)):
             judgment = judge(Sources(), [claim(text) for text in kinds])
-        self.assertEqual({verdict.claim.text: verdict.treatment for verdict in judgment.verdicts}, {"c": "blank", "m": "blank", "e": "", "h": "rewrite", "g": "", "j": ""})
+        self.assertEqual({verdict.claim.text: verdict.treatment for verdict in judgment.verdicts}, {"c": "blank", "m": "blank", "e": "", "r": "blank", "h": "rewrite", "g": "", "j": ""})
         self.assertEqual([verdict.claim.text for verdict in judgment.verdicts if verdict.is_doubted], ["e"])
 
     def test_a_defect_split_across_kinds_is_flagged_as_the_strongest(self):
@@ -141,6 +159,43 @@ class JudgeTest(unittest.TestCase):
         first, second = host.requests_to("decide")
         self.assertNotIn("removed", first["state"])
         self.assertEqual(second["state"]["removed"], [{"text": "빠진 값"}])
+
+
+class SecondLookTest(unittest.TestCase):
+    BOTH = {"added": "nothing", "signed": "agrees"}
+
+    def looked_at(self, kinds: dict, clearing: dict, wrong: set = frozenset()):
+        with FakeHost(decide=kind_answers(kinds, clearing=clearing), generate=recompute_answers(wrong)) as host:
+            judgment, problem = settled(Sources(), [claim(text) for text in kinds])
+        self.assertEqual(problem, "")
+        second_looks = [body for body in host.requests_to("decide") if is_second_look(body)]
+        return {verdict.claim.text: verdict.treatment for verdict in judgment.verdicts}, [{unit["text"] for unit in body["state"][UNITS].values()} for body in second_looks]
+
+    def test_a_doubted_claim_stands_only_when_both_questions_clear_it(self):
+        kinds = {"회원 34명 중 21명은 처음입니다": "mistake", "점검이 줄어 듭니다 매일": "claim", "담당자가 직접 정한 요금입니다": "claim", "새로운 시대를 엽니다 함께": "hollow", "날짜는 메모에 없습니다": "remark", "10월 20일": "source"}
+        clearing = {"회원 34명 중 21명은 처음입니다": self.BOTH, "점검이 줄어 듭니다 매일": {"signed": "agrees"}, "담당자가 직접 정한 요금입니다": {"added": "nothing", "signed": "asks"}}
+        treatments, asked = self.looked_at(kinds, clearing)
+        self.assertEqual(treatments, {"회원 34명 중 21명은 처음입니다": "", "점검이 줄어 듭니다 매일": "narrow", "담당자가 직접 정한 요금입니다": "narrow", "새로운 시대를 엽니다 함께": "rewrite", "날짜는 메모에 없습니다": "narrow", "10월 20일": ""})
+        self.assertEqual(asked, [set(clearing)])
+
+    def test_a_cleared_figure_is_still_recomputed(self):
+        treatments, _ = self.looked_at({"합계 300": "claim", "합계 200": "claim"}, {"합계 300": self.BOTH, "합계 200": self.BOTH}, wrong={"합계 300"})
+        self.assertEqual(treatments, {"합계 300": "blank", "합계 200": ""})
+
+    def test_nothing_is_asked_again_when_nothing_is_doubted(self):
+        self.assertEqual(self.looked_at({"인사": "expression", "합계": "derived"}, {})[1], [])
+
+    def test_a_host_that_fails_or_hangs_up_on_the_second_look_leaves_the_first_verdict(self):
+        for failure in (HostAnswer(502, "the model is busy"), SystemExit()):
+            def decide(body: dict) -> dict:
+                if is_second_look(body):
+                    raise failure
+                return kind_answers({INVENTED: "claim"})(body)
+
+            with self.subTest(failure=type(failure).__name__), FakeHost(decide=decide, generate=recompute_answers(set())):
+                judgment, problem = settled(Sources(), [claim(INVENTED)])
+                self.assertEqual([verdict.claim.text for verdict in judgment.unsupported()], [INVENTED])
+                self.assertIn("looked_at_again_failed", problem)
 
 
 class RewriteTest(unittest.TestCase):
@@ -203,7 +258,17 @@ class RewriteTest(unittest.TestCase):
             outcome = treat(Sources(), judge(Sources(), [claim(text) for text in (partly, wholly, stubborn)]))
         self.assertEqual([replaced.text for replaced in outcome.replaced], ["10월 20일 이전합니다"])
         self.assertEqual({verdict.claim.text for verdict in outcome.blank}, {wholly, stubborn})
-        self.assertEqual(len(host.requests_to("generate")), 1)
+        self.assertEqual(len(host.requests_to("generate")), 2)
+
+    def test_a_cut_that_is_flagged_again_is_shown_and_cut_once_more_before_the_statement_is_given_up(self):
+        written, first, second = "10월 20일 이전하고 전 직원이 크게 반깁니다", "10월 20일 이전하고 직원이 반깁니다", "10월 20일 이전합니다"
+
+        def generate(body: dict) -> dict:
+            return {"answer": {"units": [{"key": "claim0", "text": second if first in body["prompt"] else first}]}}
+
+        with FakeHost(decide=kind_answers(dict.fromkeys((written, first), "claim")), generate=generate):
+            outcome = treat(Sources(), judge(Sources(), [claim(written)]))
+        self.assertEqual(([replaced.text for replaced in outcome.replaced], outcome.blank), ([second], []))
 
     def test_a_rewrite_that_quotes_the_source_stays_in_the_place_it_was_written_for(self):
         kinds = {"이전하면 매출이 두 배가 됩니다": "claim", "사무실을 이전하고 상을 받았습니다": "claim"}
@@ -431,7 +496,7 @@ def write_workbook(path: Path, rows: list[list]) -> None:
 
 
 FIGURE = "재택근무로 생산성이 13% 향상됩니다."
-REPORT = {"language": "ko", "title": "재택근무 안내", "sections": [{"heading": "기대 효과", "blocks": [{"type": "fields", "fields": [{"label": "생산성 향상", "type": "percent", "value": 13}]}]}]}
+REPORT = {"language": "ko", "title": "재택근무 안내", "sections": [{"heading": "기대 효과", "blocks": [{"type": "fields", "fields": [{"label": "생산성 향상", "type": "figure", "value": "13%"}]}]}]}
 
 
 class DeliveredFileTextTest(unittest.TestCase):
@@ -482,7 +547,7 @@ class DeliveredFileTextTest(unittest.TestCase):
 
         document = Document(self.directory / "memo.docx")
         item = next(paragraph for paragraph in document.paragraphs if "핵심 일정" in paragraph.text)
-        self.assertEqual([(run.text, bool(run.bold)) for run in item.runs], [("핵심 일정:", True), (" 새 사무실로 이전합니다.", False)])
+        self.assertEqual([(run.text, run.style.name == "Strong") for run in item.runs], [("핵심 일정:", True), (" 새 사무실로 이전합니다.", False)])
         self.assertEqual(document.tables[0].cell(1, 1).text, texts[INVENTED])
         self.assertEqual(result["details"]["claimCheck"][0]["outcome"], "rewritten")
 
@@ -505,6 +570,16 @@ class DeliveredFileTextTest(unittest.TestCase):
             result = deliver(self.directory, "report.docx", self.context_path)
         self.assertNotIn("13%", self.text_of("report.docx"))
         self.assertEqual(result["details"]["claimCheck"][0]["outcome"], "blanked")
+
+    def test_a_key_figure_nothing_supports_leaves_with_its_label_and_its_unit(self):
+        report = REPORT | {"figures": [{"label": "줄어든 비용", "figure": "약 $4,500"}, {"label": "참여 인원", "figure": "24명"}]}
+        (self.directory / "report.json").write_text(json.dumps(report, ensure_ascii=False), encoding="utf-8")
+        self.office("merge", "intl/report", "report.json", "report.docx")
+        with FakeHost(decide=kind_answers({"줄어든 비용: 약 $4,500": "claim"})):
+            deliver(self.directory, "report.docx", self.context_path)
+        text = self.text_of("report.docx")
+        self.assertIn("24명", text)
+        self.assertEqual([part for part in ("줄어든 비용", "약", "$", "4,500") if part in text], [])
 
     def blocks_of(self, name: str) -> list[tuple[str, str]]:
         return [(block["kind"], block.get("text") or "") for block in self.office("read", name)["details"]["blocks"]]
@@ -542,14 +617,23 @@ class DeliveredFileTextTest(unittest.TestCase):
         self.office("create", "memo.docx", "memo.md")
         with FakeHost(decide=kind_answers({})) as host:
             deliver(self.directory, "memo.docx", self.context_path)
-        places = {unit["text"]: unit["at"] for body in host.requests_to("decide") for unit in body["state"]["claims"].values()}
+        places = {unit["text"]: unit["at"] for body in host.requests_to("decide") for unit in body["state"].get("claims", {}).values()}
         self.assertEqual([places[text] for text in ("건수", "배송", "29건")], ["유형별 현황", "유형별 현황 > 유형", "유형별 현황 > 배송 > 건수"])
+
+    def test_a_value_taken_out_of_a_table_of_facts_leaves_an_empty_cell_and_a_line_in_the_reply(self):
+        (self.directory / "memo.md").write_text("# 거래처 비교\n\n## 조건\n\n| 구분 | 지금 | 후보 |\n| --- | --- | --- |\n| 최소 주문 | 25포 | 40포 |\n| 납품 | 월요일 | 화요일 |\n", encoding="utf-8")
+        self.office("create", "memo.docx", "memo.md")
+        with FakeHost(decide=kind_answers({"25포": "claim"})):
+            result = deliver(self.directory, "memo.docx", self.context_path)
+        table = next(block for block in self.office("read", "memo.docx")["details"]["blocks"] if block["kind"] == "table")
+        self.assertEqual(table["cells"][1], ["최소 주문", "", "40포"])
+        self.assertEqual(result["details"]["claimCheck"][0]["blanked"], ["조건 > 최소 주문 > 지금"])
 
     def test_an_invented_header_is_judged_and_blanked(self):
         self.write_memo_with_invented_sections()
         with FakeHost(decide=kind_answers({"주식회사 예시 대외비 등급 A": "claim"})) as host:
             deliver(self.directory, "memo.docx", self.context_path)
-        asked = [unit["text"] for body in host.requests_to("decide") for unit in body["state"]["claims"].values()]
+        asked = [unit["text"] for body in host.requests_to("decide") for unit in body["state"].get("claims", {}).values()]
         self.assertIn("주식회사 예시 대외비 등급 A", asked)
         self.assertEqual(self.office("read", "memo.docx")["details"]["sections"][0]["header"], "")
 
