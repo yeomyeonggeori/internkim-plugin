@@ -201,7 +201,8 @@ class SentenceReader:
             return None
         if part.function in AGGREGATES and len(part.arguments) == 1 and isinstance(part.arguments[0], Path) and part.arguments[0].name in self.names.of_other_tables:
             return self.whole_column(part)
-        reader = VIEW_READERS.get(part.function)
+        is_of_the_view = self.view is not None and len(part.arguments) == 1 and isinstance(part.arguments[0], Path) and part.arguments[0].name in self.view.figures
+        reader = VIEW_READERS.get(SAME_READERS.get(part.function, part.function) if is_of_the_view else part.function)
         if reader is None:
             return None
         if self.view is None or not self.view.labels and part.function in LABEL_READERS:
@@ -354,6 +355,7 @@ VIEW_READERS = {
     "whereLowest": SentenceReader.where_lowest, "whereHighest": SentenceReader.where_highest, "whereFirst": SentenceReader.where_first,
     "count": SentenceReader.count, "which": SentenceReader.which,
 }
+SAME_READERS = {"sum": "total", "min": "lowest", "max": "highest"}
 
 
 def given(values: list) -> list[Decimal]:

@@ -195,6 +195,15 @@ class SheetOfItsOwnTest(LayoutFixture):
         self.assertEqual(self.sheets_of(small), ["By shift"])
         self.assertEqual(self.sheets_of(wide, long), ["By shift", "By site"])
 
+    def test_the_first_sheet_takes_a_later_view_it_has_room_for_and_names_the_ones_it_has_not(self):
+        long = {"rows": ["Site", "Shift"], "measures": self.MEASURES[:2], "title": "By site"}
+        small = {"rows": ["Shift"], "measures": self.MEASURES[2:4], "title": "More by shift"}
+        self.assertEqual(self.sheets_of(long, small), ["By shift", "By site"])
+        first = load_workbook(Path(self.directory.name) / "book.xlsx")["By shift"]
+        texts = [cell.value for row in first.iter_rows() for cell in row if isinstance(cell.value, str)]
+        self.assertIn("More by shift", texts)
+        self.assertIn("On sheets of their own: By site.", texts)
+
     def test_a_table_that_only_gathers_another_stands_with_the_views(self):
         gathered = {"name": "Shift totals", "columns": [{"name": "Shift"}, {"name": "Counted", "formula": "sum(Data.Count A)"}], "rows": [["Day"], ["Night"]]}
         shown = self.create({"kind": "workbook", "language": "en", "tables": [self.DATA, gathered], "views": [{"rows": ["Shift"], "measures": self.MEASURES[:2], "title": "By shift"}]})["details"]["views"]

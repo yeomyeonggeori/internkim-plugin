@@ -20,7 +20,7 @@ from sheet.declared.labels import refuse_code_names
 from sheet.declared.layout import Part, ViewSheet, view_sheets
 from sheet.declared.document_page import DocumentPage, DocumentReads
 from sheet.declared.documents import Document, declared_document
-from sheet.declared.opening import INPUT_SHEETS, free_name, inputs_place, legend, opening_of
+from sheet.declared.opening import INPUT_SHEETS, free_name, inputs_place, legend, opening_of, views_elsewhere
 from sheet.declared.placed import ROWS_BETWEEN_PARTS, Mark, Placed, Spot
 from sheet.declared.places import FIRST_ROW
 from sheet.declared.plots import ChartSpot, PlacedChart, charts_beside, placed_chart
@@ -91,7 +91,7 @@ class Compiler:
         self.set_documents(taken)
         self.opening = opening_of(self.entries, self.declaration.get("title"), len(self.assumptions.listed), bool(self.pages) or self.opening_table is not None, taken)
         self.assumptions.list_from(*inputs_place(self.opening, self.language))
-        self.sheets = view_sheets(self.parts(), self.opening, taken, self.assumptions.fitted_cells, len(self.first_notes))
+        self.sheets = view_sheets(self.parts(), self.opening, taken, self.assumptions.fitted_cells, len(self.first_notes) + int(len(self.entries) > 1))
         self.place_views()
         self.name_table_sheets(taken)
         self.calculation.write_placed_formulas()
@@ -211,7 +211,8 @@ class Compiler:
     @property
     def first_notes(self) -> list[str]:
         told = legend(self.language, self.tinted_sheets, is_beside_inputs=any(self.input_columns(table) and table.sheet == self.opening.sheet for table in self.tables))
-        return [*(self.notes_of_the_whole if self.opening_table is None else []), *([told] if told and not self.opening.has_inputs else [])]
+        elsewhere = [part.title for sheet in self.sheets[1:] for part in sheet.parts]
+        return [*views_elsewhere(self.language, elsewhere), *(self.notes_of_the_whole if self.opening_table is None else []), *([told] if told and not self.opening.has_inputs else [])]
 
     @property
     def input_sheets(self) -> list[str]:

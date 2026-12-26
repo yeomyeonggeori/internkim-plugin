@@ -11,10 +11,12 @@ FIRST_SENTENCE_ROW = 2
 INPUT_SHEETS = {"ko": "입력값", "en": "Inputs"}
 LEGENDS = {
     "ko": {
+        "views": "다른 시트에 있는 표: {titles}.",
         "beside": "색이 든 칸은 입력값입니다. 바꾸면 이 값을 읽는 계산이 모두 따라 바뀝니다.", "more": " 입력값이 있는 다른 시트: {sheets}.",
         "elsewhere": "색이 든 칸은 입력값이며 다음 시트에 있습니다: {sheets}. 바꾸면 이 값을 읽는 계산이 모두 따라 바뀝니다.",
     },
     "en": {
+        "views": "On sheets of their own: {titles}.",
         "beside": "Tinted cells are inputs. Change one and every figure that reads it follows.", "more": " More inputs are on: {sheets}.",
         "elsewhere": "Tinted cells are inputs, on: {sheets}. Change one and every figure that reads it follows.",
     },
@@ -62,6 +64,10 @@ def legend(language: str, sheets: list[str], is_beside_inputs: bool) -> str:
     if not is_beside_inputs:
         return words["elsewhere"].format(sheets=listed) if sheets else ""
     return words["beside"] + (words["more"].format(sheets=listed) if sheets else "")
+
+
+def views_elsewhere(language: str, titles: list[str]) -> list[str]:
+    return [LEGENDS[language]["views"].format(titles=", ".join(titles))] if titles else []
 
 
 def free_name(wanted: str, used: set[str]) -> str:

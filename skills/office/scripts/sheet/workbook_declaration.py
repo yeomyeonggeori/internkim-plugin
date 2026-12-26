@@ -52,7 +52,7 @@ DECLARED_VIEW = Record("view", "a summary of a table; one whose rows name every 
     Field("totals", Boolean(), "a total row, and across columns a total column"),
     Field("add", ListOf(VIEW_COLUMN), "shares and changes"),
     MARKS_FIELD,
-    Field("says", ListOf(SENTENCE), "one to three sentences above it, the answer first; see Sentences"),
+    Field("says", ListOf(SENTENCE), "one to three sentences above it; see Sentences"),
 ))
 
 DOCUMENT_FACT = Record("fact", "one line of a document's head", (
@@ -75,10 +75,10 @@ DECLARED_DOCUMENT = Record("document", "a sheet a person sends or prints, such a
     Field("groupBy", Text(non_empty=True), "a text column of items that heads the groups, each with its subtotal"),
     Field("totals", ListOf(TOTAL_STEP), "from the items to the grand total"),
     Field("tables", ListOf(DECLARED_TABLE), "tables under the totals, such as a payment plan"),
-    Field("notes", ListOf(Text(non_empty=True)), "terms the request gives for its reader that stand nowhere else on it; never how it calculates or where to change it, which the workbook says itself"),
+    Field("notes", ListOf(Text(non_empty=True)), "terms the request gives for its reader that stand nowhere else on it; never how it calculates or where to change it"),
 ))
 
-DECLARED_ASSUMPTION = Record("assumption", "one input a person may change; formulas read it by name", (
+DECLARED_ASSUMPTION = Record("assumption", "one input, which formulas read by its name", (
     Field("name", Text(non_empty=True), "the label", required=True),
     Field("value", CellValue(), "null when the request does not give it"),
     Field("type", Choice((*NUMBER_TYPES, PERIOD)), "default quantity; period: a month or year, written the way firstPeriod is"),
@@ -110,23 +110,23 @@ DECLARED_CHART = Record("chart", "a chart under its view; one series per measure
     Field("series", ListOf(Text(non_empty=True)), "only these; needed when units differ, and series that nearly coincide show nothing: draw their difference"),
 ))
 
-SCENARIO = Record("scenario", "one case; every figure that depends on what it sets is written once per case, side by side", (
+SCENARIO = Record("scenario", "one case, beside the others", (
     Field("name", Text(non_empty=True), "such as After the rise", required=True),
-    Field("set", MapOf(CellValue(), "an assumption, or Table.Column of typed values,"), "what differs in this case, a value or worked out from the inputs as in Rent * (1 + Rent rise); left out by the case that keeps the declared values"),
+    Field("set", MapOf(CellValue(), "an assumption, or Table.Column of typed values,"), "what differs, a value or worked out as in Rent * (1 + Rent rise); left out by the case that keeps the declared values"),
 ))
 
-WORKBOOK_DECLARATION = Record("workbook declaration", "the document, or else the first view or schedule, opens the workbook and answers the request; the rest follows", (
+WORKBOOK_DECLARATION = Record("workbook declaration", "the document, or else the first view or schedule, opens the workbook and answers the main question; the rest follow in order of importance", (
     Field("kind", Choice(("workbook",)), "workbook", required=True),
     Field("title", Text(), "at the top of its first sheet"),
     Field("language", Choice(("ko", "en")), "of the words the compiler writes, such as Total"),
     Field("documents", ListOf(DECLARED_DOCUMENT), "sheets to send or print"),
     Field("tables", ListOf(DECLARED_TABLE), "the records, and the lists other tables look values up in"),
     Field("assumptions", ListOf(DECLARED_ASSUMPTION), "single values a person may change: a rate, a price, a target"),
-    Field("scenarios", ListOf(SCENARIO), "two or more cases to compare, such as before and after; each formula is written once, as if there were one case; Cost (Before) is that case's figure, as in Cost (After) - Cost (Before)"),
-    Field("views", ListOf(DECLARED_VIEW), "the summaries; the first holds the columns the request asks for, and one more may answer what its reader asks next, such as why, or what would change it; a document needs none"),
+    Field("scenarios", ListOf(SCENARIO), "two or more cases to compare, such as before and after; each formula is written once, and Cost (After) - Cost (Before) compares them"),
+    Field("views", ListOf(DECLARED_VIEW), "the summaries, the main answer first; what the request asks to know or see marked is a measure or total of one, never only a sentence; one more may answer what its reader asks next, such as why"),
     Field("schedules", ListOf(DECLARED_SCHEDULE), "the forecasts, models and repayment plans"),
     Field("charts", ListOf(DECLARED_CHART), "the charts"),
-    Field("notes", ListOf(Text(non_empty=True)), "what the request says a reader must know; never how the workbook works, which it says itself"),
+    Field("notes", ListOf(Text(non_empty=True)), "what the request says a reader must know; never how the workbook works"),
 ))
 
 
@@ -143,11 +143,11 @@ def formula_lines() -> list[str]:
 
 def sentence_lines() -> list[str]:
     return [
-        "  the first is the answer itself: the total, price, name or month asked for, with its figure; each says a finding, never that the table shows one",
+        "  the first answers the main question, with the figure and, for a change, its direction and size; each says a finding, never that the table shows one",
         "  every figure stands in braces and is computed; a typed figure is refused, and a sentence without one belongs in notes",
         "  {Target margin}: an assumption; {total(Fare)}, {lowest(Margin)}, {highest(Margin)}, {last(Closing cash)}, {sum(Table.Column)}: a figure; {whereLowest(Margin)}, {whereHighest(Margin)}, {whereFirst(Closing cash < 0)}: the row or period it stands in",
-        "  {count(Margin < Target margin)} of {count()}, {which(Margin < Target margin)}: how many rows meet a comparison, and their names; when none may, name the row nearest the limit first",
-        "  a verdict or a direction is computed too, {if(Yield >= Target yield, \"meets\", \"misses\")} or {if(Change < 0, \"down\", \"up\")}, so that the sentence stays right when an input changes",
+        "  {count(Margin < Target margin)} of {count()}, {which(Margin < Target margin)}: how many rows meet a comparison, and their names; when none may, give the row nearest the limit",
+        "  a verdict and a direction are computed too: {if(Yield >= Target yield, \"meets\", \"misses\")}, {if(Change < 0, \"down\", \"up\")}",
     ]
 
 

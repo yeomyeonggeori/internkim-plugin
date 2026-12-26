@@ -6,11 +6,12 @@ from dataclasses import dataclass, field, replace
 from sheet.cell_room import MAXIMUM_DIGIT_PIXELS, column_pixels
 from sheet.column_fit import FittedCell, fitted_widths
 from sheet.declared.opening import FIRST_SENTENCE_ROW, Opening, free_name
+from sheet.declared.page_plan import COMFORTABLE_SCALE
 from sheet.declared.placed import ROWS_BETWEEN_PARTS, Placed, Spot, centimetres_across
 
 
 UPRIGHT_CENTIMETRES = 17.5
-STACKED_WIDENING = 1.1
+STACKED_WIDENING = 1.2
 ROWS_ON_A_PAGE = 40
 ROWS_ON_A_WIDE_PAGE = 28
 READING_CHARACTERS = 84
@@ -70,8 +71,7 @@ class ViewSheet:
             return next_row <= ROWS_ON_A_PAGE
         across = stacked_centimetres([*self.parts, part])
         widest = max(other.measured.centimetres for other in (*self.parts, part))
-        most_rows = ROWS_ON_A_PAGE if across <= UPRIGHT_CENTIMETRES else ROWS_ON_A_WIDE_PAGE
-        return across <= max(UPRIGHT_CENTIMETRES, widest * STACKED_WIDENING) and next_row + part.rows + self.note_count <= most_rows
+        return across <= max(UPRIGHT_CENTIMETRES, widest * STACKED_WIDENING) and next_row + part.rows + self.note_count <= rows_on_a_page(across)
 
     @property
     def longest_view(self) -> Placed | None:
@@ -113,6 +113,11 @@ class ViewSheet:
         return READING_PIXELS - sum(map(column_pixels, widths.values()))
 
 
+def rows_on_a_page(centimetres: float) -> float:
+    is_upright = centimetres * COMFORTABLE_SCALE <= UPRIGHT_CENTIMETRES
+    return (ROWS_ON_A_PAGE if is_upright else ROWS_ON_A_WIDE_PAGE) / COMFORTABLE_SCALE
+
+
 def stacked_centimetres(parts: list[Part]) -> float:
     widths: dict[int, float] = {}
     for column, width in (entry for part in parts for entry in part.measured.widths.items()):
@@ -125,6 +130,8 @@ def view_sheets(parts: list[Part], opening: Opening, taken: set[str], input_cell
     for part in parts:
         if not sheets:
             sheets.append(ViewSheet(opening.sheet, opening.title, [part], opening, input_cells if opening.has_inputs else [], note_count))
+        elif sheets[0].has_room_for(part):
+            sheets[0].parts.append(part)
         elif sheets[-1].has_room_for(part):
             sheets[-1].parts.append(part)
         elif part.is_figures:

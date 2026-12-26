@@ -297,6 +297,9 @@ class FirstPeriodTest(CompiledOnce):
         self.assertEqual(self.compiled(worded), ("There is none.", []))
         self.assertEqual(self.compiled("Even is {whereFirst(Position > 0)}, triple {whereFirst(Position > Profit * 3)}.")[0], "Position > $0: 2027-03. Position > Profit*3: none.")
 
+    def test_a_figure_of_the_view_is_read_by_either_name(self):
+        self.assertEqual(self.compiled("It runs from {min(Position)} to {max(Position)}.")[0], self.compiled("It runs from {lowest(Position)} to {highest(Position)}.")[0])
+
     def test_two_whole_sentences_and_an_ending_written_twice_read_as_one_text(self):
         cases = 'if(count(Position > 0) = 0, "It never pays back.", "It pays back in " & whereFirst(Position > 0) & ".")'
         self.assertEqual(self.compiled("{" + cases + "} It ends at {last(Position)}."), ("It pays back in 2027-03. It ends at $500.", []))
