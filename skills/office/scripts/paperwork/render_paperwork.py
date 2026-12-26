@@ -8,7 +8,7 @@ from paperwork.paperwork_definitions import CONTRACT_DOCUMENT, PAPERWORK_CONTENT
 from paperwork.paperwork_design import COLOR_INK, FONT_KOREAN_DOCX, LINE_SPACING, SIZE_BODY, SIZE_CLAUSE_HEADING, SIZE_TITLE
 
 
-SPEC_HINT = "read the form's spec at this skill's references/paperwork/<jurisdiction>/<form>.md and copy its Document JSON skeleton exactly"
+SPEC_HINT = "run office guide <jurisdiction>/<form> for the form's spec and copy its Document JSON skeleton exactly"
 
 
 def load_document(document: dict) -> dict:

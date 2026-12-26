@@ -5,7 +5,7 @@ filename: 오퍼레터_<candidate name>_<YYYYMMDD>.docx
 
 ## Purpose
 
-An external letter offering a position and its compensation to a candidate the company has decided to hire, made from the bundled `offer-letter` template. `references/paperwork.md` says how a requested section replaces or joins the template's.
+An external letter offering a position and its compensation to a candidate the company has decided to hire, made from the bundled `offer-letter` template. `office guide paperwork` says how a requested section replaces or joins the template's.
 
 ## Required terms (confirm with the requester)
 
