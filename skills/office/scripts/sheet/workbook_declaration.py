@@ -135,7 +135,7 @@ def formula_lines() -> list[str]:
         "  names are the labels themselves, spaces included: a column of the same row, or an assumption; never a cell address or a range",
         "  Table.Column: the value in the row of another table that matches this row by the column both have, such as Hours * Crew.Hourly rate; IFERROR(Rises.Rise, 0) where none may match",
         "  sum, count, average, min, max of Table.Column: over that table's rows that match this row, such as sum(Lines.Cost) in a table of products; of its own column: over all rows",
-        "  a table of one row holds single figures, such as a break-even: it adds up whole tables, its columns are read by name anywhere, and it stands as a short list under the first view",
+        "  a table of one row holds single figures: it adds up whole tables, its columns are read by name anywhere, and it stands as a short list under the first view",
         "  + - * / & ( ), 4%, \"text\", if(a > b, x, y), round(x, digits), floor, min, max; previous(column, first value): the row above; previous(Reading, First reading, Meter): the row above of the same meter",
         "  any Excel function: ROUNDUP(Hours / 8, 0), LOOKUP(Sales, Tiers.From, Tiers.Rate) for a banded rate, TODAY() - Due, SUMIFS(Hours, Station, Station), where a range is a whole column and a criterion this row's value",
     ]
@@ -144,10 +144,10 @@ def formula_lines() -> list[str]:
 def sentence_lines() -> list[str]:
     return [
         "  the first answers the main question, with the figure and, for a change, its direction and size; each says a finding, never that the table shows one",
-        "  every figure stands in braces and is computed; a typed figure is refused, and a sentence without one belongs in notes",
+        "  every figure stands in braces; a typed one is refused, and a sentence without one belongs in notes",
         "  {Target margin}: an assumption; {total(Fare)}, {lowest(Margin)}, {highest(Margin)}, {last(Closing cash)}, {sum(Table.Column)}: a figure; {whereLowest(Margin)}, {whereHighest(Margin)}, {whereFirst(Closing cash < 0)}: the row or period it stands in",
-        "  {count(Margin < Target margin)} of {count()}, {which(Margin < Target margin)}: how many rows meet a comparison, and their names; when none may, give the row nearest the limit",
-        "  a verdict and a direction are computed too: {if(Yield >= Target yield, \"meets\", \"misses\")}, {if(Change < 0, \"down\", \"up\")}",
+        "  {count(Margin < Target margin)} of {count()}, {which(Margin < Target margin)}: how many rows meet a comparison, and their names; none in words, not 0: {if(count(Margin < 0) = 0, \"No fare\", count(Margin < 0))}, and the row nearest it",
+        "  a verdict or a direction too: {if(Yield >= Target yield, \"meets\", \"misses\")}, {if(Change < 0, \"down\", \"up\")}",
     ]
 
 

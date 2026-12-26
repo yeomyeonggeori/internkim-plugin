@@ -301,6 +301,17 @@ class FirstPeriodTest(CompiledOnce):
     def test_a_figure_of_the_view_is_read_by_either_name(self):
         self.assertEqual(self.compiled("It runs from {min(Position)} to {max(Position)}.")[0], self.compiled("It runs from {lowest(Position)} to {highest(Position)}.")[0])
 
+    def test_every_row_that_ties_is_named(self):
+        def said(count):
+            visits = {"name": "Visits", "columns": [{"name": "Day"}, {"name": "Guests", "type": "quantity"}], "rows": [[f"Day {number:02}", 9 if number in (2, 5) else 4] for number in range(1, count + 1)]}
+            views = [{"title": "Guests by day", "rows": ["Day"], "measures": ["Guests"], "says": ["{whereHighest(Guests)} had {highest(Guests)}."]}]
+            compiled = self.create({"kind": "workbook", "language": "en", "tables": [visits], "views": views}, "ties")["details"]["views"][0]["says"]
+            values = load_workbook(self.directory / "ties.xlsx", data_only=True).worksheets[0]
+            self.assertEqual(compiled, [values["A2"].value])
+            return compiled[0]
+
+        self.assertEqual([said(6), said(40)], ["Day 02, Day 05 had 9.", "Day 02 and 1 more had 9."])
+
     def test_a_korean_particle_fits_the_word_the_slot_says(self):
         cases = {("도매", "으로 간다"): "로 간다", ("서울", "으로,"): "로,", ("부산", "로"): "으로", ("하우스 블렌드", "은 5일"): "는 5일", ("오픈마켓", "가 앞선다"): "이 앞선다", ("7월", "를"): "을", ("120", "이 남는다"): "이 남는다",
                  ("38%", "을 넘는다"): "를 넘는다", ("작", "고 싸다"): "고 싸다", ("도매", "이며 끝난다"): "이며 끝난다", ("Seoul", "은 멀다"): "은 멀다", ("도매", "이상이다"): "이상이다", ("도매", " 은행"): " 은행"}

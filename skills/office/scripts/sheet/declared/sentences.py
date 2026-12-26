@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 import datetime
 from decimal import Decimal
@@ -15,6 +15,7 @@ from schemas.expression import Binary, Call, Negate, Number, Path, Scope, Text, 
 from sheet.declared.declared_names import DeclaredNames
 from sheet.declared.formula_language import SENTENCE_FUNCTIONS, SheetParser
 from sheet.declared.measures import Measure
+from sheet.declared.placed import MORE_LABELS
 from sheet.declared.particles import with_fitting_particle
 from sheet.declared.row_formulas import AGGREGATES, rewritten
 from sheet.declared.source_tables import Column, SourceTable, exact_number, invalid
@@ -278,9 +279,20 @@ class SentenceReader:
 
     def where_extreme(self, call: Call, function: str, chosen: Callable) -> Operand:
         figures = self.figures(call)
-        found = chosen(given(figures.values), default=None)
-        label = NOT_KNOWN if found is None else self.view.label_texts[figures.values.index(found)]
-        return Operand(f'IFERROR({self.view.label_at(f"MATCH({function}({figures.range}),{figures.range},0)")},"{NOT_KNOWN}")', label, None, None)
+        extreme, found = f"{function}({figures.range})", chosen(given(figures.values), default=None)
+        tied = [label for label, value in zip(self.view.label_texts, figures.values) if found is not None and value == found]
+        if len(self.view.label_texts) > MOST_LISTED:
+            before, after = MORE_LABELS[self.language].split("{count}")
+            others = f'COUNTIF({figures.range},{extreme})-1'
+            named = f'{self.view.label_at(f"MATCH({extreme},{figures.range},0)")}&IF({others}>0,"{before}"&{others}&"{after}","")'
+            shown = tied[0] + (MORE_LABELS[self.language].format(count=len(tied) - 1) if tied[1:] else "") if tied else NOT_KNOWN
+            return Operand(f'IFERROR({named},"{NOT_KNOWN}")', shown, None, None)
+        listed = self.labels_where(f"AND(ISNUMBER({cell}),{cell}={extreme})" for cell in figures.cells)
+        return Operand(f'IF(COUNT({figures.range})=0,"{NOT_KNOWN}",{listed})', ", ".join(tied) or NOT_KNOWN, None, None)
+
+    def labels_where(self, conditions: Iterable[str]) -> str:
+        named = "&".join(f'IF({condition},", "&{self.view.label_cells(index)},"")' for index, condition in enumerate(conditions))
+        return f"MID({named},3,999)"
 
     def where_first(self, call: Call) -> Operand:
         comparison = self.comparison(call)
@@ -299,10 +311,10 @@ class SentenceReader:
         comparison, count = self.comparison(call), len(self.view.label_texts)
         if count > MOST_LISTED:
             raise invalid(f"{self.location}: which() would list up to {count} names", self.location, f"say count({call_text(comparison)}) of a view with more than {MOST_LISTED} rows")
-        listed = "&".join(f'IF({self.condition_at(comparison, index)},", "&{self.view.label_cells(index)},"")' for index in range(count))
+        listed = self.labels_where(self.condition_at(comparison, index) for index in range(count))
         holding = [self.view.label_texts[index] for index in self.holding(comparison)]
         none = NONE_WORDS[self.language]
-        return Operand(f'IF(SUMPRODUCT({self.condition_over(comparison)})=0,"{none}",MID({listed},3,999))', ", ".join(holding) or none, None, None)
+        return Operand(f'IF(SUMPRODUCT({self.condition_over(comparison)})=0,"{none}",{listed})', ", ".join(holding) or none, None, None)
 
     def comparison(self, call: Call) -> Binary:
         comparison = call.arguments[0]
