@@ -18,6 +18,7 @@
   const seriesInks = [2, 3, 4, 5, 6, 7, 8].map((place) => `var(--series-${place})`);
   const restInk = "var(--rest)";
   const endLabelGap = 20;
+  const mostLabelShare = 0.45;
   const aboveLabelGap = 14;
   const logoContrastMinimum = 3;
   function slides() {
@@ -511,6 +512,35 @@
     if (wrapped.length && layOut) await layOut(slide);
   }
 
+  const headedRows = ".rows, .step-rows, .ask-rows";
+  const widestHeadShare = 0.42;
+
+  function writingOf(target) {
+    const [words, space] = [wordBoxes(target), fontSize(target) * wordSpaceShare];
+    return {
+      whole: Math.ceil(sumOf(words.map((word) => word.width)) + space * (words.length - 1)) + tightGap,
+      height: (width) => lineCount(words, space, width) * parseFloat(getComputedStyle(target).lineHeight),
+    };
+  }
+
+  function headWidth(list) {
+    const rows = Array.from(list.children).map((item) => [item.querySelector(".head"), item.querySelector(".item-text")]);
+    if (rows.some(([head, text]) => !text || boxSize(head).width + boxSize(text).width > boxSize(list).width)) return null;
+    const [heads, texts] = [0, 1].map((side) => rows.map((row) => writingOf(row[side].firstElementChild || row[side])));
+    const [given, beside] = rows[0].map((part) => boxSize(part).width);
+    const total = (width) => sumOf(heads.map((head, place) => Math.max(head.height(width), texts[place].height(beside - (width - given)))));
+    const wider = heads.map((head) => head.whole).filter((width) => width > given && width <= boxSize(list).width * widestHeadShare);
+    return wider.sort((first, second) => first - second).reduce((best, width) => (total(width) < total(best) ? width : best), given);
+  }
+
+  async function fitHeadColumns(slide, layOut) {
+    const lists = Array.from(slide.querySelectorAll(headedRows));
+    if (!lists.length) return;
+    lists.forEach((list) => list.style.removeProperty("--head-width"));
+    if (layOut) await layOut(slide);
+    lists.map((list) => [list, headWidth(list)]).filter(([, width]) => width).forEach(([list, width]) => list.style.setProperty("--head-width", `${width}px`));
+  }
+
   const columnStep = 8;
   const wordSpaceShare = 0.28;
   const nameWeight = 2;
@@ -595,6 +625,11 @@
 
 
 
+  function giveLabelsTheirRoom(chart) {
+    const widest = Math.max(...Array.from(chart.querySelectorAll(".kit-row")).map(drawnWidth));
+    chart.style.setProperty("--label-room", `${Math.ceil(Math.min(widest, boxSize(chart).width * mostLabelShare))}px`);
+  }
+
   function keepBarLabelsInside(chart) {
     const area = chart.querySelector(".kit-bar-area");
     if (!area) return;
@@ -644,6 +679,8 @@
     const charts = Array.from(slide.querySelectorAll(".kit-chart-bar"));
     if (!charts.length) return;
     charts.forEach((chart) => chart.querySelector(".kit-bar-area").style.removeProperty("margin-right"));
+    if (layOut) await layOut(slide);
+    charts.forEach(giveLabelsTheirRoom);
     if (layOut) await layOut(slide);
     charts.forEach(keepBarLabelsInside);
     if (layOut) await layOut(slide);
@@ -719,6 +756,12 @@
   function lastTextNode(node) {
     if (!node) return null;
     return node.nodeType === textNodeType ? node : lastTextNode(node.lastChild);
+  }
+
+  function raiseSmallShares() {
+    document.querySelectorAll(".value :is(.unit, .qualifier), .part-sign").forEach((share) => {
+      if (fontSize(share) < settingSize(share.closest("section"), "size-small")) share.style.setProperty("font-size", "var(--size-small)");
+    });
   }
 
   function separateUnits() {
@@ -1249,11 +1292,13 @@
       document.body.setAttribute("data-kit-prepared", "true");
       drawLogos();
       document.querySelectorAll("section figure[data-chart]").forEach(renderChart);
+      raiseSmallShares();
       spaceDigits();
       separateUnits();
     }
     for (const slide of slides()) {
       await alignMoments(slide, layOut);
+      await fitHeadColumns(slide, layOut);
       await balanceHeadings(slide, layOut);
       await fitTableColumns(slide, layOut);
       await dropLabelsTallerThanTheirSegment(slide, layOut);

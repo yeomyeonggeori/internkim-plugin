@@ -32,6 +32,7 @@ class DeckTheme:
     sizes: SlideSizes
     canvas: tuple[int, int] = (PRESENTATION_WIDTH_EMU, PRESENTATION_HEIGHT_EMU)
     template: Template | None = None
+    has_foot: bool = True
 
     @cached_property
     def scheme_names(self) -> dict[str, str]:
@@ -60,5 +61,5 @@ def face_reference(match: re.Match, fonts: tuple[tuple[str, RunFont], ...]) -> s
 
 def deck_theme(look: DeckLook, title: str) -> DeckTheme:
     major, minor = run_font(look.seeds.display, TITLE_WEIGHT), run_font(look.seeds.text, REGULAR_WEIGHT)
-    theme = DeckTheme(title, theme_xml(look, look.screen, major.latin, minor.latin), look.theme_colors(look.screen), major, minor, look.slide_sizes)
+    theme = DeckTheme(title, theme_xml(look, look.screen, major.latin, minor.latin), look.theme_colors(look.screen), major, minor, look.slide_sizes, has_foot=not look.is_read_from_afar)
     return replace(theme, canvas=(look.template.measure.width, look.template.measure.height), template=look.template) if look.template else theme

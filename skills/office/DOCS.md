@@ -155,6 +155,7 @@ A deck is one file the model writes, `outline.json`. It says what each page hold
 | Step | Who | Where |
 | --- | --- | --- |
 | Say what every page holds | the model | `outline.json` |
+| Say how the deck is read: at a desk, in a room, from far away, or on a loop | the decision model, given the request | `deck/showing.py`, kept as `shown` in `look.json` |
 | Choose colors, typefaces and scale | the look call that serves documents and workbooks, given the request and the outline's titles | `look/choose.py`, kept as `look.json` |
 | Arrange, size and color each page | code | `deck/compose/` |
 | Judge each statement against the request | the decision model | `deck/draft_claims.py` |
@@ -174,8 +175,26 @@ What a reader would otherwise have to work out is settled by code from the value
 - A page's leading figure is the one its title names, set largest and in the accent, since a reader takes the largest number as the answer. The others keep their order.
 - Parts of a page may be unlike: a point, a step or a figure without a text stands beside others that have one, in an arrangement where it is only shorter. A rule that asked for a text everywhere or nowhere lost facts of the request, because the model met it by dropping texts.
 - A bare head that adds no word to its page's title is left out.
+- A point left alone, after a head that only repeated the title is gone, is set as large as a single ask.
+- Four or more short names stand in two columns. The column of heads beside their texts grows as far as it makes the rows shorter.
+- The names beside a ranking's bars stand whole on one line, in a column measured for the longest. A chart whose names would take almost half its width is set another way.
 - The accent marks one thing on a page: the leading figure, the highlighted label, the marked row. In a deck whose names carry the colors, the accent stands back.
 - The cover fills with the accent when light text reads on it at 4.5:1 or the accent is bright; a dull accent under dark text looks dirty, so that cover stands on the ink color (`can_fill_a_page`).
+
+### How far away it is read
+
+How a deck is read is a fact of the request, so it is asked once, before the look, and kept with it. A template deck is asked too: its `look.json` holds the answer beside the colors read from the template.
+
+| `shown` | Smallest text | Foot | Show |
+| --- | --- | --- | --- |
+| `desk` | 13 pt | title and page number | a presenter's |
+| `room` | 14 pt | title and page number | a presenter's |
+| `far` | 26 pt | none | a presenter's |
+| `loop` | 26 pt | none | runs by itself and starts over |
+
+`far` is for a request that says its text has to be large, because people sit far away or see poorly. There and on a loop every size is larger, so a page that says too much fits no arrangement and `PAGE_TOO_FULL` says that the deck is read from far away. A foot would be too small to read or too large for what it says.
+
+A looping deck is saved as a kiosk show whose slides move on after the time it takes to read them twice, 8 to 40 seconds (`self_running.py`). `"seconds"` in the outline states the time where the request does, and also moves a deck on that someone speaks to. For a file handed over, the edit `set_show` does the same.
 
 ### A table longer than its page
 
@@ -195,7 +214,7 @@ A drawing holds an order or a measure, and code places it: links between names, 
 
 ### What the check refuses
 
-The check reads machine values: counts, lengths, whether a chart's values match its labels, whether a sentence or a number stands twice on a page. Each refusal names the page, the field and what to do. Meaning is judged by the decision model alone: each statement against the request and its attachments (`UNSUPPORTED_CLAIM`), a chart's title and reading against the chart's own values (`CHART_CONTRADICTED`), a text or a bare head against the title over it (`SAID_TWICE`), whether a title or a lead that announces a number of things stands over that many (`COUNT_DIFFERS`), and whether a page of words sends the reader to a picture it does not hold (`PICTURE_MISSING`). Each doubt is raised once; the model may keep its sentence.
+The check reads machine values: counts, lengths, whether a chart's values match its labels, whether a sentence or a number stands twice on a page. Each refusal names the page, the field and what to do. Meaning is judged by the decision model alone: each statement against the request and its attachments (`UNSUPPORTED_CLAIM`), a chart's title and reading against the chart's own values (`CHART_CONTRADICTED`), a text, a bare head, a lead or a caveat against what stands over it (`SAID_TWICE`), whether a title or a lead that announces a number of things stands over that many (`COUNT_DIFFERS`), whether a page of words sends the reader to a picture it does not hold (`PICTURE_MISSING`), and whether figures worked out from a table with missing values say so (`GAP_UNSAID`). Code finds the gaps, cells without a number in a column of numbers, and names their rows (`data_gaps.py`). Each doubt is raised once; the model may keep its sentence.
 
 ### An ornament cannot be written
 
@@ -227,7 +246,7 @@ Colors are the theme's scheme colors and typefaces its theme fonts, so a person 
 
 A photo is a picture that holds the whole image and is cropped to its frame, so a person can move it, change the crop or put another in its place. The logo is one too, grouped with its white plate when it stands on one. Behind them the page's ground is a plain fill. An image is written upright, whichever way the camera was held, at twice the size it is drawn. The logo stands in the first corner clear of text and pictures, or on a photo with a plate under it; a page with no such corner carries no logo.
 
-No text is smaller than 12 points.
+No text is smaller than the table above allows, the unit beside a number included; the foot stands at 12 points.
 
 ### The visual review
 

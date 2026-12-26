@@ -302,7 +302,7 @@ TABLE_AND_CHART_OPERATIONS = (
     ),
 )
 SLIDE_OPERATIONS = (
-    operation("add_slide", "add a slide from a layout, filling its title and body placeholders", LAYOUT_FIELD, AFTER_FIELD,
+    operation("add_slide", "add a slide from a layout, filling its title and body placeholders, set as on the nearest slide of that layout", LAYOUT_FIELD, AFTER_FIELD,
         Field("title", Text(), "title placeholder text"),
         Field("body", Text(), "first body placeholder text; a newline starts a new paragraph"),
     ),
@@ -372,6 +372,10 @@ DECK_OPERATIONS = (
         Field("headingFont", Text(non_empty=True), "Latin typeface for titles"),
         Field("bodyFont", Text(non_empty=True), "Latin typeface for body text"),
         Field("koreanFont", Text(non_empty=True), "typeface for Korean text in titles and body"),
+    ),
+    operation("set_show", "let the show run over and over by itself, as on a screen in a hall, or give it back to a presenter",
+        Field("loop", Boolean(), "true runs it by itself until someone presses Esc", required=True),
+        Field("advanceAfter", Number(minimum=1), "seconds each slide stays; needed with loop"),
     ),
     operation("set_slide_size", "change the slide size; 12192000 x 6858000 EMU (13.333in x 7.5in) is 16:9",
         Field("width", WIDTH, "slide width", required=True),

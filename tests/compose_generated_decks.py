@@ -37,7 +37,7 @@ def composed_faults(seed: int, look: DeckLook | None = None) -> tuple[list[str],
     deck, issues = composed_deck(placed)
     faults += [f"seed {seed}: {issue.kind.code} {issue.message}" for issue in issues]
     faults += [f"seed {seed}: slide {number} is wider than the page" for number, page in enumerate(deck.measured, start=1) if page.right > page.frame.right + ROUNDING]
-    faults += [f'seed {seed}: "{box.text}" is {box.size:g} px' for page in deck.measured for box in page.boxes if box.text and box.size < 20]
+    faults += [f'seed {seed}: "{box.text}" is {box.size:g} px' for page in deck.measured for box in page.boxes if box.text and box.size < look.slide_sizes.small - ROUNDING]
     return faults, counted
 
 

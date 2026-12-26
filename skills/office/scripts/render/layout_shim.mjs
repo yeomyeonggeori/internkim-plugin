@@ -129,11 +129,17 @@ export function createLayout({ window, document, renderer, styleTexts, viewport,
     if (existing && existing.version === stamp) return existing;
     await inlineStyles.prepare([root]);
     const page = pageDocument(root);
-    const measured = await renderer.measure(page.node, { width: page.size.width, height: page.size.height, css: page.css, images: picturesIn(root) });
-    const layout = { version: stamp, root, size: page.size, boxes: new Map(), fragments: new Map(), unmapped: [] };
+    const asDrawn = await measuredLayout(root, page, stamp, { height: page.size.height });
+    const layout = asDrawn.losesText ? await measuredLayout(root, page, stamp, {}) : asDrawn;
+    layout.version = currentVersion();
+    return layout;
+  }
+
+  async function measuredLayout(root, page, version, bounds) {
+    const measured = await renderer.measure(page.node, { ...bounds, width: page.size.width, css: page.css, images: picturesIn(root) });
+    const layout = { version, root, size: page.size, boxes: new Map(), fragments: new Map(), unmapped: [], losesText: false };
     layouts.set(root, layout);
     mapDocument(measured, root, layout);
-    layout.version = currentVersion();
     return layout;
   }
 
@@ -341,6 +347,8 @@ export function createLayout({ window, document, renderer, styleTexts, viewport,
       }
       placeRun(run, pieces, endsLine, layout, measured.transform);
     });
+    // @takumi-rs/core 2.14 measures no line of a text that would end below the height it is given.
+    layout.losesText ||= position < characters.length;
   }
 
   function placeRun(run, pieces, endsLine, layout, transform) {

@@ -5,7 +5,7 @@ import math
 from xml.sax.saxutils import escape
 
 from charts.kinds import ROUND_CHART_KINDS
-from charts.look import BELOW_POSITION, LEFT_POSITION, OUTSIDE_POSITION, PERCENT_FORMAT, RIGHT_POSITION, ChartLook, PointLabel, TextLook
+from charts.look import BELOW_POSITION, LEFT_POSITION, OUTSIDE_POSITION, PERCENT_FORMAT, RIGHT_POSITION, ChartLook, PointLabel, Shares, TextLook
 from core.number_format import displayed
 from core.text_script import has_east_asian, is_east_asian
 from fonts.registry import stand_in_family, width_matched_face
@@ -20,6 +20,7 @@ LEGEND_SHARE = 0.4
 MOST_GRID_LINES = 7
 FEWEST_THINNED_LABELS = 12
 TITLE_LINE_SHARE = 1.6
+WRAPPED_LINE_SHARE = 1.25
 END_LABEL_SHARE = 1.5
 LABEL_ABOVE_BAR_SHARE = 1.8
 SWATCH_SHARE = 0.75
@@ -101,9 +102,11 @@ def chart_svg(model: ChartModel, width: float, height: float, look: ChartLook, f
     entries = legend_entries(model, look)
     plot, legend = split_legend(area, look.legend_position if entries else None, entries, look.text)
     plot, axis_titles = titled_plot(model, plot, look.text)
-    parts = [frame_svg(width, height, look.frame), title_svg(model.title, width, look), axis_titles, body_svg(model, plot, look)]
+    parts = [frame_svg(width, height, look.frame), title_svg(model.title, width, look), axis_titles, body_svg(model, plot, look, placed_plot(look.plot_shares, width, height))]
     if legend is not None:
-        parts.append(legend_svg(entries, legend, look.legend_position, look.text, look.legend_is_leading))
+        placed_legend = placed_plot(look.legend_shares, width, height)
+        leading_edge = placed_legend.left if placed_legend else 0 if look.legend_is_leading else None
+        parts.append(legend_svg(entries, placed_legend or legend, look.legend_position, look.text, leading_edge))
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width:.1f}" height="{height:.1f}" viewBox="0 0 {width:.1f} {height:.1f}">'
         f'{"".join(parts)}</svg>'
@@ -114,14 +117,18 @@ def zero_filled(model: ChartModel) -> ChartModel:
     return replace(model, series=tuple(replace(series, values=tuple(0.0 if value is None else value for value in series.values)) for series in model.series))
 
 
-def body_svg(model: ChartModel, plot: Plot, look: ChartLook) -> str:
+def placed_plot(shares: Shares | None, width: float, height: float) -> Plot | None:
+    return Plot(shares[0] * width, shares[1] * height, shares[2] * width, shares[3] * height) if shares else None
+
+
+def body_svg(model: ChartModel, plot: Plot, look: ChartLook, placed: Plot | None = None) -> str:
     if model.is_round or model.is_scatter or model.stacked or model.percent_stacked:
         model = zero_filled(model)
     if model.is_round:
         return round_svg(model, plot, look)
     if model.is_scatter:
         return scatter_svg(model, plot, look)
-    return axis_chart_svg(model, plot, look)
+    return axis_chart_svg(model, plot, look, placed)
 
 
 def titled_plot(model: ChartModel, plot: Plot, look: TextLook) -> tuple[Plot, str]:
@@ -194,14 +201,14 @@ def entry_width(name: str, look: TextLook) -> float:
     return look.size * SWATCH_SHARE + LABEL_GAP + text_width(name, look) + look.size
 
 
-def legend_svg(entries: list[tuple[str, str]], area: Plot, position: str, look: TextLook, is_leading: bool = False) -> str:
+def legend_svg(entries: list[tuple[str, str]], area: Plot, position: str, look: TextLook, leading_edge: float | None = None) -> str:
     swatch = look.size * SWATCH_SHARE
     if position == "r":
         step = look.size * 2
         places = [(area.left + EDGE, area.top + area.height / 2 + (index - (len(entries) - 1) / 2) * step) for index in range(len(entries))]
     else:
         widths = [entry_width(name, look) for name, _ in entries]
-        x = 0 if is_leading else max(area.left, area.left + (area.width - sum(widths)) / 2)
+        x = max(area.left, area.left + (area.width - sum(widths)) / 2) if leading_edge is None else leading_edge
         places = []
         for entry_size in widths:
             places.append((x, area.top + area.height / 2))
@@ -313,7 +320,7 @@ def category_order(count: int, horizontal: bool, look: ChartLook) -> list[int]:
     return order[::-1] if look.reversed_categories != horizontal else order
 
 
-def axis_chart_svg(model: ChartModel, plot: Plot, look: ChartLook) -> str:
+def axis_chart_svg(model: ChartModel, plot: Plot, look: ChartLook, placed: Plot | None = None) -> str:
     if not model.series or not model.categories:
         return ""
     horizontal = model.is_horizontal
@@ -326,11 +333,11 @@ def axis_chart_svg(model: ChartModel, plot: Plot, look: ChartLook) -> str:
     on_secondary = drawn.secondary_axis and bool(bars) and bool(lines)
     line_scale = value_scale(plotted_values(drawn, [series for _, series in lines]), look.secondary_limits, None) if on_secondary else scale
     secondary_format = look.secondary_format or look.axis_format
-    area = axis_area(drawn, plot, look, horizontal, value_label_room(scale, axis_format, look.text), value_label_room(line_scale, secondary_format, look.text) if on_secondary else None)
+    area = placed or axis_area(drawn, plot, look, horizontal, value_label_room(scale, axis_format, look.text), value_label_room(line_scale, secondary_format, look.text) if on_secondary else None)
     order = category_order(len(drawn.categories), horizontal, look)
     parts = [
         grid_svg(area, scale, horizontal, look, axis_format),
-        category_labels_svg([str(drawn.categories[position]) for position in order], area, horizontal, look.text),
+        category_labels_svg([str(drawn.categories[position]) for position in order], area, horizontal, look),
         "" if horizontal else group_labels_svg(drawn.category_groups, area, look),
         bars_svg(model, drawn, bars, order, area, scale, look, horizontal),
         axis_line_svg(area, scale, horizontal, look.axis_line),
@@ -350,6 +357,7 @@ def axis_area(model: ChartModel, plot: Plot, look: ChartLook, horizontal: bool, 
     category_width = category_axis_width(model.categories, look.text) if horizontal else 0
     right_width = secondary_room if secondary_room is not None and look.secondary_axis_shown else max(end_label_room(look), longest_end_label(model, look)) if horizontal else 0
     bottom = CATEGORY_LABEL_HEIGHT * (1 + int(bool(model.category_groups) and not horizontal)) if not horizontal or look.value_axis_shown else 0
+    bottom += 0 if horizontal or model.category_groups else wrapped_label_room(model.categories, plot.width - value_width - right_width, look)
     top = 0 if horizontal and not look.value_axis_shown else max(outside_label_sizes(look)) * LABEL_ABOVE_BAR_SHARE if not horizontal and has_outside_labels(look) else look.text.size * 0.5
     return Plot(plot.left + value_width + category_width, plot.top + top, plot.width - value_width - category_width - right_width, plot.height - bottom - top)
 
@@ -411,12 +419,34 @@ def axis_line_svg(area: Plot, scale: Scale, horizontal: bool, color: str | None)
     return f'<line x1="{area.left:.1f}" y1="{y:.1f}" x2="{area.right:.1f}" y2="{y:.1f}" stroke="{color}" stroke-width="1.5"/>'
 
 
-def category_labels_svg(categories: list[str], area: Plot, horizontal: bool, look: TextLook) -> str:
-    count = max(len(categories), 1)
+def category_labels_svg(categories: list[str], area: Plot, horizontal: bool, look: ChartLook) -> str:
+    count, text = max(len(categories), 1), look.text
     if horizontal:
-        return "".join(text_svg(area.left - LABEL_GAP, area.top + area.height * (index + 0.5) / count, category, look, "end") for index, category in enumerate(categories))
-    step = shown_label_step(categories, area.width / count, look)
-    return "".join(text_svg(area.left + area.width * (index + 0.5) / count, area.bottom + max(CATEGORY_LABEL_HEIGHT / 2, look.size / 2 + LABEL_GAP), category, look) for index, category in enumerate(categories) if index % step == 0)
+        return "".join(text_svg(area.left - LABEL_GAP, area.top + area.height * (index + 0.5) / count, category, text, "end") for index, category in enumerate(categories))
+    band, first_line = area.width / count, area.bottom + max(CATEGORY_LABEL_HEIGHT / 2, text.size / 2 + LABEL_GAP)
+    step = 1 if look.every_category_shown else shown_label_step(categories, band, text)
+    return "".join(
+        text_svg(area.left + band * (index + 0.5), first_line + place * text.size * WRAPPED_LINE_SHARE, line, text)
+        for index, category in enumerate(categories) if index % step == 0
+        for place, line in enumerate(wrapped_lines(category, band * step, text))
+    )
+
+
+def wrapped_label_room(categories: tuple[str, ...], width: float, look: ChartLook) -> float:
+    names, band = [str(category) for category in categories], width / max(len(categories), 1)
+    step = 1 if look.every_category_shown else shown_label_step(names, band, look.text)
+    return (max((len(wrapped_lines(name, band * step, look.text)) for name in names[::step]), default=1) - 1) * look.text.size * WRAPPED_LINE_SHARE
+
+
+def wrapped_lines(text: str, width: float, look: TextLook) -> list[str]:
+    lines = [""]
+    for word in text.split():
+        longer = f"{lines[-1]} {word}".strip()
+        if lines[-1] and text_width(longer, look) > width - LABEL_GAP:
+            lines.append(word)
+        else:
+            lines[-1] = longer
+    return lines
 
 
 def group_labels_svg(groups: tuple[tuple[str, int], ...], area: Plot, look: ChartLook) -> str:

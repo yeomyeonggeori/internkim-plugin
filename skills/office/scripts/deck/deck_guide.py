@@ -16,11 +16,13 @@ OUTLINE_LINES = (
     "  Raw figures are not yet an answer. Work out the one this audience weighs, such as what it comes to for one person, what is left to pay or how soon it pays back, and show it beside the figures it comes from.",
     f"  title: a sentence that says what the page proves, at most {TEXT_LIMITS['title']}.",
     "  lead: optional, one sentence with what the title cannot hold: the period, the basis, the reason.",
-    "  caveat: optional, one sentence: a limit, an assumption, how a number was measured.",
+    "  caveat: optional, one sentence: a limit, an assumption, how a number was measured, which rows of the data it leaves out because a value is missing there. Leave the same rows out on every page.",
     "  notes: optional, what the speaker adds, only for a deck presented aloud.",
     '  The first page is the cover and has no body: title names the subject, lead says what the deck settles, "meta" says who and when.',
     "  A doubt this audience will raise, or the case where things go worse, gets a page of its own: the lead is the doubt as they would ask it, the title is the answer, and the body is what is done about it.",
     "  The last page is what they take away: where they decide or act, the asks, with the date and whom to reach; where they learn, the rules to keep; where they are informed, what comes next.",
+    '  "seconds": 20 beside "pages" says how long each slide stays, only where the request does: the deck then moves on by itself.',
+    "  A page read from far away, on a screen that loops by itself or by people the request says need large text, is a title and two to four heads of a few words; a text stands only under the head that needs it, for an exception, a date or whom to ask. The build sets everything large, leaves out the foot and lets a loop run.",
     "  space: the name of something this page needs and you cannot draw, for the person to add by hand: a QR code people scan, a signature, a photo still to come. The build leaves a marked square beside points, figures, steps or asks.",
 )
 FORM_LINES = {

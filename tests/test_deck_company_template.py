@@ -105,6 +105,20 @@ class CompanyTemplateDeckTest(unittest.TestCase):
 
 
 @unittest.skipUnless(can_render(), "needs bun, or node 18 or newer")
+class TemplateOnALoopTest(unittest.TestCase):
+    def test_a_looping_deck_leaves_out_the_foot_of_the_template_and_sets_its_text_large(self):
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        deck_path = without_look(directory / "deck", [COVER, {"title": "배송이 빨라졌습니다", "points": [{"head": "밤에 분류합니다"}, {"head": "지역별로 돕니다"}]}])
+        (deck_path / "look.json").write_text('{"shown": "loop"}', encoding="utf-8")
+        built = build_deck(deck_path, extra=["--template", str(company_template(directory / "company.pptx", STANDARD))])
+        slide = Presentation(built["outputPath"]).slides[1]
+        self.assertEqual([shape._element.ph.get("type") for shape in slide.placeholders], ["title"])
+        sizes = [run.font.size.pt for shape in slide.shapes if shape.has_text_frame and not shape.is_placeholder for paragraph in shape.text_frame.paragraphs for run in paragraph.runs]
+        self.assertGreaterEqual(min(sizes), 26)
+        self.assertTrue(built["details"]["pptx"]["show"]["loops"])
+
+
+@unittest.skipUnless(can_render(), "needs bun, or node 18 or newer")
 class TemplateTitleFitTest(unittest.TestCase):
     def test_a_title_fits_its_place_in_the_template_font_and_in_the_family_the_pdf_draws(self):
         directory = Path(self.enterContext(tempfile.TemporaryDirectory()))

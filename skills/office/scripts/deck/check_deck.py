@@ -98,7 +98,7 @@ def check_outline(request: DeckRequest, may_ask: bool) -> DeckCheck:
     document, problems = read_outline(request.outline_path)
     if document is None:
         return DeckCheck(stage_result(request.outline_path, problems, ""))
-    look, issues = deck_look(request.directory, document)
+    look, issues = deck_look(request.directory, document, may_ask)
     if look is None:
         return DeckCheck(stage_result(request.directory / LOOK_FILE_NAME, issues, ""))
     outline, refusals = checked_outline(document, listed_photos())
@@ -109,7 +109,7 @@ def check_outline(request: DeckRequest, may_ask: bool) -> DeckCheck:
     refusals += left
     issues += refusals + ([] if request.is_blank_remake else draft_claim_issues(outline_claims(document), may_ask) + outline_doubt_issues(outline, may_ask))
     issues += text_presence_issues(shown_text(document, composed), request.required_text, request.forbidden_text)
-    return DeckCheck(stage_result(request.outline_path, issues, ready_summary(outline, placed), {"slideCount": slide_count(outline, placed.slides_of_each_page), "look": {"source": look.source, "path": str(kept_template(request.directory) or request.directory / LOOK_FILE_NAME)}}), look, document, composed)
+    return DeckCheck(stage_result(request.outline_path, issues, ready_summary(outline, placed), {"slideCount": slide_count(outline, placed.slides_of_each_page), "look": {"source": look.source, "shown": look.shown, "path": str(kept_template(request.directory) or request.directory / LOOK_FILE_NAME)}}), look, document, composed)
 
 
 def check_staged_deck(request: DeckRequest) -> DeckCheck:

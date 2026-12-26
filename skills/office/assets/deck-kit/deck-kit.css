@@ -30,10 +30,10 @@ img.kit-logo.kit-plated { box-sizing: content-box; padding: 0.4em 0.7em; border-
 .kit-categories { position: relative; flex: none; display: flex; min-height: 40px; }
 .kit-category { position: absolute; top: 12px; transform: translateX(-50%); white-space: nowrap; font-size: var(--note); color: var(--muted); }
 .kit-category.kit-slotted { position: static; transform: none; flex: 1 1 0; min-width: 0; padding: 12px 6px 0; white-space: normal; text-align: center; }
-.kit-bar-rows { position: relative; flex: 1; min-height: 0; display: flex; gap: 24px; }
-.kit-bar-labels { position: relative; flex: none; width: 24%; }
+.kit-bar-rows { position: relative; flex: 1; min-height: 0; display: flex; gap: 32px; }
+.kit-bar-labels { position: relative; flex: none; width: var(--label-room, 24%); }
 .kit-bar-area { position: relative; flex: 1; }
-.kit-category.kit-row { top: auto; left: 0; right: 0; transform: translateY(-50%); white-space: normal; text-align: right; font-size: var(--cell); color: var(--ink); }
+.kit-category.kit-row { top: auto; left: 0; right: 0; transform: translateY(-50%); text-align: right; font-size: var(--cell); color: var(--ink); }
 .kit-bar, .kit-segment { position: absolute; }
 .kit-baseline { position: absolute; left: 0; right: 0; height: 2px; margin-top: -1px; background: var(--ink); }
 .kit-baseline.kit-vertical { top: 0; bottom: 0; right: auto; width: 2px; height: auto; margin: 0 0 0 -1px; }

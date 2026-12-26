@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 
 PAGE_HEIGHT = 900
@@ -46,3 +46,4 @@ class PageFrame:
 
 
 OWN_FRAME = PageFrame()
+FRAME_WITHOUT_A_FOOT = replace(OWN_FRAME, foot_line=PAGE_HEIGHT - OWN_FRAME.top)
