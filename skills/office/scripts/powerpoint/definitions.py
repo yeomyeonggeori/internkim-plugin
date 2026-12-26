@@ -302,7 +302,7 @@ TABLE_AND_CHART_OPERATIONS = (
     ),
 )
 SLIDE_OPERATIONS = (
-    operation("add_slide", "add a slide from a layout, filling its title and body placeholders", LAYOUT_FIELD, AFTER_FIELD,
+    operation("add_slide", "add a slide from a layout, filling its title and body placeholders, set as on the nearest slide of that layout", LAYOUT_FIELD, AFTER_FIELD,
         Field("title", Text(), "title placeholder text"),
         Field("body", Text(), "first body placeholder text; a newline starts a new paragraph"),
     ),
