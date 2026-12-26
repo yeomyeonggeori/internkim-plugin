@@ -5,13 +5,13 @@ function isPositioned(element) {
   return ["absolute", "fixed"].includes(getComputedStyle(element).position);
 }
 
-function flowBottom(element) {
+export function flowBottom(element) {
   return Array.from(element.children)
     .filter((child) => !isPositioned(child) && getComputedStyle(child).display !== "none")
     .reduce((lowest, child) => Math.max(lowest, child.getBoundingClientRect().bottom, flowBottom(child)), -Infinity);
 }
 
-function innerBottom(element) {
+export function innerBottom(element) {
   const style = getComputedStyle(element);
   return element.getBoundingClientRect().bottom - (parseFloat(style.paddingBottom) || 0) - (parseFloat(style.borderBottomWidth) || 0);
 }

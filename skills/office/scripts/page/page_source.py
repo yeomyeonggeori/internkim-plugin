@@ -10,7 +10,7 @@ from core.text_checks import PLACEHOLDER_LEFT, PLACEHOLDER_PATTERN
 from deck.resource_inlining import resolve_resource_path
 from doc.blocks.pdf import uncovered_characters
 from doc.doc_definitions import GLYPH_NOT_COVERED, TABLE_COLUMN_EMPTY
-from doc.model.table_columns import columns_without_content
+from doc.model.table_columns import columns_without_content, is_joined_to_words
 from look.derive import Look
 from page.page_charts import CHART_CLASS, is_squeezed, with_charts_drawn
 from page.page_definitions import CHART_SQUEEZED, CONTENT_OUTSIDE_PAGES, DRAWING_ORNAMENTAL, IMAGE_NOT_FOUND, NO_PAGE_SECTIONS, RESOURCE_NOT_LOADED
@@ -27,7 +27,11 @@ LOADED_BY = {"script": "src", "iframe": "src", "video": "src", "object": "data",
 LABELS_MINIMUM = 2
 DRAWN_TAGS = {"path", "line", "polyline", "polygon", "rect", "circle", "ellipse"}
 WRITE_IN_CELL = re.compile(r"(<td\b[^>]*)>\s*_{3,}\s*</td>", re.IGNORECASE)
+WRITE_IN_ELEMENT = re.compile(r"(?P<opening><(?P<tag>span|div|p|b|strong|u|em|i)\b[^>]*)>\s*_{3,}\s*</(?P=tag)>", re.IGNORECASE)
+WRITE_IN_PHRASE = re.compile(r"(?P<kept><(?P<tag>style|script|pre|svg|title)\b.*?</(?P=tag)>|<[^>]*>)|_{3,}", re.IGNORECASE | re.DOTALL)
 WRITE_IN_ATTRIBUTE = "data-write-in"
+WRITE_ON_ATTRIBUTE = "data-write-on"
+WITHIN_WORDS = "within-words"
 SPACE_BEFORE_A_PERCENT_SIGN = re.compile(r"(?<=\d) (?=%)")
 SPAN_ATTRIBUTES = ("colspan", "rowspan")
 SHOWN_TAGS = ("img", "svg", "input")
@@ -65,6 +69,8 @@ def complete_document(html: str) -> str:
 def read_page_source(path: Path, look: Look | None, chart_heights: dict[str, float] = {}) -> PageSource:
     html = with_charts_drawn(complete_document(read_text_input(str(path))), look, path.name, chart_heights)
     html = WRITE_IN_CELL.sub(rf"\1 {WRITE_IN_ATTRIBUTE}></td>", html)
+    html = WRITE_IN_ELEMENT.sub(rf"\g<opening> {WRITE_ON_ATTRIBUTE}></\g<tag>>", html)
+    html = WRITE_IN_PHRASE.sub(line_to_write_on, html)
     html = SPACE_BEFORE_A_PERCENT_SIGN.sub("&nbsp;", html)
     root = parse_source(html)
     stylesheet = "\n".join(child for style in find_all(root, "style") for child in style.children if isinstance(child, str))
@@ -73,6 +79,13 @@ def read_page_source(path: Path, look: Look | None, chart_heights: dict[str, flo
     if not source.sections:
         raise OfficeFailure(NO_PAGE_SECTIONS.issue(f"{path.name} has no <section> directly in <body>", str(path)))
     return source
+
+
+def line_to_write_on(mark: re.Match) -> str:
+    if mark["kept"]:
+        return mark["kept"]
+    room = f'="{WITHIN_WORDS}"' if is_joined_to_words(mark) else ""
+    return f"<span {WRITE_ON_ATTRIBUTE}{room}></span>"
 
 
 def nonzero_margins(declarations: dict[str, str]) -> tuple[str, ...]:

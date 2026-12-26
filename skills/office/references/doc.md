@@ -3,9 +3,9 @@
 A report, status update, memo, postmortem or letter is not written here: `merge intl/report` or `merge intl/letter` lays it out from the values you give, as `office guide schemas` says. This page is for every other new document, written as Markdown, and for changing an existing `.docx`. The output's extension picks the format: `office create ~/documents/<title>.pdf ~/documents/<title>.md` writes the PDF from the same Markdown.
 ## Workflow
 
-1. Clarify only when a missing source, recipient, or approval makes safe work impossible. For a new guide, proposal, plan or template, choose a useful title, audience framing, sections, and structure from intent.
+1. Clarify only when a missing source, recipient, or approval makes safe work impossible.
 2. For an earlier document, revise its Markdown source `<title>.md` when it exists beside the file and export again. Otherwise run `<skill>/scripts/office read <file>`, then change the file with `office apply <file> <ops.json>`: one batch of operations, every block index taken from that read, applied whole or not at all. Pass `--dry-run` first when the batch is long.
-3. For a newly uploaded file, read its exact workspace path before extraction, work directly in `~/documents/`, and keep the Markdown source beside the output for follow-up edits.
+3. For a newly uploaded file, read its exact workspace path and work in `~/documents/`.
 4. For content-first documents, write complete Markdown at `~/documents/<title>.md` before running any terminal command. Then run `<skill>/scripts/office create ~/documents/<title>.docx ~/documents/<title>.md`. Links, images, ```chart fences and LaTeX become native Word parts; `<skill>/scripts/office guide md` lists what else the Markdown may hold. Colors, fonts and sizes come from the file's look (`office guide look`): `create` writes `<title>.look.json` beside the file, and the same command after a change there redraws it. Pass a JSON spec instead of Markdown only when precise margins, orientation, columns, or fonts are the point; `office guide create docx` lists its fields.
 5. Check with `<skill>/scripts/office check ~/documents/<title>.docx`, passing source names, dates, totals, and key labels as `--required-text` values and unsupported claims as `--forbidden-text` values.
 
@@ -30,8 +30,9 @@ label | about €4,500
 ~~~
 
 - The `**Label:** value` lines hold what frames the document: period, sources, owner, place, date.
-- `figures` sets the one to four numbers the document turns on large. It repeats them; the sections still state them.
+- `figures` sets the one to four numbers the document turns on large. It repeats them; the sections still state them. Leave it out when the request says what comes first: that section then opens the document.
 - This block is the summary: a number the paragraph says is not a labeled line or a figure again, and no section below repeats its lines. When the request names the headings, write those, in its order and words, and no other.
+- Three or more things of one kind are a list, never "first, second" within a paragraph.
 - Events or acts that each have a time, a date or a period go in a ```steps fence, one `when | what` to a line.
 - Tables hold structured data under concise headers, one value to a cell; a second value gets its own column. In a column to fill in by hand every cell holds `___` alone, and the header says what goes there; elsewhere a value nobody gave is an empty cell, and a column no row fills is left out. `create` sets widths, alignment, sizes and spacing.
 

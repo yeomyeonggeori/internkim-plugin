@@ -123,6 +123,7 @@ def remove_empty_run_wrappers(paragraph_element) -> None:
 
 def place_new_block(editing: DocxEditing, place, element) -> str:
     place(element)
+    editing.written.append(element)
     if editing.tracking is None:
         return ""
     mark_block_inserted(element, editing.tracking)
@@ -135,7 +136,10 @@ def plan_insert_paragraph(editing: DocxEditing, operation: dict, location: str) 
     place = placement(editing, operation, location)
 
     def change() -> str:
-        tracked = place_new_block(editing, place, editing.document.add_paragraph(operation["text"], style=style)._p)
+        element = editing.document.add_paragraph(operation["text"], style=style)._p
+        if operation.get("style"):
+            editing.styled.add(id(element))
+        tracked = place_new_block(editing, place, element)
         return f"inserted a {style} paragraph{tracked}"
     return change
 

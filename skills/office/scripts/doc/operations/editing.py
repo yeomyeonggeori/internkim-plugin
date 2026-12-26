@@ -24,6 +24,8 @@ class DocxEditing:
     cursors: dict = field(default_factory=dict)
     deleted: set = field(default_factory=set)
     touched: set = field(default_factory=set)
+    written: list = field(default_factory=list)
+    styled: set = field(default_factory=set)
     tracking: Tracking | None = None
     path: Path = Path()
 
