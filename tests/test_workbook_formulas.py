@@ -17,6 +17,7 @@ SHIFTS = {
     "columns": [
         {"name": "Day", "type": "date"}, {"name": "Worker"}, {"name": "Hours", "type": "quantity", "unit": "hours"}, {"name": "Billed", "type": "amount", "unit": "GBP"},
         {"name": "Pay", "formula": "Hours * Crew.Hourly rate"}, {"name": "Margin", "formula": "Billed - Pay"}, {"name": "Margin rate", "formula": "Margin / Billed"},
+        {"name": "Overtime", "formula": "max(Hours - Overtime from, 0)"},
     ],
     "rows": [["2027-04-05", "Dana Sample", 8, 300], ["2027-04-05", "Lee Example", 6, 100], ["2027-04-06", "Dana Sample", 2, 100]],
 }
@@ -52,7 +53,8 @@ ITEM, QUANTITY, PRICE = {"name": "Item"}, {"name": "Quantity", "type": "quantity
 class TotalledTest(unittest.TestCase):
     def total_of(self, formula, *others):
         shops = table_of({"name": "Shop"}, {"name": "Region"}, {"name": "Visits", "type": "quantity"}, {"name": "Orders", "type": "quantity"}, *others, {"name": "Result", "formula": formula}, rows=[["Alder", "North", 40, 10], ["Birch", "South", 60, 30], ["Cedar", "North", 0, 0]])
-        declaration = workbook_of(shops, assumptions=[{"name": "Rent", "value": 900, "type": "amount", "unit": "GBP"}], views=[{"title": "Shown", "rows": ["Shop"], "measures": ["Visits", "Result"], "totals": True}])
+        rent = [{"name": "Rent", "value": 900, "type": "amount", "unit": "GBP"}] if "Rent" in formula else []
+        declaration = workbook_of(shops, assumptions=rent, views=[{"title": "Shown", "rows": ["Shop"], "measures": ["Visits", "Result"], "totals": True}])
         placed = compile_declaration(declaration).views[0]
         return placed.values.get((placed.total_row, placed.last_column))
 
@@ -66,6 +68,14 @@ class TotalledTest(unittest.TestCase):
         self.assertIsNone(self.total_of("Rent / COUNTIFS(Region, Region)"))
 
 
+    def test_money_on_a_line_is_rounded_in_its_cell_and_a_price_per_piece_is_not(self):
+        lines = table_of({"name": "Batch"}, {"name": "Pieces", "type": "quantity"}, {"name": "Cost", "type": "amount", "unit": "KRW"}, {"name": "Cost per piece", "formula": "Cost / Pieces"}, {"name": "Pay", "type": "amount", "unit": "KRW", "formula": "Pieces * Rate"}, rows=[["A", 3, 100], ["B", 5, 200]])
+        declaration = workbook_of(lines, assumptions=[{"name": "Rate", "value": 47.5, "type": "amount", "unit": "KRW"}], views=[{"title": "Pay", "rows": ["Batch"], "measures": ["Cost per piece", "Pay"], "totals": True}])
+        placed = compile_declaration(declaration).views[0]
+        pay = [placed.values[(row, placed.last_column)] for row in placed.rows_with_total]
+        self.assertEqual(pay, [143, 238, 381])
+        self.assertNotIn("ROUND", str([content for content in placed.cells.values() if "/" in str(content)]))
+
     def test_an_amount_read_once_for_each_row_adds_up_and_one_read_twice_does_not(self):
         areas = table_of({"name": "Unit"}, {"name": "Area", "type": "quantity", "unit": "m2"}, rows=[["A", 40], ["B", 60]], name="Areas")
         view = {"title": "Shown", "rows": ["Unit"], "measures": ["Area"], "totals": True}
@@ -78,7 +88,7 @@ class TotalledTest(unittest.TestCase):
 
 class TypedSumTest(unittest.TestCase):
     def issues(self, value):
-        parts = table_of({"name": "Part"}, PRICE, rows=[["Frame", 210.4], ["Wheel", 88.25], ["Chain", 19.9]], name="Parts")
+        parts = table_of({"name": "Part"}, PRICE, {"name": "Share", "formula": "Unit price / Parts total"}, rows=[["Frame", 210.4], ["Wheel", 88.25], ["Chain", 19.9]], name="Parts")
         return compile_declaration(workbook_of(parts, assumptions=[{"name": "Parts total", "value": value, "type": "amount", "unit": "USD"}])).issues
 
     def test_a_typed_figure_that_a_column_adds_up_to_is_pointed_out(self):
@@ -141,7 +151,7 @@ class RefusedFormulaTest(unittest.TestCase):
             with self.subTest(formula=formula):
                 issue = self.refusal(formula)
                 self.assertIn(message, issue.message)
-                self.assertEqual((issue.kind.code, issue.location), ("DECLARATION_INVALID", "declaration.tables[1].columns[7].formula"))
+                self.assertEqual((issue.kind.code, issue.location), ("DECLARATION_INVALID", "declaration.tables[1].columns[8].formula"))
 
     def test_a_table_read_by_name_needs_the_shared_column_and_one_row_per_name(self):
         self.assertIn("'Worker'", self.refusal("Time sheet.Hours", "Crew").message)
@@ -192,6 +202,17 @@ class NameTest(unittest.TestCase):
         self.assertEqual(mark.marked, ["Two"])
         self.assertRegex(mark.formula, r"MIN\(\$B\$\d+:\$B\$\d+\)")
 
+    def test_a_mark_on_a_rate_holds_wherever_the_rate_stands(self):
+        rate = {"name": "Reject rate", "formula": "Rejects / Made"}
+        shifts = table_of({"name": "Line"}, {"name": "Shift"}, {"name": "Made", "type": "quantity"}, {"name": "Rejects", "type": "quantity"}, rate, rows=[["A", "Early", 100, 9], ["A", "Late", 900, 11], ["B", "Early", 500, 5]], name="Shifts")
+        lines = table_of({"name": "Line"}, {"name": "Made", "formula": "sum(Shifts.Made)"}, {"name": "Rejects", "formula": "sum(Shifts.Rejects)"}, rate, rows=[["A"], ["B"]], name="By line")
+        view = {"title": "By line", "table": "By line", "rows": ["Line"], "measures": ["Made", "Reject rate"], "marks": [{"when": "Reject rate > Limit"}, {"when": "Made < 600"}]}
+        compiler = compile_declaration(workbook_of(shifts, lines, assumptions=[{"name": "Limit", "value": "5%", "type": "percent"}], views=[view]))
+        self.assertEqual([mark.marked for mark in compiler.views[0].marks], [[], ["B"]])
+        mark, = compiler.table_marks["Shifts"]
+        self.assertEqual((mark.marked, mark.range), (["A Early"], "E3:E5"))
+        self.assertRegex(mark.formula, r"^=AND\(ISNUMBER\(E3\),E3>'By line'!\$B\$\d+\)$")
+
     def test_a_total_reaches_every_row_it_adds_up(self):
         rows = [{"name": "Sales", "formula": "Price"}, {"name": "Rent", "formula": "Lease"}, {"name": "Profit", "formula": "Sales - Rent", "total": True}, {"name": "Cash", "formula": "previous(Cash, 0) + Profit"}]
         declaration = {"kind": "workbook", "assumptions": [{"name": name, "value": value, "type": "amount", "unit": "EUR"} for name, value in (("Price", 900), ("Lease", 400))], "schedules": [{"title": "Plan", "firstPeriod": "2027-01", "periods": 3, "rows": rows}]}
@@ -205,7 +226,7 @@ class WrittenFormulaTest(unittest.TestCase):
         rises = table_of(ITEM, {"name": "Rise", "type": "percent"}, rows=[["Ink", "10%"]], name="Rises")
         rows = [["Pen", 3], ["Ink", 4]]
         cases = {
-            "Quantity * Prices.Price": ("=B3*INDEX('Prices'!$B$3:$B$4,MATCH(A3,'Prices'!$A$3:$A$4,0))", [6, 20]),
+            "Quantity * Prices.Price": ("=ROUND(B3*INDEX('Prices'!$B$3:$B$4,MATCH(A3,'Prices'!$A$3:$A$4,0)),2)", [6, 20]),
             "Quantity * (1 + IFERROR(Rises.Rise, 0))": ("=B3*(1+IFERROR(INDEX('Rises'!$B$3:$B$3,MATCH(A3,'Rises'!$A$3:$A$3,0)),0))", [3, 4.4]),
             "Quantity / sum(Quantity)": ("=B3/SUM('Lines'!$B$3:$B$4)", [3 / 7, 4 / 7]),
             "RANK(Quantity, Quantity)": ("=RANK(B3,'Lines'!$B$3:$B$4)", [2, 1]),
@@ -280,8 +301,8 @@ class WorkedOutTypeTest(unittest.TestCase):
 class MissingValueTest(unittest.TestCase):
     def test_a_missing_input_leaves_what_needs_it_blank_and_the_rest_plain(self):
         formulas, values, table = computed("Quantity * Unit price", ITEM, QUANTITY, PRICE, rows=[["Pen", 3, None], ["Ink", 4, 5]])
-        self.assertEqual((formulas[1], values), ('=IF(COUNT(C4)<1,"",B4*C4)', [None, 20]))
-        self.assertEqual(computed("Quantity * Unit price", ITEM, QUANTITY, PRICE, rows=[["Ink", 4, 5]])[0], ["=B3*C3"])
+        self.assertEqual((formulas[1], values), ('=IF(COUNT(C4)<1,"",ROUND(B4*C4,2))', [None, 20]))
+        self.assertEqual(computed("Quantity * Unit price", ITEM, QUANTITY, PRICE, rows=[["Ink", 4, 5], ["Pen", 1, 2]])[0][0], "=ROUND(B3*C3,2)")
         self.assertEqual(table.partial, set())
 
     def test_a_name_with_no_row_stays_blank_and_is_reported(self):

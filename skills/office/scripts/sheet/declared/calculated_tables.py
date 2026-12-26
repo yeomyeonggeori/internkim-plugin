@@ -21,7 +21,7 @@ from sheet.declared.source_tables import Column, SourceTable, invalid, plain_num
 from sheet.declared.units import DATE, TEXT, Unit, declared_unit
 from sheet.declared.view_formulas import denominators, result_unit
 from sheet.declared.vocabulary import FIXED, RATIO, STANDS_ALONE
-from sheet.formulas.evaluation import BOOLEAN, ERROR, NUMBER, CachedValue, evaluate_workbook
+from sheet.formulas.evaluation import BOOLEAN, ERROR, NUMBER, TEXT as TEXT_CELL, CachedValue, evaluate_workbook
 
 
 @dataclass(frozen=True)
@@ -57,7 +57,24 @@ class Calculation:
     def names(self) -> DeclaredNames:
         return DeclaredNames(tuple(self.tables.values()), self.assumptions)
 
+    def work_out_assumptions(self) -> None:
+        entries = self.assumptions.entries
+        if all(entry.expression is None for entry in entries.values()):
+            return
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.title = self.assumptions.sheet
+        for entry in entries.values():
+            sheet[f"{entry.letter}{entry.row}"] = self.assumptions.content(entry.name)
+        values = evaluated(workbook)
+        for entry in [entry for entry in entries.values() if entry.expression is not None]:
+            value = values.get((entry.sheet, f"{entry.letter}{entry.row}"))
+            if value is None or value.cell_type not in (NUMBER, TEXT_CELL):
+                raise invalid(f"{entry.location}: {entry.name!r} cannot be worked out from the other inputs{f', which gives {value.text}' if value else ''}", entry.location)
+            entries[entry.name] = replace(entry, value=Decimal(value.text) if value.cell_type == NUMBER else None)
+
     def calculated(self) -> CalculatedTables:
+        self.work_out_assumptions()
         if self.computed:
             self.computed = self.in_reading_order()
             self.settle_units()
@@ -182,8 +199,9 @@ class Calculation:
         return self.tables[column.table].named(column.name).unit
 
     def is_printed_amount(self, column: ComputedColumn) -> bool:
-        unit = self.unit_of(column)
-        return self.tables[column.table].document is not None and unit.currency is not None and not unit.each
+        table, unit = self.tables[column.table], self.unit_of(column)
+        is_a_line_of_money = table.document is not None or not table.has_one_row and table.named(column.name).adds_up
+        return is_a_line_of_money and unit.currency is not None and not unit.each
 
     def columns_per_unit(self) -> set[tuple[str, str]]:
         found = set()
@@ -236,6 +254,12 @@ class Calculation:
         own = self.tables[column.table]
         return missed_rows(own, self.tables[other], lookup_keys(self.tables[other], own, column.location))
 
+    def tallies_in(self, table: str) -> set[str]:
+        found: set[str] = set()
+        for column in (column for column in self.computed if column.table == table):
+            found |= {column.name} if is_tally(column.expression, found) else set()
+        return found
+
     def lookups_in(self, column: ComputedColumn) -> set[tuple[str, str]]:
         read = self.columns_read_by(column, without_aggregates(per_row_parts(column.expression)))
         return {(owner, name) for owner, name in read if owner != column.table}
@@ -265,10 +289,7 @@ class Calculation:
             sheet = workbook.create_sheet(self.assumptions.sheet)
             for entry in self.assumptions.entries.values():
                 sheet.cell(entry.row, 2, entry.cell_value)
-        with tempfile.TemporaryDirectory() as directory:
-            path = os.path.join(directory, "tables.xlsx")
-            workbook.save(path)
-            return evaluate_workbook(path).values
+        return evaluated(workbook)
 
     def fill_values(self, values: dict[tuple[str, str], CachedValue]) -> None:
         for column in self.computed:
@@ -338,8 +359,27 @@ class Calculation:
         return list(missed.values())
 
 
+def evaluated(workbook: Workbook) -> dict[tuple[str, str], CachedValue]:
+    with tempfile.TemporaryDirectory() as directory:
+        path = os.path.join(directory, "tables.xlsx")
+        workbook.save(path)
+        return evaluate_workbook(path).values
+
+
 def tuple_of_paths(names: set[str]):
     return Call("paths", tuple(Path(name) for name in sorted(names)))
+
+
+def is_tally(expression, tallies: set[str]) -> bool:
+    if isinstance(expression, Number):
+        return expression.value in (0, 1)
+    if isinstance(expression, Path):
+        return expression.name in tallies
+    if isinstance(expression, Binary):
+        return expression.operator in ("+", "-", "*", "/") and is_tally(expression.left, tallies) and is_tally(expression.right, tallies)
+    if not isinstance(expression, Call) or expression.function not in ("if", *FALLBACK_FUNCTIONS):
+        return False
+    return all(is_tally(result, tallies) for result in expression.arguments[int(expression.function == "if"):])
 
 
 def without_fallback(expression):

@@ -60,10 +60,12 @@ def write_source_table(workbook: Workbook, table: SourceTable, compiler) -> None
             write_source_cell(sheet.cell(table.first_row + position, index, within_sheet(table.content(position, column), sheet.title)), table, position, column, indent, is_input=column.name in inputs or (position, column.name) in open_cells)
     for row in range(HEADER_ROW, table.header_row):
         dress(sheet.cell(row, 1, compiler.notes_of_the_whole[row - HEADER_ROW]), styles.NOTE, wraps=True)
-        merge_across(sheet, row, 1, len(table.columns))
+        merge_across(sheet, row, 1, len(table.shown_columns))
     sheet.freeze_panes = f"A{table.first_row}"
-    sheet.auto_filter.ref = f"A{table.header_row}:{get_column_letter(len(table.columns))}{table.last_row}"
+    sheet.auto_filter.ref = f"A{table.header_row}:{get_column_letter(len(table.shown_columns))}{table.last_row}"
     fit_table_columns(sheet, table.header_row, table.computed_values)
+    for name in table.working:
+        sheet.column_dimensions[table.place.letters[name]].hidden = True
     if table.blank_rows:
         leave_room_to_write(sheet, table)
     offer_members(sheet, table, compiler)
@@ -123,7 +125,7 @@ def write_inputs(sheet, compiler) -> None:
     assumptions = compiler.assumptions
     for entry in assumptions.listed:
         dress(sheet.cell(entry.row, 1, entry.name), styles.LINE, wraps=True)
-        dress(sheet.cell(entry.row, 2, entry.cell_value), styles.INPUT, "right", assumptions.number_format(entry.name))
+        dress(sheet.cell(entry.row, 2, within_sheet(assumptions.content(entry.name), sheet.title)), styles.INPUT if entry.expression is None else styles.LINE, "right", assumptions.number_format(entry.name))
         if assumptions.has_notes:
             dress(sheet.cell(entry.row, 3, entry.note), styles.DETAIL, indent=1, wraps=True)
     offer_periods(sheet, compiler)

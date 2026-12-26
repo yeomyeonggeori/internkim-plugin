@@ -17,7 +17,7 @@ from sheet.declared.sentences import Figures, SpokenView
 from sheet.declared.source_tables import distinct, invalid, quoted
 from sheet.declared.units import NumberFormat, Unit, caption_unit, computed_decimals, declared_unit, given_decimals, header_with_unit, number_format, projected_amount_format, projected_decimals, shared_unit
 from sheet.declared.view_formulas import SHEET_FUNCTIONS, denominators, excel_text, guarded, result_unit
-from sheet.declared.view_marks import extreme_text, report_mark_of_most, with_extremes_found
+from sheet.declared.view_marks import extreme_text, reported, with_extremes_found
 from sheet.declared.vocabulary import NOTICE, SUMMED
 
 
@@ -80,7 +80,7 @@ class ScheduleContext:
         self.values = self.computed_values()
         self.spot = spot
         self.runs_across = len(self.periods) <= MOST_PERIODS_ACROSS
-        self.shared_unit = shared_unit(self.units.values())
+        self.shared_unit = shared_unit(self.units.values(), runs_down=True)
         self.levels = line_levels({name: line.expression_at(1) for name, line in self.lines.items()}, self.units, {name: {other for other in same_period_names(line.expression_at(1)) if other in self.lines} for name, line in self.lines.items()})
         self.marked = [(mark, *self.row_comparison(mark["when"], f"{location}.marks[{index}].when")) for index, mark in enumerate(entry.get("marks") or [])]
         self.placed = self.placement()
@@ -302,8 +302,8 @@ class ScheduleContext:
     def mark(self, declared: dict, comparison: Binary, marked_name: str) -> Mark:
         settled = with_extremes_found(comparison, lambda name: [self.values[(name, period)] for period in range(len(self.periods))])
         marked = [f"{marked_name} {self.periods[period]}" for period in range(len(self.periods)) if evaluate(settled, Scope(value_of=self.value_in(period)))]
-        report_mark_of_most(self.issues, self.entry["title"], declared, len(marked), len(self.periods))
-        return Mark(declared["when"], self.line_range(marked_name), f"={self.condition(comparison, lambda name: self.cell(name, 0))}", marked, declared.get("means", NOTICE))
+        found = Mark(declared["when"], self.line_range(marked_name), f"={self.condition(comparison, lambda name: self.cell(name, 0))}", marked, declared.get("means", NOTICE), len(self.periods))
+        return reported(found, self.issues, self.entry["title"])
 
     def condition(self, comparison: Binary, cell_of: Callable[[str], str]) -> str:
         cells = {name: cell_of(name) if name in self.lines else self.assumptions.address(name) for name in distinct(referenced_paths(comparison))}

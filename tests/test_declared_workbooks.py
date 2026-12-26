@@ -24,11 +24,15 @@ def cells_of(workbook):
     return [cell for sheet in workbook.worksheets for row in sheet.iter_rows() for cell in row]
 
 
+def cells_in(area):
+    first_column, first_row, last_column, last_row = range_boundaries(area)
+    return [(row, column) for row in range(first_row, last_row + 1) for column in range(first_column, last_column + 1)]
+
+
 def cells_read(workbook):
     for cell in filter(is_formula, cells_of(workbook)):
         for sheet, area in REFERENCE.findall(QUOTED_TEXT.sub("", cell.value)):
-            first_column, first_row, last_column, last_row = range_boundaries(area)
-            yield from ((sheet.replace("''", "'") or cell.parent.title, row, column) for row in range(first_row, last_row + 1) for column in range(first_column, last_column + 1))
+            yield from ((sheet.replace("''", "'") or cell.parent.title, row, column) for row, column in cells_in(area))
 
 
 class DeclaredWorkbookTest(unittest.TestCase):
@@ -40,7 +44,7 @@ class DeclaredWorkbookTest(unittest.TestCase):
                 self.assertEqual(run_office(["check", "book.xlsx"], directory)["issues"], [])
                 workbook, values = load_workbook(Path(directory, "book.xlsx")), load_workbook(Path(directory, "book.xlsx"), data_only=True)
                 self.assert_every_computed_number_has_a_format(workbook, values)
-                self.assert_inputs_are_the_typed_numbers_formulas_read(workbook)
+                self.assert_inputs_are_the_typed_numbers_formulas_read(workbook, result["details"]["views"])
                 declaration = json.loads(path.read_text(encoding="utf-8"))
                 self.assert_every_table_stands_once(declaration, result["details"])
                 self.assert_formulas_give_the_compiled_values(declaration, workbook, values)
@@ -68,10 +72,11 @@ class DeclaredWorkbookTest(unittest.TestCase):
             if isinstance(value, (int, float)):
                 self.assertNotEqual(cell.number_format, "General", f"{cell.parent.title}!{cell.coordinate}")
 
-    def assert_inputs_are_the_typed_numbers_formulas_read(self, workbook):
+    def assert_inputs_are_the_typed_numbers_formulas_read(self, workbook, views):
         read = set(cells_read(workbook))
         typed = {(cell.parent.title, cell.row, cell.column) for cell in cells_of(workbook) if isinstance(cell.value, (int, float)) and cell.number_format != "General"}
-        inputs = {(cell.parent.title, cell.row, cell.column) for cell in cells_of(workbook) if cell.style in ("Input", "Document Input") and cell.value is not None}
+        named = {(view["sheet"], row, column) for view in views for typed in view.get("typed", []) for area in typed["cells"] for row, column in cells_in(area)}
+        inputs = named | {(cell.parent.title, cell.row, cell.column) for cell in cells_of(workbook) if cell.style == "Input" and cell.value is not None}
         self.assertEqual({place for place in inputs if isinstance(workbook[place[0]].cell(*place[1:]).value, str) and workbook[place[0]].cell(*place[1:]).value.startswith("=")}, set())
         self.assertLessEqual(typed & read, inputs)
 

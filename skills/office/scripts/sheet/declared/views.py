@@ -59,6 +59,7 @@ class ViewContext:
         self.table: SourceTable = compiler.table_for(entry, location)
         self.inputs = compiler.input_columns(self.table)
         self.computed_from = compiler.computed_from
+        self.rate_marks = compiler.rate_marks
         self.members_to_come = compiler.members_to_come(self.table)
         self.rows = [self.dimension(name, f"{location}.rows") for name in entry.get("rows") or []]
         self.across = self.dimension(entry["columns"], f"{location}.columns") if entry.get("columns") else None if self.rows else self.dimension_across()
@@ -66,7 +67,7 @@ class ViewContext:
         self.measures = self.declared_measures()
         self.members_across = self.ordered_members(self.across, self.source_order, members=self.expected_members(self.across)) if self.across else []
         self.combinations = self.ordered_below((), [(member,) for member in self.expected_members(self.rows[0])] if len(self.rows) == 1 else self.table.combinations(tuple(column.name for column in self.rows)))
-        self.shared_unit = shared_unit(measure.unit for measure in self.measures if not measure.has_mixed_units)
+        self.shared_unit = shared_unit([measure.unit for measure in self.measures if not measure.has_mixed_units], runs_down=self.is_stepped)
         self.placed = self.placement(has_group_row)
         self.shown = self.shown_cells()
 
@@ -332,7 +333,7 @@ class ViewContext:
 
     def finish(self) -> None:
         self.placed.table_place = self.table_place()
-        self.placed.marks = marks_of(self)
+        self.placed.marks = marks_of(self, self.rate_marks)
         if self.placed.partial:
             row = self.placed.last_row + 1
             self.placed.note_rows.append(row)

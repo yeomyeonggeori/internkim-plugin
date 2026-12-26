@@ -100,6 +100,17 @@ class SourceTable:
     formulas: dict[tuple[int, str], str] = field(default_factory=dict)
     partial: set[tuple[int, str]] = field(default_factory=set)
     left_empty: set[tuple[int, str]] = field(default_factory=set)
+    working: frozenset[str] = frozenset()
+
+    @property
+    def shown_columns(self) -> list[Column]:
+        return self.columns[:len(self.columns) - len(self.working)]
+
+    def set_working_columns_last(self, names: frozenset[str]) -> None:
+        order = sorted(range(len(self.columns)), key=lambda index: self.columns[index].name in names)
+        located = [column if column.at is not None else replace(column, at=index) for index, column in enumerate(self.columns)]
+        self.columns, self.rows, self.working = [located[index] for index in order], [[row[index] for index in order] for row in self.rows], names
+        self.place = replace(self.place, letters=letters_of(self.columns))
 
     @property
     def sheet(self) -> str:
@@ -307,6 +318,10 @@ class SourceTable:
         return header_with_unit(name, column.unit, self.language)
 
 
+def letters_of(columns: list[Column]) -> dict[str, str]:
+    return {column.name: get_column_letter(index) for index, column in enumerate(columns, start=1)}
+
+
 def table_shown_by(view: dict, columns: dict[str, set[str]]) -> str | None:
     if view.get("table"):
         return view["table"]
@@ -354,7 +369,6 @@ def delimited_records(csv_path: str) -> list[list[str]]:
 
 def source_table(entry: dict, location: str, language: str, **placing) -> SourceTable:
     columns = [declared_column(column) for column in entry["columns"]]
-    letters = {column.name: get_column_letter(index) for index, column in enumerate(columns, start=1)}
     typed = [column for column in columns if not column.is_computed]
     records = delimited_records(entry["csvPath"]) if entry.get("csvPath") else entry.get("rows") or []
     rows, cell_units, left_empty = [], {}, set()
@@ -366,7 +380,7 @@ def source_table(entry: dict, location: str, language: str, **placing) -> Source
         rows.append([cells[column.name][0] if column.name in cells else None for column in columns])
         cell_units.update({(position, name): unit for name, (_, unit) in cells.items() if unit is not None})
         left_empty |= {(position, column.name) for column, value in zip(typed, record) if value == "" and column.type == "text" and not entry.get("csvPath")}
-    return with_settled_units(SourceTable(entry["name"], columns, rows, language, ListPlace(fitting_sheet_name(entry["name"]), letters), cell_units, location=location, is_attached=bool(entry.get("csvPath")), blank_rows=entry.get("blankRows") or 0, left_empty=left_empty, **placing))
+    return with_settled_units(SourceTable(entry["name"], columns, rows, language, ListPlace(fitting_sheet_name(entry["name"]), letters_of(columns)), cell_units, location=location, is_attached=bool(entry.get("csvPath")), blank_rows=entry.get("blankRows") or 0, left_empty=left_empty, **placing))
 
 
 def with_settled_units(table: SourceTable) -> SourceTable:

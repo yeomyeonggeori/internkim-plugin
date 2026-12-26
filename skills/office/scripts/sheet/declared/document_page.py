@@ -7,15 +7,14 @@ from itertools import groupby
 
 from openpyxl.utils import get_column_letter
 
-from core.number_format import displayed
+from core.number_format import displayed, sections
 from schemas.expression import Path, referenced_paths
 from sheet.cell_room import MAXIMUM_DIGIT_PIXELS, column_pixels
 from sheet.column_fit import INDENT_WIDTH, LINE_POINTS, HeaderFit, drawn_line_count, padding, text_characters
 from sheet.declared import styles
-from sheet.declared.assumptions import Assumption, Assumptions
+from sheet.declared.assumptions import Assumptions
 from sheet.declared.declared_names import DeclaredNames
 from sheet.declared.documents import Document
-from sheet.declared.opening import MOST_INPUTS_ON_THE_FIRST_SHEET
 from sheet.declared.page_plan import SURE_FIT, PagePlan, PageShape, page_plan
 from sheet.declared.placed import ROWS_BETWEEN_PARTS, marked_partial
 from sheet.declared.places import FiguresPlace, GroupedPlace, ListPlace
@@ -45,7 +44,6 @@ FIRST_FACT_ROW = 3
 PORTRAIT, LANDSCAPE = PageShape("portrait", 15), PageShape("landscape", 15)
 MOST_COLUMNS_UPRIGHT = 9
 PIXELS_PER_POINT = 96 / 72
-INPUT_PARTS = 2
 
 
 @dataclass(frozen=True)
@@ -60,7 +58,6 @@ class Block:
     shown: str = ""
     wraps: bool = False
     indent: int = 0
-    stands_apart: bool = False
 
     @property
     def vertical(self) -> str:
@@ -94,17 +91,24 @@ def typed_value(entry: dict) -> object:
     return typed_label(value.strip()) if isinstance(value, str) and value.strip() else value
 
 
-def input_style(value: object) -> str:
-    return styles.INPUT if value is None else styles.DOCUMENT_INPUT
+def labelled_code(label: str, code: str) -> str:
+    lead = f'"{label.replace(chr(34), "")} "'
+    return ";".join(lead + section for section in sections(code))
+
+
+@dataclass(frozen=True)
+class DocumentReads:
+    columns: dict[str, set[str]]
+    assumptions: set[str]
 
 
 class DocumentPage:
-    def __init__(self, document: Document, sheet: str, names: DeclaredNames, inputs: dict[str, set[str]], language: str, scale: float):
+    def __init__(self, document: Document, sheet: str, names: DeclaredNames, reads: DocumentReads, language: str, scale: float):
         self.document = document
         self.sheet = sheet
         self.names = names
         self.assumptions: Assumptions = names.assumptions
-        self.inputs = inputs
+        self.reads = reads
         self.language = language
         self.items = document.items
         self.columns = [column for column in self.items.columns if column.name != self.items.heading_column]
@@ -182,6 +186,26 @@ class DocumentPage:
                 rates[step.name] = percents[0]
         return rates
 
+    @cached_property
+    def further_rates(self) -> list[str]:
+        beside_a_step = {*self.rates.values(), *self.given_steps.values()}
+        return [name for name in self.assumptions.names if name in self.reads.assumptions and name not in beside_a_step and self.assumptions.value(name) is not None]
+
+    @cached_property
+    def rate_spans(self) -> list[tuple[int, int]]:
+        needed = [text_characters(f"{name} {self.assumptions.shown(name)}") + padding(0) for name in self.further_rates]
+
+        def spans(across: int) -> list[tuple[int, int]]:
+            widest = [max(needed[column::across]) for column in range(across)]
+            found = leading_spans(widest, self.widths)
+            return found if all(sum(self.widths[first:last + 1]) >= wanted for wanted, (first, last) in zip(widest, found)) else []
+
+        return next((found for across in range(min(len(needed), len(self.widths)), 1, -1) if (found := spans(across))), [(0, len(self.widths) - 1)])
+
+    def rate_place(self, name: str) -> tuple[int, tuple[int, int]]:
+        line, column = divmod(self.further_rates.index(name), len(self.rate_spans))
+        return self.rate_rows[line], self.rate_spans[column]
+
     def lay_out(self) -> None:
         self.header_row = self.facts_end + 1
         self.heading_rows, self.line_rows, self.subtotal_rows, row = {}, {}, {}, self.header_row
@@ -201,8 +225,10 @@ class DocumentPage:
         for table in self.document.tables:
             self.table_rows[table.name] = row + 1 + ROWS_BETWEEN_PARTS
             row = self.table_rows[table.name] + 1 + table.row_count
-        self.note_rows = [row + 1 + ROWS_BETWEEN_PARTS + index for index in range(len(self.notes))]
-        self.last_row = max([row, *self.note_rows])
+        rate_lines = -(-len(self.further_rates) // len(self.rate_spans)) if self.further_rates else 0
+        terms = [row + 1 + ROWS_BETWEEN_PARTS + index for index in range(rate_lines + len(self.notes))]
+        self.rate_rows, self.note_rows = terms[:rate_lines], terms[rate_lines:]
+        self.last_row = max([row, *terms])
 
     @cached_property
     def groups(self) -> list[tuple[object, list[int]]]:
@@ -250,31 +276,28 @@ class DocumentPage:
         for table in self.document.tables:
             table.place = ListPlace(self.sheet, {column.name: get_column_letter(first) for column, (first, _) in zip(table.columns, self.table_spans(table))}, self.table_rows[table.name] + 2)
         for step, name in self.rates.items():
-            self.assumptions.stand_in_a_step(name, self.sheet, get_column_letter(self.amount_index - 1), self.step_rows[step])
+            self.assumptions.stand_on_a_page(name, self.sheet, get_column_letter(self.amount_index - 1), self.step_rows[step])
         for step, name in self.given_steps.items():
-            self.assumptions.stand_in_a_step(name, self.sheet, get_column_letter(self.amount_index), self.step_rows[step])
+            self.assumptions.stand_on_a_page(name, self.sheet, get_column_letter(self.amount_index), self.step_rows[step])
+        for name in self.further_rates:
+            row, (first, _) = self.rate_place(name)
+            self.assumptions.stand_on_a_page(name, self.sheet, get_column_letter(first + 1), row)
+
+    def content_of(self, name: str) -> object:
+        entry = self.assumptions.entries[name]
+        return entry.cell_value if entry.sheet == self.sheet else f"={entry.address}"
 
     @property
-    def legend_row(self) -> int:
-        return self.last_row + 1 + ROWS_BETWEEN_PARTS
+    def typed_cells(self) -> list[dict]:
+        tables = [(table, {column.name: self.index_of(column) for column in self.columns} if table is self.items else {column.name: first for column, (first, _) in zip(table.columns, self.table_spans(table))}) for table in (self.items, *self.document.tables)]
+        columns = [{"name": column.name, "cells": self.typed_ranges(table, get_column_letter(letters[column.name]))} for table, letters in tables for column in table.typed_columns if column.name in letters and column.name in self.reads.columns.get(table.name, ())]
+        own = [self.assumptions.entries[name] for name in (*self.rates.values(), *self.given_steps.values(), *self.further_rates)]
+        return columns + [{"name": entry.name, "cells": [f"{entry.letter}{entry.row}"]} for entry in own if entry.sheet == self.sheet]
 
-    def has_room_under_it(self, inputs: list[Assumption]) -> bool:
-        return 0 < len(inputs) <= MOST_INPUTS_ON_THE_FIRST_SHEET and self.last_column >= INPUT_PARTS
-
-    def input_spans(self, assumptions: Assumptions) -> list[tuple[int, int]]:
-        names, values = zip(*((text_characters(entry.name), text_characters(assumptions.shown(entry.name))) for entry in assumptions.listed))
-        return leading_spans([max(names) + padding(0), max(values) + padding(0)], self.widths)
-
-    def inputs_place(self, assumptions: Assumptions) -> tuple[str, int, str]:
-        return self.sheet, self.legend_row + 1, get_column_letter(self.input_spans(assumptions)[1][0] + 1)
-
-    def input_blocks(self, assumptions: Assumptions) -> Iterator[Block]:
-        (_, name_end), (first, last) = self.input_spans(assumptions)
-        for entry in assumptions.listed:
-            yield Block(entry.row, 1, name_end + 1, entry.name, styles.LINE)
-            yield Block(entry.row, first + 1, last + 1, entry.cell_value, styles.INPUT, "right", assumptions.number_format(entry.name))
-            if last + 1 < self.last_column:
-                yield Block(entry.row, last + 2, self.last_column, entry.note, styles.DETAIL, indent=1)
+    def typed_ranges(self, table: SourceTable, letter: str) -> list[str]:
+        rows = sorted(self.line_rows.values()) if table is self.items else [self.table_rows[table.name] + 2 + position for position in range(table.row_count)]
+        runs = [[row for _, row in run] for _, run in groupby(enumerate(rows), key=lambda place: place[1] - place[0])]
+        return [f"{letter}{run[0]}" if len(run) == 1 else f"{letter}{run[0]}:{letter}{run[-1]}" for run in runs]
 
     def fact(self, entry: dict, location: str, typed: dict[str, Operand]) -> Fact:
         value = typed_value(entry)
@@ -284,7 +307,7 @@ class DocumentPage:
             return Fact(entry["name"], value, "" if value is None else displayed(value, DAY_FORMAT.code if is_day else "General").text, DAY_FORMAT.code if is_day else None, False)
         reader = SentenceReader(self.names, self.language, location, document=self.document.title, facts=typed)
         only_slot = SLOT.fullmatch(value)
-        if only_slot and (operand := reader.figure(only_slot.group(1))).number_format is not None:
+        if only_slot and (operand := reader.read(reader.parsed(only_slot.group(1)))).number_format is not None:
             number_format = operand.number_format.code
             return Fact(entry["name"], f"={operand.text}", "" if operand.value is None else displayed(float(operand.value), number_format).text, number_format, operand.unit != DATE)
         if SLOT.search(value):
@@ -321,7 +344,7 @@ class DocumentPage:
         return "" if value is None else displayed(value, self.total_format(step).code).text if step.holds_numbers else str(value)
 
     def blocks(self) -> list[Block]:
-        return [*self.title_blocks(), *self.fact_blocks(), *self.header_blocks(), *self.line_blocks(), *self.group_blocks(), *self.total_blocks(), *self.further_blocks(), *self.note_blocks()]
+        return [*self.title_blocks(), *self.fact_blocks(), *self.header_blocks(), *self.line_blocks(), *self.group_blocks(), *self.total_blocks(), *self.further_blocks(), *self.rate_blocks(), *self.note_blocks()]
 
     def title_blocks(self) -> Iterator[Block]:
         title, sender = self.document.title, self.document.entry.get("from")
@@ -343,9 +366,9 @@ class DocumentPage:
         for index, fact in enumerate(self.facts):
             line, column = divmod(index, len(self.fact_spans))
             first, last = self.fact_spans[column]
-            style = styles.INPUT if fact.content is None else styles.LEADING_FACT if fact.is_computed else styles.FACT
+            style = styles.LEADING_FACT if fact.is_computed else styles.FACT
             yield Block(FIRST_FACT_ROW + 2 * line, first + 1, last + 1, fact.name, styles.FACT_NAME, shown=fact.name)
-            yield Block(FIRST_FACT_ROW + 2 * line + 1, first + 1, last + 1, fact.content, style, number_format=fact.number_format, shown=fact.shown, wraps=True, stands_apart=fact.content is None and column > 0)
+            yield Block(FIRST_FACT_ROW + 2 * line + 1, first + 1, last + 1, fact.content, style, number_format=fact.number_format, shown=fact.shown, wraps=True)
 
     def header_blocks(self) -> Iterator[Block]:
         if self.is_numbered:
@@ -373,8 +396,7 @@ class DocumentPage:
         if not column.holds_numbers:
             number_format = DAY_FORMAT.code if column.type == "date" or hasattr(content, "isoformat") else None
             return Block(row, first, last, content, styles.LINE, number_format=number_format, shown=shown, wraps=True, indent=self.indent_of(table, column))
-        is_input = position < len(table.rows) and not column.is_computed and (column.name in self.inputs.get(table.name, ()) or content is None)
-        return Block(row, first, last, content, input_style(content) if is_input else styles.LINE, "right", self.number_format(table, position, column).code, shown)
+        return Block(row, first, last, content, styles.LINE, "right", self.number_format(table, position, column).code, shown)
 
     def group_blocks(self) -> Iterator[Block]:
         for member, positions in self.groups:
@@ -407,10 +429,10 @@ class DocumentPage:
             if label_end:
                 yield Block(row, 1, label_end, step.name, style, "right", shown=step.name)
             if rate is not None:
-                yield Block(row, self.amount_index - 1, self.amount_index - 1, self.assumptions.entries[rate].cell_value, input_style(self.assumptions.value(rate)), "right", self.assumptions.number_format(rate), self.assumptions.shown(rate))
+                yield Block(row, self.amount_index - 1, self.amount_index - 1, self.content_of(rate), style, "right", self.assumptions.number_format(rate), self.assumptions.shown(rate))
             given = self.given_steps.get(step.name)
-            content = self.assumptions.entries[given].cell_value if given else self.document.totals.content(0, step)
-            yield Block(row, self.amount_index, self.amount_index, content, input_style(content) if given else style, "right", self.total_format(step).code if step.holds_numbers else None, self.shown_total(step))
+            content = self.content_of(given) if given else self.document.totals.content(0, step)
+            yield Block(row, self.amount_index, self.amount_index, content, style, "right", self.total_format(step).code if step.holds_numbers else None, self.shown_total(step))
             yield from (Block(row, column, column, None, style) for column in range(self.amount_index + 1, self.last_column + 1))
 
     def further_blocks(self) -> Iterator[Block]:
@@ -420,6 +442,11 @@ class DocumentPage:
             for column, (first, last) in zip(table.columns, spans):
                 yield self.head_block(row + 1, first, last, table, column, styles.HEADER)
                 yield from (self.cell_block(table, position, column, row + 2 + position, first, last) for position in range(table.row_count))
+
+    def rate_blocks(self) -> Iterator[Block]:
+        for name in self.further_rates:
+            row, (first, last) = self.rate_place(name)
+            yield Block(row, first + 1, last + 1, self.content_of(name), styles.NOTE, number_format=labelled_code(name, self.assumptions.number_format(name)), shown=f"{name} {self.assumptions.shown(name)}")
 
     def note_blocks(self) -> Iterator[Block]:
         return (Block(row, 1, self.last_column, note, styles.NOTE, shown=note, wraps=True) for row, note in zip(self.note_rows, self.notes))

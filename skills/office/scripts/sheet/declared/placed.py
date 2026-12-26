@@ -63,6 +63,7 @@ class Mark:
     formula: str
     marked: list[str]
     means: str
+    cell_count: int
 
 
 @dataclass

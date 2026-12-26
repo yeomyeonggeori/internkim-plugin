@@ -10,6 +10,7 @@ COLUMN_TYPES = ("text", "date", *NUMBER_TYPES)
 MOST_PERIODS = 600
 LONGEST_SENTENCE = 240
 MOST_SENTENCES = 3
+WHOLE_SENTENCE = '{if(count(Margin < 0) = 0, "No boat loses money.", "First to lose money is " & whereFirst(Margin < 0) & ".")}'
 UNIT_DESCRIPTION = "amount: a currency code such as USD, or the source's unit such as 백만원; quantity: what is counted"
 
 DECLARED_COLUMN = Record("column", "one column of a table", (
@@ -112,7 +113,7 @@ DECLARED_CHART = Record("chart", "a chart under its view; one series per measure
 
 SCENARIO = Record("scenario", "one case; every figure that depends on what it sets is written once per case, side by side", (
     Field("name", Text(non_empty=True), "such as After the rise", required=True),
-    Field("set", MapOf(CellValue(), "an assumption, or Table.Column of typed values,"), "what differs in this case; left out by the case that keeps the declared values"),
+    Field("set", MapOf(CellValue(), "an assumption, or Table.Column of typed values,"), "what differs in this case, a value or worked out from the inputs as in Rent * (1 + Rent rise); left out by the case that keeps the declared values"),
 ))
 
 WORKBOOK_DECLARATION = Record("workbook declaration", "the document, or else the first view or schedule, opens the workbook and answers the request; the rest follows", (
@@ -148,6 +149,7 @@ def sentence_lines() -> list[str]:
         "  {Target margin}: an assumption; {total(Fare)}, {lowest(Margin)}, {highest(Margin)}, {last(Closing cash)}, {sum(Table.Column)}: a figure; {whereLowest(Margin)}, {whereHighest(Margin)}, {whereFirst(Closing cash < 0)}: the row or period it stands in",
         "  {count(Margin < Target margin)} of {count()}, {which(Margin < Target margin)}: how many rows meet a comparison, and their names; when none may, name the row nearest the limit first",
         "  a verdict is computed too, {if(Yield >= Target yield, \"meets\", \"misses\")}, so that the sentence stays right when an input changes",
+        f"  where there may be nothing to name, word both cases whole: {WHOLE_SENTENCE}",
     ]
 
 

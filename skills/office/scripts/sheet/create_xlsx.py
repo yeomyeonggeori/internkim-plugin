@@ -39,13 +39,18 @@ def create_declared(arguments, written, declaration_path):
     contents = shown_contents(str(output_path), compiler)
     snapshot = {"declaration": declaration_path, "compiled": compiled_ranges(compiler), "blanks": blanks, "claims": declaration_claims(declaration), **contents, "charts": declaration.get("charts") or []}
     write_source(output_path, snapshot)
-    return Result(summary=created_summary(output_path, blanks), output_path=str(output_path), issues=(*compiler.issues, *issues), details={"blanks": blanks, "views": contents["views"], "look": look_details(look, output_path, given_look)})
+    return Result(summary=created_summary(output_path, blanks, [f"{typed['name']} {' '.join(typed['cells'])}" for page in compiler.pages for typed in page.typed_cells]), output_path=str(output_path), issues=(*compiler.issues, *issues), details={"blanks": blanks, "views": contents["views"], **marked_in_tables(contents["tables"]), "look": look_details(look, output_path, given_look)})
 
 
-def created_summary(output_path: Path, blanks: list[dict]) -> str:
-    if not blanks:
-        return f"created {output_path}; no blank cells"
-    return f"created {output_path}; {len(blanks)} blank input cells for the person to fill or send: {', '.join(blank['label'] for blank in blanks)}"
+def marked_in_tables(tables: list[dict]) -> dict[str, list[dict]]:
+    marked = [{"table": table["name"], **mark} for table in tables for mark in table.get("marked", [])]
+    return {"markedInTables": marked} if marked else {}
+
+
+def created_summary(output_path: Path, blanks: list[dict], typed_cells: list[str]) -> str:
+    left_blank = f"{len(blanks)} blank input cells for the person to fill or send: {', '.join(blank['label'] for blank in blanks)}" if blanks else "no blank cells"
+    typed = f"; the document marks no inputs, so name in the reply the cells to change, which the rest follows: {', '.join(typed_cells)}" if typed_cells else ""
+    return f"created {output_path}; {left_blank}{typed}"
 
 
 def subject_of(declaration: dict, output_path: Path) -> FileSubject:

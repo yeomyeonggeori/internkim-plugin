@@ -157,7 +157,12 @@ class NumberFormatTest(DeclaredWorkbookFixture):
         self.assertEqual(self.values()[1], ["Item", "Weight (kg)", "Revenue"])
         units["tables"][0]["columns"][2]["unit"] = "KRW"
         self.create(units)
-        self.assertEqual(self.values()[1:3], [["Unit: KRW", None, None], ["Item", "Weight (kg)", "Revenue"]])
+        self.assertEqual(self.values()[1], ["Item", "Weight (kg)", "Revenue (KRW)"])
+        units["tables"][0]["columns"][1] = {"name": "Cost", "type": "amount", "unit": "KRW"}
+        units["views"][0]["measures"] = ["Cost", "Revenue"]
+        self.create(units)
+        self.assertEqual(self.values()[1:3], [["Unit: KRW", None, None], ["Item", "Cost", "Revenue"]])
+        units["tables"][0]["columns"][1] = {"name": "Weight", "type": "quantity", "unit": "kg"}
         units["views"][0]["measures"] = ["Revenue"]
         units["tables"][0]["columns"][2]["name"] = units["views"][0]["measures"][0] = "Revenue (KRW)"
         self.create(units)

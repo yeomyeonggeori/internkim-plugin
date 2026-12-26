@@ -171,7 +171,7 @@ class LongNoteTest(LayoutFixture):
     def test_a_note_takes_the_width_the_page_leaves_before_it_wraps(self):
         notes = {**{f"Fee {letter}": "" for letter in "ABCDE"}, "One": "The rate the landlord wrote in the signed offer", "Two": "The landlord may raise this once a year, by no more than the published index, and has to say so in writing three months before"}
         assumptions = [{"name": name, "value": 5, "note": note} for name, note in notes.items()]
-        self.create({"kind": "workbook", "language": "en", "assumptions": assumptions, "schedules": [{"title": "Plan", "firstPeriod": "2027-01", "periods": 3, "rows": [{"name": "Sum", "formula": "One + Two"}]}]})
+        self.create({"kind": "workbook", "language": "en", "assumptions": assumptions, "schedules": [{"title": "Plan", "firstPeriod": "2027-01", "periods": 3, "rows": [{"name": "Sum", "formula": " + ".join(notes)}]}]})
         sheet = load_workbook(Path(self.directory.name) / "book.xlsx")["Inputs"]
         self.assertGreater(sheet.column_dimensions["C"].width, len(notes["One"]))
         self.assertIsNone(sheet.row_dimensions[8].height)
@@ -240,6 +240,18 @@ class SourceTableTest(LayoutFixture):
         self.build(declaration(data, [{"title": "By store", "measures": [view_measure]}]))
         return load_workbook(Path(self.directory.name) / "book.xlsx")["Data"]
 
+    def test_a_column_that_only_counts_a_record_is_hidden_beside_the_records_and_off_the_page(self):
+        columns = [{"name": "Visit"}, {"name": "Clinic"}, {"name": "Came back", "formula": 'if(Outcome = "Return", 1, 0)'}, {"name": "Outcome"}, {"name": "Visits", "formula": "1"}, {"name": "Return rate", "formula": "Came back / Visits"}, {"name": "Fee", "type": "amount", "unit": "USD"}]
+        rows = [[f"V{number}", "East" if number % 3 else "West", "Return" if number % 2 else "Once", 40] for number in range(1, 13)]
+        self.build(declaration({"name": "Data", "columns": columns, "rows": rows}, [{"title": "By clinic", "rows": ["Clinic"], "measures": ["Visits", "Return rate", "Fee"], "totals": True}]))
+        path = Path(self.directory.name) / "book.xlsx"
+        sheet, values = load_workbook(path)["Data"], load_workbook(path, data_only=True)["By clinic"]
+        self.assertEqual([cell.value for cell in sheet[2]], ["Visit", "Clinic", "Outcome", "Fee (USD)", "Came back", "Visits", "Return rate"])
+        self.assertEqual([letter for letter in "ABCDEFG" if sheet.column_dimensions[letter].hidden], ["E", "F", "G"])
+        self.assertEqual((sheet.print_area.split("$")[-2], sheet.auto_filter.ref), ("D", "A2:D14"))
+        self.assertEqual(sheet["G3"].value, "=E3/F3")
+        self.assertEqual(next([cell.value for cell in row[:4]] for row in values.iter_rows() if row[0].value == "Total"), ["Total", 12, 0.5, 480])
+
     def test_a_computed_word_is_never_cut_to_make_a_wide_table_narrower(self):
         numbers = [{"name": f"Measured quantity {index}", "type": "quantity"} for index in range(18)]
         verdict = {"name": "Verdict", "formula": 'if(Measured quantity 0 < 5, "Below the level agreed", "At or above the level agreed")'}
@@ -277,7 +289,7 @@ class SourceTableTest(LayoutFixture):
         sheet = self.build(declaration(data, [{"title": "By store", "rows": ["Store"], "measures": ["Sales"], "totals": True}]))
         self.assertEqual([other.title for other in sheet.parent.worksheets], ["By store"])
         row = next(row for row in range(1, sheet.max_row) if sheet.cell(row, 1).value == "Alpha")
-        self.assertEqual([sheet.cell(row, column).value for column in range(1, 5)], ["Alpha", 2, 3, f"=B{row}*C{row}"])
+        self.assertEqual([sheet.cell(row, column).value for column in range(1, 5)], ["Alpha", 2, 3, f"=ROUND(B{row}*C{row},2)"])
         self.assertEqual(self.inputs(sheet), [f"B{row}", f"C{row}", f"B{row + 1}", f"C{row + 1}"])
         self.assertEqual([sheet.cell(row + 2, column).value for column in (2, 4)], [None, f"=SUM($D${row}:$D${row + 1})"])
         self.assertIn("Tinted cells are inputs. Change one", self.text_of(sheet))

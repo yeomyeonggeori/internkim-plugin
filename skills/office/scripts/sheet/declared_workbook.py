@@ -11,7 +11,7 @@ from sheet.compile_workbook import Compiler
 from sheet.declared.chart_blocks import COLUMNS_BEFORE_BLOCKS, block_width, label_format, under_its_columns, written_chart
 from sheet.declared.chart_look import dress_chart
 from sheet.declared.pages import fit_view_pages
-from sheet.declared.placed import Placed
+from sheet.declared.placed import Mark, Placed
 from sheet.declared.source_tables import Column, SourceTable
 from sheet.declared.styles import mark_colors, title_family, workbook_styles
 from sheet.declared.written_documents import shown_document, write_document
@@ -62,7 +62,7 @@ def compiled_ranges(compiler: Compiler) -> list[dict]:
     ranges = [{"sheet": table.sheet, "range": f"A1:{get_column_letter(len(table.columns))}{table.last_record_row}"} for table in compiler.listed_tables]
     ranges += [{"sheet": page.sheet, "range": f"A1:{get_column_letter(page.last_column)}{page.last_row}"} for page in compiler.pages]
     if compiler.assumptions.listed:
-        last_letter = get_column_letter(compiler.inputs_page.last_column) if compiler.inputs_page else "C" if compiler.assumptions.has_notes else "B"
+        last_letter = "C" if compiler.assumptions.has_notes else "B"
         ranges.append({"sheet": compiler.assumptions.sheet, "range": f"A1:{last_letter}{max(entry.row for entry in compiler.assumptions.listed)}"})
     ranges += [{"sheet": sheet.name, "range": f"A1:A{sheet.spots[0].row}"} for sheet in compiler.sheets]
     ranges += [{"sheet": placed.sheet, "range": f"{get_column_letter(placed.first_column)}{placed.first_row}:{get_column_letter(placed.last_column)}{placed.last_row}"} for placed in compiler.views]
@@ -81,7 +81,8 @@ def chart_operations(workbook: Workbook, compiler: Compiler) -> list[dict]:
 
 
 def mark_operations(compiler: Compiler, look: Look) -> list[dict]:
-    return [{"op": "add_conditional_format", "sheet": placed.sheet, "range": mark.range, "rule": "formula", "formula": mark.formula, **mark_colors(look, mark.means)} for placed in compiler.views for mark in placed.marks]
+    marked = [*((placed.sheet, mark) for placed in compiler.views for mark in placed.marks), *((table.sheet, mark) for table in compiler.listed_tables for mark in compiler.table_marks[table.name])]
+    return [{"op": "add_conditional_format", "sheet": sheet, "range": mark.range, "rule": "formula", "formula": mark.formula, **mark_colors(look, mark.means)} for sheet, mark in marked]
 
 
 def finish_charts(workbook: Workbook, compiler: Compiler) -> None:
@@ -99,7 +100,7 @@ def finish_charts(workbook: Workbook, compiler: Compiler) -> None:
 def shown_contents(path: str, compiler: Compiler) -> dict[str, list[dict]]:
     workbook = load_workbook(path, data_only=True)
     contents = {
-        "tables": [shown_table(workbook[table.sheet], table) for table in compiler.listed_tables],
+        "tables": [shown_table(workbook[table.sheet], table, compiler.table_marks[table.name]) for table in compiler.listed_tables],
         "assumptions": shown_assumptions(workbook, compiler),
         "views": [*(shown_document(workbook[page.sheet], page) for page in compiler.pages), *(shown_view(workbook[placed.sheet], placed) for placed in compiler.views)],
     }
@@ -114,9 +115,14 @@ def shown_source_cell(cell, table: SourceTable, position: int, column: Column) -
     return displayed(cell.value, table.cell_format(position, column).code).text if column.holds_numbers else shown_cell(cell)
 
 
-def shown_table(sheet, table: SourceTable) -> dict:
+def shown_table(sheet, table: SourceTable, marks: list[Mark]) -> dict:
     rows = [[shown_source_cell(cell, table, position, column) for cell, column in zip(row, table.columns)] for position, row in enumerate(sheet.iter_rows(min_row=table.first_row, max_row=table.last_record_row, max_col=len(table.columns)))] if table.rows else []
-    return {"name": table.name, "columns": [column.name for column in table.columns], "rowCount": len(table.rows), "rows": shortened_rows(rows)}
+    marked = [shown_mark(mark, shortened(mark.marked, LEFT_OUT_ROWS)) for mark in marks if mark.marked]
+    return {"name": table.name, "columns": [column.name for column in table.columns], "rowCount": len(table.rows), "rows": shortened_rows(rows), **({"marked": marked} if marked else {})}
+
+
+def shown_mark(mark: Mark, cells: list[str]) -> dict:
+    return {"mark": mark.text, "means": mark.means, "cells": cells}
 
 
 def shown_assumptions(workbook: Workbook, compiler: Compiler) -> list[dict]:
@@ -140,11 +146,15 @@ def shown_view(sheet, placed: Placed) -> dict:
     if placed.sentences:
         view["says"] = [sheet.cell(placed.spot.first_sentence_row + index, placed.first_column).value for index in range(len(placed.sentences))]
     if placed.marks:
-        view["marked"] = [{"mark": mark.text, "means": mark.means, "cells": mark.marked} for mark in placed.marks]
+        view["marked"] = [shown_mark(mark, mark.marked) for mark in placed.marks]
     return view
 
 
 def shortened_rows(rows: list[list[str]]) -> list[list[str]]:
-    if len(rows) <= MOST_SHOWN_ROWS:
-        return rows
-    return [*rows[:SHOWN_FIRST_ROWS], [LEFT_OUT_ROWS], *rows[-SHOWN_LAST_ROWS:]]
+    return shortened(rows, [LEFT_OUT_ROWS])
+
+
+def shortened(entries: list, left_out: object) -> list:
+    if len(entries) <= MOST_SHOWN_ROWS:
+        return entries
+    return [*entries[:SHOWN_FIRST_ROWS], left_out, *entries[-SHOWN_LAST_ROWS:]]

@@ -1,0 +1,21 @@
+from __future__ import annotations
+
+
+TITLE = "Title"
+DOCUMENT_TITLE = "Document Title"
+DOCUMENT_SENDER = "Document Sender"
+FACT_NAME = "Fact Name"
+FACT = "Fact"
+LEADING_FACT = "Leading Fact"
+DOCUMENT_HEADER = "Document Header"
+GROUP = "Group"
+GRAND_TOTAL = "Grand Total"
+HEADING = "Heading 2"
+NOTE = "Explanatory Text"
+ANSWER = "Answer"
+HEADER = "Column Header"
+LINE = "Row"
+DETAIL = "Detail"
+SUBTOTAL = "Subtotal"
+TOTAL = "Total"
+INPUT = "Input"

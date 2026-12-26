@@ -6,6 +6,7 @@ from functools import cached_property
 from sheet.declared.formula_language import SheetParser
 from sheet.declared.sentences import SLOT
 from sheet.declared.source_tables import invalid, table_shown_by
+from sheet.declared.vocabulary import PERIOD
 
 
 ASSUMPTION, COLUMN, ROW = "assumption", "column", "row"
@@ -112,8 +113,23 @@ class CaseWriter:
         return entries
 
     def assumption_in_case(self, entry: dict, case: dict) -> dict:
-        label, given = {"name": case_label(entry["name"], case["name"])}, case.get("set") or {}
-        return label | {"value": given[entry["name"]], "note": None} if entry["name"] in given else label
+        label, given = {"name": case_label(entry["name"], case["name"])}, (case.get("set") or {}).get(entry["name"])
+        if entry["name"] not in (case.get("set") or {}):
+            return label
+        if self.names_an_assumption(given) and entry.get("type") != PERIOD:
+            location = f"declaration.scenarios[{self.cases.index(case)}].set.{entry['name']}"
+            return label | {"formula": self.formula_set(entry["name"], given, case["name"], location), "formulaAt": location, "note": None}
+        return label | {"value": given, "note": None}
+
+    def names_an_assumption(self, value: object) -> bool:
+        return isinstance(value, str) and any(name in value for kind, _, name in self.figures if kind == ASSUMPTION)
+
+    def formula_set(self, own: str, text: str, case: str, location: str) -> str:
+        kept = next((other["name"] for other in self.cases if own not in (other.get("set") or {})), None)
+        tokens = self.tokens(text, location)
+        if kept is None and ("name", own) in tokens:
+            raise invalid(f"{location}: every case sets {own!r}, so there is no declared value to start from", location, "leave it out of the case that keeps the declared value")
+        return " ".join(case_label(own, kept) if (kind, name) == ("name", own) else self.name_in_case(name, case, ASSUMPTION, "") if kind == "name" else name for kind, name in tokens)
 
     def table(self, table: dict) -> dict:
         columns, taken = [], []

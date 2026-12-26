@@ -5,6 +5,7 @@ from openpyxl import load_workbook
 from openpyxl.utils import get_column_letter
 
 from doc_fixture import run_office
+from core.number_format import displayed
 from sheet.declaration_claims import declaration_claims
 from test_workbook_reading import CompiledOnce
 
@@ -93,18 +94,25 @@ class DocumentTest(CompiledOnce):
         self.assertAlmostEqual(amounts[0], WORKS_TOTAL)
         self.assertAlmostEqual(amounts[1], GRAND_TOTAL)
 
-    def test_a_rate_is_an_input_beside_the_step_it_makes_and_nowhere_else(self):
+    def test_a_rate_stands_beside_the_step_it_makes(self):
         label, rate, amount = self.cells(self.row("Overheads"))
-        self.assertEqual((rate.value, rate.style, rate.column), (0.08, "Document Input", amount.column - 1))
+        self.assertEqual((rate.value, rate.column), (0.08, amount.column - 1))
         self.assertIn(rate.coordinate, amount.value.replace("$", ""))
 
-    def test_an_input_the_page_does_not_show_stands_under_what_is_printed(self):
-        deposit = self.row("Deposit rate")
-        self.assertGreater(deposit, int(self.sheet.print_area.split("$")[-1]))
-        name, value = self.cells(deposit)
-        self.assertEqual((value.value, value.style), (0.25, "Input"))
+    def test_a_rate_no_step_shows_is_printed_once_in_a_line_of_its_own(self):
         due = self.cells(self.row("On signing"))[-1]
-        self.assertIn(value.coordinate, due.value.replace("$", ""))
+        rate = next(cell for row in self.sheet.iter_rows() for cell in row if cell.value == 0.25)
+        self.assertIn(rate.coordinate, due.value.replace("$", ""))
+        self.assertLessEqual(rate.row, int(self.sheet.print_area.split("$")[-1]))
+        self.assertEqual((displayed(rate.value, rate.number_format).text, rate.style), ("Deposit rate 25%", "Explanatory Text"))
+
+    def test_the_page_marks_no_input_and_the_result_names_the_typed_cells(self):
+        self.assertNotIn("Input", {cell.style for row in self.sheet.iter_rows() for cell in row})
+        typed = {entry["name"]: entry["cells"] for entry in self.shown("Roof repair quotation")["typed"]}
+        self.assertEqual(set(typed), {"Quantity", "Unit price", "Overheads rate", "VAT rate", "Deposit rate"})
+        self.assertEqual([self.sheet[typed[name][0]].value for name in ("Overheads rate", "Deposit rate")], [0.08, 0.25])
+        self.assertEqual([self.sheet[area.split(":")[0]].value for area in typed["Quantity"]], [40, 12])
+        self.assertIn(f"Quantity {' '.join(typed['Quantity'])}", self.result["summary"])
 
     def test_the_amounts_add_up_as_they_are_printed(self):
         items = ITEMS | {"rows": [["Roof", "Lead flashing", "m", 3, 34.15], ["Roof", "Slate hooks", "each", 7, 0.355]]}
@@ -113,7 +121,8 @@ class DocumentTest(CompiledOnce):
             {"name": "VAT", "formula": "Net * VAT rate"}, {"name": "Grand total", "formula": "Net + VAT"},
         ]
         tables = [{"name": "Payments", "columns": [{"name": "Due"}, {"name": "Share", "type": "percent"}, {"name": "Amount due", "type": "amount", "unit": "EUR", "formula": "Grand total * Share"}], "rows": [["On signing", "25%"], ["On completion", "75%"]]}]
-        self.create(QUOTE | {"documents": [QUOTE["documents"][0] | {"items": items, "totals": totals, "tables": tables, "facts": []}]}, "cents")
+        assumptions = [entry for entry in QUOTE["assumptions"] if entry["name"] != "Deposit rate"]
+        self.create(QUOTE | {"assumptions": assumptions, "documents": [QUOTE["documents"][0] | {"items": items, "totals": totals, "tables": tables, "facts": []}]}, "cents")
         sheet = load_workbook(self.directory / "cents.xlsx", data_only=True).worksheets[0]
         amounts = [cell.value for row in sheet.iter_rows() for cell in row if isinstance(cell.value, (int, float)) and "0.00" in cell.number_format]
         works, discount, net, tax, total = amounts[-7:-2]
@@ -134,9 +143,9 @@ class DocumentTest(CompiledOnce):
         self.assertGreater(sum(widths), 85)
         self.assertEqual(widths[0], max(widths))
 
-    def test_what_the_request_leaves_out_is_a_blank_input(self):
+    def test_what_the_request_leaves_out_is_a_blank_the_result_names(self):
         blank = next(blank for blank in self.result["details"]["blanks"] if blank["label"] == "Site contact")
-        self.assertEqual(self.sheet[blank["field"].split("!")[1]].style, "Input")
+        self.assertIsNone(self.sheet[blank["field"].split("!")[1]].value)
 
     def test_a_total_typed_into_the_head_is_refused_with_the_name_to_write(self):
         self.assertIn("types the figure 'Works total'", self.refusal(facts=[{"name": "Works", "value": "1,601"}]))
