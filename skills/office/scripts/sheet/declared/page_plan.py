@@ -111,10 +111,11 @@ def paginated(blocks: list[tuple[int, int]], heights: dict[int, float], capacity
         if used and used + gap + height > capacity:
             starts.append(first)
             count, used, gap = count + 1, 0.0, 0.0
-        used += gap + height
-        broken += [(first, last)] if used > capacity else []
-        while used > capacity:
-            count, used = count + 1, used - capacity + repeated
+        broken += [(first, last)] if used + gap + height > capacity else []
+        used += gap
+        for row in range(first, last + 1):
+            is_full = used and used + heights[row] > capacity
+            count, used = (count + 1, repeated + heights[row]) if is_full else (count, used + heights[row])
     return Pages(tuple(starts), count, used / capacity, tuple(broken))
 
 

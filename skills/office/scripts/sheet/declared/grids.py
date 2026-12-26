@@ -16,11 +16,12 @@ DAYS_PER_WEEK = 7
 MOST_DAYS, MOST_WEEKS = 35, 40
 MONTHS_PER_YEAR = 12
 HEAD_FORMATS = {
-    "ko": {DAY: "d", WEEK: "d", MONTH: "m", "month": 'yyyy"년" m"월"', "year": 'yyyy"년"'},
-    "en": {DAY: "d", WEEK: "d", MONTH: "mmm", "month": "mmmm yyyy", "year": "yyyy"},
+    "ko": {DAY: "d", WEEK: "d", MONTH: "m", "month": 'yyyy"년" m"월"', "month alone": 'm"월"', "year": 'yyyy"년"'},
+    "en": {DAY: "d", WEEK: "d", MONTH: "mmm", "month": "mmmm yyyy", "month alone": "mmm", "year": "yyyy"},
 }
 WEEKDAYS = {"ko": "월화수목금토일", "en": "MoTuWeThFrSaSu"}
 LONGEST_CODE = 4
+FEWEST_HEADS_UNDER_A_YEAR = 3
 NARROWEST_CELL, WIDEST_CELL = 9, 24
 ROOM_BESIDE_A_CODE = 1.4
 
@@ -52,8 +53,12 @@ class Calendar:
     first: object
 
     @property
+    def names_weekdays(self) -> bool:
+        return self.step == DAY and len({day.weekday() for day in self.days}) > 1
+
+    @property
     def rows_above(self) -> int:
-        return 2 if self.step == DAY else 1
+        return 1 + int(self.names_weekdays)
 
     @property
     def end_of_a_head(self) -> str:
@@ -88,12 +93,14 @@ def put_calendar(placed, calendar: Calendar) -> None:
     cells = {column: f"{get_column_letter(column)}{row}" for column in columns}
     for index, (column, day) in enumerate(zip(columns, calendar.days)):
         put_day(placed, row, column, calendar.next_head(cells[column - 1], index) if index else calendar.first, formats[calendar.step], day)
-        if calendar.step == DAY:
+        if calendar.names_weekdays:
             put_weekday(placed, row - 1, column, cells[column], day)
-    placed.grid.weekday_row = row - 1 if calendar.step == DAY else None
-    for _, days in groupby(zip(columns, calendar.days), key=lambda head: calendar.group_of(head[1])):
-        first, *_ = members = list(days)
-        put_day(placed, row - calendar.rows_above, first[0], f"={cells[first[0]]}", formats["year" if calendar.step == MONTH else "month"], first[1])
+    placed.grid.weekday_row = row - 1 if calendar.names_weekdays else None
+    groups = [list(days) for _, days in groupby(zip(columns, calendar.days), key=lambda head: calendar.group_of(head[1]))]
+    for first, *others in groups:
+        members = [first, *others]
+        is_narrow = len(members) < FEWEST_HEADS_UNDER_A_YEAR and len(groups) > 1
+        put_day(placed, row - calendar.rows_above, first[0], f"={cells[first[0]]}", formats["year" if calendar.step == MONTH else "month alone" if is_narrow else "month"], first[1])
         placed.grid.group_rows.append((row - calendar.rows_above, first[0], members[-1][0]))
 
 

@@ -9,6 +9,7 @@ from types import MappingProxyType
 
 from openpyxl.styles.fonts import DEFAULT_FONT
 from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.formula import ArrayFormula
 
 from core.number_format import displayed
 from fonts.preview import keeps_named_widths
@@ -65,7 +66,7 @@ def drawn_line_count(font, text: str, pixels: float) -> int:
 
 
 def is_formula(value: object) -> bool:
-    return isinstance(value, str) and value.startswith("=")
+    return isinstance(value, ArrayFormula) or isinstance(value, str) and value.startswith("=")
 
 
 @dataclass(frozen=True)

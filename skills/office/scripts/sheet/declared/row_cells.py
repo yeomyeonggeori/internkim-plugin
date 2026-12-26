@@ -9,6 +9,7 @@ from sheet.declared.vocabulary import CELLS, FOLLOWS, LONGEST, MOST_PER_WEEK
 
 
 MANY_CODES = "SUM({counts})"
+BLANK = '""'
 COUNTED_AS = ("count", "COUNT", "COUNTA")
 OWN_FUNCTIONS = (*COUNTED_AS, LONGEST, FOLLOWS, MOST_PER_WEEK)
 PLAIN = {"sum": "SUM", "average": "AVERAGE", "min": "MIN", "max": "MAX"}
@@ -27,7 +28,7 @@ def calls_over_cells(expression) -> list[Call]:
 
 
 def codes_counted(expression) -> list[str]:
-    return [argument.value for call in calls_over_cells(expression) for argument in call.arguments[1:] if isinstance(argument, Text)]
+    return [argument.value for call in calls_over_cells(expression) for argument in call.arguments[1:] if isinstance(argument, Text) and argument.value]
 
 
 def counts_what_is_written(expression) -> bool:
@@ -55,6 +56,9 @@ def cells_function(writer, call: Call) -> str | None:
     if call.function not in OWN_FUNCTIONS:
         return None
     names, codes = [path.name for path in call.arguments[0].arguments], codes_of(writer, call)
+    if call.function in COUNTED_AS and BLANK in codes:
+        written = [code for code in codes if code != BLANK]
+        return "+".join([*([counted(cells_range(writer, names), written)] if written else []), left_blank(writer, names)])
     if call.function in COUNTED_AS:
         return counted(cells_range(writer, names), codes)
     if call.function == MOST_PER_WEEK:
@@ -73,6 +77,16 @@ def codes_of(writer, call: Call) -> list[str]:
 def counted(cells: str, codes: list[str]) -> str:
     counts = [f"COUNTIF({cells},{code})" for code in codes] or [f"COUNTA({cells})"]
     return counts[0] if len(counts) == 1 else MANY_CODES.format(counts=",".join(counts))
+
+
+def left_blank(writer, names: list[str]) -> str:
+    owner, _ = writer.column(names[0])
+    under_heads = [owner.range(writer.column(name)[1].name) for name in names]
+    if owner.name == writer.table.name:
+        cells = [owner.cell(writer.column(name)[1].name, writer.position) for name in names]
+        return "+".join(f'({cell}="")*(COUNTA({column})>0)' for cell, column in zip(cells, under_heads))
+    columns = [under_heads[writer.position]] if owner.name == writer.table.under else under_heads
+    return "+".join(f"COUNTBLANK({column})*(COUNTA({column})>0)" for column in columns)
 
 
 def longest(cells: str, codes: list[str]) -> str:

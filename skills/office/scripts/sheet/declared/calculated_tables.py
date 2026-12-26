@@ -24,6 +24,7 @@ from sheet.declared.source_tables import Column, SourceTable, invalid, plain_num
 from sheet.declared.units import TEXT, Unit, declared_unit, given_decimals
 from sheet.declared.view_formulas import carried_names, denominators, result_unit
 from sheet.declared.vocabulary import FIXED, LATEST, RATIO, STANDS_ALONE
+from sheet.declared.whole_figures import refuse_figures_every_row_repeats
 from sheet.formulas.evaluation import BOOLEAN, ERROR, NUMBER, TEXT as TEXT_CELL, CachedValue, evaluate_workbook
 
 
@@ -81,6 +82,7 @@ class Calculation:
         if self.computed:
             self.computed = self.in_reading_order()
             self.refuse_rows_in_a_circle()
+            refuse_figures_every_row_repeats(self.computed, self.tables, self.names)
             self.settle_units()
             self.settle_behaviors()
             self.round_printed_amounts()
@@ -191,12 +193,12 @@ class Calculation:
 
     def first_currency_read(self, column: ComputedColumn) -> str:
         units = [self.unit_of_name(column, name) for name in referenced_paths(column.expression)]
-        return next((unit.name for unit in units if unit.type == "amount"), "")
+        return next((unit.name for unit in units if unit is not None and unit.type == "amount"), "")
 
-    def unit_of_name(self, column: ComputedColumn, name: str) -> Unit:
+    def unit_of_name(self, column: ComputedColumn, name: str) -> Unit | None:
         table = self.tables[column.table]
         if table.named(name) is None and self.names.is_single(name):
-            return self.names.unit(name)
+            return None if self.names.is_bare_factor(name) else self.names.unit(name)
         found = self.names.column(name, table, column.location)[1]
         return found.unit if found.type in NUMBER_TYPES else Unit(found.type) if found.type in MOMENT_TYPES else TEXT
 

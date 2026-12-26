@@ -9,7 +9,7 @@ from sheet.column_fit import HeaderFit, fit_columns, fit_row_height
 from sheet.declared import styles
 from sheet.declared.page_plan import page_plan
 from sheet.declared.pages import KEY_COLUMNS, MOST_ROWS_WITHOUT_FREEZING, columns_on_pages, set_page
-from sheet.declared.written_sheets import TITLE_ROW_POINTS, merge_across
+from sheet.declared.written_sheets import merge_across, title_row_points
 from sheet.formulas.dependencies import Region, cell_region
 from sheet.formulas.references import formula_function_names, formula_references
 from sheet.operations.styling import holds_numbers, is_filled, is_number
@@ -66,7 +66,7 @@ def dress_block(sheet, block: list[Row], is_first: bool, stands_over_table: bool
         text = row[0]
         if is_first and text.row == block[0][0].row and len(row) == 1:
             dress(text, styles.TITLE)
-            sheet.row_dimensions[text.row].height = TITLE_ROW_POINTS
+            sheet.row_dimensions[text.row].height = title_row_points(text)
         elif stands_over_table and len(str(text.value)) <= LONGEST_HEADING:
             dress(text, styles.HEADING)
         else:

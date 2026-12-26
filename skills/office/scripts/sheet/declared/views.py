@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
+from itertools import zip_longest
 
 from openpyxl.utils import get_column_letter
 
@@ -172,7 +173,7 @@ class ViewContext:
         across_name = self.across.name if self.across is not None else None
         needs_total_row = not self.is_stepped and (self.has_totals or any(share != across_name for share in shares))
         total_row = body_rows[-1] + 1 if needs_total_row and body_rows else None
-        label_count = max(len(self.rows), 1)
+        label_count = max(len(self.rows), 1) + self.spot.label_columns_more
         return Placed(
             self.spot, self.entry["title"], unit, header_row, body_rows, total_row,
             label_count=label_count, base_columns=list(base_columns),
@@ -235,7 +236,7 @@ class ViewContext:
         if placed.total_column:
             placed.put(placed.header_row, placed.total_column, self.total_word())
         for row, texts in zip(placed.body_rows, [[self.measure_label(measure)] for measure in self.measures] if self.is_stepped else [[self.member_text(member) for member in combination] for combination in self.combinations]):
-            for label, text in zip(placed.label_columns, texts):
+            for label, text in zip_longest(placed.label_columns, texts):
                 placed.put(row, label, text)
         if placed.total_row:
             for label in placed.label_columns:

@@ -14,7 +14,7 @@ def measures_of(view: dict) -> list[str]:
 
 
 def read_from_its_sums(view: dict, table: SourceTable, gathering: Iterable[SourceTable]) -> dict:
-    if view.get("columns") or view.get("add") or not view.get("rows"):
+    if view.get("columns") or view.get("add") or view.get("ranked") or not view.get("rows"):
         return view
     summed = next((other for other in gathering if holds_the_sums(other, table, tuple(view["rows"]), measures_of(view))), None)
     if summed is None:
@@ -41,7 +41,7 @@ def question_of(view: dict, table: SourceTable, gathering: Iterable[SourceTable]
         return (table.name,)
     shows_every_column = table in gathering and len(table.columns) <= MOST_COLUMNS_READ_AT_ONCE and not view.get("columns")
     measures = {column.name for column in table.columns} - set(view.get("rows") or ()) if shows_every_column else set(measures_of(view))
-    return table.name, tuple(view.get("rows") or ()), view.get("columns"), frozenset(measures)
+    return table.name, tuple(view.get("rows") or ()), view.get("columns"), view.get("ranked"), frozenset(measures)
 
 
 def told_together(one: dict, other: dict) -> dict:

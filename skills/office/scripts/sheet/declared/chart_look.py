@@ -164,12 +164,12 @@ def dress_line(series, color: ColorChoice, points: float, drawn_as: Series) -> N
         series.graphicalProperties = GraphicalProperties(ln=no_line())
         series.marker = Marker(symbol="circle", size=MARKED_SIZE, spPr=filled(drawn(MARKED_COLORS[drawn_as.means])))
         return
-    series.graphicalProperties = GraphicalProperties(ln=limit_line(color) if drawn_as.is_limit else line(color, points))
+    series.graphicalProperties = GraphicalProperties(ln=limit_line() if drawn_as.is_limit else line(color, points))
     series.marker = Marker(symbol="none") if drawn_as.is_limit else Marker(symbol="circle", size=MARKER_SIZE, spPr=filled(color))
 
 
-def limit_line(color: ColorChoice) -> LineProperties:
-    limit = line(color, LIMIT_LINE_POINTS)
+def limit_line() -> LineProperties:
+    limit = line(drawn("muted"), LIMIT_LINE_POINTS)
     limit.prstDash = "dash"
     return limit
 

@@ -1,5 +1,6 @@
 import unittest
 
+from openpyxl import load_workbook
 from openpyxl.utils import get_column_letter
 
 from sheet_fixture import SCRIPTS_PATH  # noqa: F401
@@ -54,6 +55,27 @@ class MeasurementTest(CompiledOnce):
         self.assertLess(upper.graphicalProperties.line.width, bore.graphicalProperties.line.width or ORDINARY_LINE_WIDTH)
         cells = [cell.value for row in self.values[self.sheet.title][marked.val.numRef.f.rpartition("!")[2].replace("$", "")] for cell in row]
         self.assertEqual([value for value in cells if value != "#N/A"], [bore for bore in BORES if bore > UPPER])
+
+    def test_the_points_of_a_figure_stand_out_where_a_verdict_on_it_is_marked(self):
+        pieces = {**READINGS["tables"][0], "columns": [*READINGS["tables"][0]["columns"], {"name": "Verdict", "formula": 'if(Bore > Upper limit, "out", "in")'}]}
+        view = {**READINGS["views"][0], "measures": ["Piece", "Bore", "Verdict"], "marks": [{"when": 'Verdict = "out"', "means": "problem"}]}
+        self.create({**READINGS, "tables": [pieces, READINGS["tables"][1]], "views": [view]}, "verdict")
+        chart, = load_workbook(self.directory / "verdict.xlsx")["Every piece"]._charts
+        drawn = load_workbook(self.directory / "verdict.xlsx", data_only=True)["Every piece"][chart.series[-1].val.numRef.f.rpartition("!")[2].replace("$", "")]
+        self.assertEqual([cell.value for row in drawn for cell in row if cell.value != "#N/A"], [bore for bore in BORES if bore > UPPER])
+
+    def test_a_figure_of_the_whole_is_sent_to_a_table_of_one_row(self):
+        pieces = {**READINGS["tables"][0], "columns": [*READINGS["tables"][0]["columns"], {"name": "Mean of all", "formula": "average(Bore)"}, {"name": "Upper line", "formula": "Mean of all + 0.01"}, {"name": "Off the mean", "formula": "Bore - average(Bore)"}]}
+        issue, = self.create({**READINGS, "tables": [pieces, READINGS["tables"][1]]}, "whole")["issues"]
+        self.assertIn("Mean of all, Upper line:", issue["message"])
+
+    def test_figures_line_up_with_the_figures_of_the_table_below_them(self):
+        slips = {"name": "Slips", "columns": [{"name": "Kind"}, {"name": "What happened"}, {"name": "Effect", "type": "amount", "unit": "GBP"}], "rows": [["Typing slip", REMARK, 48], ["Not entered", REMARK, -9]]}
+        total = {"name": "Balance", "columns": [{"name": "In the book", "type": "amount", "unit": "GBP"}, {"name": "At the bank", "formula": "In the book + sum(Slips.Effect)"}], "rows": [[4210.5]]}
+        views = [{"title": "Balance", "table": "Balance", "measures": ["In the book", "At the bank"]}, {"title": "Slips", "table": "Slips", "rows": ["Kind", "What happened"], "measures": ["Effect"], "totals": True}]
+        self.create({"kind": "workbook", "language": "en", "title": "Account", "tables": [total, slips], "views": views}, "balance")
+        sheet = load_workbook(self.directory / "balance.xlsx", data_only=True)["Balance"]
+        self.assertEqual([sheet.cell(self.row_of(sheet, label), 3).value for label in ("At the bank", "Total")], [4249.5, 39])
 
     def test_a_view_that_names_no_rows_lists_every_record(self):
         rows = self.shown("Every piece")["rows"]

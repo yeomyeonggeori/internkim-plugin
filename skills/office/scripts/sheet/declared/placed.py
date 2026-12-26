@@ -42,6 +42,7 @@ class Spot:
     sentence_count: int = 0
     rows_for_charts: int = 0
     closing_row: int | None = None
+    label_columns_more: int = 0
 
     @property
     def first_sentence_row(self) -> int:
@@ -142,6 +143,10 @@ class Placed:
     @property
     def spanning_rows(self) -> set[int]:
         return {*range(self.spot.row, self.header_row + int(not self.has_header)), *self.note_rows}
+
+    @property
+    def first_figure_column(self) -> int:
+        return next((column for column in self.base_indexes if column not in self.text_columns), self.base_indexes.start)
 
     @property
     def label_columns(self) -> range:

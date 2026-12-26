@@ -12,7 +12,7 @@ from sheet.declared.declared_names import DeclaredNames, lookup_keys, matching_k
 from sheet.declared.row_cells import cells_function, cells_text, is_cells, reads_cells
 from sheet.declared.source_tables import Column, SourceTable, invalid
 from sheet.declared.view_formulas import combined_text, criteria_text, criterion, denominators, excel_text, guarded
-from sheet.declared.vocabulary import AVERAGED, CELLS, COUNTED, LATEST, LONGEST, SUMMED
+from sheet.declared.vocabulary import AVERAGED, CELLS, COUNTED, LATEST, LONGEST, PLACE_FROM, SUMMED
 from sheet.formulas.functions import stored_function_name
 
 
@@ -113,6 +113,8 @@ class RowWriter:
             return self.previous(call)
         if call.function == LATEST:
             return self.latest(call)
+        if call.function in PLACE_FROM.values():
+            return self.place_among_all(call)
         if is_cells(call):
             return cells_text(self, call)
         if reads_cells(call) and (written := cells_function(self, call)) is not None:
@@ -155,6 +157,12 @@ class RowWriter:
             return cells[0] if len(cells) == 1 else f"MAX({','.join(cells)})"
         return f"({self.written(call.arguments[2])})" if len(call.arguments) == 3 else '""'
 
+    def place_among_all(self, call: Call) -> str:
+        name = call.arguments[0].name
+        cell, every = self.table.cell(name, self.position), self.table.range(name)
+        so_far = f"{self.table.fixed_cell(name, 0)}:{cell}"
+        return f"IF(ISNUMBER({cell}),RANK({cell},{every},{int(call.function == PLACE_FROM['lowest'])})+COUNTIF({so_far},{cell})-1,COUNT({every})+ROWS({so_far})-COUNT({so_far}))"
+
     def aggregate(self, call: Call) -> str:
         other, column = self.aggregated_column(call)
         if other.name == self.table.name:
@@ -174,6 +182,8 @@ class RowWriter:
         if isinstance(expression, Call) and expression.function == "previous" and self.earlier_position(expression) is not None:
             earlier = expression.arguments[0].name
             return ([self.table.cell(earlier, self.earlier_position(expression))] if (self.table.name, earlier) in self.gaps.open_columns else []), []
+        if isinstance(expression, Call) and expression.function in PLACE_FROM.values():
+            return [], []
         if isinstance(expression, Call) and expression.function == LATEST:
             return self.needs(expression.arguments[2]) if len(expression.arguments) == 3 and not rows_named(self.table, self.position, expression, self.location) else ([], [])
         parts = tuple(part for part in parts_of(expression) if not self.carries_on_without(part, expression))

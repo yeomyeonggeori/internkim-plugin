@@ -348,7 +348,8 @@ def reference_values(reference: str | None, values_workbook) -> list:
 
 def series_color(item, palette: tuple, index: int) -> str:
     properties = getattr(item, "graphicalProperties", None) or getattr(item, "spPr", None)
-    color = solid_color(properties, palette) or solid_color(getattr(properties, "line", None), palette)
+    marker = getattr(getattr(item, "marker", None), "graphicalProperties", None)
+    color = solid_color(properties, palette) or solid_color(getattr(properties, "line", None), palette) or solid_color(marker, palette)
     if color:
         return color
     return f"#{palette[ACCENT_POSITIONS[index % len(ACCENT_POSITIONS)]].lower()}"

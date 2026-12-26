@@ -114,6 +114,19 @@ class GridOfAnyKindTest(CompiledOnce):
         self.assertEqual((result["status"], result["details"].get("blanks", [])), ("ok", []))
         self.assertEqual(sheet.cell(self.row_of(sheet, "Alex Sample"), 7).value, 0)
 
+    def test_an_empty_cell_is_an_absence_only_under_a_day_somebody_filled_in(self):
+        day = {"name": "Came", "across": {"Day": ["2027-03-01", "2027-03-08", "2027-03-15"]}, "codes": {"P": "present"}}
+        _, sheet = self.grid("absent", day, [["Alex Sample", "P", None], ["Robin Example", "P", "P"], ["Sam Specimen", None, None]], columns=[{"name": "Missed", "formula": 'count(Came, "")'}], beneath=[{"name": "Not there", "formula": 'count(Came, "")'}])
+        self.assertEqual([sheet.cell(self.row_of(sheet, name), 5).value for name in ("Alex Sample", "Robin Example", "Sam Specimen")], [1, 0, 2])
+        self.assertEqual(cells_of(sheet, self.row_of(sheet, "Not there"), 2, 3), [1, 2, 0])
+
+    def test_a_view_across_the_days_is_the_grid_itself_and_one_that_gathers_rows_is_sent_beneath(self):
+        by_name = {"title": "Rota", "table": "Rota", "rows": ["Name"], "columns": "Day", "measure": "Duty"}
+        self.assertEqual(self.create({**ROTA, "views": [by_name]}, "across")["status"], "ok")
+        table = {**ROTA["tables"][0], "columns": [{"name": "Team"}, *ROTA["tables"][0]["columns"]], "rows": [["North", *row] for row in ROTA["tables"][0]["rows"]]}
+        issue, = self.create({**ROTA, "tables": [table], "views": [{**by_name, "rows": ["Team"]}]}, "gathered")["issues"]
+        self.assertIn('COUNTIFS(Duty, "D", Team, "North")', issue["suggestion"])
+
     def test_days_written_as_columns_of_their_own_are_sent_across(self):
         week = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]
         entry = {"name": "Rota", "columns": [{"name": "Name"}, *({"name": day} for day in week)], "rows": [["Alex Sample", "D", "D", "S", "X", "D"]]}

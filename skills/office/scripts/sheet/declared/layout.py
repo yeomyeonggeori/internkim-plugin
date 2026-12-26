@@ -58,9 +58,15 @@ class ViewSheet:
     def spots(self) -> list[Spot]:
         spots, row = [], self.opening.first_part_row if self.opening is not None else FIRST_SENTENCE_ROW
         for part in self.parts:
-            spots.append(Spot(self.name, row, has_heading=part.title != self.title, sentence_count=part.sentence_count, sentences_apart=FIRST_SENTENCE_ROW if part is self.lead else None))
+            spots.append(Spot(self.name, row, has_heading=part.title != self.title, sentence_count=part.sentence_count, sentences_apart=FIRST_SENTENCE_ROW if part is self.lead else None, label_columns_more=self.columns_to_the_figures(part)))
             row = self.row_under(part, spots[-1])
         return [*spots[:-1], replace(spots[-1], closing_row=row if self.opening is not None else None)]
+
+    def columns_to_the_figures(self, part: Part) -> int:
+        if part.measured.has_header or self.has_inputs or self.holds_a_grid:
+            return 0
+        first_figures = [other.measured.first_figure_column for other in self.parts if other.measured.has_header]
+        return max(min(first_figures, default=0) - part.measured.base_indexes.start, 0)
 
     def row_under(self, part: Part, spot: Spot) -> int:
         return spot.row + part.rows_at(spot) + ROWS_BETWEEN_PARTS

@@ -24,6 +24,7 @@ LATEST = "latest"
 LONGEST = "longest"
 FOLLOWS = "follows"
 MOST_PER_WEEK = "mostPerWeek"
+PLACE_FROM = {"highest": "placeFromHighest", "lowest": "placeFromLowest"}
 NOTICE = "notice"
 PROBLEM = "problem"
 MEANINGS = (NOTICE, PROBLEM)

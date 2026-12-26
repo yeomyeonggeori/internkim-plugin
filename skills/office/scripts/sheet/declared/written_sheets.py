@@ -21,7 +21,8 @@ from sheet.declared.styles import dress
 from sheet.declared.written_grids import dress_grid
 
 
-TITLE_ROW_POINTS = 34
+TITLE_LINE = 1.25
+SPACE_UNDER_A_TITLE = 15
 TABLE_ROW_POINTS = 17
 HEADER_GAP_POINTS = 3
 NOTE_GAP_POINTS = 5
@@ -48,8 +49,12 @@ def new_sheet(workbook: Workbook, name: str, title: str | None, row_points: floa
     sheet.sheet_view.showGridLines = shows_gridlines
     if title:
         dress(sheet.cell(1, 1, title), styles.TITLE)
-        sheet.row_dimensions[1].height = TITLE_ROW_POINTS
+        sheet.row_dimensions[1].height = title_row_points(sheet.cell(1, 1))
     return sheet
+
+
+def title_row_points(cell) -> float:
+    return round(cell.font.sz * TITLE_LINE + SPACE_UNDER_A_TITLE)
 
 
 def write_source_table(workbook: Workbook, table: SourceTable, compiler) -> None:

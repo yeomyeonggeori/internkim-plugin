@@ -89,7 +89,19 @@ def mark(view, declared: dict, declared_comparison: Binary, location: str) -> Ma
     given = [f'{cell_of(name)}<>""' if name in in_view and view.place_of(name, places[0]) in view.placed.text_cells else f"ISNUMBER({cell_of(name)})" for name in compared]
     condition = excel_text(declared_comparison, extreme_text(lambda name: [cell_name(*cell) for cell in cells_of(name)]), cell_of)
     marked = [place for place in places if evaluate(comparison, Scope(value_of=value_at(place)))]
-    return Mark(declared["when"], f"{cell_name(*places[0])}:{cell_name(*places[-1])}", f"=AND({','.join([*given, condition])})", [view.place_label(*place) for place in marked], declared.get("means", NOTICE), len(places))
+    return Mark(declared["when"], f"{cell_name(*places[0])}:{cell_name(*places[-1])}", f"=AND({','.join([*given, condition])})", [view.place_label(*place) for place in marked], declared.get("means", NOTICE), len(places), judged_cells(view, leading_name(comparison), places))
+
+
+def judged_cells(view, verdict: str | None, places: list[tuple[int, int]]) -> str:
+    column = view.table.named(verdict) if verdict else None
+    if column is None or column.expression is None or column.holds_numbers:
+        return ""
+    read = [name for name in referenced_paths(column.expression) if (known := view.table.named(name)) is not None and known.holds_numbers and view.place_of(name, places[0]) is not None]
+    return f"{cell_name(*view.place_of(read[0], places[0]))}:{cell_name(*view.place_of(read[0], places[-1]))}" if read else ""
+
+
+def leading_name(comparison: Binary) -> str | None:
+    return next(iter(referenced_paths(comparison.left)), None)
 
 
 def with_extremes_found(comparison: Binary, values_of: Callable[[str], list]) -> Binary:
@@ -111,7 +123,7 @@ def extreme_text(cells_of: Callable[[str], list[str]]) -> Callable[[Call], str]:
 
 
 def marked_places(view, comparison: Binary, location: str) -> list[tuple[int, int]]:
-    placed, leading = view.placed, next(iter(referenced_paths(comparison.left)), None)
+    placed, leading = view.placed, leading_name(comparison)
     first = (placed.body_rows[0], placed.base_indexes.start)
     start = view.place_of(leading, first) if leading else None
     if start is None:

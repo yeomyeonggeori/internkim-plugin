@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Decimal
 from functools import cached_property
 
 from sheet.declared.assumptions import Assumptions
@@ -56,6 +57,10 @@ class DeclaredNames:
             return unit
         value = self.assumptions.value(name)
         return moment_unit(value) if is_moment(value) else TEXT
+
+    def is_bare_factor(self, name: str) -> bool:
+        value = self.assumptions.value(name)
+        return isinstance(value, Decimal) and value % 1 != 0 and self.assumptions.unit(name) == Unit("quantity")
 
     def column(self, name: str, table: SourceTable, location: str) -> tuple[SourceTable, Column]:
         if table.named(name):

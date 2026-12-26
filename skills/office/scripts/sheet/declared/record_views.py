@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from itertools import zip_longest
+
 from openpyxl.utils import get_column_letter
 
 from sheet.declared.measures import Attribute, Measure
@@ -74,7 +76,8 @@ class FiguresView(ViewContext):
 
     def write_labels(self) -> None:
         for row, measure in zip(self.placed.body_rows, self.measures):
-            self.placed.put(row, self.placed.first_column, self.measure_label(measure))
+            for label, text in zip_longest(self.placed.label_columns, [self.measure_label(measure)]):
+                self.placed.put(row, label, text)
 
     def write_measure(self, measure: Measure, places: list[tuple[int, int]]) -> None:
         for place in places:

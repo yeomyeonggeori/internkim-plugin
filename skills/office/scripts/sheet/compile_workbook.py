@@ -13,7 +13,7 @@ from core.excel_limits import fitting_sheet_name
 from core.office_result import Issue
 from core.office_schema import require_valid
 from core.text_script import has_hangul
-from sheet.declared.across import declared_tables
+from sheet.declared.across import along_its_heads, declared_tables
 from sheet.declared.assumptions import Assumption, Assumptions, compiled_assumptions
 from sheet.declared.calculated_tables import Calculation
 from sheet.declared.cases import with_cases
@@ -30,6 +30,7 @@ from sheet.declared.places import FIRST_ROW, Place
 from sheet.declared.plots import ChartSpot, Mark, PlacedChart, Point, Series, charts_beside, placed_chart
 from sheet.declared.record_views import MOST_COLUMNS_READ_AT_ONCE, FiguresView, RecordView, shows_each_record, summary_of
 from sheet.declared.schedules import ScheduleContext
+from sheet.declared.ranked_views import RankedView, with_order_columns
 from sheet.declared.sentences import SentenceReader, sentences_of, with_flat_slots
 from sheet.declared.source_tables import SourceTable, distinct, exact_number, invalid, table_shown_by
 from sheet.declared.typed_counts import refuse_columns_that_run_across, typed_counts
@@ -73,6 +74,7 @@ class Compiler:
         refuse_code_names(declaration)
         self.declaration = declaration = with_cases(with_flat_slots(declaration))
         self.language = declaration.get("language") or ("ko" if has_hangul(json.dumps(declaration, ensure_ascii=False)) else "en")
+        self.declaration = declaration = with_order_columns(declaration, self.language)
         tables = declared_tables(declaration.get("tables") or [], self.language)
         documents = [declared_document(entry, f"declaration.documents[{index}]", self.language) for index, entry in enumerate(with_notes_of_the_whole(declaration))]
         every_table = [*tables, *(table for document in documents for table in document.every_table)]
@@ -122,7 +124,8 @@ class Compiler:
         declared = [entry.declared for entry in self.entries if not entry.is_schedule and self.table_for(entry.declared, entry.location) is table]
         restated = self.calculation.restated_for_others(table.name)
         added_up = {name for view in declared for name in [view.get("measure"), *(view.get("measures") or [])]} | {name for owner, name in self.computed_from if owner == table.name}
-        return frozenset(self.calculation.tallies_in(table.name) & added_up | restated) if table is not self.opening_table else frozenset()
+        orders = {view["ranked"] for view in declared if view.get("ranked")}
+        return frozenset(self.calculation.tallies_in(table.name) & added_up | restated | orders) if table is not self.opening_table else frozenset()
 
     def carried_marks(self) -> list[RateMark]:
         found = {}
@@ -187,7 +190,7 @@ class Compiler:
         for entry in views:
             table = self.table_for(entry.declared, entry.location)
             self.require_known_members(table, entry)
-            if table.stands_alone and table.name not in held and (table.holds_single_figures or shows_each_record(table, entry.declared)):
+            if table.stands_alone and table.name not in held and not entry.declared.get("ranked") and (table.holds_single_figures or shows_each_record(table, entry.declared)):
                 entry.holds = table
                 held.add(table.name)
         named = {self.table_for(entry.declared, entry.location).name for entry in views}
@@ -205,7 +208,8 @@ class Compiler:
         gathering, asked = [table for table in self.tables if table.name in self.calculation.gathering_tables], {}
         for index, declared in enumerate(self.declaration.get("views") or []):
             location = f"declaration.views[{index}]"
-            view = read_from_its_sums(as_a_list(declared, self.table_for(declared, location)), self.table_for(declared, location), gathering)
+            table = self.table_for(declared, location)
+            view = read_from_its_sums(as_a_list(along_its_heads(declared, table, location), table), table, gathering)
             question = question_of(view, self.table_for(view, location), gathering)
             if question in asked:
                 asked[question] = replace(asked[question], declared=told_together(asked[question].declared, view), other_titles=(*asked[question].other_titles, view["title"]))
@@ -216,7 +220,7 @@ class Compiler:
     def on_its_side(self, view: dict, location: str) -> dict:
         table, rows = self.table_for(view, location), view.get("rows") or []
         compares_a_few = len(rows) == 1 and table.named(rows[0]) is not None and not table.blank_rows and len(table.members(rows[0])) in FEW_COMPARED
-        if not compares_a_few or view.get("columns") or view.get("add") or len(view.get("measures") or []) <= MOST_COLUMNS_READ_AT_ONCE:
+        if not compares_a_few or view.get("columns") or view.get("ranked") or view.get("add") or len(view.get("measures") or []) <= MOST_COLUMNS_READ_AT_ONCE:
             return view
         return {name: value for name, value in view.items() if name != "rows"} | {"columns": rows[0]}
 
@@ -232,7 +236,7 @@ class Compiler:
         return tuple((f"declaration.charts[{index}]", chart) for index, chart in enumerate(self.declaration.get("charts") or []) if chart["view"] in titles)
 
     def compile_view(self, entry: Entry, spot: Spot) -> Placed:
-        kind = PlanView if entry.declared.get("bars") else ViewContext if entry.holds is None else GridView if entry.holds.spread is not None else FiguresView if entry.holds.holds_single_figures and not self.is_matched_by_row(entry) else RecordView
+        kind = PlanView if entry.declared.get("bars") else RankedView if entry.declared.get("ranked") else ViewContext if entry.holds is None else GridView if entry.holds.spread is not None else FiguresView if entry.holds.holds_single_figures and not self.is_matched_by_row(entry) else RecordView
         context = kind(self, entry.declared, entry.location, spot, has_group_row=False)
         if context.write().groups:
             context = kind(self, entry.declared, entry.location, spot, has_group_row=True)

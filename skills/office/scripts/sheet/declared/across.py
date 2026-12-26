@@ -134,6 +134,18 @@ def beneath_entry(entry: dict, spread: Spread, language: str) -> dict:
     return {"name": BY_HEAD[language].format(table=entry["name"], head=spread.head), "columns": [head, *(line | {"at": index} for index, line in enumerate(entry["beneath"]))], "rows": rows}
 
 
+def along_its_heads(view: dict, table: SourceTable, location: str) -> dict:
+    spread, rows = table.spread, view.get("rows") or []
+    if spread is None or view.get("columns") != spread.head:
+        return view
+    if rows and all(table.named(name) for name in rows) and len(table.rows_by(tuple(rows))) == len(table.rows):
+        measures = [name for name in view.get("measures") or [] if name != spread.name]
+        return {name: value for name, value in view.items() if name not in ("columns", "measure", "measures")} | ({"measures": measures} if measures else {})
+    code = next(iter(spread.codes), "...")
+    grouped = f'COUNTIFS({spread.name}, "{code}", {rows[0]}, "{table.members(rows[0])[0]}")' if rows and table.named(rows[0]) else f'count({spread.name}, "{code}")'
+    raise invalid(f"{location}.columns: {spread.head} runs across {table.name} itself, and no view adds up what stands under it", f"{location}.columns", f"give {table.name} a line beneath for each figure, such as {grouped}")
+
+
 def with_cells_read(expression, table: SourceTable, tables: dict[str, SourceTable]):
     above = tables.get(table.under)
 

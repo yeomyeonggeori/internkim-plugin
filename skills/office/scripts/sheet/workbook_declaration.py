@@ -14,8 +14,8 @@ MOST_SENTENCES = 3
 UNIT_DESCRIPTION = "amount: a currency code such as USD, or the source's unit such as 백만원; quantity: what is counted"
 
 DECLARED_COLUMN = Record("column", "one column of a table", (
-    Field("name", Text(non_empty=True), "the header, in the reader's words; formulas use it as it is", required=True),
-    Field("type", Choice(COLUMN_TYPES), "default text, also for a number that only names or ranks, such as a floor; time: \"09:30\"; a formula's type is worked out"),
+    Field("name", Text(non_empty=True), "the header, in the reader's words, as formulas use it", required=True),
+    Field("type", Choice(COLUMN_TYPES), "default text, also for a number that only names or ranks, such as a floor; time: \"19:30\"; a formula's type is worked out"),
     Field("formula", Text(non_empty=True), "what every row computes, such as Quantity * Unit price; rows hold no cell for it"),
     Field("role", Choice(("dimension", "measure")), "what rows are grouped by, or what a view combines; default by type: numbers are measures"),
     Field("unit", Text(), UNIT_DESCRIPTION),
@@ -33,10 +33,10 @@ TOTAL_STEP = Record("total step", "one line under the items; the last is the gra
 ))
 
 DECLARED_TABLE = Record("table", "one row per record as the source gives it, or per thing that is calculated, with a formula column for each step", (
-    Field("name", Text(non_empty=True), "its heading and its sheet's name", required=True),
+    Field("name", Text(non_empty=True), "its heading and its sheet's", required=True),
     Field("columns", ListOf(DECLARED_COLUMN, non_empty=True), "in order", required=True),
     Field("rows", ListOf(ListOf(CellValue())), "the records the request gives, spelled as it spells them; one cell per column without a formula, null for unknown, 0 for none; a number in another unit than its column's carries it, such as \"4%\" in a column of dollars"),
-    Field("csvPath", Text(non_empty=True), "an attached CSV or TSV, read as it is and never typed out; formula columns stand beside its own, such as TEXT(Sent, \"yyyy-mm\") to group by month"),
+    Field("csvPath", Text(non_empty=True), "an attached CSV or TSV, never typed out; formula columns stand beside its own, such as TEXT(Sent, \"yyyy-mm\") to group by month"),
     Field("blankRows", Number(minimum=1, maximum=200, integer=True), "empty rows after the records for a person to fill in; what they add up by, such as each site, is a table of its own that lists the sites, with a column sum(Log.Hours), and no view"),
     Field("beneath", ListOf(TOTAL_STEP), "with across: a line per figure worked out under every head, count(Duty, \"D\"), and one for what is needed, if(WEEKDAY(Day, 2) > 5, 1, 2); a mark compares the two"),
 ))
@@ -53,15 +53,16 @@ DECLARED_MARK = Record("mark", "a comparison whose cells are colored", (
 MARKS_FIELD = Field("marks", ListOf(DECLARED_MARK), "the limits, budgets and targets to watch")
 
 SENTENCE = Text(non_empty=True, maximum_length=LONGEST_SENTENCE)
-DECLARED_VIEW = Record("view", "a summary of a table; one whose rows name every record is the table itself, inputs and all", (
+DECLARED_VIEW = Record("view", "a summary of a table; one whose rows name every record is the table itself", (
     Field("title", Text(non_empty=True), "without the unit", required=True),
     Field("table", Text(non_empty=True), "default the first table that has the view's columns"),
-    Field("rows", ListOf(Text(non_empty=True), non_empty=True), "the dimension down the side; a second splits each member further, such as city within country; without rows the measures go down the side, as the steps of a calculation"),
+    Field("rows", ListOf(Text(non_empty=True), non_empty=True), "the dimension down the side, and any within it, such as country, city; without rows the measures go down the side, as the steps of a calculation"),
     Field("columns", Text(non_empty=True), "the dimension across the top"),
     Field("measure", Text(non_empty=True), "with rows and columns: what each cell shows"),
     Field("measures", ListOf(Text(non_empty=True)), "the columns shown, typed or computed, in the order the request names them"),
     Field("totals", Boolean(), "a total row, and across columns a total column"),
     Field("add", ListOf(VIEW_COLUMN), "shares and changes"),
+    Field("ranked", Text(non_empty=True), "highest(Points) or lowest(Place): rows in this order, also as figures change"),
     Field("bars", ListOf(Text(non_empty=True)), "a plan: the columns a row starts and ends at, drawn as bars on a calendar beside the table"),
     MARKS_FIELD,
     Field("says", ListOf(SENTENCE), "one to three sentences above it; see Sentences"),
@@ -108,7 +109,7 @@ DECLARED_SCHEDULE = Record("schedule", "a forecast, model or repayment plan: lin
     Field("says", ListOf(SENTENCE), "as a view's; its names are the rows, and where gives the period"),
 ))
 
-DECLARED_CHART = Record("chart", "a chart under its view; one series per measure, column member or result row", (
+DECLARED_CHART = Record("chart", "a chart under its view; one series per measure, column or result row", (
     Field("view", Text(non_empty=True), "the title of a view or schedule", required=True),
     Field("type", Choice(tuple(CHART_OPERATIONS)), "line over time", required=True),
     Field("title", Text(), "default the view's"),
@@ -125,7 +126,7 @@ WORKBOOK_DECLARATION = Record("workbook declaration", "the document, or else the
     Field("title", Text(), "at the top of its first sheet"),
     Field("language", Choice(("ko", "en")), "of the compiler's own words"),
     Field("documents", ListOf(DECLARED_DOCUMENT), "sheets to send or print"),
-    Field("tables", ListOf(DECLARED_TABLE), "the records, and the lists other tables look values up in"),
+    Field("tables", ListOf(DECLARED_TABLE), "the records, and the lists formulas look values up in"),
     Field("assumptions", ListOf(DECLARED_ASSUMPTION), "single values a person may change: a rate, a price, a target"),
     Field("scenarios", ListOf(SCENARIO), "two or more cases to compare; each formula is written once, and Cost (After) - Cost (Before) compares them"),
     Field("views", ListOf(DECLARED_VIEW), "the summaries; what the request asks to know or see marked is a measure or total of one, never only a sentence; one more may answer what its reader asks next"),

@@ -7,7 +7,7 @@ from core.office_schema import closest_name, guess_text
 from schemas.expression import ANY_COUNT, COMPARISONS, Binary, Call, Parser, Path, Text
 from sheet.declared.column_behavior import nodes_in
 from sheet.declared.source_tables import invalid
-from sheet.declared.vocabulary import EXTREMES, FOLLOWS, LATEST, LONGEST, MOST_PER_WEEK
+from sheet.declared.vocabulary import EXTREMES, FOLLOWS, LATEST, LONGEST, MOST_PER_WEEK, PLACE_FROM
 from sheet.formulas.functions import EXCEL_FUNCTIONS
 
 
@@ -16,7 +16,7 @@ SHEET_ARGUMENT_COUNTS = {
     "sum": (1, 1), "count": (1, 1), "average": (1, 1), "min": ANY_ARGUMENTS, "max": ANY_ARGUMENTS,
     "round": (1, 2), "floor": (1, 1), "if": (3, 3),
 }
-COLUMN_FUNCTIONS = SHEET_ARGUMENT_COUNTS | {"previous": (2, 3), LATEST: (2, 3), LONGEST: ANY_ARGUMENTS, FOLLOWS: ANY_ARGUMENTS, MOST_PER_WEEK: ANY_ARGUMENTS}
+COLUMN_FUNCTIONS = SHEET_ARGUMENT_COUNTS | {"previous": (2, 3), LATEST: (2, 3), LONGEST: ANY_ARGUMENTS, FOLLOWS: ANY_ARGUMENTS, MOST_PER_WEEK: ANY_ARGUMENTS} | dict.fromkeys(PLACE_FROM.values(), (1, 1))
 SENTENCE_FUNCTIONS = SHEET_ARGUMENT_COUNTS | dict.fromkeys(("total", "lowest", "highest", "last", "whereLowest", "whereHighest", "whereFirst", "which"), (1, 1)) | {"count": (0, 1)}
 MARK_FUNCTIONS = dict.fromkeys(EXTREMES, (1, 1))
 SAME_FUNCTION = {"COUNTA": "count"}

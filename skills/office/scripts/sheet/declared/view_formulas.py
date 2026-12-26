@@ -6,14 +6,14 @@ from schemas.expression import COMPARISONS, PERIOD_FUNCTIONS, Binary, Call, Nega
 from schemas.typed_values import NUMBER_TYPES
 from sheet.declared.source_tables import Column, SourceTable
 from sheet.declared.units import DATE, TEXT, TIME, Unit
-from sheet.declared.vocabulary import COMBINED_BY, COUNTED, FOLLOWS, LATEST, LONGEST, MOST_PER_WEEK
+from sheet.declared.vocabulary import COMBINED_BY, COUNTED, FOLLOWS, LATEST, LONGEST, MOST_PER_WEEK, PLACE_FROM
 from sheet.formulas.functions import stored_function_name
 
 
 PRECEDENCE = {**dict.fromkeys(COMPARISONS, 0), "&": 1, "+": 2, "-": 2, "*": 3, "/": 3}
 UNARY_PRECEDENCE = 4
 RESULT_ARGUMENTS = {"if": (1, 2), "round": (0,), "floor": (0,), "previous": (1,), LATEST: (2,), "payment": (2,), **dict.fromkeys(PERIOD_FUNCTIONS, (1,)), "LOOKUP": (2,), "XLOOKUP": (2,), "INDEX": (0,), "SUMIFS": (0,), "AVERAGEIFS": (0,), "MINIFS": (0,), "MAXIFS": (0,), "SUMIF": (2,), "AVERAGEIF": (2,), "CHOOSE": tuple(range(1, 30)), "IFS": tuple(range(1, 60, 2)), "SWITCH": tuple(range(2, 60))}
-COUNTING_FUNCTIONS = frozenset((LONGEST, FOLLOWS, MOST_PER_WEEK, "count", "COUNT", "COUNTA", "COUNTIF", "COUNTIFS", "COUNTBLANK", "MATCH", "XMATCH", "RANK", "RANK.EQ", "RANK.AVG", "YEAR", "MONTH", "DAY", "WEEKDAY", "WEEKNUM", "ISOWEEKNUM", "HOUR", "MINUTE", "SECOND", "DATEDIF", "DAYS", "NETWORKDAYS", "YEARFRAC", "LEN", "FIND", "SEARCH", "VALUE"))
+COUNTING_FUNCTIONS = frozenset((LONGEST, FOLLOWS, MOST_PER_WEEK, *PLACE_FROM.values(), "count", "COUNT", "COUNTA", "COUNTIF", "COUNTIFS", "COUNTBLANK", "MATCH", "XMATCH", "RANK", "RANK.EQ", "RANK.AVG", "YEAR", "MONTH", "DAY", "WEEKDAY", "WEEKNUM", "ISOWEEKNUM", "HOUR", "MINUTE", "SECOND", "DATEDIF", "DAYS", "NETWORKDAYS", "YEARFRAC", "LEN", "FIND", "SEARCH", "VALUE"))
 DATE_FUNCTIONS = frozenset(("DATE", "TODAY", "NOW", "EDATE", "EOMONTH", "WORKDAY", "DATEVALUE"))
 TIME_FUNCTIONS = frozenset(("TIME", "TIMEVALUE"))
 TEXT_FUNCTIONS = frozenset(("CONCAT", "CONCATENATE", "TEXTJOIN", "TEXT", "LEFT", "RIGHT", "MID", "TRIM", "UPPER", "LOWER", "PROPER", "SUBSTITUTE", "REPLACE", "REPT", "CHAR"))

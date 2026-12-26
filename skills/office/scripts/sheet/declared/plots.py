@@ -38,11 +38,13 @@ class Mark:
     marked: list[str]
     means: str
     cell_count: int
+    judged: str = ""
 
     def condition_at(self, cell: str | None) -> str:
-        if cell is None or "!" in cell or not CellRange(cell).issubset(CellRange(self.range)):
+        if cell is None or "!" in cell:
             return ""
-        return Translator(self.formula, origin=self.range.partition(":")[0]).translate_formula(cell).removeprefix("=")
+        found = next((cells for cells in (self.range, self.judged) if cells and CellRange(cell).issubset(CellRange(cells))), None)
+        return Translator(self.formula, origin=found.partition(":")[0]).translate_formula(cell).removeprefix("=") if found else ""
 
 
 @dataclass(frozen=True)
