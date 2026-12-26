@@ -48,7 +48,7 @@ class Assumptions:
     language: str
     sheet: str
     entries: dict[str, Assumption] = field(default_factory=dict)
-    in_a_step: set[str] = field(default_factory=set)
+    on_a_page: set[str] = field(default_factory=set)
 
     @property
     def words(self) -> dict[str, str]:
@@ -81,11 +81,12 @@ class Assumptions:
 
     @property
     def listed(self) -> list[Assumption]:
-        return [entry for entry in self.entries.values() if entry.name not in self.in_a_step]
+        return [entry for entry in self.entries.values() if entry.name not in self.on_a_page]
 
-    def stand_in_a_step(self, name: str, sheet: str, letter: str, row: int) -> None:
-        self.in_a_step.add(name)
-        self.entries[name] = replace(self.entries[name], sheet=sheet, letter=letter, row=row)
+    def stand_on_a_page(self, name: str, sheet: str, letter: str, row: int) -> None:
+        if name not in self.on_a_page:
+            self.on_a_page.add(name)
+            self.entries[name] = replace(self.entries[name], sheet=sheet, letter=letter, row=row)
 
     def list_from(self, sheet: str, first_row: int, letter: str = "B") -> None:
         self.sheet = sheet

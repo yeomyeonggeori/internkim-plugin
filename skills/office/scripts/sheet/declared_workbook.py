@@ -62,7 +62,7 @@ def compiled_ranges(compiler: Compiler) -> list[dict]:
     ranges = [{"sheet": table.sheet, "range": f"A1:{get_column_letter(len(table.columns))}{table.last_record_row}"} for table in compiler.listed_tables]
     ranges += [{"sheet": page.sheet, "range": f"A1:{get_column_letter(page.last_column)}{page.last_row}"} for page in compiler.pages]
     if compiler.assumptions.listed:
-        last_letter = get_column_letter(compiler.inputs_page.last_column) if compiler.inputs_page else "C" if compiler.assumptions.has_notes else "B"
+        last_letter = "C" if compiler.assumptions.has_notes else "B"
         ranges.append({"sheet": compiler.assumptions.sheet, "range": f"A1:{last_letter}{max(entry.row for entry in compiler.assumptions.listed)}"})
     ranges += [{"sheet": sheet.name, "range": f"A1:A{sheet.spots[0].row}"} for sheet in compiler.sheets]
     ranges += [{"sheet": placed.sheet, "range": f"{get_column_letter(placed.first_column)}{placed.first_row}:{get_column_letter(placed.last_column)}{placed.last_row}"} for placed in compiler.views]

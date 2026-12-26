@@ -18,7 +18,7 @@ from sheet.declared.cases import with_cases
 from sheet.declared.declared_names import DeclaredNames
 from sheet.declared.labels import refuse_code_names
 from sheet.declared.layout import Part, ViewSheet, view_sheets
-from sheet.declared.document_page import DocumentPage
+from sheet.declared.document_page import DocumentPage, DocumentReads
 from sheet.declared.documents import Document, declared_document
 from sheet.declared.opening import INPUT_SHEETS, free_name, inputs_place, legend, opening_of
 from sheet.declared.placed import ROWS_BETWEEN_PARTS, Placed, Spot
@@ -28,7 +28,6 @@ from sheet.declared.record_views import FiguresView, RecordView, shows_each_reco
 from sheet.declared.schedules import ScheduleContext
 from sheet.declared.sentences import SentenceReader, sentences_of
 from sheet.declared.source_tables import SourceTable, distinct, invalid, source_table, table_shown_by
-from sheet.declared.styles import DOCUMENT_INPUT, INPUT
 from sheet.declared.typed_twice import refuse_retyped_records, typed_sums
 from sheet.declared.views import ViewContext
 from sheet.workbook_declaration import WORKBOOK_DECLARATION
@@ -85,9 +84,8 @@ class Compiler:
         self.require_distinct_views()
         taken = {INPUT_SHEETS[self.language].casefold()}
         self.set_documents(taken)
-        self.inputs_page = next((page for page in self.pages[:1] if page.has_room_under_it(self.assumptions.listed)), None)
         self.opening = opening_of(self.entries, self.declaration.get("title"), len(self.assumptions.listed), bool(self.pages) or self.opening_table is not None, taken)
-        self.assumptions.list_from(*(self.inputs_page.inputs_place(self.assumptions) if self.inputs_page else inputs_place(self.opening, self.language)))
+        self.assumptions.list_from(*inputs_place(self.opening, self.language))
         self.sheets = view_sheets(self.parts(), self.opening, taken, self.assumptions.fitted_cells, len(self.first_notes))
         self.place_views()
         self.name_table_sheets(taken)
@@ -103,10 +101,13 @@ class Compiler:
         for document in self.documents:
             sheet = free_name(document.title, taken)
             taken.add(sheet.casefold())
-            inputs = {table.name: self.input_columns(table) for table in document.every_table}
-            page = document_page(document, sheet, self.names, inputs, self.language)
+            page = document_page(document, sheet, self.names, self.reads_of(document), self.language)
             page.settle_places()
             self.pages.append(page)
+
+    def reads_of(self, document: Document) -> DocumentReads:
+        behind = [self.singles_behind.get((table.name, column.name), frozenset()) for table in document.every_table for column in table.columns]
+        return DocumentReads({table.name: self.input_columns(table) for table in document.every_table}, set().union(*behind))
 
     def place_views(self) -> None:
         for sheet in self.sheets:
@@ -192,11 +193,11 @@ class Compiler:
 
     @property
     def input_sheets(self) -> list[str]:
-        return [self.assumptions.sheet] if self.assumptions.listed and not self.opening.has_inputs and self.inputs_page is None else []
+        return [self.assumptions.sheet] if self.assumptions.listed and not self.opening.has_inputs else []
 
     @property
     def tinted_sheets(self) -> list[str]:
-        return distinct([*self.input_sheets, *(table.sheet for table in self.tables if self.input_columns(table) and (table.document is not None or table.sheet != self.opening.sheet))])
+        return distinct([*self.input_sheets, *(table.sheet for table in self.tables if self.input_columns(table) and table.document is None and table.sheet != self.opening.sheet)])
 
     def input_columns(self, table: SourceTable) -> set[str]:
         if table.is_attached or table.row_count > MOST_TINTED_ROWS:
@@ -230,10 +231,6 @@ class Compiler:
         documents = [page.document.title for page in self.pages if any(table in tables for table in page.document.every_table)]
         held = [entry.title for entry in self.entries if entry.holds in tables]
         return documents + [placed.title for placed in self.views if placed.title in held or any(reads(placed, address) for address in addresses)]
-
-    def legend_beside(self, page: DocumentPage) -> str:
-        has_inputs = page is self.inputs_page or any(block.style in (INPUT, DOCUMENT_INPUT) for block in page.blocks())
-        return legend(self.language, [sheet for sheet in self.tinted_sheets if sheet != page.sheet], is_beside_inputs=True, place="document") if has_inputs else ""
 
     @cached_property
     def written_formulas(self) -> str:
@@ -298,8 +295,8 @@ def table_sheet_name(name: str, language: str, taken: set[str]) -> str:
     return wanted if wanted.casefold() not in taken else free_name(f"{name} {DATA_WORDS[language]}", taken)
 
 
-def document_page(document: Document, sheet: str, names: DeclaredNames, inputs: dict[str, set[str]], language: str) -> DocumentPage:
-    pages = (DocumentPage(document, sheet, names, inputs, language, scale) for scale in DOCUMENT_SCALES)
+def document_page(document: Document, sheet: str, names: DeclaredNames, reads: DocumentReads, language: str) -> DocumentPage:
+    pages = (DocumentPage(document, sheet, names, reads, language, scale) for scale in DOCUMENT_SCALES)
     first = next(pages)
     return first if first.fits_one_page else next((page for page in pages if page.fits_one_page), first)
 

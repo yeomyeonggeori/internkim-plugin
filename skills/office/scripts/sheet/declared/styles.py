@@ -21,7 +21,6 @@ LEADING_FACT = "Leading Fact"
 DOCUMENT_HEADER = "Document Header"
 GROUP = "Group"
 GRAND_TOTAL = "Grand Total"
-DOCUMENT_INPUT = "Document Input"
 HEADING = "Heading 2"
 NOTE = "Explanatory Text"
 ANSWER = "Answer"
@@ -110,14 +109,7 @@ def document_styles(look: Look, lined: Border) -> list[NamedStyle]:
         named(DOCUMENT_HEADER, text(on_band, HEADER_POINTS, bold=True), fill=band),
         named(GROUP, text("accent-text", bold=True), lined),
         named(GRAND_TOTAL, text(on_band, GRAND_TOTAL_POINTS, bold=True), fill=band),
-        named(DOCUMENT_INPUT, document_input_text(look), lined),
     ]
-
-
-def document_input_text(look: Look) -> Font:
-    if not tells_an_input(look):
-        return text(highlight_color(look))
-    return text("support", tint=reading_tint(look.print["support"], look.print["paper"]))
 
 
 def input_style(look: Look, border: Border) -> NamedStyle:
@@ -168,10 +160,6 @@ def dress(cell, style: str, horizontal: str = "left", number_format: str | None 
 
 def rule_off(cell) -> None:
     cell.border = ruled(rule("ink"))
-
-
-def set_apart(cell) -> None:
-    cell.border = Border(left=Side(style="thick", color=painted("paper")))
 
 
 def highlight_color(look: Look) -> str:
