@@ -40,7 +40,7 @@ ANSWERS = ("documents", "views", "schedules")
 DOCUMENT_SCALES = (0.92, 0.86, 0.8, 0.75)
 MOST_ROWS_ABOVE_A_CHART = 32
 MOST_TINTED_ROWS = 40
-FEW_COMPARED = 3
+FEW_COMPARED = (2, 3)
 
 
 @dataclass(eq=False)
@@ -169,7 +169,7 @@ class Compiler:
 
     def on_its_side(self, view: dict, location: str) -> dict:
         table, rows = self.table_for(view, location), view.get("rows") or []
-        compares_a_few = len(rows) == 1 and table.named(rows[0]) is not None and not table.blank_rows and len(table.members(rows[0])) <= FEW_COMPARED
+        compares_a_few = len(rows) == 1 and table.named(rows[0]) is not None and not table.blank_rows and len(table.members(rows[0])) in FEW_COMPARED
         if not compares_a_few or view.get("columns") or view.get("add") or len(view.get("measures") or []) <= MOST_COLUMNS_READ_AT_ONCE:
             return view
         return {name: value for name, value in view.items() if name != "rows"} | {"columns": rows[0]}
