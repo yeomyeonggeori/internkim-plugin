@@ -3,8 +3,7 @@ from __future__ import annotations
 from core.office_result import ERROR, WARNING, IssueKind
 from core.office_schema import Boolean, CellValue, Choice, Field, ListOf, MapOf, Number, Record, Text
 from schemas.typed_values import NUMBER_TYPES
-from sheet.declared.moments import MOMENT_TYPES
-from sheet.declared.vocabulary import CHART_OPERATIONS, COMBINATIONS, MEANINGS, PERIOD
+from sheet.declared.vocabulary import CHART_OPERATIONS, COMBINATIONS, MEANINGS, MOMENT_TYPES, PERIOD
 
 
 COLUMN_TYPES = ("text", *MOMENT_TYPES, *NUMBER_TYPES)

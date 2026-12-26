@@ -8,13 +8,13 @@ import re
 from openpyxl.utils.datetime import from_excel, to_excel
 
 from sheet.declared.units import DATE, TIME, NumberFormat, Unit
+from sheet.declared.vocabulary import MOMENT_TYPES
 from sheet.workbook.cell_values import ISO_DATE, typed_date
 
 
 TIME_OF_DAY = re.compile(r"([01]?\d|2[0-3]):([0-5]\d)")
 TWO_DIGIT_HOUR_LENGTH = len("09:30")
 FORMATS = {DATE.type: NumberFormat("yyyy-mm-dd", is_signed=False), TIME.type: NumberFormat("hh:mm", is_signed=False)}
-MOMENT_TYPES = tuple(FORMATS)
 READS_A_WRITTEN_MOMENT = ("DATEVALUE", "TIMEVALUE")
 TIME_DIGITS = 12
 MINUTES_IN_AN_HOUR = 60

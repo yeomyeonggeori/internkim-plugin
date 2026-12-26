@@ -9,6 +9,7 @@ import re
 from charts.numbers import UNICODE_MINUS
 from core.currencies import CURRENCY_SYMBOLS, MINOR_UNIT_DIGITS, SYMBOL_LOCALES, WON_SUFFIX, WRITTEN_CURRENCIES, currency_code, minor_unit_digits
 from schemas.typed_values import NUMBER_TYPES, parse_number, with_unit
+from sheet.declared.vocabulary import MOMENT_TYPES
 from sheet.workbook.cell_values import DISPLAYED_NUMBER, MAXIMUM_SIGNIFICANT_DIGITS
 
 
@@ -57,7 +58,7 @@ class Unit:
         return Unit(self.type, self.currency) if self.each else self
 
 
-TEXT, DATE, TIME = Unit("text"), Unit("date"), Unit("time")
+TEXT, DATE, TIME = map(Unit, ("text", *MOMENT_TYPES))
 
 
 @dataclass(frozen=True)

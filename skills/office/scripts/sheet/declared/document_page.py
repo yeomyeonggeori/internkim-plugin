@@ -18,7 +18,7 @@ from sheet.declared.assumptions import Assumptions
 from sheet.declared.declared_names import DeclaredNames
 from sheet.declared.documents import Document
 from sheet.declared.formula_language import SENTENCE_FUNCTIONS, SheetParser
-from sheet.declared.moments import MOMENT_TYPES, is_moment, moment_format
+from sheet.declared.moments import is_moment, moment_format
 from sheet.declared.page_plan import SURE_FIT, PagePlan, PageShape, page_plan
 from sheet.declared.placed import ROWS_BETWEEN_PARTS, marked_partial
 from sheet.declared.places import FiguresPlace, GroupedPlace, ListPlace
@@ -26,6 +26,7 @@ from sheet.declared.sentences import SLOT, Operand, SentenceReader, moment_opera
 from sheet.declared.source_tables import Column, SourceTable, exact_number, invalid, plain_number, typed_word
 from sheet.declared.spans import leading_spans, spans_fitting, widths_filling
 from sheet.declared.units import NOTHING_DUE, NumberFormat, Unit, figures_in, labelled_format, written_number
+from sheet.declared.vocabulary import MOMENT_TYPES
 from sheet.declared.view_formulas import SUBTOTAL_CODES
 
 

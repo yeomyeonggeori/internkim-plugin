@@ -16,14 +16,14 @@ from sheet.declared.assumptions import Assumptions
 from sheet.declared.column_behavior import behavior_of, multiplied_names, nodes_in
 from sheet.declared.declared_names import DeclaredNames, lookup_keys, matching_keys
 from sheet.declared.formula_language import parse_formula
-from sheet.declared.moments import MOMENT_TYPES, READS_A_WRITTEN_MOMENT, moment_at
+from sheet.declared.moments import READS_A_WRITTEN_MOMENT, moment_at
 from sheet.declared.printed_amounts import rounded_as_printed
 from sheet.declared.row_formulas import AGGREGATES, FALLBACK_FUNCTIONS, Gaps, RowWriter, missed_rows, per_row_parts, rewritten, rows_named, without_fallbacks
 from sheet.declared.row_cells import is_cells
 from sheet.declared.source_tables import Column, SourceTable, invalid, plain_number
 from sheet.declared.units import TEXT, Unit, declared_unit, given_decimals
 from sheet.declared.view_formulas import carried_names, denominators, result_unit
-from sheet.declared.vocabulary import FIXED, LATEST, RATIO, STANDS_ALONE
+from sheet.declared.vocabulary import FIXED, LATEST, MOMENT_TYPES, RATIO, STANDS_ALONE
 from sheet.declared.whole_figures import refuse_figures_every_row_repeats
 from sheet.formulas.evaluation import BOOLEAN, ERROR, NUMBER, TEXT as TEXT_CELL, CachedValue, evaluate_workbook
 

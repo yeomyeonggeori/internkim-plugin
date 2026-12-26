@@ -13,14 +13,14 @@ from schemas.expression import Binary, Call, Negate, Number, Path, Scope, Text, 
 from sheet.declared.declared_names import DeclaredNames
 from sheet.declared.formula_language import SENTENCE_FUNCTIONS, SheetParser
 from sheet.declared.measures import Measure
-from sheet.declared.moments import FORMATS, MOMENT_TYPES, Moment, counted_from_zero, is_moment, moment_format, moment_unit
+from sheet.declared.moments import FORMATS, Moment, counted_from_zero, is_moment, moment_format, moment_unit
 from sheet.declared.placed import MORE_LABELS
 from sheet.declared.particles import with_fitting_particle
 from sheet.declared.row_formulas import AGGREGATES, rewritten
 from sheet.declared.source_tables import Column, SourceTable, exact_number, invalid
 from sheet.declared.units import WON_SUFFIX, NumberFormat, Unit, computed_decimals, given_decimals, labelled_format, names_unit
 from sheet.declared.view_formulas import combined_text, excel_text, result_unit
-from sheet.declared.vocabulary import EXTREMES
+from sheet.declared.vocabulary import EXTREMES, MOMENT_TYPES
 from sheet.workbook_declaration import HOLDS_NOTHING, MOST_SENTENCES
 
 

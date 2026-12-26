@@ -19,6 +19,7 @@ FIXED = "fixed"
 EXTREMES = {"lowest": ("MIN", min), "highest": ("MAX", max)}
 PARTIAL_MARK = "*"
 PERIOD = "period"
+MOMENT_TYPES = ("date", "time")
 CELLS = "cells"
 LATEST = "latest"
 LONGEST = "longest"
