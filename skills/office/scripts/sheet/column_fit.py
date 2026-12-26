@@ -58,13 +58,9 @@ def width_clear_of_the_next(cell, width: float) -> float:
 
 
 def drawn_line_count(font, text: str, pixels: float) -> int:
-    return len(drawn_lines(font, text, pixels))
-
-
-def drawn_lines(font, text: str, pixels: float) -> list[str]:
     request = font_request(font)
     share = WHOLE_PIXEL_SHARE if keeps_named_widths(request, text) else WIDEST_STAND_IN_SHARE
-    return wrapped_lines(text, pixels - 2 * CELL_PADDING_PIXELS, lambda part: drawn_pixels(request, part) * share)
+    return len(wrapped_lines(text, pixels - 2 * CELL_PADDING_PIXELS, lambda part: drawn_pixels(request, part) * share))
 
 
 def is_formula(value: object) -> bool:

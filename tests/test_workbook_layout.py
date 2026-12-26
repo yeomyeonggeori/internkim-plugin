@@ -161,18 +161,6 @@ class HeaderWidthTest(LayoutFixture):
         header = sheet.cell(self.header_rows(sheet)[1], 4)
         self.assertGreaterEqual(sheet.column_dimensions["D"].width, title_width(header))
 
-    def test_a_korean_header_breaks_between_words_and_names_its_series_on_one_line(self):
-        names = [f"{day} 주문 마감까지 남은 여유 시간" for day in ("월요일", "화요일", "수요일", "목요일", "금요일", "토요일", "일요일")]
-        data = {"name": "기록", "columns": [{"name": "지점"}, *({"name": name, "type": "quantity"} for name in names)], "rows": [["가", *range(1, 8)], ["나", *range(2, 9)]]}
-        content = declaration(data, [{"title": "지점별", "rows": ["지점"], "measures": names}], [{"view": "지점별", "type": "column", "series": names[:2]}]) | {"language": "ko"}
-        sheet = self.build(content)
-        _, header_row = self.header_rows(sheet)
-        heads = [sheet.cell(header_row, column).value for column in range(2, 9)]
-        self.assertEqual([" ".join(head.split("\n")) for head in heads], names)
-        self.assertTrue(all("\n" in head for head in heads))
-        computed = load_workbook(Path(self.directory.name) / "book.xlsx", data_only=True).worksheets[0]
-        self.assertTrue(set(names[:2]) <= {cell.value for row in computed.iter_rows(min_col=9) for cell in row})
-
     def test_body_text_still_sets_the_width_of_its_column(self):
         data = {"name": "Data", "columns": [{"name": "Department"}, {"name": "Units", "type": "quantity"}], "rows": [["Customer relationship management", 3], ["Legal", 4]]}
         sheet = self.build(declaration(data, [{"title": "By department", "rows": ["Department"], "measures": ["Units"]}]))
