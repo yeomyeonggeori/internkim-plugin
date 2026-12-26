@@ -21,7 +21,9 @@ def plot_of(view, kind: str) -> Plot:
         series = [Series(view.entry["title"], f'"{view.measures[0].name}"', [row_total_point(view, row) for row in placed.body_rows])]
     else:
         series = [column_series(view, column) for column in placed.base_indexes if not isinstance(view.measure_at(placed.header_row, column), Attribute)]
-    return Plot(labels, series, is_periodic(view, view.rows[-1]), view.is_crossed and is_periodic(view, view.across), adds_up(view))
+    periods_run_across = view.is_crossed and is_periodic(view, view.across)
+    periods_run_down = is_periodic(view, view.rows[-1]) and not (periods_run_across and is_calendar(given_members(view, view.across)) and not is_calendar(given_members(view, view.rows[-1])))
+    return Plot(labels, series, periods_run_down, periods_run_across, adds_up(view))
 
 
 def plot_of_steps(view) -> Plot:

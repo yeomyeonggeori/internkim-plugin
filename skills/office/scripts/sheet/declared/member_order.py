@@ -26,6 +26,9 @@ CALENDAR_WORDS = {
 }
 
 
+CALENDAR_UNITS = frozenset(("year", "fy", "half", "h", "quarter", "q", "month", "week", "wk", "w", "day", "년", "반기", "분기", "월", "주", "주차", "일"))
+
+
 def is_year(number: object) -> bool:
     return isinstance(number, int) and number in YEARS
 
@@ -61,7 +64,7 @@ def is_sequence(members: list) -> bool:
 def is_calendar(members: list) -> bool:
     def names_a_time(member: object) -> bool:
         words = WORD.findall(str(member))
-        return isinstance(member, datetime.date) or any(word.isdigit() and is_year(int(word)) or word.casefold() in CALENDAR_WORDS for word in words)
+        return isinstance(member, datetime.date) or any(word.isdigit() and is_year(int(word)) or word.casefold() in CALENDAR_WORDS or word.casefold() in CALENDAR_UNITS for word in words)
 
     return is_sequence(members) and all(map(names_a_time, members))
 

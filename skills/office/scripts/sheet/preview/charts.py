@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import colorsys
 from dataclasses import dataclass, replace
-from math import ceil, floor
+from itertools import count
+from math import ceil, floor, log10
 
 from openpyxl.utils import range_boundaries
 
@@ -24,7 +25,7 @@ THEME_TITLE_FONT = "+mj-lt"
 SLOT_DRAWN_AS = {drawn: slot for slot, drawn in DRAWN_SLOTS.items()}
 WHOLE_PERCENT = 100000
 PIXELS_AROUND_THE_PLOT, PIXELS_PER_AXIS_LABEL, FEWEST_AXIS_LABELS = 75, 18, 3
-JUST_OVER = 1.01
+AXIS_STEP_DIGITS = (1, 2, 5)
 DRAWN_PLOT_KINDS = ("column", "bar", "line", "area", "pie", "doughnut", "scatter")
 
 
@@ -181,10 +182,9 @@ def unit_with_room(model: ChartModel, limits: tuple[float | None, float | None],
     span = max(values) - min(values)
     if not span or any(series.kind != "line" for series in model.series):
         return None
-    step, most_labels = nice_step(span), max(floor((height - PIXELS_AROUND_THE_PLOT) / PIXELS_PER_AXIS_LABEL), FEWEST_AXIS_LABELS)
-    while ceil(max(values) / step) - floor(min(values) / step) + 1 > most_labels:
-        step = nice_step(step * MOST_GRID_LINES * JUST_OVER)
-    return step
+    narrowest, most_labels = span / MOST_GRID_LINES, max(floor((height - PIXELS_AROUND_THE_PLOT) / PIXELS_PER_AXIS_LABEL), FEWEST_AXIS_LABELS)
+    steps = (digit * 10.0 ** exponent for exponent in count(floor(log10(narrowest))) for digit in AXIS_STEP_DIGITS)
+    return next(step for step in steps if step >= narrowest and ceil(max(values) / step) - floor(min(values) / step) + 1 <= most_labels)
 
 
 # Microsoft support article 214075, how chart axis limits are calculated: an axis leaves zero when its values differ by less than a sixth of the highest

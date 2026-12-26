@@ -205,6 +205,12 @@ class ChartTest(DeclaredWorkbookFixture):
         self.assertEqual(len(sheet["charts"][0]["data"]), 4)
 
 
+    def test_lines_run_over_the_months_across_a_table_whatever_numbers_its_rows(self):
+        sites = {"name": "Meters", "columns": [{"name": "Site"}, {"name": "Month"}, {"name": "Power", "type": "quantity", "unit": "MWh"}], "rows": [[f"Site {site}", month, site * 10 + index] for site in (1, 2) for index, month in enumerate(("Jan", "Feb", "Mar"))]}
+        self.create({"kind": "workbook", "language": "en", "tables": [sites], "views": [{"title": "By month", "rows": ["Site"], "columns": "Month", "measure": "Power"}], "charts": [{"view": "By month", "type": "line"}]})
+        self.assertEqual(self.drawn_labels(), ["Jan", "Feb", "Mar"])
+
+
 class PartialPropagationTest(DeclaredWorkbookFixture):
     def test_a_share_of_a_total_missing_an_input_is_marked_on_every_row(self):
         cumulative = {"title": "Share", "rows": ["Region"], "measures": ["Revenue"], "totals": True, "add": [{"name": "Share", "expression": "share(Revenue, Region)"}]}
