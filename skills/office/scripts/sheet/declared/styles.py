@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from math import cos, radians, sqrt
+
 from openpyxl.styles import Alignment, Border, Color, Font, NamedStyle, PatternFill, Side
 
 from core.css_color import contrast_ratio, hex_oklch, tinted
@@ -19,7 +21,9 @@ ROW_POINTS = 20
 BODY_POINTS = 11
 HEADER_POINTS = 9
 NOTE_POINTS = 9.5
-CODE_FILLS = (("accent", 0.75), ("support", 0.75), ("ink", 0.85), ("accent", 0.5), ("support", 0.5), ("ink", 0.7))
+MOST_CODE_FILLS = 6
+CODE_GROUNDS = tuple((name, tint) for tint in (0.75, 0.6, 0.45, 0.3) for name in ("accent", "support", "ink"))
+LEAST_DISTANCE_OF_CODE_FILLS = 0.06
 WEEKEND_TINT = 0.55
 HEADING_POINTS = ANSWER_POINTS = 12.5
 GRAND_TOTAL_POINTS = LEADING_FACT_POINTS = 12.5
@@ -171,11 +175,18 @@ def reads_as_warning(color: str, warning: str) -> bool:
     return chroma >= DULLEST_WARNING_CHROMA and abs((hue - warning_hue + 180) % 360 - 180) < WARNING_HUE_DEGREES
 
 
-def code_fill(look: Look, index: int) -> str:
-    name, palest = CODE_FILLS[index]
-    steps = (step / TINT_STEPS for step in range(round(palest * TINT_STEPS), TINT_STEPS))
-    tint = next((step for step in steps if contrast_ratio(look.print["ink"], tinted(look.print[name], step)) >= READING_CONTRAST), palest)
-    return f"{slot_of(name)} +{tint:.0%}"
+def code_fills(look: Look) -> list[str]:
+    chosen: dict[str, str] = {}
+    for name, tint in CODE_GROUNDS:
+        ground = tinted(look.print[name], tint)
+        if contrast_ratio(look.print["ink"], ground) >= READING_CONTRAST and all(oklab_distance(ground, other) >= LEAST_DISTANCE_OF_CODE_FILLS for other in chosen):
+            chosen[ground] = f"{slot_of(name)} +{tint:.0%}"
+    return list(chosen.values())[:MOST_CODE_FILLS]
+
+
+def oklab_distance(first: str, second: str) -> float:
+    (lightness, chroma, hue), (other_lightness, other_chroma, other_hue) = hex_oklch(first), hex_oklch(second)
+    return sqrt((lightness - other_lightness) ** 2 + chroma ** 2 + other_chroma ** 2 - 2 * chroma * other_chroma * cos(radians(hue - other_hue)))
 
 
 def weekend_fill() -> str:

@@ -1,12 +1,16 @@
 import datetime
-from itertools import groupby
+from itertools import combinations, groupby
 from pathlib import Path
+from types import SimpleNamespace
 import unittest
 
 from openpyxl import load_workbook
 from openpyxl.utils import get_column_letter
 
 from test_workbook_reading import CompiledOnce
+from core.css_color import tinted
+from look.theme_part import slot_of
+from sheet.declared.styles import LEAST_DISTANCE_OF_CODE_FILLS, code_fills, oklab_distance
 from sheet.preview.formula_rules import cells_matching_formula_rules
 
 
@@ -82,6 +86,16 @@ class RotaTest(CompiledOnce):
         weekend = {2 + day for day, date in enumerate(DAYS) if date.weekday() > 4}
         self.assertIn(desk, by_formula.values())
         self.assertIn(weekend, [{column for _, column in cells} for cells in by_formula.values()])
+
+
+class CodeTintTest(unittest.TestCase):
+    def test_no_two_codes_wear_tints_a_reader_would_take_for_one(self):
+        for accent, support, ink in (("B5762E", "7D9E89", "22382E"), ("E85D1A", "A67C52", "2E2A26"), ("3E5A6B", "64707A", "17191E")):
+            colors = {"accent": accent, "support": support, "ink": ink}
+            fills = code_fills(SimpleNamespace(print=colors))
+            shown = [tinted(colors[next(name for name in colors if slot_of(name) == fill.split()[0])], float(fill.split()[1].strip("+%")) / 100) for fill in fills]
+            self.assertGreaterEqual(len(fills), 4)
+            self.assertGreaterEqual(min(oklab_distance(*pair) for pair in combinations(shown, 2)), LEAST_DISTANCE_OF_CODE_FILLS)
 
 
 class GridOfAnyKindTest(CompiledOnce):

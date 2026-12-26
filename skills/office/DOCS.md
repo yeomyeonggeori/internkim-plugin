@@ -285,7 +285,9 @@ A new workbook is declared, never hand-written. The model writes `<title>.workbo
 **What a cell can hold.**
 
 - A view cell is a live `SUMIFS` keyed by its own row and column, so it can only sum the records of its own coordinate.
-- A cell with no record is blank and never 0. A sum that misses some of its records is the sum of the values given, marked `*` through its number format, with a note under the view that names the missing inputs.
+- A cell with no record is blank and never 0. A sum that misses some of its records is the sum of the values given, marked `*` through its number format, with a note under the view that names the missing inputs. Two columns of one unit of which every line fills one, as in a cash book, miss nothing: the empty side is none.
+- A result's `blanks` are the values the writer left null. A cell that is empty in an attached table is as its owner wrote it, and nobody is asked for it.
+- A table holds at least one record, an attached file or `blankRows`; one whose columns are all formulas has its one row without being told. Leaving out any other part of a declaration is refused by name or compiled without it.
 - `percentChange` and `change` compare only cells that are complete and cover the same span of periods. A ratio is worked out again from the combined figures, a price per unit has no total, and a column whose values have unlike units has none either.
 - Every column has one number format, with the decimals its values need, as many as tell them apart, never fewer than the values it is worked out from, and at least the currency's own once a value has a fraction (`core/currencies.py`, ISO 4217). A chart's axis tells its steps apart the same way. A count without a unit shows its own decimals. A value written in another unit, such as `4%` among dollars, is shown in its own.
 

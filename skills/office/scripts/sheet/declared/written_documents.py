@@ -19,8 +19,10 @@ def write_document(workbook: Workbook, page: DocumentPage, compiler) -> None:
     write_blocks(sheet, page.blocks())
     for column, width in enumerate(page.widths, start=1):
         sheet.column_dimensions[get_column_letter(column)].width = width
+    title = next(page.title_blocks())
+    title_height = title.height(page.widths, sheet.cell(title.row, title.first).font)
     for row, height in page.heights().items():
-        sheet.row_dimensions[row].height = height
+        sheet.row_dimensions[row].height = max(height, title_height) if row == title.row else height
     plan = page.plan
     set_page(sheet, plan, page.last_column, page.last_row)
     if page.breaks_its_lines(plan):

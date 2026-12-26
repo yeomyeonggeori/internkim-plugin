@@ -205,8 +205,9 @@ def number_format(unit: Unit, decimals: int) -> NumberFormat:
 
 def shows_own_decimals(unit: Unit, values: list[Decimal]) -> bool:
     are_counts = unit.type == "quantity" and not unit.name
-    fractions = [value for value in values if value % 1]
-    return are_counts and 0 < len(fractions) < len(values) and all(abs(value) < SMALLEST_GROUPED for value in fractions)
+    places = [fraction_digits(value) for value in values]
+    are_measured_alike = 2 * places.count(max(places, default=0)) > len(places)
+    return are_counts and any(places) and 0 in places and not are_measured_alike and all(abs(value) < SMALLEST_GROUPED for value in values if value % 1)
 
 
 def labelled_format(unit: Unit, decimals: int, language: str) -> NumberFormat:

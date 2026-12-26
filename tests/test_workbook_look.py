@@ -10,6 +10,8 @@ from render_fixture import can_render
 from core.css_color import contrast_ratio, hex_oklch
 from look.derive import Look
 from look.seeds import seeds_of
+from sheet.cell_room import column_pixels, column_width
+from sheet.column_fit import drawn_line_count
 from sheet.declared.page_plan import SHAPES, page_plan
 from sheet.declared.styles import mark_colors, workbook_styles
 from sheet.preview.colors import css_color
@@ -106,6 +108,16 @@ class WorkbookLookTest(DeclaredWorkbookFixture):
         preview = Path(self.directory.name, rendered["details"]["preview"]).read_text(encoding="utf-8")
         for text in ("Orchard plan", "Balance"):
             self.assertRegex(preview, rf'NanumMyeongjo[^<]*>(<[^>]*>)*{text}<')
+
+    def test_a_document_title_in_a_wide_display_face_keeps_the_height_its_lines_need(self):
+        write_json(Path(self.directory.name, "look.json"), {**ORCHARD, "display": "Paperlogy", "contrast": "loud"})
+        columns = [{"name": name} for name in ("Kick-off", "Pitch", "Home", "Away")]
+        fixtures = {"title": "Fixture list for the captains", "from": "League secretary", "items": {"name": "Fixtures", "columns": columns, "rows": [["19:00", "1", "Old Examples", "Sample Town"]]}}
+        _, workbook = self.build({"kind": "workbook", "language": "en", "documents": [fixtures]}, "--look", "look.json")
+        sheet = workbook.worksheets[0]
+        title, last_column = sheet["A1"], next(merged.max_col for merged in sheet.merged_cells.ranges if merged.min_row == merged.min_col == 1)
+        lines = drawn_line_count(title.font, title.value, sum(column_pixels(column_width(sheet, column)) for column in range(1, last_column + 1)))
+        self.assertGreaterEqual(sheet.row_dimensions[1].height, lines * title.font.sz)
 
     def test_a_file_without_a_look_is_still_ruled_and_says_which_look_it_took(self):
         result, workbook = self.build(schedule(3, ROWS))

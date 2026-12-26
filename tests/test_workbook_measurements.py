@@ -77,6 +77,21 @@ class MeasurementTest(CompiledOnce):
         sheet = load_workbook(self.directory / "balance.xlsx", data_only=True)["Balance"]
         self.assertEqual([sheet.cell(self.row_of(sheet, label), 3).value for label in ("At the bank", "Total")], [4249.5, 39])
 
+    def test_a_ledger_that_fills_one_side_of_each_line_misses_nothing(self):
+        lines = [["2027-05-03", "Milk", None, 3.2], ["2027-05-06", "Stamps", None, 9.6], ["2027-05-10", "From the bank", 50, None]]
+        money = {"type": "amount", "unit": "GBP"}
+        book = {"name": "Petty cash", "columns": [{"name": "Date", "type": "date"}, {"name": "What for"}, {"name": "In", **money}, {"name": "Out", **money}, {"name": "Left", "formula": "previous(Left, Float) + In - Out"}], "rows": lines}
+        declaration = {"kind": "workbook", "language": "en", "title": "Petty cash", "assumptions": [{"name": "Float", "value": 80, **money}], "tables": [book], "views": [{"title": "Petty cash", "table": "Petty cash", "rows": ["Date", "What for"], "measures": ["In", "Out", "Left"], "totals": True}]}
+        details = self.create(declaration, "ledger")["details"]
+        self.assertEqual(details.get("blanks", []), [])
+        self.assertEqual([row[-1] for row in details["views"][0]["rows"][1:-1]], ["£76.80", "£67.20", "£117.20"])
+        self.assertEqual(details["views"][0]["rows"][-1][2:4], ["£50.00", "£12.80"])
+
+    def test_a_view_of_records_that_all_bear_one_date_lists_them(self):
+        entries = {"name": "Entries", "columns": [{"name": "Date", "type": "date"}, {"name": "Entry"}, {"name": "Effect", "type": "amount", "unit": "GBP"}], "rows": [["2027-05-31", "Bank charge", -12.5], ["2027-05-31", "Refund", 48]]}
+        shown = self.create({"kind": "workbook", "language": "en", "tables": [entries], "views": [{"title": "Entries", "table": "Entries", "measures": ["Effect"]}]}, "one-date")["details"]["views"][0]["rows"]
+        self.assertEqual([row[1] for row in shown], ["Entry", "Bank charge", "Refund"])
+
     def test_a_view_that_names_no_rows_lists_every_record(self):
         rows = self.shown("Every piece")["rows"]
         self.assertEqual((rows[0][0], len(rows) - 1), ("Piece", len(BORES)))

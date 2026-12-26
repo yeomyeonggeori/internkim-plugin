@@ -4,6 +4,7 @@ from collections.abc import Iterable
 
 from openpyxl.worksheet.datavalidation import DataValidation
 
+from sheet.declared.places import FiguresPlace
 from sheet.declared.source_tables import SourceTable
 
 
@@ -12,7 +13,8 @@ LONGEST_LIST = 255
 
 
 def offer_members(sheet, table: SourceTable, compiler) -> None:
-    for column in () if table.is_attached else table.typed_columns:
+    listed = [column for column in table.typed_columns if not isinstance(table.place, FiguresPlace) or column.name in table.place.rows]
+    for column in () if table.is_attached else listed:
         listing = compiler.listing_of(table, column.name)
         offered = f"={listing.range(column.name)}" if listing is not None else written_list(column.codes)
         offer(sheet, f"{table.cell(column.name, 0)}:{table.cell(column.name, max(table.row_count - 1, 0))}", offered)

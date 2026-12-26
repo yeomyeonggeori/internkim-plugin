@@ -150,8 +150,10 @@ def view_sheets(parts: list[Part], opening: Opening, taken: set[str], input_cell
             sheets[0].parts.append(part)
         elif sheets[-1].has_room_for(part):
             sheets[-1].parts.append(part)
+        elif part.is_figures and sheets[-1] is sheets[0] and not sheets[0].holds_a_grid:
+            sheets[0].parts.insert(0, part)
         elif part.is_figures and not sheets[-1].holds_a_grid:
-            sheets[-1].parts.insert(0, part)
+            sheets[-1] = replace(sheets[-1], title=part.title, parts=[part, *sheets[-1].parts])
         else:
             sheets.append(ViewSheet(free_name(part.title, used), part.title, [part]))
             used.add(sheets[-1].name.casefold())

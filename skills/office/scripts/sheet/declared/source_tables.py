@@ -7,6 +7,7 @@ import datetime
 from decimal import Decimal
 from functools import cached_property
 import io
+import itertools
 import re
 
 from openpyxl.utils import get_column_letter
@@ -24,6 +25,7 @@ from sheet.workbook_declaration import DECLARATION_INVALID
 
 
 ROWS_BEFORE_NOTES = 2
+FEWEST_TURNS = 3
 WHOLE_NUMBER = re.compile(r"-?(0|[1-9][0-9]*)")
 
 
@@ -152,7 +154,7 @@ class SourceTable:
     @property
     def holds_single_figures(self) -> bool:
         typed = self.typed_columns
-        return self.has_one_row and not (any(column.holds_numbers for column in typed) and any(column.type == "text" for column in typed))
+        return self.has_one_row and len({column.type == "text" for column in typed}) < 2
 
     def columns_hold_numbers(self, names: tuple[str, ...]) -> bool:
         return any(self.named(name).holds_numbers for name in names)
@@ -193,8 +195,22 @@ class SourceTable:
         computed = [(index, column) for index, column in enumerate(self.columns, start=1) if column.is_computed]
         return {(self.first_row + position, index): row[index - 1] for index, _ in computed for position, row in enumerate(self.rows)}
 
+    @cached_property
+    def one_sided(self) -> frozenset[str]:
+        across = self.spread.columns if self.spread is not None else ()
+        numbers = [column for column in self.typed_columns if column.holds_numbers and column.name not in across]
+        return frozenset(column.name for pair in itertools.combinations(numbers, 2) if pair[0].unit == pair[1].unit and self.take_turns(*pair) for column in pair)
+
+    def take_turns(self, first: Column, second: Column) -> bool:
+        given = [(row[self.index(first.name)] is not None, row[self.index(second.name)] is not None) for row in self.rows]
+        on_one_side = given.count((True, False)) + given.count((False, True))
+        return (True, True) not in given and (True, False) in given and (False, True) in given and on_one_side >= max(FEWEST_TURNS, given.count((False, False)) + 1)
+
+    def is_awaited(self, position: int, name: str) -> bool:
+        return self.value(position, name) is None and name not in self.one_sided
+
     def is_partial_at(self, name: str, positions: list[int]) -> bool:
-        given = [self.rows[position][self.index(name)] is not None for position in positions]
+        given = [not self.is_awaited(position, name) for position in positions]
         return any(given) and not all(given) or any((position, name) in self.partial for position in positions)
 
     @property
@@ -221,18 +237,18 @@ class SourceTable:
 
     @property
     def cells_without_a_value(self) -> list[dict]:
-        return [
+        return [] if self.is_attached else [
             {"field": f"{self.sheet}!{self.cell(column.name, position)}", "label": f"{self.record_label(row)} {column.name}".strip()}
-            for index, column in enumerate(self.columns) if not column.is_computed and not self.is_seldom_given(column)
-            for position, row in enumerate(self.rows) if row[index] is None and (position, column.name) not in self.left_empty
+            for column in self.columns if not column.is_computed and not self.is_seldom_given(column)
+            for position, row in enumerate(self.rows) if self.is_awaited(position, column.name) and (position, column.name) not in self.left_empty
         ]
 
     def is_seldom_given(self, column: Column) -> bool:
         index = self.index(column.name)
-        return column.type == "text" and (self.is_attached or sum(row[index] is None for row in self.rows) * 2 > len(self.rows) > 1)
+        return column.type == "text" and sum(row[index] is None for row in self.rows) * 2 > len(self.rows) > 1
 
     def blanks_in(self, column_names: set[str]) -> set[tuple[int, str]]:
-        return {(position, column.name) for index, column in enumerate(self.columns) if column.name in column_names and not column.is_computed for position, row in enumerate(self.rows) if row[index] is None}
+        return {(position, column.name) for column in self.columns if column.name in column_names and not column.is_computed for position in range(len(self.rows)) if self.is_awaited(position, column.name)}
 
     def record_label(self, row: list) -> str:
         members = [row[self.index(name)] for name in self.identifying_dimensions]
@@ -399,17 +415,25 @@ def with_times_typed(entry: dict) -> list[dict]:
 def source_table(entry: dict, location: str, language: str, **placing) -> SourceTable:
     columns = [declared_column(column) for column in with_times_typed(entry)]
     typed = [column for column in columns if not column.is_computed]
-    records = delimited_records(entry["csvPath"]) if entry.get("csvPath") else in_time_order(entry.get("rows") or [], [column.type for column in typed])
     rows, cell_units, left_empty = [], {}, set()
-    for position, record in enumerate(records):
-        row_location = f"{location}.rows[{position}]"
-        if len(record) != len(typed):
-            raise invalid(f"{row_location}: {len(record)} cells for {len(typed)} typed columns ({', '.join(column.name for column in typed)}); a column with a formula takes no cell", row_location)
-        cells = {column.name: typed_cell(column, value, f"{row_location}[{index}]") for index, (column, value) in enumerate(zip(typed, record))}
+    for position, record in enumerate(records_of(entry, typed, location)):
+        cells = {column.name: typed_cell(column, value, f"{location}.rows[{position}][{index}]") for index, (column, value) in enumerate(zip(typed, record))}
         rows.append([cells[column.name][0] if column.name in cells else None for column in columns])
         cell_units.update({(position, name): unit for name, (_, unit) in cells.items() if unit is not None})
         left_empty |= {(position, column.name) for column, value in zip(typed, record) if value == "" and column.type == "text" and not entry.get("csvPath")}
     return with_settled_units(SourceTable(entry["name"], columns, rows, language, ListPlace(fitting_sheet_name(entry["name"]), letters_of(columns)), cell_units, location=location, is_attached=bool(entry.get("csvPath")), blank_rows=entry.get("blankRows") or 0, left_empty=left_empty, **placing))
+
+
+def records_of(entry: dict, typed: list[Column], location: str) -> list[list]:
+    needs_none = not typed and not entry.get("blankRows")
+    records = delimited_records(entry["csvPath"]) if entry.get("csvPath") else entry.get("rows") or ([[]] if needs_none else [])
+    if not records and not entry.get("blankRows"):
+        raise invalid(f"{location}.rows: {entry['name']} holds no record", f"{location}.rows", "write its rows, read them from an attached file with csvPath, or leave blankRows for a person to fill in")
+    for position, record in enumerate(records):
+        if len(record) != len(typed):
+            row_location = f"{location}.rows[{position}]"
+            raise invalid(f"{row_location}: {len(record)} cells for {len(typed)} typed columns ({', '.join(column.name for column in typed)}); a column with a formula takes no cell", row_location)
+    return records if entry.get("csvPath") else in_time_order(records, [column.type for column in typed])
 
 
 def with_settled_units(table: SourceTable) -> SourceTable:

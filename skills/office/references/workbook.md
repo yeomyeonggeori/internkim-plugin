@@ -8,6 +8,8 @@ Names by days, times, rooms or options, as in a rota, a register, a timetable, a
 
 A plan is a table of tasks whose view has `bars`. A task that waits for others starts after the last of them, `WORKDAY(latest(End, After, Begins - 1), 1, Holidays.Date)`, and ends `WORKDAY(Start - 1, Days, Holidays.Date)`, so a day more in one moves the rest. Times of day are written `"09:30"`; a running order starts each item at `previous(End, Doors open)` and ends it at `Start + Minutes / 1440`.
 
+A league table, a leaderboard or any ranking is a view with `"ranked": "highest(Points)"`, whose rows move as results come in. Where equals are told apart by a second figure, rank by a column that holds both, such as `Points * 1000 + Goal difference`, and leave that column out of `measures`.
+
 Anything else has a first view that holds the columns the request asks for, and its `says` answers the request in one to three sentences whose figures are formulas: `{count(Margin rate < Target margin)} of {count()} boats are under the target: {which(Margin rate < Target margin)}.` Spend by department and month is `"rows": ["Department"], "columns": "Month", "measure": "Spend", "totals": true`; without `columns`, `measures` stand side by side. A limit named in a chart's `series` is drawn as a dashed line, and a mark on the view makes the points beyond it stand out.
 
 An attached CSV or TSV is read through `csvPath`, the attachment's path, never typed into rows; `create` refuses typed rows while an attached table is unread. A file that must be cleaned first goes through a script that writes a new CSV: it drops repeats and mends dates and numbers, and leaves every name and code spelled and capitalized as the source has it.

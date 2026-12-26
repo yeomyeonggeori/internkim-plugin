@@ -66,7 +66,7 @@ class RecordView(ViewContext):
 class FiguresView(ViewContext):
     def declared_measures(self) -> list[Measure]:
         is_read = [column.is_computed or column.type != "text" or (self.table.name, column.name) in self.computed_from for column in self.table.columns]
-        return [self.measure(column.name, self.location) for column, is_shown in zip(self.table.columns, is_read) if is_shown]
+        return [self.measure(column.name, self.location) for column, is_shown in zip(self.table.columns, is_read) if is_shown or not any(is_read)]
 
     def attribute(self, column: Column, location: str) -> Attribute:
         return Attribute(self.table, column, self.names.assumptions)
@@ -110,7 +110,7 @@ def write_table_cell(view: ViewContext, place: tuple[int, int], position: int, m
         if value is not None:
             placed.texts[place] = value
         return
-    if not measure.column.is_computed and (measure.name in view.inputs or value is None):
+    if not measure.column.is_computed and (measure.name in view.inputs or table.is_awaited(position, measure.name)):
         placed.input_cells.add(place)
     shown_as = table.cell_format(position, measure.column)
     is_partial = (position, measure.name) in table.partial

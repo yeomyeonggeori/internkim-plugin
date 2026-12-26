@@ -6,6 +6,7 @@ from decimal import Decimal
 from functools import cached_property
 from itertools import groupby
 
+from openpyxl.styles import Font
 from openpyxl.utils import get_column_letter
 
 from core.number_format import displayed, sections
@@ -67,11 +68,11 @@ class Block:
     def vertical(self) -> str:
         return VERTICAL.get(self.style, "center")
 
-    def height(self, widths: list[float]) -> float:
-        points, is_bold = FONTS.get(self.style, (styles.BODY_POINTS, False))
+    def height(self, widths: list[float], font: Font | None = None) -> float:
+        font = font or styles.text("ink", *FONTS.get(self.style, (styles.BODY_POINTS, False)))
         room = sum(map(column_pixels, widths[self.first - 1:self.last])) - self.indent * INDENT_WIDTH * MAXIMUM_DIGIT_PIXELS
-        lines = drawn_line_count(styles.text("ink", points, is_bold), self.shown, room) if self.wraps else 1
-        return ROW_HEIGHTS.get(self.style, styles.ROW_POINTS) + LINE_POINTS * points / styles.BODY_POINTS * (lines - 1)
+        lines = drawn_line_count(font, self.shown, room) if self.wraps else 1
+        return ROW_HEIGHTS.get(self.style, styles.ROW_POINTS) + LINE_POINTS * font.sz / styles.BODY_POINTS * (lines - 1)
 
 
 @dataclass(frozen=True)

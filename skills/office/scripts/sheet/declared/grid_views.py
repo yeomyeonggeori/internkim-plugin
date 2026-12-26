@@ -16,6 +16,9 @@ from sheet.declared.sentences import Figures, SpokenView
 from sheet.declared.source_tables import exact_number, invalid
 
 
+EMPTY_CELL = {"ko": "빈칸", "en": "empty"}
+
+
 class CalendarView(RecordView):
     calendar: Calendar | None = None
     key = ""
@@ -82,7 +85,7 @@ class GridView(CalendarView):
 
     @property
     def key(self) -> str:
-        return " · ".join(f"{code}: {meaning}" for code, meaning in self.spread.codes.items() if meaning)
+        return " · ".join(f"{code or EMPTY_CELL[self.language]}: {meaning}" for code, meaning in self.spread.codes.items() if meaning)
 
     @property
     def lines(self) -> list:
@@ -113,7 +116,7 @@ class GridView(CalendarView):
 
     def codes(self) -> tuple[tuple[str, ...], tuple[str, ...]]:
         counted = dict.fromkeys(chain.from_iterable(map(codes_counted, self.counts.values())))
-        listed = dict.fromkeys((*self.spread.codes, *counted))
+        listed = [code for code in dict.fromkeys((*self.spread.codes, *counted)) if code]
         return (tuple(code for code in listed if code in counted), tuple(code for code in listed if code not in counted)) if counted else (tuple(listed), ())
 
     def is_totalled(self, measure: Measure) -> bool:

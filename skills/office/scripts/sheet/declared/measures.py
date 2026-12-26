@@ -116,8 +116,7 @@ class Measure:
         return self.table.format(self.column, unit, decimals)
 
     def records_missing(self) -> tuple[str, ...]:
-        index = self.table.index(self.name)
-        return tuple(self.table.record_label(row) for row in self.table.rows if row[index] is None)
+        return tuple(self.table.record_label(row) for position, row in enumerate(self.table.rows) if self.table.is_awaited(position, self.name))
 
 
 class Attribute(Measure):

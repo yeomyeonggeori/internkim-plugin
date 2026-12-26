@@ -386,10 +386,11 @@ def as_a_list(view: dict, table: SourceTable) -> dict:
     if view.get("rows") or view.get("columns") or table.holds_single_figures or not table.dimensions:
         return view
     first, members = table.dimensions[0], table.members(table.dimensions[0].name)
-    if len(members) <= max(FEW_COMPARED[-1], len(view.get("measures") or [])) or is_calendar(members):
+    rows = list(table.identifying_dimensions) if len(members) == 1 < len(table.rows) else [first.name]
+    if rows == [first.name] and (len(members) <= max(FEW_COMPARED[-1], len(view.get("measures") or [])) or is_calendar(members)):
         return view
-    beside = [column.name for column in takewhile(lambda column: not column.holds_numbers, table.columns) if column is not first]
-    return view | {"rows": [first.name], "measures": distinct([*beside, *([view["measure"]] if view.get("measure") else []), *(view.get("measures") or [])])}
+    beside = [column.name for column in takewhile(lambda column: not column.holds_numbers, table.columns) if column.name not in rows]
+    return view | {"rows": rows, "measures": distinct([*beside, *([view["measure"]] if view.get("measure") else []), *(view.get("measures") or [])])}
 
 
 def with_notes_of_the_whole(declaration: dict) -> list[dict]:

@@ -9,7 +9,7 @@ from sheet.declared import styles
 from sheet.declared.grids import Grid
 from sheet.declared.offered_values import offer, written_list
 from sheet.declared.placed import Placed, cell_name
-from sheet.declared.styles import code_fill, dress, weekend_fill
+from sheet.declared.styles import code_fills, dress, weekend_fill
 
 
 def dress_grid(sheet, placed: Placed) -> None:
@@ -58,10 +58,12 @@ def cells_of(placed: Placed, first_row: int | None = None, last_row: int | None 
 def grid_rules(placed: Placed, look: Look) -> list[dict]:
     grid, first = placed.grid, cell_name(placed.body_rows[0], placed.grid.columns.start)
     rules: list[dict] = [{"range": cells_of(placed), "formula": grid.bar, "fill": slot_of("accent")}] if grid.bar else []
-    rules += [{"range": cells_of(placed), "formula": f"={first}={quoted_code(code)}", "fill": code_fill(look, index)} for index, code in enumerate(grid.codes[:len(styles.CODE_FILLS)])]
+    fills = code_fills(look)
+    has_a_fill_each = len(grid.codes) <= len(fills)
+    rules += [{"range": cells_of(placed), "formula": f"={first}={quoted_code(code)}", "fill": fill} for code, fill in zip(grid.codes, fills) if has_a_fill_each]
     rules += [{"range": cells_of(placed), "formula": f"={first}={quoted_code(code)}", "fontColor": slot_of("muted")} for code in grid.quiet_codes]
-    if grid.tints_what_is_written:
-        rules.append({"range": cells_of(placed), "formula": f'={first}<>""', "fill": code_fill(look, 0)})
+    if grid.tints_what_is_written or not has_a_fill_each:
+        rules.append({"range": cells_of(placed), "formula": f'={first}<>""', "fill": fills[0]})
     if grid.weekday_row is not None:
         head = f"{get_column_letter(grid.columns.start)}${placed.header_row}"
         rules.append({"range": cells_of(placed, grid.weekday_row, max([placed.rows_with_total[-1], *grid.lines.values()])), "formula": f"=WEEKDAY({head},2)>5", "fill": weekend_fill()})

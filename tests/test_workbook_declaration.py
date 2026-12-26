@@ -319,7 +319,8 @@ class AttachedTableTest(DeclaredWorkbookFixture):
     def test_an_attached_csv_read_through_csv_path_compiles(self):
         result = self.create_with_attachment({"name": "Data", "columns": BUDGET_COLUMNS, "csvPath": "attachments/budget.csv"})
         self.assertEqual(result["status"], "ok", result)
-        self.assertEqual(result["details"]["blanks"], [{"field": "By category!D4", "label": "Travel actual"}])
+        self.assertEqual(result["details"]["blanks"], [])
+        self.assertEqual(result["details"]["views"][0]["rows"][-1], ["Total", "", "$150", "$120*"])
 
     def test_an_attached_tsv_is_read_with_tabs(self):
         result = self.create_with_attachment({"name": "Data", "columns": BUDGET_COLUMNS, "csvPath": "attachments/budget.tsv"}, "budget.tsv", BUDGET_CSV.replace(",", "\t"))

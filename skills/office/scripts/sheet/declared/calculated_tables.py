@@ -254,7 +254,7 @@ class Calculation:
             gaps = replace(gaps, open_columns=gaps.open_columns | opened)
 
     def open_typed_columns(self) -> set[tuple[str, str]]:
-        return {(table.name, column.name) for table in self.tables.values() for index, column in enumerate(table.columns) if not column.is_computed and any(row[index] is None for row in table.rows)}
+        return {(table.name, column.name) for table in self.tables.values() for column in table.columns if not column.is_computed and any(table.is_awaited(position, column.name) for position in range(len(table.rows)))}
 
     def missed_lookups(self) -> set[tuple[str, str]]:
         return {(column.table, other) for column in self.computed for other, _ in self.lookups_in(column) if self.missed_by(column, other)}

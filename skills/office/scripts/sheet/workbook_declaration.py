@@ -62,7 +62,7 @@ DECLARED_VIEW = Record("view", "a summary of a table; one whose rows name every 
     Field("measures", ListOf(Text(non_empty=True)), "the columns shown, typed or computed, in the order the request names them"),
     Field("totals", Boolean(), "a total row, and across columns a total column"),
     Field("add", ListOf(VIEW_COLUMN), "shares and changes"),
-    Field("ranked", Text(non_empty=True), "highest(Points) or lowest(Place): rows in this order, also as figures change"),
+    Field("ranked", Text(non_empty=True), "a league table or ranking, always in order: highest(Points) or lowest(Place)"),
     Field("bars", ListOf(Text(non_empty=True)), "a plan: the columns a row starts and ends at, drawn as bars on a calendar beside the table"),
     MARKS_FIELD,
     Field("says", ListOf(SENTENCE), "one to three sentences above it; see Sentences"),
