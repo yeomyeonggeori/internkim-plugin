@@ -35,6 +35,14 @@ def paper_under_the_body(ground: bytes, frame: PageFrame) -> str:
     return commonest.hex().upper()
 
 
+def is_plain_between(ground: bytes, start: float, end: float) -> bool:
+    from PIL import Image
+
+    with Image.open(io.BytesIO(ground)) as image:
+        side = image.convert("RGB").crop((round(start * image.width), 0, round(end * image.width), image.height))
+    return all(lowest == highest for lowest, highest in side.getextrema())
+
+
 def ink_on(paper: str, colors: dict[str, str]) -> str:
     inks = [colors[name] for name in INKS if name in colors]
     readable = (ink for ink in inks if contrast_ratio(ink, paper) >= INK_CONTRAST)

@@ -206,14 +206,15 @@ The composer sets the seven forms inside that rectangle, on a page 900 px high a
 
 A theme font the skill does not ship is measured with a stand-in. Korean office fonts run wider than Pretendard, by 4% for Noto Sans KR and 9% for Nanum Gothic on one sentence, so the stand-in is set 0.05 em looser in the PDF and the images. The PPTX carries no such spacing.
 
-`TEMPLATE_WITHOUT_FRAME` refuses a file with no titled layout or no room under the title. A company whose design lives in its slides and leaves the master bare gets a bare deck: nothing in the file says which of those shapes are design.
+`TEMPLATE_WITHOUT_FRAME` refuses a file with no titled layout or no room under the title. A company whose design lives in its slides and leaves the master bare gets a bare deck: nothing in the file says which of those shapes are design. `TEMPLATE_SIDE_EMPTY` lets the deck through and has the person told: a file made for 4:3 and widened keeps its places where they were, so more than a quarter of every slide stays empty. The places are the company's, so the skill does not move them.
 
 ### The PPTX
 
 Colors are the theme's scheme colors and typefaces its theme fonts, so a person who changes the theme in PowerPoint restyles the deck. The title is the layout's title placeholder, and the footer and slide number are fields. Tables, charts and text are native. A drawing's boxes are shapes and its links are connectors, joined to the boxes they run between.
 
 A photo is a picture that holds the whole image and is cropped to its frame, so a person can move it, change the crop or put another in its place. The logo is one too, grouped with its white plate when it stands on one. Behind them the page's ground is a plain fill. An image is written upright, whichever way the camera was held, at twice the size it is drawn. The logo stands in the first corner clear of text and pictures, or on a photo with a plate under it; a page with no such corner carries no logo.
- No text is smaller than 12 points.
+
+No text is smaller than 12 points.
 
 ### The visual review
 

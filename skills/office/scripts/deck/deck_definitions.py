@@ -10,7 +10,7 @@ from powerpoint.definitions import CHART_POINT_OUTSIDE_AXIS, CHART_ZERO_MISALIGN
 from deck.draft_claims import UNSUPPORTED_CLAIM
 from deck.outline_doubts import DOUBT_ISSUE_KINDS
 from deck.company_template.kept_file import TEMPLATE_UNREADABLE
-from deck.company_template.template import TEMPLATE_WITHOUT_FRAME
+from deck.company_template.template import TEMPLATE_SIDE_EMPTY, TEMPLATE_WITHOUT_FRAME
 from deck.compose.composer import COMPOSER_ISSUE_KINDS
 from deck.compose.outline import OUTLINE_ISSUE_KINDS
 from deck.check_deck import NOT_A_DECK_FILE
@@ -41,6 +41,7 @@ CHECK_ISSUE_KINDS = (
     *LOOK_ISSUE_KINDS,
     TEMPLATE_UNREADABLE,
     TEMPLATE_WITHOUT_FRAME,
+    TEMPLATE_SIDE_EMPTY,
     REQUESTED_FONT_UNAVAILABLE,
     *OUTLINE_ISSUE_KINDS,
     *COMPOSER_ISSUE_KINDS,
