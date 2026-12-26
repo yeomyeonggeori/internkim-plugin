@@ -171,6 +171,17 @@ class TemplateLookTest(unittest.TestCase):
                 self.assertGreaterEqual(contrast_ratio(look.seeds.ink, look.seeds.paper), 7)
                 self.assertGreaterEqual(contrast_ratio(look.seeds.accent, look.seeds.paper), 3)
 
+    def test_a_template_widened_without_its_layouts_is_used_and_the_person_told(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "company.pptx"
+            narrow = Presentation()
+            narrow.slide_width = round(narrow.slide_height * 16 / 9)
+            narrow.save(str(path))
+            look, issues = template_look(path, {"pages": [COVER]})
+        self.assertIsNotNone(look)
+        self.assertEqual([issue.kind.code for issue in issues], ["TEMPLATE_SIDE_EMPTY"])
+        self.assertIn("right 29%", issues[0].message)
+
 
 if __name__ == "__main__":
     unittest.main()

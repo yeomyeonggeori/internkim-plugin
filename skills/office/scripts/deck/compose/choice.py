@@ -29,7 +29,11 @@ class Candidate:
 
     @property
     def fits(self) -> bool:
-        return self.overflow <= 0 and self.measured.right <= self.measured.frame.right + ROUNDING and not self.faults
+        return self.overflow <= 0 and self.stays_in_its_width
+
+    @property
+    def stays_in_its_width(self) -> bool:
+        return self.measured.right <= self.measured.frame.right + ROUNDING and not self.faults
 
     @property
     def faults(self) -> int:

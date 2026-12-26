@@ -17,12 +17,15 @@ def shape_xml(shape_id: int, shape: dict, scale: SlideScale) -> str:
 
 def box_xml(shape_id: int, shape: dict, scale: SlideScale) -> str:
     box = shape["box"]
-    width, height = scale.x(box["right"] - box["left"]), scale.y(box["bottom"] - box["top"])
     return (
         f'<p:sp><p:nvSpPr><p:cNvPr id="{shape_id}" name="Box {shape_id}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>'
-        f'<p:spPr><a:xfrm><a:off x="{scale.x(box["left"])}" y="{scale.y(box["top"])}"/><a:ext cx="{width}" cy="{height}"/></a:xfrm>'
+        f"<p:spPr><a:xfrm>{place_xml(box, scale)}</a:xfrm>"
         f"{preset_geometry_xml(shape, box)}{fill_xml(shape.get('fill'))}{outline_xml(shape.get('line'), scale)}</p:spPr></p:sp>"
     )
+
+
+def place_xml(box: dict, scale: SlideScale) -> str:
+    return f'<a:off x="{scale.x(box["left"])}" y="{scale.y(box["top"])}"/><a:ext cx="{scale.x(box["right"] - box["left"])}" cy="{scale.y(box["bottom"] - box["top"])}"/>'
 
 
 def preset_geometry_xml(shape: dict, box: dict) -> str:

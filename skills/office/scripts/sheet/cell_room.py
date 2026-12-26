@@ -67,6 +67,10 @@ def drawn_pixels(request: FontRequest, text: str) -> float:
     return FONTS.width(request, text)
 
 
+def on_one_line(text: str) -> str:
+    return text.replace("\n", "")
+
+
 def needed_width(font, text: str) -> int:
     return math.ceil((drawn_pixels(font_request(font), text) + 2 * CELL_PADDING_PIXELS) / MAXIMUM_DIGIT_PIXELS)
 

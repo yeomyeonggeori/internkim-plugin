@@ -11,6 +11,7 @@ from charts.kinds import PERCENT_GROUPING, STACKED_GROUPINGS, plot_kind
 from charts.look import GENERAL_FORMAT, LABEL_FLAGS, ChartLook, LabelLook, TextLook, document_look
 from charts.svg import MOST_GRID_LINES, ChartModel, ChartSeries, chart_svg, nice_step, plotted_values
 from sheet.operations.charts import REVERSED_ORIENTATION
+from sheet.preview.text_runs import VISIBLE_PIXELS
 from render.office_preview import data_uri, pixels, style_attribute
 from core.units import emu_to_pixels, points_to_pixels
 from core.office_theme import ACCENT_SLOTS, THEME_SLOTS
@@ -18,7 +19,6 @@ from sheet.workbook.theme_colors import DRAWN_SLOTS
 
 
 ACCENT_POSITIONS = tuple(THEME_SLOTS.index(slot) for slot in ACCENT_SLOTS)
-VISIBLE_PIXELS = 0.5
 # ECMA-376 Part 1, 20.1.4.1.24 latin: +mj-lt names the theme's major Latin font
 THEME_TITLE_FONT = "+mj-lt"
 SLOT_DRAWN_AS = {drawn: slot for slot, drawn in DRAWN_SLOTS.items()}

@@ -769,6 +769,7 @@
       image.classList.add("kit-logo");
       image.setAttribute("src", logo.src);
       image.setAttribute("alt", "");
+      image.setAttribute("data-name", "Logo");
       image.style.setProperty("aspect-ratio", String(logo.ratio));
       if (getComputedStyle(slide).position === "static") slide.style.setProperty("position", "relative");
       slide.appendChild(image);
@@ -776,7 +777,9 @@
     });
   }
 
-  function contentRects(slide, logoImage) {
+  const drawnMedia = "svg, canvas, table, figure";
+
+  function contentRects(slide, logoImage, media) {
     const rects = [];
     const range = document.createRange();
     const visit = (node) => {
@@ -789,7 +792,7 @@
       if (node.nodeType === 1 && !node.matches("aside, .kit-logo")) Array.from(node.childNodes).forEach(visit);
     };
     visit(slide);
-    slide.querySelectorAll("img, svg, canvas, table, figure").forEach((element) => {
+    slide.querySelectorAll(media).forEach((element) => {
       if (element !== logoImage && !element.closest("aside") && !element.parentElement.closest("svg")) rects.push(element.getBoundingClientRect());
     });
     return rects.filter((rect) => rect.width > 0 && rect.height > 0);
@@ -808,18 +811,23 @@
     return image;
   }
 
+  async function standsInAClearCorner(slide, media, layOut) {
+    for (const corner of logoCorners) {
+      const image = placeLogo(slide, corner);
+      if (layOut) await layOut(slide);
+      const box = image.getBoundingClientRect();
+      if (!contentRects(slide, image, media).some((rect) => overlaps(box, rect))) return true;
+    }
+    return false;
+  }
+
   async function placeLogos(layOut) {
     for (const slide of slides()) {
-      if (!slide.querySelector("img.kit-logo")) continue;
-      let chosen = logoCorners[0];
-      for (const corner of logoCorners) {
-        const image = placeLogo(slide, corner);
-        if (layOut) await layOut(slide);
-        chosen = corner;
-        const box = image.getBoundingClientRect();
-        if (!contentRects(slide, image).some((rect) => overlaps(box, rect))) break;
-      }
-      placeLogo(slide, chosen);
+      const image = slide.querySelector("img.kit-logo");
+      if (!image || (await standsInAClearCorner(slide, `img, ${drawnMedia}`, layOut))) continue;
+      image.classList.add("kit-plated");
+      if (await standsInAClearCorner(slide, drawnMedia, layOut)) continue;
+      image.remove();
       if (layOut) await layOut(slide);
     }
   }

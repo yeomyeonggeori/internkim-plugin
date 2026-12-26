@@ -61,11 +61,11 @@ def with_a_head_over_the_names(page: dict) -> dict:
     return page | {"table": table | {"columns": ["", *table["columns"]]}}
 
 
-def checked_outline(document: dict, listed_photos: set[str], requested_page_count: int | None) -> tuple[Outline, list[Issue]]:
+def checked_outline(document: dict, listed_photos: set[str]) -> tuple[Outline, list[Issue]]:
     outline = outline_of(document)
     issues = [issue for number, fields in enumerate(document["pages"], start=1) for issue in two_body_issues(fields, number)]
     issues += [issue for number, page in enumerate(outline.pages, start=1) for issue in page_issues(page, number, listed_photos)]
-    return outline, issues + count_issues(outline, requested_page_count)
+    return outline, issues
 
 
 def two_body_issues(fields: dict, number: int) -> list[Issue]:
@@ -225,7 +225,22 @@ def placeholders(page: Page, refuse: Refuse) -> list[Issue]:
     return [refuse(PLACEHOLDER_LEFT, f"still holds {', '.join(found)}", "take every figure and name from the request or its attachments; leave out what they do not state")] if found else []
 
 
-def count_issues(outline: Outline, requested_page_count: int | None) -> list[Issue]:
-    if requested_page_count in (None, len(outline.pages)):
+def long_table_note(outline: Outline, slides_of_each_page: dict[int, int]) -> str:
+    return "; ".join(f'the table on page {number} "{outline.pages[number - 1].title}" goes on over {count} slides' for number, count in slides_of_each_page.items() if count > 1)
+
+
+def slide_count(outline: Outline, slides_of_each_page: dict[int, int]) -> int:
+    return sum(slides_of_each_page.get(number, 1) for number in range(1, len(outline.pages) + 1))
+
+
+def count_issues(outline: Outline, slides_of_each_page: dict[int, int], requested: int | None) -> list[Issue]:
+    page_count, count = len(outline.pages), slide_count(outline, slides_of_each_page)
+    if requested in (None, count):
         return []
-    return [SLIDE_COUNT_MISMATCH.issue(f"the outline has {len(outline.pages)} pages, but {requested_page_count} were requested", "outline")]
+    if count == page_count:
+        return [SLIDE_COUNT_MISMATCH.issue(f"the outline has {page_count} pages, but {requested} were requested", "outline")]
+    problem = f"the outline's {page_count} pages make {count} slides, but {requested} were requested: {long_table_note(outline, slides_of_each_page)}"
+    pages_that_fit = page_count + requested - count
+    fewer_rows = ["keep the rows the title needs, so the table takes fewer slides"] if count > requested else []
+    another_count = [f"write {pages_that_fit} pages"] if pages_that_fit > 1 else []
+    return [SLIDE_COUNT_MISMATCH.issue(problem, "outline", ", or ".join(fewer_rows + another_count))]

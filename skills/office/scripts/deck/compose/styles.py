@@ -13,7 +13,8 @@ from look.variables import color_declarations, rule, slide_declarations
 COMPOSER_STYLESHEET = KIT_PATH / "compose.css"
 ALONE_SCALES = {"large": 2.0, "open": 2.0, "roomy": 1.75, "regular": 1.5, "compact": 1.0}
 DISPLAY_SCALES = {"large": 1.2, "open": 1.2, "roomy": 1.0, "regular": 0.8, "compact": 0.55}
-GAP, PADDING, CELL_PADDING = 48, 22, 14
+GAP, PADDING = 48, 22
+CELL_PADDINGS = {"large": 20, "open": 16, "roomy": 16, "regular": 12, "compact": 8}
 TITLE_LEAD = 8
 
 
@@ -34,7 +35,7 @@ def size_rule(look: Look, setting: str) -> str:
     declared = {
         "item-head": min(sized.heading, sizes.title - TITLE_LEAD), "item-text": sized.body, "cell": sized.table, "note": sized.small, "number": sized.figure_medium, "reading": sized.lead,
         "number-of-two": midway if setting == SETTINGS[-1] else sized.figure, "number-of-three": midway, "number-lead": midway if setting == SETTINGS[-1] else sizes.figure, "number-alone": round(sizes.figure * ALONE_SCALES[setting]),
-        "ask": min(even((sized.heading + sizes.title) / 2), sizes.title - TITLE_LEAD), "display": even(sizes.display * DISPLAY_SCALES[setting]), "gap": spaced(GAP, setting), "pad": spaced(PADDING, setting), "cell-pad": spaced(CELL_PADDING, setting),
+        "ask": min(even((sized.heading + sizes.title) / 2), sizes.title - TITLE_LEAD), "display": even(sizes.display * DISPLAY_SCALES[setting]), "gap": spaced(GAP, setting), "pad": spaced(PADDING, setting), "cell-pad": CELL_PADDINGS[setting],
     }
     return rule(f"section.size-{setting}", {name: f"{pixels}px" for name, pixels in declared.items()})
 

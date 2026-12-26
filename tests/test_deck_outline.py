@@ -8,7 +8,7 @@ from compose_generated_decks import REPEATED_BY_CHANCE
 from generated_outlines import OutlineWriter
 
 from deck.compose.forms import CHART_LABELS, CHART_SERIES, FORMS, TABLE_COLUMNS, TABLE_ROWS, TEXT_LIMITS  # noqa: E402
-from deck.compose.outline import OUTLINE_ISSUE_KINDS, checked_outline, read_outline  # noqa: E402
+from deck.compose.outline import OUTLINE_ISSUE_KINDS, checked_outline, count_issues, read_outline  # noqa: E402
 from deck.deck_guide import OUTLINE_LINES, form_lines  # noqa: E402
 
 
@@ -55,7 +55,7 @@ ACCEPTED = {
 
 
 def codes(page: dict) -> list[str]:
-    _, issues = checked_outline({"pages": [COVER, {"title": "The page"} | page]}, {"/photos/listed.jpg"}, None)
+    _, issues = checked_outline({"pages": [COVER, {"title": "The page"} | page]}, {"/photos/listed.jpg"})
     return [issue.kind.code for issue in issues]
 
 
@@ -87,7 +87,7 @@ class OutlineTest(unittest.TestCase):
             with self.subTest(seed):
                 document = OutlineWriter(seed).outline()
                 self.assertEqual(read(document), [])
-                _, issues = checked_outline(document, set(), None)
+                _, issues = checked_outline(document, set())
                 self.assertEqual([issue.message for issue in issues if issue.kind.code not in REPEATED_BY_CHANCE], [])
 
     def test_a_row_of_another_length_is_refused(self):
@@ -100,10 +100,10 @@ class OutlineTest(unittest.TestCase):
             path.write_text(json.dumps({"pages": [COVER, {"title": "Water costs more", "table": table}]}), encoding="utf-8")
             document, _ = read_outline(path)
         self.assertEqual(document["pages"][1]["table"]["columns"], ["", "Water", "Motor"])
-        self.assertEqual(checked_outline(document, set(), None)[1], [])
+        self.assertEqual(checked_outline(document, set())[1], [])
 
     def test_a_refused_choice_says_what_a_choice_is(self):
-        _, issues = checked_outline({"pages": [COVER, {"title": "The page"} | REFUSED["TABLE_INVALID"]]}, set(), None)
+        _, issues = checked_outline({"pages": [COVER, {"title": "The page"} | REFUSED["TABLE_INVALID"]]}, set())
         self.assertIn("choice is the column the deck recommends, one of Cost", issues[0].message)
 
     def test_a_document_of_another_shape_names_the_field(self):
@@ -112,8 +112,9 @@ class OutlineTest(unittest.TestCase):
         self.assertEqual(read({"pages": [COVER, {"title": "Costs", "chart": copy.deepcopy(CHART) | {"shows": "pie"}}]}), ["INVALID_VALUE"])
 
     def test_the_page_count_the_person_asked_for_is_held(self):
-        _, issues = checked_outline({"pages": [COVER]}, set(), 3)
-        self.assertEqual([issue.kind.code for issue in issues], ["SLIDE_COUNT_MISMATCH"])
+        outline, _ = checked_outline({"pages": [COVER]}, set())
+        self.assertEqual([issue.kind.code for issue in count_issues(outline, {1: 1}, 3)], ["SLIDE_COUNT_MISMATCH"])
+        self.assertEqual(count_issues(outline, {1: 1}, 1), [])
 
     def test_the_guide_prints_the_limits_the_check_holds(self):
         guide = "\n".join([*OUTLINE_LINES, *form_lines()])

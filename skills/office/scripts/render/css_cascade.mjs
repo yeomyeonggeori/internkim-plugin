@@ -37,7 +37,7 @@ const properties = {
   "background-color": ["rgba(0, 0, 0, 0)", false], "background-image": ["none", false], "background-size": ["auto", false], "background-repeat": ["repeat", false], "background-clip": ["border-box", false],
   "-webkit-background-clip": ["border-box", false], "box-shadow": ["none", false], filter: ["none", false], "backdrop-filter": ["none", false],
   "mix-blend-mode": ["normal", false], "clip-path": ["none", false], "mask-image": ["none", false], "-webkit-mask-image": ["none", false],
-  perspective: ["none", false], transform: ["none", false], isolation: ["auto", false], "object-fit": ["fill", false],
+  perspective: ["none", false], transform: ["none", false], isolation: ["auto", false], "object-fit": ["fill", false], "object-position": ["50% 50%", false],
   "overflow-x": ["visible", false], "overflow-y": ["visible", false], "box-sizing": ["content-box", false], content: ["normal", false],
   "outline-style": ["none", false], "outline-width": ["medium", false], "outline-color": ["currentcolor", false],
   "border-collapse": ["separate", true], width: ["auto", false], height: ["auto", false], "max-width": ["none", false], "max-height": ["none", false],

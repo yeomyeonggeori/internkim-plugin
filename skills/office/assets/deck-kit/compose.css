@@ -6,6 +6,7 @@ section i { font-style: normal; }
 
 .page > * { flex: none; }
 .title { font-family: var(--display-font); font-size: var(--size-title); font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; }
+.part-sign { font-family: var(--text-font); font-size: 0.55em; font-weight: 400; letter-spacing: 0; white-space: nowrap; color: var(--muted); }
 .display { font-family: var(--display-font); font-size: var(--display); font-weight: var(--display-weight); line-height: 1.18; letter-spacing: -0.01em; }
 .lead { margin-top: 18px; max-width: 1240px; font-size: var(--size-body); line-height: 1.45; color: var(--muted); }
 .body { margin-top: 52px; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
@@ -87,6 +88,8 @@ tr.mark td { font-weight: 700; color: var(--accent-text); }
 .comparison td.point { font-weight: var(--strong-weight); }
 .comparison :is(th, td).number { padding-left: 24px; padding-right: 24px; }
 :is(th, td).chosen { padding-left: 24px; padding-right: 24px; background: var(--tint); }
+tr.on-another-slide { visibility: collapse; }
+table tr.on-another-slide td { padding-top: 0; padding-bottom: 0; border-width: 0; line-height: 0; visibility: hidden; }
 .comparison td.chosen { font-weight: var(--strong-weight); }
 
 .table-beside, .chart-beside { display: flex; gap: 72px; align-items: flex-start; }

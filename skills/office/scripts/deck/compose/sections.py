@@ -132,15 +132,20 @@ class SetTable:
         shown = column.cells[index] if column else self.table.every_row[index][place]
         return f'<td class="{self.classes(place)}">{escaped(shown)}</td>'
 
+    def row_kind(self, index: int) -> str:
+        if index == len(self.table.rows):
+            return "total"
+        return "mark" if self.table.every_row[index][0] == self.table.mark else ""
+
     def row(self, index: int) -> str:
-        is_total = index == len(self.table.rows)
-        kind = "total" if is_total else "mark" if self.table.every_row[index][0] == self.table.mark else ""
+        kind = " ".join(filter(None, (self.row_kind(index), "" if index in self.table.shown_places else "on-another-slide")))
         return f'<tr class="{kind}">{"".join(self.cell(place, index) for place in range(len(self.numeric)))}</tr>'
 
     @property
     def markup(self) -> str:
         heads = "".join(map(self.head, range(len(self.numeric))))
-        rows = "".join(map(self.row, range(len(self.table.every_row))))
+        places = sorted(range(len(self.table.every_row)), key=lambda index: index not in self.table.shown_places)
+        rows = "".join(map(self.row, places))
         return f'<table class="{"comparison" if self.is_comparison else "amounts"}"><thead><tr>{heads}</tr></thead><tbody>{rows}</tbody></table>'
 
 
@@ -236,7 +241,7 @@ def ground_of(page: Page, arrangement: str, frame: DeckFrame) -> str:
 def photo_markup(page: Page, is_measured: bool) -> str:
     if not page.photo:
         return ""
-    return '<div class="photo"></div>' if is_measured else f'<img class="photo" src="{escaped(page.photo)}" alt="">'
+    return '<div class="photo"></div>' if is_measured else f'<img class="photo" src="{escaped(page.photo)}" data-name="Photo" alt="">'
 
 
 def space_markup(page: Page) -> str:
@@ -255,7 +260,7 @@ def written_place(name: str, part: str, place: TextPlace, texts: tuple[str, ...]
 
 
 def template_said(page: Page, name: str, held: TemplatePage, template: Template) -> str:
-    title, texts = written_place(name, "title", held.title, (page.title,), template), page.said_beside_the_title
+    title, texts = written_place(name, "title", held.title, (page.written_title,), template), page.said_beside_the_title
     if held.said is None:
         return title + paragraph("lead", page.lead) + paragraph("meta", page.meta)
     return title + (written_place(name, "said", held.said, texts, template) if texts else "")
@@ -280,7 +285,8 @@ def template_surround(page: Page, number: int, arrangement: str, template: Templ
 
 
 def own_surround(page: Page, number: int, arrangement: str, frame: DeckFrame) -> Surround:
-    title = f'<h1 data-title class="{"display" if arrangement in WORDY else "title"}">{escaped(page.title)}</h1>'
+    sign = f' <span class="part-sign">{escaped(page.part_sign)}</span>' if page.part_sign else ""
+    title = f'<h1 data-title class="{"display" if arrangement in WORDY else "title"}">{escaped(page.title)}{sign}</h1>'
     foot = f'<div class="kit-foot"><span class="kit-foot-title">{escaped(frame.title)}</span><span class="kit-page-number">{number}</span></div>'
     return Surround(ground_of(page, arrangement, frame), f"{paragraph('meta', page.meta)}{title}{paragraph('lead', page.lead)}", "" if arrangement == COVER else foot)
 

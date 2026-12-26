@@ -24,7 +24,7 @@ def layered(sizes: tuple[int, ...], cut: str, text: str) -> dict:
 
 
 def refused_codes(drawing: dict) -> list[str]:
-    return [issue.kind.code for issue in checked_outline({"pages": [COVER, {"title": "길의 속", "drawing": drawing}]}, set(), None)[1]]
+    return [issue.kind.code for issue in checked_outline({"pages": [COVER, {"title": "길의 속", "drawing": drawing}]}, set())[1]]
 
 
 def touch(first: dict, second: dict, apart: float = 8) -> bool:

@@ -1,10 +1,20 @@
 import re
+import sys
 import unittest
 import zipfile
 
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
+from openpyxl.styles import Alignment
+from openpyxl.utils import get_column_letter
 
-from sheet_fixture import WorkbookFixture, run_office, run_office_python
+from sheet_fixture import SCRIPTS_PATH, WorkbookFixture, run_office, run_office_python
+
+sys.path.insert(0, str(SCRIPTS_PATH))
+
+from fonts.preview import FontRegistry  # noqa: E402
+from render.office_preview import Preview  # noqa: E402
+from sheet.preview.colors import theme_palette  # noqa: E402
+from sheet.preview.pages import SheetPreviewer  # noqa: E402
 
 ROW_EMU = 190500
 CHART_AT_ROW = r"""
@@ -40,7 +50,44 @@ chart.add_data(Reference(sheet, min_col=2, min_row=1, max_row=4), titles_from_da
 sheet.add_chart(chart, TwoCellAnchor(_from=AnchorMarker(col=3, row=2), to=AnchorMarker(col=9, row={end_row}, rowOff={end_offset})))
 workbook.save("book.xlsx")
 """
+LONG_TEXT = "Weighed on the depot scale before wrapping"
 MONTHS = [["month", "sales", "margin"], ["Jan", 120, 0.21], ["Feb", 150, 0.24], ["Mar", 90, 0.18], ["Apr", 170, 0.27]]
+
+
+class RunningTextTest(unittest.TestCase):
+    def laid_out(self, cell, text=LONG_TEXT, last_row=4, **alignment):
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.append(["parcel", None, "weight"])
+        sheet[f"C{last_row}"] = 1
+        sheet[cell] = text
+        sheet[cell].alignment = Alignment(**alignment)
+        previewer = SheetPreviewer(workbook, workbook, "", theme_palette(workbook.loaded_theme), FontRegistry(), Preview(title=""))
+        return previewer, previewer.sheet_pages(sheet, sheet)
+
+    def printed_cells(self, pages):
+        return [f"{get_column_letter(columns[0])}{rows[0]}:{get_column_letter(columns[-1])}{rows[-1]}" for _, columns, rows, _, _ in pages]
+
+    def test_the_pages_reach_as_far_as_a_text_runs_over_empty_cells(self):
+        for name, cell, arguments, expected in (
+            ("on from the last column", "C2", {}, "A1:G4"),
+            ("on from the first column", "A3", {}, "A1:E4"),
+            ("to both sides of a centred cell", "C2", {"horizontal": "center"}, "A1:E4"),
+            ("to the left of a right-aligned cell", "C2", {"horizontal": "right"}, "A1:C4"),
+            ("wrapped", "C2", {"wrap_text": True}, "A1:C4"),
+            ("turned", "C2", {"textRotation": 90}, "A1:C4"),
+            ("shrunk to its cell", "C2", {"shrink_to_fit": True}, "A1:C4"),
+            ("up to a neighbour with a value", "A4", {}, "A1:C4"),
+            ("a formula written longer than its result", "C2", {"text": f'=IF(A1="", "{LONG_TEXT}", "no")'}, "A1:C4"),
+        ):
+            with self.subTest(name):
+                self.assertEqual(self.printed_cells(self.laid_out(cell, **arguments)[1]), [expected])
+
+    def test_a_text_running_over_the_page_edge_goes_on_only_on_the_page_beside_it(self):
+        previewer, pages = self.laid_out("A60", f"{LONG_TEXT}, {LONG_TEXT}, {LONG_TEXT}", last_row=58)
+        self.assertEqual(self.printed_cells(pages), ["A1:J46", "A47:J60", "K47:M60"])
+        drawn = [LONG_TEXT in previewer.page_html(number, 3, *page) for number, page in enumerate(pages, start=1)]
+        self.assertEqual(drawn, [False, True, True])
 
 
 class RenderedPagesTest(WorkbookFixture):
@@ -57,6 +104,15 @@ class RenderedPagesTest(WorkbookFixture):
         self.apply([{"op": "set_page_setup", "printArea": "A1:B3"}])
         envelope, _ = self.render()
         self.assertEqual([page["cells"] for page in envelope["details"]["pageContents"]], ["A1:B3"])
+
+    def test_a_note_under_a_table_of_ours_is_drawn_whole_and_cut_at_a_print_area(self):
+        self.create_workbook([{"title": "Sales", "rows": MONTHS}])
+        self.apply([{"op": "set_cell", "sheet": "Sales", "cell": "A8", "value": LONG_TEXT}])
+        envelope, _ = self.render()
+        self.assertEqual([page["cells"] for page in envelope["details"]["pageContents"]], ["A1:E8"])
+        self.apply([{"op": "set_page_setup", "printArea": "A1:C8"}])
+        envelope, _ = self.render()
+        self.assertEqual([page["cells"] for page in envelope["details"]["pageContents"]], ["A1:C8"])
 
     def test_a_combo_chart_draws_its_bars_and_its_line_on_a_second_axis(self):
         self.create_workbook([{"title": "Sales", "rows": MONTHS}])
