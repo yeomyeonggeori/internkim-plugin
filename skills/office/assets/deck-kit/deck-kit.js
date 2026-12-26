@@ -758,6 +758,12 @@
     return node.nodeType === textNodeType ? node : lastTextNode(node.lastChild);
   }
 
+  function raiseSmallUnits() {
+    document.querySelectorAll(".value :is(.unit, .qualifier)").forEach((unit) => {
+      if (fontSize(unit) < settingSize(unit.closest("section"), "note")) unit.style.setProperty("font-size", "var(--note)");
+    });
+  }
+
   function separateUnits() {
     document.querySelectorAll("section :not(figure *, .kit-foot)").forEach((unit) => {
       const number = lastTextNode(unit.previousSibling);
@@ -1286,6 +1292,7 @@
       document.body.setAttribute("data-kit-prepared", "true");
       drawLogos();
       document.querySelectorAll("section figure[data-chart]").forEach(renderChart);
+      raiseSmallUnits();
       spaceDigits();
       separateUnits();
     }

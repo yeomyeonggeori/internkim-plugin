@@ -23,7 +23,6 @@ section i { font-style: normal; }
 .value.accent { color: var(--accent-large); }
 .unit, .qualifier { font-family: var(--text-font); font-size: 0.36em; font-weight: var(--strong-weight); letter-spacing: 0; }
 .figure .unit, .figure .qualifier { font-size: 0.26em; }
-.size-compact .figure-medium :is(.unit, .qualifier) { font-size: 0.4em; }
 
 .columns, .figure-columns, .step-columns { display: flex; gap: var(--gap); align-items: stretch; }
 .columns > .item, .figure-columns > .item { flex: 1 1 0; min-width: 0; }

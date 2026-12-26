@@ -234,7 +234,7 @@ Colors are the theme's scheme colors and typefaces its theme fonts, so a person 
 
 A photo is a picture that holds the whole image and is cropped to its frame, so a person can move it, change the crop or put another in its place. The logo is one too, grouped with its white plate when it stands on one. Behind them the page's ground is a plain fill. An image is written upright, whichever way the camera was held, at twice the size it is drawn. The logo stands in the first corner clear of text and pictures, or on a photo with a plate under it; a page with no such corner carries no logo.
 
-No text is smaller than 13 points except the foot, at 12.
+No text is smaller than the table above allows, the unit beside a number included; the foot stands at 12 points.
 
 ### The visual review
 

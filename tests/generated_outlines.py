@@ -8,7 +8,7 @@ from composed_deck_fixture import SCRIPTS_PATH  # noqa: F401
 from deck.compose.forms import CHART_LABELS, CHART_SERIES, CUTS, DRAWING_PARTS, FORMS, LAYERS, SHOWS, TABLE_COLUMNS, TABLE_ROWS, TEXT_LIMITS, ItemCount  # noqa: E402
 from deck.compose.outline import SPACE_FORMS  # noqa: E402
 from deck.deck_look import DeckLook  # noqa: E402
-from look.seeds import CONTRASTS, CORNERS, GROUPINGS, seeds_of  # noqa: E402
+from look.seeds import AT_A_DESK, CONTRASTS, CORNERS, GROUPINGS, IN_A_ROOM, ON_A_LOOP, seeds_of  # noqa: E402
 
 
 LATIN_WORDS = "the river garden opens after rain and nobody waits outside for a second key when volunteers carry benches back inside before evening classes start".split()
@@ -17,6 +17,7 @@ SHARES = (0.1, 0.5, 1.0)
 LONGEST_NAME_SHARE = 0.5
 PARTS_WITH_A_TEXT = (0.0, 0.5, 1.0, 1.0)
 PAGE_KINDS = (*FORMS, "")
+WAYS_TO_READ_IT = (IN_A_ROOM, IN_A_ROOM, AT_A_DESK, ON_A_LOOP)
 PAPERS = (("#FBFAF7", "#1D2226", "#1F5FA8"), ("#14211C", "#F1F4EE", "#F08A24"), ("#FFFFFF", "#222222", "#0F766E"))
 FAMILIES = ("Paperlogy", "Pretendard", "Nanum Myeongjo")
 
@@ -103,7 +104,7 @@ class OutlineWriter:
     def look(self) -> DeckLook:
         paper, ink, accent = self.random.choice(PAPERS)
         written = {"subject": "a door, a key, a bench", "paper": paper, "ink": ink, "accent": accent, "display": self.random.choice(FAMILIES), "text": "Pretendard", "density": "regular"}
-        written |= {"contrast": self.random.choice(CONTRASTS), "corner": self.random.choice(CORNERS), "grouping": self.random.choice(GROUPINGS)}
+        written |= {"contrast": self.random.choice(CONTRASTS), "corner": self.random.choice(CORNERS), "grouping": self.random.choice(GROUPINGS), "shown": self.random.choice(WAYS_TO_READ_IT)}
         seeds, issues = seeds_of(written, "look.json")
         assert seeds is not None, issues
         return DeckLook(seeds)
