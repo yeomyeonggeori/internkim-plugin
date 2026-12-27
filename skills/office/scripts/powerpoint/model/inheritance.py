@@ -24,6 +24,11 @@ class SlideContext:
     presentation_element: object
     theme_element: object
 
+    @property
+    def slide_number(self) -> int:
+        order = [int(entry.get("id")) for entry in self.presentation_element.iter(qn("p:sldId"))]
+        return order.index(self.slide.slide_id) + int(self.presentation_element.get("firstSlideNum", "1"))
+
     def placeholder_chain(self, element) -> list[tuple[str, object]]:
         placeholder = placeholder_of(element)
         if placeholder is None:

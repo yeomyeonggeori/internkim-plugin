@@ -1,3 +1,4 @@
+from dataclasses import replace
 import re
 import sys
 import unittest
@@ -9,7 +10,7 @@ from test_deck_pptx_editing import KoreanDeckFixture, codes
 SCRIPTS_PATH = Path(__file__).resolve().parents[1] / "skills" / "office" / "scripts"
 sys.path.insert(0, str(SCRIPTS_PATH))
 
-from charts.look import ChartLook  # noqa: E402
+from charts.look import ChartLook, TextLook  # noqa: E402
 from charts.svg import ChartModel, ChartSeries, chart_svg  # noqa: E402
 from powerpoint.preview.chart_look import chart_model  # noqa: E402
 from powerpoint.description import chart_details  # noqa: E402
@@ -73,6 +74,10 @@ class ChartFormattingTest(KoreanDeckFixture):
                 self.assertEqual(codes(envelope), [code])
 
 
+def middle_of(svg: str, text: str) -> float:
+    return float(re.search(rf'<text x="[\d.]+" y="([\d.]+)"[^>]*>{text}</text>', svg).group(1))
+
+
 class AxisTitleDrawingTest(unittest.TestCase):
     def test_titles_are_drawn_below_and_turned_beside_the_plot(self):
         model = ChartModel(("1분기", "2분기"), (ChartSeries("매출", (1.0, 2.0), "column"),), axis_titles=("분기", "억 원"))
@@ -92,6 +97,17 @@ class AxisTitleDrawingTest(unittest.TestCase):
         look = ChartLook(series_colors=("#111111", "#222222"), slice_colors=("#111111",), gap_width=88, overlap=-14, plot_shares=(0, 0, 1, 1))
         first, second = re.findall(r'<rect x="([\d.]+)" y="[\d.]+" width="([\d.]+)" height="[\d.]+" fill="#(?:111111|222222)"/>', chart_svg(model, 302, 300, look, "Pretendard"))[:2]
         self.assertEqual([float(value) for value in (*first, *second)], [44.0, 100.0, 158.0, 100.0])
+
+    def test_large_letters_keep_the_legend_clear_of_the_names_under_the_bars(self):
+        model = ChartModel(("Week 49", "Week 50"), (ChartSeries("Knee", (3.0, 5.0), "column"), ChartSeries("Head", (1.0, 1.0), "column")))
+        for size in (10, 24, 36):
+            for groups in ((), (("December", 2),)):
+                with self.subTest(size=size, groups=groups):
+                    look = ChartLook(series_colors=("#111111", "#222222"), slice_colors=("#111111",), text=TextLook(size=size))
+                    svg = chart_svg(replace(model, category_groups=groups), 720, 480, look, "Pretendard")
+                    lowest_name = middle_of(svg, "December" if groups else "Week 49")
+                    self.assertGreaterEqual(middle_of(svg, "Knee") - lowest_name, size * 1.2)
+                    self.assertLessEqual(middle_of(svg, "Knee") + size / 2, 480)
 
     def test_a_pie_has_no_axis_to_title(self):
         model = ChartModel(("가", "나"), (ChartSeries("비중", (1.0, 2.0), "pie"),), axis_titles=("분기", ""))

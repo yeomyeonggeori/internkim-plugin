@@ -13,6 +13,9 @@ from core.text_script import is_ideograph
 from core.units import DEFAULT_TEXT_INSETS, EMU_PER_POINT
 
 
+SLIDE_NUMBER_FIELD = "slidenum"
+
+
 @dataclass(frozen=True)
 class Atom:
     text: str
@@ -181,8 +184,13 @@ def paragraph_atoms(context, shape_element, paragraph, font_scale: float, faces:
     return atoms
 
 
+def drawn_text(context, run) -> str:
+    is_slide_number = run.tag == qn("a:fld") and run.get("type") == SLIDE_NUMBER_FIELD
+    return str(context.slide_number) if is_slide_number and context is not None else run.findtext(qn("a:t")) or ""
+
+
 def run_atoms(context, shape_element, paragraph, run, font_scale: float, faces: set) -> list[Atom]:
-    text = run.findtext(qn("a:t")) or ""
+    text = drawn_text(context, run)
     style = run_style(context, shape_element, paragraph, run.find(qn("a:rPr")))
     size = style.size.value * font_scale
     atoms = []

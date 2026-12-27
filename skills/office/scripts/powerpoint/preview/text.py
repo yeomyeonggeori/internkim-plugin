@@ -9,7 +9,7 @@ from powerpoint.preview.paint import element, pixels, point_pixels
 from powerpoint.model.style import paragraph_chain, resolve_color, run_style
 from powerpoint.model.body_layout import BodyLayout
 from powerpoint.model.line_box import IN_POINTS, centred_baseline, exact_baseline
-from powerpoint.model.text_measure import line_spacing, paragraph_spacing, paragraph_value
+from powerpoint.model.text_measure import drawn_text, line_spacing, paragraph_spacing, paragraph_value
 from core.text_script import is_east_asian
 from fonts.measure import baseline_lift_points, font_face, line_height_points
 
@@ -85,14 +85,14 @@ def paragraph_html(paint: TextPaint, paragraph, layout: BodyLayout, counters: di
 
 def drop_to_baseline(paint: TextPaint, paragraph, spacing: tuple[str, float], layout: BodyLayout) -> float:
     mode, line_height = spacing
-    runs = [run for run in paragraph if run.tag in TEXT_TAGS and run.findtext(qn("a:t"))]
+    runs = [run for run in paragraph if run.tag in TEXT_TAGS and drawn_text(paint.context, run)]
     if mode != IN_POINTS or not runs:
         return 0
     return exact_baseline(line_height) - centred_baseline(line_height, max(run_lift(paint, paragraph, run, layout) for run in runs))
 
 
 def run_lift(paint: TextPaint, paragraph, run, layout: BodyLayout) -> float:
-    text, style = run.findtext(qn("a:t")), run_style(paint.context, paint.shape_element, paragraph, run.find(qn("a:rPr")))
+    text, style = drawn_text(paint.context, run), run_style(paint.context, paint.shape_element, paragraph, run.find(qn("a:rPr")))
     return max(baseline_lift_points(font_face(style.font_for(segment).value, style.bold.value), style.size.value * layout.font_scale, segment) for segment in script_segments(text))
 
 
@@ -113,7 +113,7 @@ def runs_html(paint: TextPaint, paragraph, chain: list, layout: BodyLayout) -> t
         elif child.tag in TEXT_TAGS:
             style = run_style(paint.context, paint.shape_element, paragraph, child.find(qn("a:rPr")))
             first_size = first_size if first_size is not None else style.size.value
-            pieces.extend(segment_html(paint, segment, style, child.find(qn("a:rPr")), layout, spacing) for segment in script_segments(child.findtext(qn("a:t")) or ""))
+            pieces.extend(segment_html(paint, segment, style, child.find(qn("a:rPr")), layout, spacing) for segment in script_segments(drawn_text(paint.context, child)))
     if first_size is None:
         style = run_style(paint.context, paint.shape_element, paragraph, paragraph.find(qn("a:endParaRPr")))
         first_size = style.size.value
