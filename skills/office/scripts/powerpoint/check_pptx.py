@@ -56,7 +56,7 @@ def check_presentation(presentation, source_path: Path, slide_selection: str | N
     return Result(summary=f"checked {len(numbers)} slides of {source_path}: {len(audit.issues)} layout issues", output_path=str(source_path), issues=tuple(issues), details=details)
 
 
-def write_preview(presentation, numbers: list[int], directory: Path) -> tuple[dict, list]:
+def write_preview(presentation, numbers: list[int], directory: Path, pdf_path: Path | None = None) -> tuple[dict, list]:
     preview = preview_document(presentation, numbers)
     directory.mkdir(parents=True, exist_ok=True)
     preview_path = directory / PREVIEW_NAME
@@ -64,7 +64,7 @@ def write_preview(presentation, numbers: list[int], directory: Path) -> tuple[di
     fonts = preview_fonts(preview.faces)
     details = {"preview": str(preview_path), "previewFonts": fonts}
     try:
-        rendered = draw_preview(preview_path, SLIDE_SELECTOR, fonts)
+        rendered = draw_preview(preview_path, SLIDE_SELECTOR, fonts, pdf_path)
     except (RendererUnavailable, RenderFailed) as reason:
         return details | {"seen": False}, [PPTX_NOT_RENDERED.issue(f"the preview of {len(numbers)} slides was written as HTML to {preview_path}, and no image of it was drawn: {reason}", str(preview_path))]
     return details | drawn_page_details(rendered), []

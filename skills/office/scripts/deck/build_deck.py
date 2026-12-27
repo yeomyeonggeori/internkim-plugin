@@ -26,15 +26,14 @@ def export_request(parsed) -> ExportRequest:
     )
 
 
-def keep_built_provenance(request: ExportRequest, details: dict) -> None:
+def keep_built_provenance(request: ExportRequest) -> None:
     document, _ = read_outline(request.deck.outline_path)
-    visual_review = {"visualReview": details["visualReview"]} if "visualReview" in details else {}
     for suffix in DELIVERABLE_EXTENSIONS:
         built_path = request.output_path(suffix)
         if built_path.is_file():
             write_source(built_path, {"command": "office create", "arguments": [str(built_path), str(request.deck.directory)],
                                       "deck": str(request.deck.directory), "claims": outline_claims(document), "claimTables": outline_tables(document), CLAIMS_DIGEST_KEY: file_digest(built_path),
-                                      "slides": document["pages"], "design": prepare_deck().to_json(), **visual_review})
+                                      "slides": document["pages"], "design": prepare_deck().to_json()})
 
 
 def main() -> Result:
@@ -44,7 +43,7 @@ def main() -> Result:
     result = export_deck(request)
     if result.status == "error":
         return result
-    keep_built_provenance(request, result.details or {})
+    keep_built_provenance(request)
     return with_spaces_named(result)
 
 

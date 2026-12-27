@@ -18,7 +18,7 @@ def main() -> Result:
     presentation = Presentation(str(source_path))
     numbers = select_pages(arguments.pages, len(presentation.slides))
     directory = preview_directory(source_path, arguments.output_directory)
-    details, issues = write_preview(presentation, numbers, directory)
+    details, issues = write_preview(presentation, numbers, directory, directory / f"{source_path.stem}.pdf")
     return Result(summary=f"drew {len(numbers)} of {len(presentation.slides)} slides of {source_path.name} in {directory}", output_path=str(directory), issues=tuple(issues), details=details)
 
 

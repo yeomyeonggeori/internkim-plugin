@@ -15,6 +15,7 @@ from core.number_format import displayed
 from core.office_arguments import route_arguments
 from core.office_result import Issue, Result, run_command
 from sheet.checks.chart_references import chart_reference_issues
+from sheet.checks.cut_text import cut_text_issues
 from sheet.formulas.stale_values import stale_cached_value_issues
 from sheet.sheet_definitions import BROKEN_DEFINED_NAME, FORMULA_ERROR, FORMULA_SYNTAX, PIVOT_VALUES_EMPTY
 from core.text_checks import PLACEHOLDER_LEFT, PLACEHOLDER_PATTERN, text_presence_issues
@@ -46,6 +47,7 @@ def content_issues(workbook, workbook_path: str, evaluation) -> list[Issue]:
         + formula_error_issues(evaluation, {issue.location for issue in named} | chart_gap_cells(workbook, evaluation))
         + defined_name_issues(workbook)
         + number_width_issues(workbook, evaluation)
+        + cut_text_issues(workbook, evaluation)
         + text_value_issues(workbook)
         + chart_reference_issues(workbook)
         + empty_pivot_issues(workbook)

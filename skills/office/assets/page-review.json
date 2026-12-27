@@ -1,0 +1,47 @@
+{
+  "overlap": {
+    "name": "drawn over each other",
+    "limit": 0.4,
+    "instructions": "Is a text or a number on this page covered or crossed by something that was not meant to lie on it: a line, a badge, a shape, a picture or a footer?",
+    "yes": "at least one text is covered or crossed",
+    "no": "every text stands clear, or lies on a plain colored area or picture made to carry it"
+  },
+  "broken_word": {
+    "name": "a word or label broken in its middle",
+    "limit": 0.6,
+    "instructions": "Does a word, a number or a short label break in its middle onto the next line, or leave a single letter, syllable, unit or bracket alone on a line?",
+    "yes": "at least one such break is visible",
+    "no": "lines break between words"
+  },
+  "cramped": {
+    "name": "squeezed",
+    "limit": 0.45,
+    "instructions": "Is content squeezed: a column so narrow that its text runs only a few words per line, or lines, rows and parts pressed against each other?",
+    "yes": "it is squeezed while other space stands unused, or parts touch",
+    "no": "text and parts have the room they need"
+  },
+  "stranded": {
+    "name": "left mostly empty",
+    "limit": 0.6,
+    "instructions": "Does the page look unfinished: a few leftover lines or rows alone on an otherwise empty page, or small content in a corner of a large empty area?",
+    "yes": "a large part of the page is empty by accident",
+    "no": "the page is filled, or its open space looks chosen",
+    "notFor": [
+      ".xlsx"
+    ]
+  },
+  "unreadable_chart": {
+    "name": "a chart that cannot be read",
+    "limit": 0.4,
+    "instructions": "Is there a chart on this page that cannot be read: no bars or lines in it, lines pressed into a flat band, labels that are cut, overlap or all say the same?",
+    "yes": "a chart is there and fails to show its values",
+    "no": "the chart can be read, or the page has no chart"
+  },
+  "poor_picture": {
+    "name": "a picture that is stretched, blurry or unrelated",
+    "limit": 0.5,
+    "instructions": "Is a photo or a drawing on this page stretched out of shape, blurry, or plainly unrelated to the text beside it?",
+    "yes": "at least one such picture is visible",
+    "no": "the pictures are sharp, in shape and about the text, or the page has none"
+  }
+}

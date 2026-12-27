@@ -21,10 +21,8 @@ from deck.review.acceptance import judge_build
 from deck.review.deck_review import review_deck
 from deck.review.evidence import clear_stale_render_evidence
 from deck.review.geometry_checks import GEOMETRY_FILE_NAME
-from deck.review.visual_review import write_visual_review
 from deck.self_running import Show, show_of, write_show
 from deck.source_preflight import read_checked_source
-from host import script_host
 from look.families import FONT_NOT_EMBEDDED
 from pdf.drawn_text import text_not_drawn_issues
 from powerpoint.chart_audit import presentation_chart_issues
@@ -70,28 +68,18 @@ def export_deck(request: ExportRequest) -> Result:
     html_output_path.write_text(deck_html_text(request.source_path, check.look), encoding="utf-8")
     derived = write_derived_outputs(request, html_output_path, check)
     issues = list(check.result.issues) + derived.issues
-    acceptance = judge_build(request.build_path, source_text, issues, deliverable_path(request), host_reviews_renders())
+    acceptance = judge_build(request.build_path, source_text, issues, deliverable_path(request))
     return Result(
         summary=f"{acceptance.verdict}. {build_summary(request, derived)}",
         output_path=deliverable_path(request),
         issues=tuple(issues),
-        details=build_details(request, derived) | spaces_to_fill(check.composed) | {"acceptance": acceptance.to_json()} | visual_review_details(request, check, issues),
+        details=build_details(request, derived) | spaces_to_fill(check.composed) | {"acceptance": acceptance.to_json()},
     )
-
-
-def host_reviews_renders() -> bool:
-    return script_host.is_present()
 
 
 def spaces_to_fill(composed: ComposedDeck) -> dict[str, list[dict]]:
     spaces = [{"page": number, "for": page.space} for number, page in enumerate(composed.outline.pages, start=1) if page.space]
     return {"spaces": spaces} if spaces else {}
-
-
-def visual_review_details(request: ExportRequest, check: DeckCheck, issues: list[Issue]) -> dict[str, str]:
-    if not host_reviews_renders():
-        return {}
-    return {"visualReview": str(write_visual_review(request, check.document, check.composed.page_numbers, issues))}
 
 
 def remove_previous_outputs(request: ExportRequest) -> None:
