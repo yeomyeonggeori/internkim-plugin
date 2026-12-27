@@ -4,6 +4,7 @@ import re
 import tempfile
 import unittest
 
+import pdfplumber
 from pypdf import PdfReader
 import pypdfium2
 
@@ -182,6 +183,44 @@ class DesignedPageTest(unittest.TestCase):
         envelope = draw_page(self.directory, designed(f"<h1>봄 숲 캠프</h1>{table}{FOOTER}"))
         self.assertNotIn("TABLE_COLUMN_EMPTY", codes_by_page(envelope).get("page 1", set()))
         self.assertNotIn("_", PdfReader(self.directory / "page.pdf").pages[0].extract_text())
+
+    def test_the_words_of_a_table_come_before_the_widths_its_cells_ask_for(self):
+        lots = (("디지털 피아노 88건반", "페달 포함", "350,000원 ~ 500,000원", "210,000원"), ("테너 색소폰", "눌린 자국 있음, 소리는 정상", "1,250,000원 ~ 1,800,000원", "750,000원"))
+        table = "".join(f'<tr><td>{name}</td><td>{state}</td><td class="price">{estimate}</td><td class="price">{start}</td></tr>' for name, state, estimate, start in lots)
+        widths = ("54mm", "10mm", "45%", "auto")
+        pages = [f'<h1>경매 도록</h1><table style="--price: {width}">{table}</table>{FOOTER}' for width in widths]
+        envelope = draw_page(self.directory, designed(*pages, style="table { width: 100%; border-collapse: collapse } td { padding: 8px } .price { white-space: nowrap; width: var(--price) }"))
+        found = codes_by_page(envelope)
+        for number, width in enumerate(widths, start=1):
+            with self.subTest(width=width):
+                self.assertFalse({"CONTENT_OVERFLOW", "CONTENT_OVERLAP", "MARGIN_OVERRUN", "OUT_OF_FRAME"} & found.get(f"page {number}", set()))
+                drawn = PdfReader(self.directory / "page.pdf").pages[number - 1].extract_text()
+                self.assertTrue(all(cell in drawn for lot in lots for cell in lot), drawn)
+
+    def test_a_label_column_keeps_the_width_it_asks_for_while_there_is_room(self):
+        self.assertAlmostEqual(self.column_starts('<table style="width: 100%"><tr><td style="width: 40mm; padding: 0">오전</td><td style="padding: 0">숲길</td></tr></table>', "오전", "숲길")[1], 40 * 72 / 25.4, delta=2)
+
+    def test_the_columns_of_a_fixed_table_are_alike_whatever_they_hold(self):
+        days = "".join(f'<td style="padding: 0">{day}</td>' for day in ("월", "화", "수 샘플골 어린이 겨울 체험 교실"))
+        first, second, third = self.column_starts(f'<table style="width: 100%; table-layout: fixed"><tr>{days}</tr></table>', "월", "화", "수")
+        self.assertAlmostEqual(second - first, third - second, delta=1)
+
+    def test_a_table_wider_than_its_page_is_named_with_how_far_it_reaches(self):
+        envelope = draw_page(self.directory, designed(f'<h1>봄 숲 캠프</h1><table><tr><td>오전</td><td style="min-width: 180mm">숲길 걷기</td></tr></table>{FOOTER}'))
+        messages = [issue["message"] for issue in envelope["issues"] if issue["code"] == "MARGIN_OVERRUN"]
+        self.assertRegex(" ".join(messages), r"table .*reaches \d+px into the page's right margin")
+
+    def test_columns_to_write_in_give_way_until_their_table_fits_its_page(self):
+        days = "".join(f"<tr><td>{day}</td>{'<td>___</td>' * 6}</tr>" for day in ("4월 10일 토요일", "4월 11일 일요일"))
+        heads = "".join(f"<th>{name}</th>" for name in ("날짜", "아침", "점심", "저녁", "산책", "약", "메모"))
+        envelope = draw_page(self.directory, designed(f'<h1>봄 숲 캠프</h1><table style="width: 100%"><tr>{heads}</tr>{days}</table>{FOOTER}'))
+        self.assertFalse({"MARGIN_OVERRUN", "OUT_OF_FRAME"} & codes_by_page(envelope).get("page 1", set()))
+
+    def column_starts(self, table: str, *words: str) -> list[float]:
+        draw_page(self.directory, designed(f"<h1>안내</h1>{table}{FOOTER}"))
+        with pdfplumber.open(self.directory / "page.pdf") as document:
+            starts = {word["text"]: word["x0"] for word in document.pages[0].extract_words()}
+        return [starts[word] - starts[words[0]] for word in words]
 
     def test_a_mark_to_write_on_is_drawn_as_a_line_and_never_as_letters(self):
         blanks = '<p>전화 <span style="border-bottom: 1px solid">________</span></p><p>___월 ___일</p>'

@@ -22,6 +22,7 @@ section { padding: 18mm; display: flex; flex-direction: column }
 ## What this renderer draws
 
 - Layout: flexbox, grid with numbered lines and spans, tables with `colspan` and `rowspan`, floats, and `position: absolute` inside a positioned parent. `___`, alone in a cell or within a line, is drawn as room to write by hand: give it no border and no word about it.
+- A table's columns take the width their words need; a `width` a cell asks for beyond that gets the room left over. `table-layout: fixed` is for a calendar or a register, whose columns are all alike.
 - Paint: linear, radial and conic gradients, `border-radius`, solid, dashed, dotted and double borders, `box-shadow`, `clip-path`, `transform`, `opacity`, `object-fit`, inline SVG, `::before` and `::after`.
 - A chart is its numbers, never bars or a line you place yourself: `<pre class="chart" style="width: 170mm">` holds `type: column`, `labels: Jan, Feb` and `values: 3, 5`, each on its own line.
 - Not drawn, and reported when used: `columns` (use grid), `grid-template-areas`, `writing-mode`, CSS counters, italics, blur filters, web fonts, scripts and other files' styles.- A page is as tall as its sheet. Content that does not fit is cut off and reported, never moved to the next page: shorten it, or add a `<section>`.

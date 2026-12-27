@@ -1,5 +1,6 @@
 import { fromHtml } from "@takumi-rs/helpers/html";
 import { createStyleEngine } from "./css_cascade.mjs";
+import { tableRows } from "./table_columns.mjs";
 
 const atomicTags = new Set(["img", "svg", "canvas", "video", "iframe", "object", "embed", "input", "button", "select", "textarea", "math", "audio", "picture"]);
 const flexOrGrid = new Set(["flex", "inline-flex", "grid", "inline-grid"]);
@@ -208,8 +209,7 @@ export function createLayout({ window, document, renderer, styleTexts, viewport,
   }
 
   function tableCells(table) {
-    const rows = Array.from(table.querySelectorAll("tr")).filter((row) => row.closest("table") === table);
-    return rows.flatMap((row) => visibleChildren(Array.from(row.childNodes)).filter((cell) => cell.nodeType === 1)).map((cell) => ({ element: cell }));
+    return tableRows(table).flatMap((row) => visibleChildren(Array.from(row.childNodes)).filter((cell) => cell.nodeType === 1)).map((cell) => ({ element: cell }));
   }
 
   function groupEntries(children) {

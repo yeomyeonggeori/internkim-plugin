@@ -1,3 +1,5 @@
+import { settleColumns } from "./table_columns.mjs";
+
 const sides = ["Top", "Right", "Bottom", "Left"];
 const wrappingDisplays = new Set(["flex", "inline-flex", "grid", "inline-grid"]);
 const exactFraction = 16;
@@ -40,19 +42,6 @@ function trimLineEdges(page) {
 
 function shareOf(width, whole) {
   return /%$/.test(width) ? (parseFloat(width) / 100) * whole : null;
-}
-
-function sizeColumns(page) {
-  for (const table of page.querySelectorAll("table")) {
-    const whole = table.getBoundingClientRect().width;
-    const columns = Array.from(table.querySelectorAll("col")).flatMap((column) => Array(Number(column.getAttribute("span")) || 1).fill(getComputedStyle(column).width));
-    const [firstRow] = table.querySelectorAll("tr");
-    const cells = Array.from(table.querySelectorAll("td, th"));
-    if (columns.length) Array.from(firstRow?.children || []).slice(0, columns.length).forEach((cell, index) => columns[index] !== "auto" && cell.style.setProperty("width", columns[index]));
-    table.querySelectorAll("colgroup, col").forEach((column) => column.remove());
-    const widths = cells.map((cell) => shareOf(getComputedStyle(cell).width, whole));
-    cells.forEach((cell, index) => widths[index] && cell.style.setProperty("width", `${Math.round(widths[index])}px`));
-  }
 }
 
 const paintsBackground = (style) => style.backgroundImage !== "none" || !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(style.backgroundColor);
@@ -249,10 +238,10 @@ export async function settlePrintLayout(pages, layout) {
   pages.forEach(trimLineEdges);
   pages.forEach(holdCellContent);
   pages.forEach(keepDrawingShapes);
-  for (const settle of [sizePictures, settleFractions, settleRowGroups, sizeColumns, boxInlineParts, spaceInlineBoxes, drawBrokenLines, handFontIntoDrawings]) {
+  for (const settle of [sizePictures, settleFractions, settleRowGroups, settleColumns, boxInlineParts, spaceInlineBoxes, drawBrokenLines, handFontIntoDrawings]) {
     for (const page of pages) {
       await layout.layOut(page);
-      settle(page);
+      await settle(page, layout);
     }
   }
 }

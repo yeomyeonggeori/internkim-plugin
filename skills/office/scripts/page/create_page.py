@@ -48,7 +48,8 @@ SCALE_WORTH_A_BUILD_FOR_POOR_SIGHT = 1.05
 def base_styles(sheet: Sheet, look: Look | None) -> tuple[str, ...]:
     default = f'html {{ font-family: "{default_family(SANS_BODY).name}"; }}'
     writing = " ".join((
-        f"td[{WRITE_IN_ATTRIBUTE}] {{ height: {WRITING_ROW:g}mm; min-width: {WRITING_WIDTH:g}mm; }}",
+        f"td[{WRITE_IN_ATTRIBUTE}] {{ height: {WRITING_ROW:g}mm; }}",
+        f'td[{WRITE_IN_ATTRIBUTE}]::before, td[{WRITE_IN_ATTRIBUTE}]::after {{ content: ""; display: inline-block; width: {WRITING_WIDTH / 2:g}mm; }}',
         f"[{WRITE_ON_ATTRIBUTE}] {{ display: inline-block; min-width: {WRITING_WIDTH:g}mm; height: 1.2em; border-bottom: 1px solid; }}",
         f"[{WRITE_ON_ATTRIBUTE}={WITHIN_WORDS}] {{ min-width: {WRITING_WIDTH_MINIMUM:g}mm; }}",
     ))
