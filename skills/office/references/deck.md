@@ -22,11 +22,9 @@ Run from `artifacts/<deck-slug>`, passing the source facts that must appear:
 
 The output's extension picks the format: `.pptx` writes the PowerPoint and the PDF beside it. The summary starts with the verdict:
 
-- `ACCEPTABLE`: deliver the file it names. When the result names `visualReview`, deliver without opening the renders; the reply names what the review left.
+- `ACCEPTABLE`: deliver the file it names, without opening the renders first.
 - `FIX ROUND 1 OF 2` or `2 OF 2`: fix only the listed fields of `outline.json` and build again.
 - `STOP FIXING`: deliver and name the defects that remain.
-
-When the result names no `visualReview`, open `build/review/contact-sheet-01.png` once before attaching.
 
 ## Photos and logo
 

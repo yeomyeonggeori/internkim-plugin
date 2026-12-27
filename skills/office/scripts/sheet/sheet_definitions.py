@@ -461,6 +461,7 @@ PRINT_LAYOUT_FIX = "apply the operations in fix: they move a chart that sits bes
 SHEET_PRINTS_WIDE = IssueKind("SHEET_PRINTS_WIDE", WARNING, "a sheet's columns print across more than one page wide, so each printed row is cut apart onto separate sheets of paper", PRINT_LAYOUT_FIX, suggestion_applies_fix=True)
 SHEET_PRINTS_SMALL = IssueKind("SHEET_PRINTS_SMALL", WARNING, f"a sheet's print scale, from fitting it to pages or set outright, shrinks its body text under {READABLE_PRINT_POINTS} pt, too small to read on paper", PRINT_LAYOUT_FIX, suggestion_applies_fix=True)
 NUMBER_TOO_WIDE = IssueKind("NUMBER_TOO_WIDE", ERROR, "a number or a date, drawn in its cell's font, is wider than its column, and Excel shows it as ####", "apply the set_column_width in fix", suggestion_applies_fix=True)
+TEXT_CUT = IssueKind("TEXT_CUT", WARNING, "a text is cut off: its row is set lower than its wrapped lines, or it is wider than its column and the cell beside it is filled", "apply the operations in fix: they give the rows the height, or the column the width, the text needs", suggestion_applies_fix=True)
 
 PRINT_LAYOUT_ISSUE_KINDS = (SHEET_PRINTS_WIDE, SHEET_PRINTS_SMALL)
 TABLE_CHECK_ISSUE_KINDS = (
@@ -475,6 +476,7 @@ CHECK_ISSUE_KINDS = (
     UNKNOWN_FUNCTION,
     BROKEN_DEFINED_NAME,
     NUMBER_TOO_WIDE,
+    TEXT_CUT,
     VALUE_STORED_AS_TEXT,
     CHART_REFERENCE_BROKEN,
     PIVOT_VALUES_EMPTY,

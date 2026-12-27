@@ -76,9 +76,9 @@ class MadeFileTest(OfficeTask):
     def test_an_unsupported_statement_is_raised_once_and_stays_in_the_file_and_the_reply_asks_about_it(self):
         with FakeHost(decide=judging({INVENTED: "claim"})) as host:
             first, second = self.merge(notice(GIVEN, INVENTED)), self.merge(notice(GIVEN, INVENTED))
-            asked = len(host.requests)
+            asked = len(judged_texts(host))
             notes = self.notes("notice.pdf")
-            self.assertEqual(len(host.requests), asked)
+            self.assertEqual(len(judged_texts(host)), asked)
         header, doubt = self.doubts(first)
         self.assertEqual(header, HEADER)
         self.assertIn(f'"{INVENTED}". I do not find this in the request or the attachments.', doubt)
@@ -224,7 +224,7 @@ class EditedAndConvertedFileTest(OfficeTask):
         (self.directory / "memo.pdf").rename(self.directory / "other.pdf")
         with FakeHost(decide=judging({INVENTED: "claim"})) as host:
             self.assertEqual(self.notes("other.pdf"), [])
-        self.assertEqual(host.requests, [])
+        self.assertEqual(judged_texts(host), [])
 
 
 class SourcesTest(OfficeTask):
@@ -239,7 +239,7 @@ class SourcesTest(OfficeTask):
         self.write_by_script("memo.docx", "브랜드 디자인", "4500000")
         with FakeHost(decide=judging()) as host:
             self.notes("memo.docx")
-        self.assertEqual(host.requests, [])
+        self.assertEqual(judged_texts(host), [])
 
     def test_the_judge_is_told_which_values_an_attached_table_lacks(self):
         self.work_with(attachments=[{"name": "falls.csv", "text": "병동,재원일수\n3병동,812\n5병동,\n6병동,640\n"}])

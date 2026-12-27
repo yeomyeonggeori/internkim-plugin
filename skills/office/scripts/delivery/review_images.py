@@ -1,15 +1,24 @@
 from __future__ import annotations
 
 import io
+from pathlib import Path
 
 from host import script_host
 
 
 IMAGE_MEDIA_TYPE = "image/png"
 JPEG_MEDIA_TYPE = "image/jpeg"
+MEDIA_SUFFIXES = {IMAGE_MEDIA_TYPE: ".png", JPEG_MEDIA_TYPE: ".jpg"}
 MAXIMUM_IMAGE_BYTES = 200_000
 MINIMUM_IMAGE_SIDE = 320
 JPEG_QUALITY = 85
+
+
+def fitted_picture(image: Path) -> Path:
+    fitted = fit_image(image.read_bytes())
+    path = image.with_name(f"{image.stem}-shown{MEDIA_SUFFIXES[fitted.media_type]}")
+    path.write_bytes(fitted.data)
+    return path
 
 
 def fit_image(data: bytes) -> script_host.Image:

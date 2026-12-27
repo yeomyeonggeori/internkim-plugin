@@ -43,17 +43,6 @@ class AcceptanceTest(unittest.TestCase):
         self.assertIn("TEXT_COVERED on slide 3", acceptance.verdict)
         self.assertNotIn("FONT_NOT_EMBEDDED", acceptance.verdict)
 
-    def test_layout_defects_are_left_to_the_render_review_but_missing_words_are_not(self):
-        missing = REQUIRED_TEXT_MISSING_ISSUE
-        with tempfile.TemporaryDirectory() as directory:
-            left = judge_build(Path(directory), "<section>a</section>", [COVERED, FAINT], "deck.pdf", repaired_by_host=True)
-            owned = judge_build(Path(directory), "<section>b</section>", [COVERED, missing], "deck.pdf", repaired_by_host=True)
-        self.assertTrue(left.acceptable)
-        self.assertIn("reviewed every render", left.verdict)
-        self.assertFalse(owned.acceptable)
-        self.assertIn("REQUIRED_TEXT_MISSING", owned.verdict)
-        self.assertNotIn("TEXT_COVERED", owned.verdict)
-
     def test_fixing_stops_after_the_allowed_rounds_and_a_rebuild_of_one_source_is_not_a_round(self):
         with tempfile.TemporaryDirectory() as directory:
             build_path = Path(directory)

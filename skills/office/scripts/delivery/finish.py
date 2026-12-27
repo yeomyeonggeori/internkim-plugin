@@ -4,7 +4,6 @@ from dataclasses import replace
 import os
 from pathlib import Path
 import sys
-import time
 
 from core.office_result import Result
 from core.source_snapshot import DELIVERABLE_EXTENSIONS, WRITING_VERBS, file_digest, read_source, write_source
@@ -15,8 +14,6 @@ from host.task_context import TaskContext, load_task_context
 
 DRAWING_VERBS = ("merge", "create")
 MADE_KEY = "made"
-LEFTOVERS_KEY = "reviewLeftovers"
-REVIEW_BUDGET_SECONDS = 75
 
 
 def finished(result: Result) -> Result:
@@ -41,22 +38,10 @@ def written_path(result: Result) -> Path | None:
 
 
 def drawn_details(file_path: Path, context: TaskContext | None) -> dict:
-    review = reviewed_deck(file_path) if context else None
     snapshot = read_source(file_path) | {MADE_KEY: file_digest(file_path)}
-    if review is not None:
-        snapshot[LEFTOVERS_KEY] = review.leftovers
     write_source(file_path, snapshot)
-    told = {"visualReview": review, "leftOut": facts_left_out(context, file_path, snapshot) if context else None}
-    return {name: told_about.to_json() for name, told_about in told.items() if told_about is not None}
-
-
-def reviewed_deck(file_path: Path):
-    snapshot = read_source(file_path)
-    if not snapshot.get("visualReview"):
-        return None
-    from delivery.visual_review import review_deck
-
-    return review_deck(file_path, snapshot, time.monotonic() + REVIEW_BUDGET_SECONDS)
+    missing = facts_left_out(context, file_path, snapshot) if context else None
+    return {"leftOut": missing.to_json()} if missing is not None else {}
 
 
 def facts_left_out(context: TaskContext, file_path: Path, snapshot: dict):

@@ -18,9 +18,17 @@ def metadata_path_of(file_path: Path) -> Path:
     return file_path.with_name(file_path.name + METADATA_SUFFIX)
 
 
-def write_metadata(file_path: Path, snapshot: dict, doubts: tuple[Doubt, ...], leftover_slides: list[dict]) -> Path:
-    notes = [*blank_notes(snapshot_blanks(snapshot)), *contradiction_notes(doubts), *addition_notes(doubts), *leftover_notes(leftover_slides)]
+def write_metadata(file_path: Path, snapshot: dict, doubts: tuple[Doubt, ...], page_notes: tuple[str, ...] = ()) -> Path:
+    notes = [*blank_notes(snapshot_blanks(snapshot)), *contradiction_notes(doubts), *addition_notes(doubts), *page_notes]
     document = {"holds": holds_of(snapshot), "notes": [f"{file_path.name}: {note}" for note in notes]}
+    return write_document(file_path, document)
+
+
+def write_refusal(file_path: Path, refusal: str, pictures: tuple[str, ...]) -> Path:
+    return write_document(file_path, {"refusal": refusal, "pictures": list(pictures)})
+
+
+def write_document(file_path: Path, document: dict) -> Path:
     path = metadata_path_of(file_path)
     path.write_text(json.dumps(document, ensure_ascii=False, indent=1), encoding="utf-8")
     return path
@@ -61,15 +69,6 @@ def contradiction_notes(doubts: tuple[Doubt, ...]) -> list[str]:
 def addition_notes(doubts: tuple[Doubt, ...]) -> list[str]:
     added = "; ".join(f"{doubt.place}: {quoted(doubt.text)}" for doubt in doubts if not doubt.given)
     return [f"the request and the attachments do not hold these, so the reply says I added this myself and asks whether it should stay: {added}"] if added else []
-
-
-def leftover_notes(leftover_slides: list[dict]) -> list[str]:
-    return [f"slides that still show a defect after the visual review, for the reply to say what remains: {', '.join(map(leftover_name, leftover_slides))}"] if leftover_slides else []
-
-
-def leftover_name(leftover: dict) -> str:
-    kinds = [*leftover.get("findings", ()), *leftover.get("measured", ())]
-    return f"slide {leftover['number']}" + (f" ({', '.join(kinds)})" if kinds else "")
 
 
 def quoted(text: str) -> str:

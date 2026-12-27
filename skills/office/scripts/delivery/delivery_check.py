@@ -5,9 +5,10 @@ import sys
 
 from core.office_result import Result, run_command
 from core.source_snapshot import DELIVERABLE_EXTENSIONS, read_source
-from delivery.delivered_metadata import metadata_path_of, write_metadata
+from delivery.delivered_metadata import metadata_path_of, write_metadata, write_refusal
 from delivery.file_doubts import standing_doubts
-from delivery.finish import LEFTOVERS_KEY, is_as_made
+from delivery.finish import is_as_made
+from delivery.page_gate import judged_file
 from host import script_host
 from host.task_context import load_task_context
 
@@ -21,7 +22,13 @@ def main() -> Result:
     doubts = standing_doubts(file_path, context)
     snapshot = read_source(file_path)
     made = snapshot if is_as_made(file_path, snapshot) else {}
-    write_metadata(file_path, made, doubts, made.get(LEFTOVERS_KEY) or [])
+    write_metadata(file_path, made, doubts)
+    outcome = judged_file(file_path, context)
+    if outcome.refusal:
+        write_refusal(file_path, outcome.refusal.text, outcome.refusal.pictures)
+        return Result(summary=outcome.refusal.text, output_path=str(file_path))
+    if outcome.notes:
+        write_metadata(file_path, made, doubts, outcome.notes)
     return Result(summary=f"{file_path.name}: {len(doubts)} statements for the reply to name", output_path=str(file_path))
 
 

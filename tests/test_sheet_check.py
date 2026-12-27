@@ -46,7 +46,30 @@ class SheetCheckTest(WorkbookFixture):
             ("BROKEN_DEFINED_NAME", "Orphan"),
             ("NUMBER_TOO_WIDE", "Sales!C1"),
             ("PLACEHOLDER_LEFT", "Sales!D1"),
+            ("TEXT_CUT", "Sales!D1"),
         })
+
+    def test_text_cut_by_its_row_or_by_the_cell_beside_it_is_found_and_the_fix_shows_it(self):
+        run_office_python("""
+from openpyxl import Workbook
+from openpyxl.styles import Alignment
+workbook = Workbook()
+notes = workbook.active
+notes.title = "Notes"
+notes["A1"] = "a sentence that wraps over several lines of its narrow cell"
+notes["A1"].alignment = Alignment(wrap_text=True)
+notes.row_dimensions[1].height = 15
+notes["A2"] = "a sentence that wraps over several lines of its narrow cell"
+notes["A2"].alignment = Alignment(wrap_text=True)
+notes["A4"] = "a label far wider than its column"
+notes["B4"] = "beside"
+notes["A5"] = "a label far wider than its column"
+workbook.save("fixture.xlsx")
+""", self.directory)
+        cut = [issue for issue in self.check()["issues"] if issue["code"] == "TEXT_CUT"]
+        self.assertEqual([issue["location"] for issue in cut], ["Notes!A1", "Notes!A4"])
+        self.assertEqual(self.apply([operation for issue in cut for operation in issue["fix"]], name="fixture.xlsx")["status"], "ok")
+        self.assertNotIn("TEXT_CUT", {code for code, _ in self.findings()})
 
     def test_draft_text_in_a_cell_is_a_placeholder_left(self):
         self.assertEqual(self.apply([{"op": "set_range", "sheet": "Sales", "cell": "F1", "values": [["TODO", "단가 XX원", "XXL"]]}], name="fixture.xlsx")["status"], "ok")

@@ -41,6 +41,10 @@ def choice_question(instructions: str, options: dict[str, str]) -> dict:
     return {"type": "choice", "instructions": instructions, "criteria": options}
 
 
+def yes_no_question(instructions: str, yes: str, no: str) -> dict:
+    return {"type": "noul", "instructions": instructions, "criteria": {"true": yes, "false": no}}
+
+
 def decide(state: object, questions: dict[str, dict], images: list[Image] | None = None) -> dict:
     body = {"state": state, "questions": questions} | ({"images": [image.to_json() for image in images]} if images else {})
     return post("decide", body)
