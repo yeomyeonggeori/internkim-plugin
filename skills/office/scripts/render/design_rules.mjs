@@ -26,6 +26,7 @@ const tableParts = new Set(["TABLE", "THEAD", "TBODY", "TFOOT", "TR", "TD", "TH"
 
 import { measureInkBoxes } from "./ink_boxes.mjs";
 import { measureBrokenWords, measureLineRunts, notesSelector } from "./inline_text.mjs";
+import { measureMarginOverrun } from "./margin_overrun.mjs";
 
 const frameSelector = ".kit-foot";
 
@@ -181,17 +182,7 @@ export function measureDesignRules(page, rules, tools) {
       return [...emptyBoxes.map((element) => finding(element, "painted, with nothing in it")), ...ornaments];
     },
 
-    marginOverrun: ({ tolerance }) => {
-      const frame = rectOf(page);
-      const foot = frame.bottom - pixels(styleOf(page).paddingBottom);
-      const isPlaced = (element) => {
-        for (let current = element; current && current !== page; current = current.parentElement) if (["absolute", "fixed"].includes(styleOf(current).position)) return true;
-        return false;
-      };
-      const over = shownParts().filter((element) => (isPainted(element) || ownTextRects(element).length > 0) && !isPlaced(element) && rectOf(element).bottom > foot + tolerance && rectOf(element).bottom < frame.bottom - 1);
-      const outermost = over.filter((element) => !over.some((other) => other !== element && other.contains(element)));
-      return outermost.map((element) => finding(element, `ends ${Math.round(rectOf(element).bottom - foot)}px inside the page's bottom margin`));
-    },
+    marginOverrun: (threshold) => measureMarginOverrun(page, { describe, shownParts, isPainted, ownTextRects }, threshold),
 
     sharedColumns: ({ minimumRows, tolerance }) => {
       const columnsOf = (row) => {

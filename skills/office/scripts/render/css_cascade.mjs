@@ -40,7 +40,7 @@ const properties = {
   perspective: ["none", false], transform: ["none", false], isolation: ["auto", false], "object-fit": ["fill", false], "object-position": ["50% 50%", false],
   "overflow-x": ["visible", false], "overflow-y": ["visible", false], "box-sizing": ["content-box", false], content: ["normal", false],
   "outline-style": ["none", false], "outline-width": ["medium", false], "outline-color": ["currentcolor", false],
-  "border-collapse": ["separate", true], width: ["auto", false], height: ["auto", false], "max-width": ["none", false], "max-height": ["none", false],
+  "border-collapse": ["separate", true], "table-layout": ["auto", false], width: ["auto", false], height: ["auto", false], "max-width": ["none", false], "max-height": ["none", false],
   top: ["auto", false], right: ["auto", false], bottom: ["auto", false], left: ["auto", false],
   ...Object.fromEntries(sides.flatMap((side) => [
     [`border-${side}-width`, ["medium", false]], [`border-${side}-style`, ["none", false]], [`border-${side}-color`, ["currentcolor", false]],

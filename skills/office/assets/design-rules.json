@@ -37,7 +37,7 @@
      "meaning": "a colored or bordered shape holds no word, picture or drawing, so it is an ornament",
      "suggestion": "delete it; draw a line as the border of the part it separates, and a ground behind the words it groups"},
     {"code": "MARGIN_OVERRUN", "measure": "marginOverrun", "threshold": {"tolerance": 4},
-     "meaning": "the page's last part runs into its bottom margin, toward the edge of the paper",
-     "suggestion": "shorten the text or take space out between the groups until the last part ends where the margin begins"}
+     "meaning": "a part of the page runs into its margin, toward the edge of the paper",
+     "suggestion": "shorten the text or take space out between the groups until the last part ends where the margin begins; a table past the side margin holds more columns than the page is wide: take one out, let its cells wrap, or turn the sheet"}
   ]
 }

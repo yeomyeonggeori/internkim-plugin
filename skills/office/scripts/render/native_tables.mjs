@@ -1,3 +1,5 @@
+import { tableRows } from "./table_layout.mjs";
+
 export const nativeTableAttribute = "data-internkim-pptx-table";
 export const nativeCellAttribute = "data-internkim-pptx-cell";
 
@@ -15,7 +17,7 @@ export function extractNativeTables({ pages }) {
     return legacy ? parseFloat(legacy[1]) : 1;
   };
 
-  const rowsOf = (table) => Array.from(table.querySelectorAll("tr")).filter((row) => row.closest("table") === table && getComputedStyle(row).visibility !== "collapse");
+  const rowsOf = (table) => tableRows(table).filter((row) => getComputedStyle(row).visibility !== "collapse");
 
   const cellsOf = (row) => Array.from(row.children).filter((cell) => cell.tagName === "TD" || cell.tagName === "TH");
 
