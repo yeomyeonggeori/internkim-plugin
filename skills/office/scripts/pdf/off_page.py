@@ -45,6 +45,13 @@ def page_objects_past_its_edges(page, number: int) -> list[OffPage]:
     return found
 
 
+def page_texts(page) -> list[tuple[str, tuple[float, ...]]]:
+    text_page = page.get_textpage()
+    drawn = [pdfium.FPDFPage_GetObject(page.raw, index) for index in range(pdfium.FPDFPage_CountObjects(page.raw))]
+    texts = [(shown_text(one, text_page), bounds_of(one)) for one in drawn if pdfium.FPDFPageObj_GetType(one) == pdfium.FPDF_PAGEOBJ_TEXT]
+    return [(text, bounds) for text, bounds in texts if text and bounds and bounds[0] < bounds[2] and bounds[1] < bounds[3]]
+
+
 def bounds_of(drawn) -> tuple[float, ...]:
     box = [ctypes.c_float() for _ in range(4)]
     return tuple(side.value for side in box) if pdfium.FPDFPageObj_GetBounds(drawn, *box) else ()
@@ -61,11 +68,15 @@ def points_past(bounds: tuple[float, ...], edges: tuple[float, ...]) -> tuple[tu
 def named_object(drawn, text_page) -> str:
     kind = pdfium.FPDFPageObj_GetType(drawn)
     if kind == pdfium.FPDF_PAGEOBJ_TEXT:
-        text = " ".join(text_of(drawn, text_page).split())
+        text = shown_text(drawn, text_page)
         return f'the text "{text[:SHOWN_TEXT_LENGTH]}"' if text else ""
     if kind == pdfium.FPDF_PAGEOBJ_PATH and is_line(bounds_of(drawn)):
         return "a line"
     return ""
+
+
+def shown_text(drawn, text_page) -> str:
+    return " ".join(text_of(drawn, text_page).split())
 
 
 def text_of(drawn, text_page) -> str:

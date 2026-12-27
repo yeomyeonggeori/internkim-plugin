@@ -6,6 +6,7 @@ from pathlib import Path
 WIDTH, HEIGHT = 300, 400
 ON_THE_PAGE = "BT /F1 12 Tf 40 200 Td (first line) Tj ET"
 OFF_THE_BOTTOM = "BT /F1 12 Tf 40 200 Td (first line) Tj ET BT /F1 12 Tf 40 -20 Td (last line) Tj ET"
+OVER_ANOTHER = "BT /F1 12 Tf 40 200 Td (first line) Tj ET BT /F1 12 Tf 60 203 Td (footer) Tj ET"
 OFF_THE_RIGHT = f"40 200 {WIDTH - 20} 1 re f"
 FULL_BLEED = f"-10 300 {WIDTH + 20} 110 re f"
 

@@ -25,6 +25,9 @@ class FlaggedPage:
     def highest(self) -> float:
         return max(self.scores.values())
 
+    def without(self, kinds: set[str]) -> "FlaggedPage":
+        return FlaggedPage(self.page, {kind: score for kind, score in self.scores.items() if kind not in kinds})
+
     def told(self) -> str:
         kinds = sorted(self.scores, key=lambda kind: -self.scores[kind])
         return f"page {self.page.number}: " + ", ".join(f"{KINDS[kind]['name']} ({self.scores[kind]:.2f})" for kind in kinds)

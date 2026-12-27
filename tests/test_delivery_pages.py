@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 
-from drawn_pdf_fixture import FULL_BLEED, OFF_THE_BOTTOM, OFF_THE_RIGHT, ON_THE_PAGE, write_pdf
+from drawn_pdf_fixture import FULL_BLEED, OFF_THE_BOTTOM, OFF_THE_RIGHT, ON_THE_PAGE, OVER_ANOTHER, write_pdf
 from host_fixture import FakeHost, HostAnswer
 from task_context_fixture import environment_with_context, write_task_context
 
@@ -16,6 +16,7 @@ sys.path.insert(0, str(SCRIPTS_PATH))
 
 from delivery.page_gate import DEFECT_REFUSALS_MAXIMUM, LOOKS_MAXIMUM  # noqa: E402
 from delivery.page_scores import KINDS  # noqa: E402
+from pdf.covered_text import covered_texts  # noqa: E402
 from pdf.off_page import off_page_objects  # noqa: E402
 
 SURE = 0.95
@@ -70,9 +71,9 @@ class DeliveredPagesTest(unittest.TestCase):
 
     def test_only_the_doubted_page_is_shown_and_the_same_file_then_goes_out(self):
         self.write(ON_THE_PAGE, ON_THE_PAGE.replace("first", "second"))
-        with FakeHost(decide=scoring({"2 of 2": {"too_small": SURE}})) as host:
+        with FakeHost(decide=scoring({"2 of 2": {"broken_word": SURE}})) as host:
             told, again = self.deliver(), self.deliver()
-        self.assertIn(f"page 2: {KINDS['too_small']['name']} ({SURE:.2f})", told["refusal"])
+        self.assertIn(f"page 2: {KINDS['broken_word']['name']} ({SURE:.2f})", told["refusal"])
         self.assertNotIn("page 1:", told["refusal"])
         self.assertEqual(len(told["pictures"]), 1)
         self.assertNotIn("refusal", again)
@@ -102,6 +103,22 @@ class DeliveredPagesTest(unittest.TestCase):
             self.assertNotIn("refusal", self.deliver())
         self.assertEqual(self.looks(host), ["2 of 2"])
 
+    def test_a_kind_the_received_file_shows_too_is_its_own_look(self):
+        self.write(ON_THE_PAGE, name="received.pdf")
+        self.work_with("received.pdf")
+        self.write(ON_THE_PAGE.replace("first", "added"), ON_THE_PAGE.replace("first", "second"))
+        with FakeHost(decide=scoring({"1 of 1": {"stranded": SURE}, "2 of 2": {"stranded": SURE, "cramped": SURE}})):
+            told = self.deliver()
+        self.assertIn(KINDS["cramped"]["name"], told["refusal"])
+        self.assertNotIn(KINDS["stranded"]["name"], told["refusal"])
+
+    def test_a_page_already_shown_is_not_asked_about_again_under_another_name(self):
+        self.write(ON_THE_PAGE)
+        shutil.copyfile(self.directory / "notice.pdf", self.directory / "renamed.pdf")
+        with FakeHost(decide=scoring({"1 of 1": {"cramped": SURE}})):
+            self.assertIn("refusal", self.deliver())
+            self.assertNotIn("refusal", self.deliver("renamed.pdf"))
+
     def test_a_host_without_an_image_model_still_measures(self):
         def no_images(body: dict) -> dict:
             if body.get("images"):
@@ -126,6 +143,12 @@ class OffPageTest(unittest.TestCase):
         self.assertEqual(self.past(OFF_THE_RIGHT), ["a line runs 20 pt past the right edge"])
         self.assertEqual(self.past(FULL_BLEED), [])
         self.assertEqual(self.past(ON_THE_PAGE), [])
+
+    def test_a_text_drawn_over_another_is_found_and_the_same_text_drawn_twice_is_not(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "page.pdf"
+            write_pdf(path, OVER_ANOTHER, ON_THE_PAGE + " " + ON_THE_PAGE)
+            self.assertEqual([found.told() for found in covered_texts(path)], ['the text "first line" is drawn over "footer"'])
 
 
 if __name__ == "__main__":

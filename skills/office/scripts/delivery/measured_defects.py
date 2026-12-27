@@ -21,9 +21,11 @@ class Defect:
 def measured_defects(file_path: Path, drawn: DrawnFile) -> list[Defect]:
     if file_path.suffix.lower() == WORKBOOK_EXTENSION:
         return list(workbook_defects(file_path))
+    from pdf.covered_text import covered_texts
     from pdf.off_page import off_page_objects
 
-    return [Defect(f"page {found.page}", found.told(), (found.what,), found.page) for found in off_page_objects(drawn.pdf)]
+    past = [Defect(f"page {found.page}", found.told(), (found.what,), found.page) for found in off_page_objects(drawn.pdf)]
+    return past + [Defect(f"page {found.page}", found.told(), (found.text, found.over), found.page) for found in covered_texts(drawn.pdf)]
 
 
 def workbook_defects(file_path: Path) -> Iterator[Defect]:

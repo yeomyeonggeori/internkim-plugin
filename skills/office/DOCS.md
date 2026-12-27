@@ -273,13 +273,13 @@ The finished deck's pages are looked at when it is delivered, as every file's ar
 
 Every file is judged once more as it goes out, whatever made it, inside `office delivery-check` (`delivery/page_gate.py`). A PDF a script wrote takes the same way as a merged form.
 
-1. **Code measures.** The file is drawn and the coordinates are read: text or a rule past the edge of the page (`pdf/off_page.py`), and in a workbook a formula that shows an error, a number shown as `####` and a text its row or the filled cell beside it cuts off (`sheet/checks/cut_text.py`). The delivery is refused with the place and the distance. After three refusals of one file it goes out, and the reply says what cannot be read.
+1. **Code measures.** The file is drawn and the coordinates are read: text or a rule past the edge of the page (`pdf/off_page.py`), a text drawn over another (`pdf/covered_text.py`), and in a workbook a formula that shows an error, a number shown as `####` and a text its row or the filled cell beside it cuts off (`sheet/checks/cut_text.py`). The delivery is refused with the place and the distance. After three refusals of one file it goes out, and the reply says what cannot be read.
 2. **A decision model scores.** Only a file that passed step 1 is looked at. Each page is one request with one image and one yes-or-no question per kind of defect, so each kind has a probability of its own and two defects on a page do not share one. `assets/page-review.json` holds the questions and each kind's limit.
 3. **The writer sees only the doubted pages.** The delivery is refused with up to six of them as pictures. The writer corrects what it sees or delivers the same file again, which goes out. A page it has been shown is not asked about again, and a file is looked at twice at most.
 
-A file sent on as it was received is not judged. In an edited file, what the received file already showed is not raised.
+A file sent on as it was received is not judged. In an edited file, neither a defect the received file already had nor a kind of doubt its own pages raise is brought up: a deck that was sparse when it came may stay sparse.
 
-Asking whether parts of one kind look alike was tried and left out: it gave 0.87 to a page nobody faulted. Photos may run off a page, and so may filled shapes, so step 1 leaves both to step 2.
+Three questions were tried and left out. Whether parts of one kind look alike gave 0.87 to a page nobody faulted. Whether text is too small gave 0.72 to a slide of five huge words, because the request said that last year's could not be read from the back. Whether something is cut off gave 0.72 to a whole table, and step 1 measures that exactly. Photos may run off a page, and so may filled shapes, so step 1 leaves both to step 2.
 
 ## Files in fonts the skill does not ship
 
