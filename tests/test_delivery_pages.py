@@ -8,6 +8,7 @@ import unittest
 
 from drawn_pdf_fixture import FULL_BLEED, OFF_THE_BOTTOM, OFF_THE_RIGHT, ON_THE_PAGE, OVER_ANOTHER, write_pdf
 from host_fixture import FakeHost, HostAnswer
+from PIL import Image
 from task_context_fixture import environment_with_context, write_task_context
 
 SCRIPTS_PATH = Path(__file__).resolve().parents[1] / "skills" / "office" / "scripts"
@@ -15,18 +16,29 @@ OFFICE_ENTRY = SCRIPTS_PATH / "office"
 sys.path.insert(0, str(SCRIPTS_PATH))
 
 from delivery.page_gate import DEFECT_REFUSALS_MAXIMUM, LOOKS_MAXIMUM  # noqa: E402
-from delivery.page_scores import KINDS  # noqa: E402
+from delivery.page_findings import CORRECTION, KINDS, WORSE, quoted_at  # noqa: E402
 from pdf.covered_text import covered_texts  # noqa: E402
 from pdf.off_page import off_page_objects  # noqa: E402
+from pdf.place import Place  # noqa: E402
 
 SURE = 0.95
+AT_THE_FIRST_LINE = {"left": 0.1, "right": 0.4, "top": 0.46, "bottom": 0.51}
+TITLE, SMALL_TITLE = "BT /F1 30 Tf 40 340 Td (Heat sheet) Tj ET ", "BT /F1 10 Tf 40 340 Td (Heat sheet) Tj ET "
 
 
 def scoring(kinds_by_page: dict[str, dict[str, float]] | None = None):
     def answer(body: dict) -> dict:
         scores = (kinds_by_page or {}).get(str(body["state"].get("page", "")), {}) if body.get("images") else {}
-        return {"answers": {name: {"type": question["type"], "noul": scores.get(name, 0.01)} for name, question in body["questions"].items()}}
+        return {"answers": {name: answer_to(question, scores.get(name, 0.01)) for name, question in body["questions"].items()}}
     return answer
+
+
+def answer_to(question: dict, probability: float) -> dict:
+    return {"type": "box", "box": AT_THE_FIRST_LINE} if question["type"] == "box" else {"type": question["type"], "noul": probability}
+
+
+def pictures_named(body: dict) -> list[str]:
+    return [image["name"] for image in body.get("images") or ()]
 
 
 class DeliveredPagesTest(unittest.TestCase):
@@ -49,7 +61,7 @@ class DeliveredPagesTest(unittest.TestCase):
         write_pdf(self.directory / name, *pages)
 
     def looks(self, host: FakeHost) -> list[str]:
-        return sorted(body["state"]["page"] for body in host.requests_to("decide") if body.get("images"))
+        return sorted(body["state"]["page"] for body in host.requests_to("decide") if pictures_named(body) == ["page"])
 
     def test_text_past_the_edge_is_refused_with_its_page_before_any_model_looks(self):
         self.write(ON_THE_PAGE, OFF_THE_BOTTOM)
@@ -73,11 +85,62 @@ class DeliveredPagesTest(unittest.TestCase):
         self.write(ON_THE_PAGE, ON_THE_PAGE.replace("first", "second"))
         with FakeHost(decide=scoring({"2 of 2": {"broken_word": SURE}})) as host:
             told, again = self.deliver(), self.deliver()
-        self.assertIn(f"page 2: {KINDS['broken_word']['name']} ({SURE:.2f})", told["refusal"])
+        self.assertIn(f"page 2: {KINDS['broken_word']['name']}: \"second line\"", told["refusal"])
+        self.assertNotIn(str(SURE), told["refusal"])
         self.assertNotIn("page 1:", told["refusal"])
         self.assertEqual(len(told["pictures"]), 1)
         self.assertNotIn("refusal", again)
         self.assertEqual(self.looks(host), ["1 of 2", "2 of 2"])
+
+    def test_the_place_is_outlined_on_the_picture_and_left_alone_in_the_file(self):
+        self.write(ON_THE_PAGE)
+        with FakeHost(decide=scoring({"1 of 1": {"cramped": SURE}})):
+            told = self.deliver()
+        with Image.open(told["pictures"][0]) as picture:
+            colors = [color for _, color in picture.convert("RGB").getcolors(1 << 24)]
+        self.assertTrue(any(red > 150 and green < 90 and blue < 90 for red, green, blue in colors))
+        self.assertIn("is not in the file", told["refusal"])
+
+    def test_the_second_look_says_what_is_settled_and_what_is_still_there(self):
+        kinds = {"1 of 1": {"cramped": SURE, "broken_word": SURE}}
+        with FakeHost(decide=lambda body: scoring(kinds)(body)):
+            self.write(ON_THE_PAGE)
+            self.deliver()
+            kinds["1 of 1"] = {"cramped": SURE}
+            self.write(ON_THE_PAGE.replace("first", "other"))
+            told = self.deliver()["refusal"]
+        self.assertIn(f"still {KINDS['cramped']['name']}", told)
+        self.assertIn(f"settled page 1: {KINDS['broken_word']['name']}", told)
+
+    def test_a_correction_that_makes_the_title_smaller_than_its_text_is_told(self):
+        kinds = {"1 of 1": {"cramped": SURE}}
+        with FakeHost(decide=lambda body: scoring(kinds)(body)):
+            self.write(TITLE + ON_THE_PAGE)
+            self.deliver()
+            kinds.clear()
+            self.write(SMALL_TITLE + ON_THE_PAGE)
+            told = self.deliver()["refusal"]
+        self.assertIn('"first line" is now set larger than "Heat sheet", which it was not before', told)
+
+    def test_a_page_that_looks_worse_after_its_correction_is_told(self):
+        kinds = {"1 of 1": {"cramped": SURE}}
+        with FakeHost(decide=lambda body: scoring(kinds)(body)) as host:
+            self.write(ON_THE_PAGE)
+            self.deliver()
+            kinds["1 of 1"] = {WORSE: SURE}
+            self.write(ON_THE_PAGE.replace("first", "other"))
+            told = self.deliver()["refusal"]
+        self.assertIn(CORRECTION["name"], told)
+        self.assertEqual([pictures_named(body) for body in host.requests_to("decide") if WORSE in body["questions"]], [["before", "after"]])
+
+    def test_a_correction_that_settles_everything_goes_out(self):
+        kinds = {"1 of 1": {"cramped": SURE}}
+        with FakeHost(decide=lambda body: scoring(kinds)(body)):
+            self.write(ON_THE_PAGE)
+            self.deliver()
+            kinds.clear()
+            self.write(ON_THE_PAGE.replace("first", "other"))
+            self.assertNotIn("refusal", self.deliver())
 
     def test_a_corrected_page_is_looked_at_again_and_the_looks_end(self):
         with FakeHost(decide=scoring({"1 of 1": {"cramped": SURE}})):
@@ -119,17 +182,27 @@ class DeliveredPagesTest(unittest.TestCase):
             self.assertIn("refusal", self.deliver())
             self.assertNotIn("refusal", self.deliver("renamed.pdf"))
 
-    def test_a_host_without_an_image_model_still_measures(self):
-        def no_images(body: dict) -> dict:
-            if body.get("images"):
-                raise HostAnswer(501, "no image model")
-            return scoring()(body)
+    def test_a_model_that_reads_no_picture_holds_nothing_and_the_file_is_still_measured(self):
+        for status in (501, 502):
+            def no_images(body: dict) -> dict:
+                if body.get("images"):
+                    raise HostAnswer(status, "no picture was read")
+                return scoring()(body)
 
-        with FakeHost(decide=no_images):
-            self.write(ON_THE_PAGE)
-            self.assertNotIn("refusal", self.deliver())
-            self.write(OFF_THE_BOTTOM)
-            self.assertIn("refusal", self.deliver())
+            with self.subTest(status=status), FakeHost(decide=no_images):
+                self.write(ON_THE_PAGE)
+                self.assertNotIn("refusal", self.deliver())
+                self.write(OFF_THE_BOTTOM)
+                self.assertIn("refusal", self.deliver())
+
+
+class QuotedPlaceTest(unittest.TestCase):
+    def test_a_box_that_falls_just_beside_a_text_still_names_it_and_a_far_one_names_nothing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "page.pdf"
+            write_pdf(path, OFF_THE_BOTTOM)
+            self.assertEqual(quoted_at(path, 1, Place(0.1, 0.51, 0.3, 0.53)), "first line")
+            self.assertEqual(quoted_at(path, 1, Place(0.1, 0.7, 0.3, 0.72)), "")
 
 
 class OffPageTest(unittest.TestCase):

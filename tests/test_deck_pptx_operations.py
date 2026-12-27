@@ -7,6 +7,7 @@ import unittest
 import zipfile
 
 from lxml import etree
+from pptx.oxml.ns import qn
 
 from pptx_edit_fixture import part_contents
 from test_deck_pptx_editing import KoreanDeckFixture, codes, run_office
@@ -19,6 +20,7 @@ from deck.deck_look import as_deck_look  # noqa: E402
 from deck.pptx_export.editable import read_text_layers, write_editable_pptx  # noqa: E402
 from deck.pptx_export.theme import deck_theme  # noqa: E402
 from look.plain import plain_look  # noqa: E402
+from powerpoint.preview.document import preview_document  # noqa: E402
 from png_fixture import write_png  # noqa: E402
 
 
@@ -208,6 +210,16 @@ class FooterTest(KoreanDeckFixture):
         self.apply([{"op": "set_header_footer", "slide": 3, "footer": ""}])
         self.assertNotIn("ftr", {shape.get("placeholder") for shape in self.slide(3)["shapes"]})
         self.assertIn("ftr", {shape.get("placeholder") for shape in self.slide(2)["shapes"]})
+
+    def test_the_preview_draws_the_number_a_slide_has_and_not_the_one_the_field_holds(self):
+        self.apply([{"op": "set_header_footer", "slideNumber": True}])
+        presentation = self.presentation()
+        for field in presentation.slides[2]._element.iter(qn("a:fld")):
+            field.find(qn("a:t")).text = "‹#›"
+        presentation.part._element.set("firstSlideNum", "11")
+        drawn = preview_document(presentation, [3]).html
+        self.assertNotIn("‹#›", drawn)
+        self.assertIn(">13<", drawn)
 
     def test_a_deck_without_footer_placeholders_gets_them_at_the_bottom(self):
         directory = Path(self.directory)

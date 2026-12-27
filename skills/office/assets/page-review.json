@@ -1,47 +1,72 @@
 {
-  "overlap": {
-    "name": "drawn over each other",
-    "limit": 0.4,
-    "instructions": "Is a text or a number on this page covered or crossed by something that was not meant to lie on it: a line, a badge, a shape, a picture or a footer?",
-    "yes": "at least one text is covered or crossed",
-    "no": "every text stands clear, or lies on a plain colored area or picture made to carry it"
+  "limit": 0.35,
+  "kinds": {
+    "cut_text": {
+      "name": "cut off",
+      "instructions": "Is a sentence, a label or a number in `page` cut, so that its rest is missing? A paragraph that runs on from the last line of the page to the next page is not cut.",
+      "yes": "a text stops in the middle although nothing continues it: at the edge of the page, of a cell, of a box or of a column",
+      "no": "every text is there whole, or only runs on to the next page",
+      "where": "the sentence, label or number in `page` that is cut, so that its rest is missing"
+    },
+    "overlap": {
+      "name": "drawn over each other",
+      "instructions": "Is a text or a number in `page` covered or crossed by something that was not meant to lie on it: a line, a badge, a shape, a picture or a footer?",
+      "yes": "at least one text is covered or crossed",
+      "no": "every text stands clear, or lies on a plain colored area or picture made to carry it",
+      "where": "the text or number in `page` that is covered or crossed by something not meant to lie on it"
+    },
+    "broken_word": {
+      "name": "a word or label broken in its middle",
+      "instructions": "Does a word, a number or a short label in `page` break in its middle onto the next line, or leave a single letter, syllable, unit or bracket alone on a line?",
+      "yes": "at least one such break is visible",
+      "no": "lines break between words",
+      "where": "the word, number or short label in `page` that is broken in its middle onto the next line"
+    },
+    "cramped": {
+      "name": "squeezed",
+      "instructions": "Is content in `page` squeezed: a column so narrow that its text runs only a few words per line, or lines, rows and parts pressed against each other?",
+      "yes": "it is squeezed while other space stands unused, or parts touch",
+      "no": "text and parts have the room they need",
+      "where": "the part of `page` that is squeezed most"
+    },
+    "stranded": {
+      "name": "left mostly empty",
+      "instructions": "Does `page` look unfinished: a few leftover lines or rows alone on an otherwise empty page, or small content in a corner of a large empty area?",
+      "yes": "a large part of the page is empty by accident",
+      "no": "the page is filled, or its open space looks chosen",
+      "notFor": [
+        ".xlsx",
+        ".pptx"
+      ]
+    },
+    "unreadable_chart": {
+      "name": "a chart that cannot be read",
+      "instructions": "Is there a chart in `page` that cannot be read: no bars or lines in it, lines pressed into a flat band, labels that are cut, overlap or all say the same?",
+      "yes": "a chart is there and fails to show its values",
+      "no": "the chart can be read, or the page has no chart",
+      "where": "the part of the chart in `page` that cannot be read"
+    },
+    "poor_picture": {
+      "name": "a picture that is stretched, blurry or unrelated",
+      "instructions": "Is a photo or a drawing in `page` stretched out of shape, blurry, or plainly unrelated to the text beside it?",
+      "yes": "at least one such picture is visible",
+      "no": "the pictures are sharp, in shape and about the text, or the page has none",
+      "where": "the photo or drawing in `page` that is stretched, blurry or unrelated"
+    },
+    "leaked_code": {
+      "name": "code printed as text",
+      "instructions": "Does `page` print code, markup or an unfilled placeholder that its reader was never meant to see: an HTML tag or attribute, a template variable in braces, a formatting mark left around a word, or a bare undefined, null or NaN? A sentence in ordinary words is not code, whatever it speaks about, and neither is code the page is about.",
+      "yes": "at least one piece of leaked code or markup stands on the page",
+      "no": "the page holds only what its reader was meant to see",
+      "where": "the leaked code, markup or placeholder in `page`"
+    }
   },
-  "broken_word": {
-    "name": "a word or label broken in its middle",
-    "limit": 0.6,
-    "instructions": "Does a word, a number or a short label break in its middle onto the next line, or leave a single letter, syllable, unit or bracket alone on a line?",
-    "yes": "at least one such break is visible",
-    "no": "lines break between words"
-  },
-  "cramped": {
-    "name": "squeezed",
-    "limit": 0.45,
-    "instructions": "Is content squeezed: a column so narrow that its text runs only a few words per line, or lines, rows and parts pressed against each other?",
-    "yes": "it is squeezed while other space stands unused, or parts touch",
-    "no": "text and parts have the room they need"
-  },
-  "stranded": {
-    "name": "left mostly empty",
-    "limit": 0.6,
-    "instructions": "Does the page look unfinished: a few leftover lines or rows alone on an otherwise empty page, or small content in a corner of a large empty area?",
-    "yes": "a large part of the page is empty by accident",
-    "no": "the page is filled, or its open space looks chosen",
-    "notFor": [
-      ".xlsx"
-    ]
-  },
-  "unreadable_chart": {
-    "name": "a chart that cannot be read",
-    "limit": 0.4,
-    "instructions": "Is there a chart on this page that cannot be read: no bars or lines in it, lines pressed into a flat band, labels that are cut, overlap or all say the same?",
-    "yes": "a chart is there and fails to show its values",
-    "no": "the chart can be read, or the page has no chart"
-  },
-  "poor_picture": {
-    "name": "a picture that is stretched, blurry or unrelated",
-    "limit": 0.5,
-    "instructions": "Is a photo or a drawing on this page stretched out of shape, blurry, or plainly unrelated to the text beside it?",
-    "yes": "at least one such picture is visible",
-    "no": "the pictures are sharp, in shape and about the text, or the page has none"
+  "correction": {
+    "name": "worse than before the correction",
+    "limit": 0.7,
+    "instructions": "`before` and `after` are the same page before and after a correction. Is something on the page worse in `after` than in `before`?",
+    "yes": "a title lost its weight, a minor text now stands out more than its main text, or text is gone, cut, broken or covered",
+    "no": "nothing is worse",
+    "where": "`before` and `after` are the same page before and after a correction. The place in `after` that became worse than it was in `before`"
   }
 }

@@ -15,8 +15,10 @@ EDGE = 8
 LABEL_GAP = 4
 AXIS_LABEL_WIDTH = 44
 CATEGORY_LABEL_HEIGHT = 20
+CATEGORY_ROW_SHARE = 1.45
 CATEGORY_DROP_SHARE = 0.9
 LEGEND_ROW_HEIGHT = 24
+LEGEND_ROW_SHARE = 1.6
 LEGEND_SHARE = 0.4
 MOST_GRID_LINES = 7
 FEWEST_THINNED_LABELS = 12
@@ -192,9 +194,10 @@ def split_legend(area: Plot, position: str | None, entries: list[tuple[str, str]
     if position == "r":
         legend_width = min(area.width * LEGEND_SHARE, max(entry_width(name, look) for name, _ in entries) + EDGE)
         return Plot(area.left, area.top, area.width - legend_width, area.height), Plot(area.right - legend_width, area.top, legend_width, area.height)
+    row = max(LEGEND_ROW_HEIGHT, look.size * LEGEND_ROW_SHARE)
     if position == "t":
-        return Plot(area.left, area.top + LEGEND_ROW_HEIGHT, area.width, area.height - LEGEND_ROW_HEIGHT), Plot(area.left, area.top, area.width, LEGEND_ROW_HEIGHT)
-    return Plot(area.left, area.top, area.width, area.height - LEGEND_ROW_HEIGHT), Plot(area.left, area.bottom - LEGEND_ROW_HEIGHT, area.width, LEGEND_ROW_HEIGHT)
+        return Plot(area.left, area.top + row, area.width, area.height - row), Plot(area.left, area.top, area.width, row)
+    return Plot(area.left, area.top, area.width, area.height - row), Plot(area.left, area.bottom - row, area.width, row)
 
 
 def entry_width(name: str, look: TextLook) -> float:
@@ -356,7 +359,7 @@ def axis_area(model: ChartModel, plot: Plot, look: ChartLook, horizontal: bool, 
     value_width = value_room if look.value_axis_shown and not horizontal else 0
     category_width = category_axis_width(model.categories, look.text) if horizontal else 0
     right_width = secondary_room if secondary_room is not None and look.secondary_axis_shown else max(end_label_room(look), longest_end_label(model, look)) if horizontal else 0
-    bottom = CATEGORY_LABEL_HEIGHT * (1 + int(bool(model.category_groups) and not horizontal)) if not horizontal or look.value_axis_shown else 0
+    bottom = category_row_height(look.text) * (1 + int(bool(model.category_groups) and not horizontal)) if not horizontal or look.value_axis_shown else 0
     bottom += 0 if horizontal or model.category_groups else wrapped_label_room(model.categories, plot.width - value_width - right_width, look)
     top = 0 if horizontal and not look.value_axis_shown else max(outside_label_sizes(look)) * LABEL_ABOVE_BAR_SHARE if not horizontal and has_outside_labels(look) else look.text.size * 0.5
     return Plot(plot.left + value_width + category_width, plot.top + top, plot.width - value_width - category_width - right_width, plot.height - bottom - top)
@@ -393,7 +396,7 @@ def grid_svg(area: Plot, scale: Scale, horizontal: bool, look: ChartLook, axis_f
             if look.gridlines:
                 parts.append(f'<line x1="{x:.1f}" y1="{area.top:.1f}" x2="{x:.1f}" y2="{area.bottom:.1f}" stroke="{look.gridlines}"/>')
             if look.value_axis_shown:
-                parts.append(text_svg(x, area.bottom + CATEGORY_LABEL_HEIGHT / 2, label, look.text))
+                parts.append(text_svg(x, area.bottom + category_row_height(look.text) / 2, label, look.text))
         else:
             y = area.bottom - area.height * step / steps
             if look.gridlines:
@@ -432,6 +435,10 @@ def category_labels_svg(categories: list[str], area: Plot, horizontal: bool, loo
     )
 
 
+def category_row_height(text: TextLook) -> float:
+    return max(CATEGORY_LABEL_HEIGHT, text.size * CATEGORY_ROW_SHARE)
+
+
 def wrapped_label_room(categories: tuple[str, ...], width: float, look: ChartLook) -> float:
     names, band = [str(category) for category in categories], width / max(len(categories), 1)
     step = 1 if look.every_category_shown else shown_label_step(names, band, look.text)
@@ -450,12 +457,12 @@ def wrapped_lines(text: str, width: float, look: TextLook) -> list[str]:
 
 
 def group_labels_svg(groups: tuple[tuple[str, int], ...], area: Plot, look: ChartLook) -> str:
-    parts, start, count = [], 0, sum(size for _, size in groups)
+    parts, start, count, row = [], 0, sum(size for _, size in groups), category_row_height(look.text)
     for name, size in groups:
         left, right = (area.left + area.width * edge / count for edge in (start, start + size))
-        parts.append(text_svg((left + right) / 2, area.bottom + CATEGORY_LABEL_HEIGHT * 1.5, name, look.text))
+        parts.append(text_svg((left + right) / 2, area.bottom + row * 1.5, name, look.text))
         if start:
-            parts.append(f'<line x1="{left:.1f}" y1="{area.bottom:.1f}" x2="{left:.1f}" y2="{area.bottom + 2 * CATEGORY_LABEL_HEIGHT:.1f}" stroke="{look.axis_line or look.text.color}"/>')
+            parts.append(f'<line x1="{left:.1f}" y1="{area.bottom:.1f}" x2="{left:.1f}" y2="{area.bottom + 2 * row:.1f}" stroke="{look.axis_line or look.text.color}"/>')
         start += size
     return "".join(parts)
 
@@ -566,7 +573,7 @@ def line_label_svg(model: ChartModel, index: int, position: int, point: tuple[fl
 
 def scatter_svg(model: ChartModel, plot: Plot, look: ChartLook) -> str:
     points = [scatter_points(series) for series in model.series]
-    area = Plot(plot.left + AXIS_LABEL_WIDTH, plot.top, plot.width - AXIS_LABEL_WIDTH - end_label_room(look), plot.height - CATEGORY_LABEL_HEIGHT)
+    area = Plot(plot.left + AXIS_LABEL_WIDTH, plot.top, plot.width - AXIS_LABEL_WIDTH - end_label_room(look), plot.height - category_row_height(look.text))
     across = value_scale([x for series_points in points for x, _ in series_points], look.horizontal_limits, None)
     upward = value_scale([y for series_points in points for _, y in series_points], look.value_limits, look.major_unit)
     parts = [grid_svg(area, upward, False, look, look.axis_format), grid_svg(area, across, True, look, look.axis_format)]

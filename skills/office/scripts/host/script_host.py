@@ -28,9 +28,10 @@ class HostFailure(Exception):
 class Image:
     media_type: str
     data: bytes
+    name: str = ""
 
     def to_json(self) -> dict:
-        return {"mediaType": self.media_type, "data": base64.b64encode(self.data).decode("ascii")}
+        return {"mediaType": self.media_type, "data": base64.b64encode(self.data).decode("ascii")} | ({"name": self.name} if self.name else {})
 
 
 def is_present() -> bool:
@@ -43,6 +44,10 @@ def choice_question(instructions: str, options: dict[str, str]) -> dict:
 
 def yes_no_question(instructions: str, yes: str, no: str) -> dict:
     return {"type": "noul", "instructions": instructions, "criteria": {"true": yes, "false": no}}
+
+
+def box_question(instructions: str) -> dict:
+    return {"type": "box", "instructions": instructions}
 
 
 def decide(state: object, questions: dict[str, dict], images: list[Image] | None = None) -> dict:
