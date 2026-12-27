@@ -216,11 +216,19 @@ class DesignedPageTest(unittest.TestCase):
         envelope = draw_page(self.directory, designed(f'<h1>봄 숲 캠프</h1><table style="width: 100%"><tr>{heads}</tr>{days}</table>{FOOTER}'))
         self.assertFalse({"MARGIN_OVERRUN", "OUT_OF_FRAME"} & codes_by_page(envelope).get("page 1", set()))
 
-    def column_starts(self, table: str, *words: str) -> list[float]:
+    def test_a_cell_lower_than_its_row_fills_the_row(self):
+        table = '<table style="width: 100%"><tr><td>품목</td><td>한 줄<br>두 줄<br>세 줄<br>네 줄</td><td style="height: 11mm">상한가</td></tr></table>'
+        words = self.words_drawn(table)
+        self.assertAlmostEqual(words["품목"]["top"], words["상한가"]["top"], delta=1)
+
+    def words_drawn(self, table: str) -> dict[str, dict]:
         draw_page(self.directory, designed(f"<h1>안내</h1>{table}{FOOTER}"))
         with pdfplumber.open(self.directory / "page.pdf") as document:
-            starts = {word["text"]: word["x0"] for word in document.pages[0].extract_words()}
-        return [starts[word] - starts[words[0]] for word in words]
+            return {word["text"]: word for word in document.pages[0].extract_words()}
+
+    def column_starts(self, table: str, *words: str) -> list[float]:
+        drawn = self.words_drawn(table)
+        return [drawn[word]["x0"] - drawn[words[0]]["x0"] for word in words]
 
     def test_a_mark_to_write_on_is_drawn_as_a_line_and_never_as_letters(self):
         blanks = '<p>전화 <span style="border-bottom: 1px solid">________</span></p><p>___월 ___일</p>'

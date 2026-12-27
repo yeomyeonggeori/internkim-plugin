@@ -1,4 +1,4 @@
-import { tableRows } from "./table_columns.mjs";
+import { tableRows } from "./table_layout.mjs";
 
 export const nativeTableAttribute = "data-internkim-pptx-table";
 export const nativeCellAttribute = "data-internkim-pptx-cell";

@@ -1,6 +1,6 @@
 import { fromHtml } from "@takumi-rs/helpers/html";
 import { createStyleEngine } from "./css_cascade.mjs";
-import { tableRows } from "./table_columns.mjs";
+import { tableRows } from "./table_layout.mjs";
 
 const atomicTags = new Set(["img", "svg", "canvas", "video", "iframe", "object", "embed", "input", "button", "select", "textarea", "math", "audio", "picture"]);
 const flexOrGrid = new Set(["flex", "inline-flex", "grid", "inline-grid"]);

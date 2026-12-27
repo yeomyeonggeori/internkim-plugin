@@ -1,4 +1,4 @@
-import { settleColumns } from "./table_columns.mjs";
+import { settleColumns, settleRows } from "./table_layout.mjs";
 
 const sides = ["Top", "Right", "Bottom", "Left"];
 const wrappingDisplays = new Set(["flex", "inline-flex", "grid", "inline-grid"]);
@@ -238,7 +238,7 @@ export async function settlePrintLayout(pages, layout) {
   pages.forEach(trimLineEdges);
   pages.forEach(holdCellContent);
   pages.forEach(keepDrawingShapes);
-  for (const settle of [sizePictures, settleFractions, settleRowGroups, settleColumns, boxInlineParts, spaceInlineBoxes, drawBrokenLines, handFontIntoDrawings]) {
+  for (const settle of [sizePictures, settleFractions, settleRowGroups, settleRows, settleColumns, boxInlineParts, spaceInlineBoxes, drawBrokenLines, handFontIntoDrawings]) {
     for (const page of pages) {
       await layout.layOut(page);
       await settle(page, layout);

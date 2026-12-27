@@ -104,6 +104,16 @@ function settledWidths({ columns, isEven }, whole, least, natural) {
   return columnWidths({ least, natural: natural.map((width) => width + layoutRounding), asked, whole });
 }
 
+export function settleRows(page) {
+  for (const row of Array.from(page.querySelectorAll("table")).flatMap(tableRows)) {
+    for (const cell of row.children) {
+      const written = [cell, row].map((element) => resolveLength(getComputedStyle(element).height, {})).filter(Number.isFinite);
+      cell.style.setProperty("height", "auto");
+      if (written.length) cell.style.setProperty("min-height", `${Math.max(...written)}px`);
+    }
+  }
+}
+
 export async function settleColumns(page, layout) {
   const tables = Array.from(page.querySelectorAll("table"), readTable).filter(({ columns }) => columns.length);
   if (!tables.length) return;
