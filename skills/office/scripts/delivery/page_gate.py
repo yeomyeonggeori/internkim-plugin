@@ -169,7 +169,7 @@ def corrected_since(looked_at: list[JudgedPage], correction: Correction) -> list
 def shown_refusal(file_path: Path, doubted: list[JudgedPage], correction: Correction, corrected: list[str]) -> Refusal:
     shown, others = doubted[:PICTURES_MAXIMUM], doubted[PICTURES_MAXIMUM:]
     told = "; ".join(told_page(page, correction) for page in shown)
-    more = f" It doubts {len(others)} more pages the same way: {', '.join(str(page.page.number) for page in others)}." if others else ""
+    more = f" It doubts these the same way: page {', page '.join(str(page.page.number) for page in others)}." if others else ""
     since = f" Your last correction settled {'; '.join(corrected)}." if corrected else ""
     text = (f"{file_path.name} was not delivered yet. A reviewer looked at its drawn pages and doubts these: {told}.{more}{since}{pictures_told([page.page for page in shown])} "
             "A red outline on a picture marks the place and is not in the file. Look at each picture. Where you see the problem, correct it where the file is made and deliver again. "

@@ -24,9 +24,9 @@
     },
     "cramped": {
       "name": "squeezed",
-      "instructions": "Is content in `page` squeezed: a column so narrow that its text runs only a few words per line, or lines, rows and parts pressed against each other?",
-      "yes": "it is squeezed while other space stands unused, or parts touch",
-      "no": "text and parts have the room they need",
+      "instructions": "Is content in `page` squeezed: a table or text column too narrow for its words, or lines, rows and parts pressed against each other or against an edge? Large type that fits only a few words on a line is not squeezed.",
+      "yes": "a column is too narrow for what it holds, or parts touch or crowd each other",
+      "no": "text and parts have the room they need, whatever the size of the type",
       "where": "the part of `page` that is squeezed most"
     },
     "stranded": {
