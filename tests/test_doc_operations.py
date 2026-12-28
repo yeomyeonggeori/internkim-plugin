@@ -179,6 +179,29 @@ class PageOperationTest(RichDocumentFixture):
         self.assertTrue(any('string="대외비"' in text for text in parts.values()))
         self.assertTrue(any('w:instr=" NUMPAGES "' in text for text in parts.values()))
 
+    def test_what_spans_the_text_still_spans_it_when_the_margins_change(self):
+        (self.directory / "plan.md").write_text("---\ntitle: 이전 계획\nauthor: 이샘플\n---\n\n```figures\n상자 | 40개\n인원 | 6명\n```\n\n## 준비\n\n| 항목 | 담당 |\n| --- | --- |\n| 상자 | 박예시 |\n", encoding="utf-8")
+        self.assertNotEqual(run_office(["create", "plan.docx", "plan.md"], self.directory)["status"], "error")
+        before = self.widths("plan.docx")
+        write_json(self.directory / "ops.json", [{"op": "set_page_setup", "marginLeftInches": 0.6, "marginRightInches": 0.6}])
+        self.assertEqual(run_office(["apply", "plan.docx", "ops.json"], self.directory)["status"], "ok")
+        after = self.widths("plan.docx")
+        self.assertNotEqual(after["text"], before["text"])
+        self.assertIn(before["text"], before["tables"])
+        self.assertEqual(after["tables"], [after["text"] if width == before["text"] else width for width in before["tables"]])
+        self.assertEqual(after["rightTabs"], [after["text"]] * len(before["rightTabs"]))
+
+    def widths(self, file_name):
+        with zipfile.ZipFile(self.directory / file_name) as archive:
+            document, styles = (archive.read(f"word/{part}.xml").decode() for part in ("document", "styles"))
+        page = int(re.search(r'<w:pgSz [^>]*w:w="(\d+)"', document).group(1))
+        left, right = (int(re.search(rf'<w:pgMar [^>]*w:{side}="(\d+)"', document).group(1)) for side in ("left", "right"))
+        return {
+            "text": page - left - right,
+            "tables": [int(width) for width in re.findall(r'<w:tblW w:type="dxa" w:w="(\d+)"', document)],
+            "rightTabs": [int(position) for position in re.findall(r'<w:tab w:val="right" w:pos="(\d+)"', styles)],
+        }
+
     def test_an_image_scales_to_the_given_width(self):
         envelope = self.apply([{"op": "insert_image", "after": 1, "path": "logo.png", "widthInches": 2, "description": "회사 로고"}])
         self.assertIn("2.00 x 0.75 inches", envelope["details"]["changes"][0]["change"])
