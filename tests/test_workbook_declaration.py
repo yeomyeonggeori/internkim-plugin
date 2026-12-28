@@ -364,15 +364,28 @@ class CompiledCellsTest(DeclaredWorkbookFixture):
         self.assertEqual(source["views"][0]["rows"][1], ["Q1", "$1,230", "$1,395", "13.4%"])
         self.assertEqual(source["charts"], [{"view": "By quarter", "type": "line", "title": "Revenue trend"}])
 
-    def test_the_metadata_beside_the_workbook_holds_what_its_snapshot_says_it_holds(self):
-        context_path = Path(self.directory.name, RUNTIME_CONTEXT_FILE)
+    def holds_delivered(self, task):
+        context_path = Path(self.directory.name, task, RUNTIME_CONTEXT_FILE)
         write_context_at(context_path, {"requester": {"name": "이샘플"}, "today": "2026-10-04"})
-        self.create(sales_declaration([BY_QUARTER], [{"view": "By quarter", "type": "line", "title": "Revenue trend"}]))
         with FakeHost(decide=everything_from_the_sources):
             subprocess.run([sys.executable, str(OFFICE_ENTRY), "delivery-check", "book.xlsx"], capture_output=True, text=True, cwd=self.directory.name, env=environment_with_context(context_path), check=True)
+        return json.loads(Path(self.directory.name, "book.xlsx.meta.json").read_text(encoding="utf-8"))["holds"]
+
+    def test_the_metadata_beside_the_workbook_holds_what_its_snapshot_says_it_holds(self):
+        self.create(sales_declaration([BY_QUARTER], [{"view": "By quarter", "type": "line", "title": "Revenue trend"}]))
         source = json.loads(Path(self.directory.name, "book.xlsx.source.json").read_text(encoding="utf-8"))
-        holds = json.loads(Path(self.directory.name, "book.xlsx.meta.json").read_text(encoding="utf-8"))["holds"]
-        self.assertEqual(holds, {name: source[name] for name in ("tables", "views", "charts", "blanks")})
+        self.assertEqual(self.holds_delivered("first"), {name: source[name] for name in ("tables", "views", "charts", "blanks")})
+
+    def test_a_follow_up_is_told_what_left_the_version_delivered_before_it(self):
+        self.create(sales_declaration([BY_QUARTER, BY_REGION]))
+        self.assertNotIn("comparedWithTheVersionDeliveredBefore", self.holds_delivered("first"))
+        self.create(sales_declaration([BY_QUARTER]))
+        for attempt in ("first try", "second try"):
+            with self.subTest(attempt):
+                comparison = self.holds_delivered("follow-up")["comparedWithTheVersionDeliveredBefore"]
+                self.assertEqual((comparison["itHad"], comparison["itHasNow"]), ("1 tables, 2 views", "1 tables, 1 views"))
+                self.assertIn("By region", comparison["removedFrom"]["views 2"])
+                self.assertEqual(comparison["addedTo"], {})
 
     def test_apply_refuses_to_write_into_a_compiled_view(self):
         self.create(BUDGET)

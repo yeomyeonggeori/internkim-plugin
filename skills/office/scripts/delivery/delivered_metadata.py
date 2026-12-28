@@ -18,9 +18,9 @@ def metadata_path_of(file_path: Path) -> Path:
     return file_path.with_name(file_path.name + METADATA_SUFFIX)
 
 
-def write_metadata(file_path: Path, snapshot: dict, doubts: tuple[Doubt, ...], page_notes: tuple[str, ...] = ()) -> Path:
+def write_metadata(file_path: Path, snapshot: dict, comparison: dict, doubts: tuple[Doubt, ...], page_notes: tuple[str, ...] = ()) -> Path:
     notes = [*blank_notes(snapshot_blanks(snapshot)), *contradiction_notes(doubts), *addition_notes(doubts), *page_notes]
-    document = {"holds": holds_of(snapshot), "notes": [f"{file_path.name}: {note}" for note in notes]}
+    document = {"holds": holds_of(snapshot) | comparison, "notes": [f"{file_path.name}: {note}" for note in notes]}
     return write_document(file_path, document)
 
 
