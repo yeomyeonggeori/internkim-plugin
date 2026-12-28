@@ -127,6 +127,13 @@ def scale_widths(table, total_width: int) -> None:
             cell_width.set(qn("w:w"), str(round(int(cell_width.get(qn("w:w"), "0")) * factor)))
 
 
+def resize_table(table, total_width: int) -> None:
+    scale_widths(table, total_width)
+    whole = table._tbl.tblPr.find(qn("w:tblW"))
+    if whole is not None and whole.get(qn("w:type")) == "dxa":
+        whole.set(qn("w:w"), str(total_width))
+
+
 def cell_range(table, operation: dict, location: str) -> list:
     to_row = operation.get("toRow", operation["row"])
     to_column = operation.get("toColumn", operation["column"])

@@ -15,6 +15,7 @@ from fonts.registry import OFFICE_KOREAN_FAMILY
 from doc.operations.drawings import align_drawing, set_wrap
 from doc.operations.editing import DocxEditing, placement, resolve_block
 from doc.operations.formats import ALIGNMENTS
+from doc.operations.text_column import follow_text_column, text_column_twips
 from doc.model.text import PARAGRAPH_TAG
 from doc.operations.tracking import mark_block_inserted
 from core.office_operations import OPERATION_NOT_APPLICABLE, TARGET_NOT_FOUND, Change
@@ -115,7 +116,9 @@ def plan_set_page_setup(editing: DocxEditing, operation: dict, location: str) ->
 
     def change() -> str:
         for section in sections:
+            width_before = text_column_twips(section)
             set_page(section, operation)
+            follow_text_column(editing.document, section, width_before)
         return f"set up the page of {len(sections)} sections"
     return change
 
