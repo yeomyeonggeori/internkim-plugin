@@ -20,9 +20,11 @@ Call the typed message operations directly; descriptors define exact fields and 
 
 - Use `message_send` for a new message and `message_update` only with an observed message ID. Do not duplicate a successful post.
 - Use `message_reaction_add` and `message_reaction_delete` with an observed message ID to react as the requester.
-- Use `message_delete` only when the user explicitly requests deletion; approval is handled by the runtime.
+- Use `message_delete` only when the user explicitly requests deletion. Inside InternKim the runtime asks for approval before it runs. From a coding agent it deletes at once, so have the user's word on exactly the messages you name.
+- From a coding agent, a missing `message_delete` means the user let this app read and write only. Ask them to choose read, write and delete for it under connected apps in their intern.kim settings, and say what you will delete then.
 - Addressing a person rather than a conversation is the direct-message workflow.
 - When the request arrived on no conversation, as it does from a coding agent, a `message_send` with `targetType` `directMessage` and no `personHint` is the requester writing to the company's agent, which is how work is handed to it. The agent answers in a thread under that message: read it with `message_search`, `scope` `directMessage` and `authoredBy` `assistant`, and allow it time before reading.
+- To go on with that work, or to answer a question the agent asked, send with `replyToMessageID` set to a message in its thread. Without it the agent takes the message for a new request, so a bare "yes" approves nothing. Answer a question only with what the user decided; approving a deletion needs the same connected app setting as deleting.
 
 ## Channels and direct conversations
 
