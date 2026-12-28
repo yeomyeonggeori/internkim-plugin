@@ -41,7 +41,7 @@ A document the catalog has belongs to `merge <jurisdiction>/<form>` whatever wor
 
 **Totals.** Compute totals from the source numbers in code and check that they equal any total the source states before writing the file.
 
-**Earlier files.** For a file from an earlier task, use its workspace copy, not a delivered attachment, and read its exact path before answering about it or changing it. Keep the same filename for every later edit.
+**Earlier files.** For a file from an earlier task, use its workspace copy, not a delivered attachment, and read its exact path before answering about it or changing it. Keep the same filename for every later edit. Each version that was delivered is kept with the source it was made from in `/tmp/office-versions-$(id -u)/<time>-<filename>/`. When the person wants back something an earlier version had, or that whole version, list that folder, take the part from the version they mean and copy it unchanged, words and look alike; never write it again from memory. When that version is no longer there, say in the reply that you made it anew.
 
 **File naming.** Documents, PDFs, and workbooks live at `~/documents/<title>.<ext>`, with any Markdown or HTML source beside them. Decks live in `artifacts/<deck-slug>/` and deliver from `artifacts/<deck-slug>/build/`. A company form is written there too, then filed in the data room under its registration.
 

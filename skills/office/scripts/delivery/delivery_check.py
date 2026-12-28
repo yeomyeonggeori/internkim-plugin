@@ -8,6 +8,7 @@ from core.source_snapshot import DELIVERABLE_EXTENSIONS, read_source
 from delivery.delivered_metadata import holds_of, metadata_path_of, write_metadata, write_refusal
 from delivery.file_doubts import standing_doubts
 from delivery.finish import is_as_made
+from delivery.kept_versions import keep_version
 from delivery.page_gate import judged_file
 from delivery.version_comparison import compared_with, held_before_task
 from host import script_host
@@ -32,7 +33,14 @@ def main() -> Result:
         return Result(summary=outcome.refusal.text, output_path=str(file_path))
     if outcome.notes:
         write_metadata(file_path, made, comparison, doubts, outcome.notes)
-    return Result(summary=f"{file_path.name}: {len(doubts)} statements for the reply to name", output_path=str(file_path))
+    return Result(summary=f"{file_path.name}: {len(doubts)} statements for the reply to name; {kept_note(file_path)}", output_path=str(file_path))
+
+
+def kept_note(file_path: Path) -> str:
+    try:
+        return f"this version is kept in {keep_version(file_path)}"
+    except OSError as error:
+        return f"this version could not be kept: {error}"
 
 
 if __name__ == "__main__":

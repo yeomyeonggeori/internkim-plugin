@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -364,12 +365,24 @@ class CompiledCellsTest(DeclaredWorkbookFixture):
         self.assertEqual(source["views"][0]["rows"][1], ["Q1", "$1,230", "$1,395", "13.4%"])
         self.assertEqual(source["charts"], [{"view": "By quarter", "type": "line", "title": "Revenue trend"}])
 
-    def holds_delivered(self, task):
+    def deliver(self, task):
         context_path = Path(self.directory.name, task, RUNTIME_CONTEXT_FILE)
         write_context_at(context_path, {"requester": {"name": "이샘플"}, "today": "2026-10-04"})
         with FakeHost(decide=everything_from_the_sources):
-            subprocess.run([sys.executable, str(OFFICE_ENTRY), "delivery-check", "book.xlsx"], capture_output=True, text=True, cwd=self.directory.name, env=environment_with_context(context_path), check=True)
+            completed = subprocess.run([sys.executable, str(OFFICE_ENTRY), "delivery-check", "book.xlsx"], capture_output=True, text=True, cwd=self.directory.name, env=environment_with_context(context_path), check=True)
+        return json.loads(completed.stdout)
+
+    def holds_delivered(self, task):
+        self.deliver(task)
         return json.loads(Path(self.directory.name, "book.xlsx.meta.json").read_text(encoding="utf-8"))["holds"]
+
+    def test_a_delivered_workbook_is_kept_with_the_declaration_it_was_made_from(self):
+        self.create(sales_declaration([BY_QUARTER]))
+        declared = Path(self.directory.name, "book.workbook.json").read_bytes()
+        kept = Path(self.deliver("first")["summary"].partition("is kept in ")[2])
+        self.addCleanup(shutil.rmtree, kept)
+        self.assertEqual((kept / "book.workbook.json").read_bytes(), declared)
+        self.assertEqual((kept / "book.xlsx").read_bytes(), Path(self.directory.name, "book.xlsx").read_bytes())
 
     def test_the_metadata_beside_the_workbook_holds_what_its_snapshot_says_it_holds(self):
         self.create(sales_declaration([BY_QUARTER], [{"view": "By quarter", "type": "line", "title": "Revenue trend"}]))
