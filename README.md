@@ -71,8 +71,14 @@ claude mcp remove internkim -s user
 
 There is nothing to configure. The `internkim` server shows as needing sign-in
 until the first tool call, which opens intern.kim in the browser. The client
-keeps the token, and the plugin never holds one. Until your account belongs to
-a company, every tool answers `403` and says why.
+keeps the token, and the plugin never holds one.
+
+The page asks what the client may do: read, read and write, or read, write and
+delete. The tools that delete appear only with the last, and what they delete
+is gone without a second question. You can change the choice later under
+connected apps in your intern.kim settings.
+
+Until your account belongs to a company, every tool answers `403` and says why.
 
 ## Requirements
 
