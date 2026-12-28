@@ -284,6 +284,12 @@ A deck is not asked whether a page was left mostly empty. A slide may hold two w
 
 The model is not asked whether text is too small, since on 108 judged pages it ranked the faulted ones no better than chance, or whether parts of one kind look alike, since a page nobody faulted got 0.61 and half the faulted ones less. It is not asked which of two files is better either, since it agreed with the reviewers in 29 of 43 pairs. A page passes through it whole: a second question about the enlarged place told right from wrong less well than the first.
 
+### Versions already sent
+
+A file that goes out is copied with the source it was made from to `/tmp/office-versions-<user id>/<time>-<filename>/` (`delivery/kept_versions.py`), so "put it back as it was" has something to put back. Only the user can open the folder, the 20 newest versions stay, and a restart empties it. A file the check refuses is not copied.
+
+The `holds` beside the file also say what left and what came since the version sent before this task (`delivery/version_comparison.py`). The judge of the finished work needs it: four slides do not show that there were five.
+
 ## Files in fonts the skill does not ship
 
 A file someone sends usually names Calibri, Arial, Times New Roman, Cambria or Courier New, and the skill ships none of them. `fonts/registry.py` gives each a width match in `WIDTH_MATCHES`: a free font whose letters have the same advance widths, so a line breaks, a column fills and a number overflows where the named font would make it. Calibri Light has no such font and takes Calibri's, which is near. A letter the match lacks, Hangul above all, is drawn by the shipped family of the same role.
