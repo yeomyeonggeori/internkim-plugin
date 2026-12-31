@@ -215,6 +215,20 @@ class SheetOfItsOwnTest(LayoutFixture):
         self.assertEqual((shown["says"], shown["marked"][0]["cells"]), (["Second is ahead."], ["Sum Second"]))
         self.assertEqual(self.create(declaration(offers, [view | {"measures": measures[:4], "says": [], "marks": []}]))["details"]["views"][0]["rows"][0][0], "Offer")
 
+    def test_many_things_named_across_run_down_the_page_instead(self):
+        measures = ["Earned", "Taken", "Left", "Owed"]
+        staff = {"name": "Leave", "columns": [{"name": "Person"}, *({"name": name, "type": "quantity"} for name in measures)], "rows": [[f"P{100 + number}", 15, number % 9, 15 - number % 9, number] for number in range(38)]}
+        listed, = self.create(declaration(staff, [{"title": "Leave left", "columns": "Person", "measures": measures}]))["details"]["views"]
+        self.assertEqual((listed["rows"][0], listed["rows"][1], len(listed["rows"])), (["Person", *measures], ["P100", "15", "0", "15", "0"], 39))
+        crossed, = self.create(declaration(table(grid(STORES, [f"P{100 + number}" for number in range(30)]), ["Store", "Person"]), [view("Units by person", ["Store"], "Person")]))["details"]["views"]
+        self.assertEqual((crossed["rows"][0], len(crossed["rows"])), (["Person", *STORES, "Total"], 32))
+
+    def test_time_across_the_top_stays_across_while_the_page_holds_it(self):
+        months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+        sales = {"name": "Sales", "columns": [{"name": "Month"}, {"name": "Revenue", "type": "amount", "unit": "USD"}, {"name": "Cost", "type": "amount", "unit": "USD"}], "rows": [[month, 1200 + index, 800 + index] for index, month in enumerate(months)]}
+        shown, = self.create(declaration(sales, [{"title": "By month", "columns": "Month", "measures": ["Revenue", "Cost"]}]))["details"]["views"]
+        self.assertEqual(shown["rows"][0][1:], months)
+
     def test_a_table_that_only_gathers_another_stands_with_the_views(self):
         gathered = {"name": "Shift totals", "columns": [{"name": "Shift"}, {"name": "Counted", "formula": "sum(Data.Count A)"}], "rows": [["Day"], ["Night"]]}
         shown = self.create({"kind": "workbook", "language": "en", "tables": [self.DATA, gathered], "views": [{"rows": ["Shift"], "measures": self.MEASURES[:2], "title": "By shift"}]})["details"]["views"]

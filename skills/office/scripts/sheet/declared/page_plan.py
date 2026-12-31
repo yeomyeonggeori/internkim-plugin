@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import lru_cache
+from typing import NamedTuple
 
 from core.page_sizes import DEFAULT_PAPER
 from core.units import MILLIMETRES_PER_INCH, millimetres_to_pixels
@@ -71,6 +72,8 @@ class PagePlan:
 
 SHAPES = tuple(PageShape(orientation, side) for side in (15, 7) for orientation in ("portrait", "landscape"))
 WIDEST_SHEET = max(shape.content[0] for shape in SHAPES) / (READABLE_SCALE + SCALE_STEP)
+COMFORTABLE_SHEET = max(shape.content[0] for shape in SHAPES) / COMFORTABLE_SCALE
+UPRIGHT_SHEET = SHAPES[0].content[0] / COMFORTABLE_SCALE
 
 
 @dataclass(frozen=True)
@@ -101,6 +104,21 @@ def column_pages(widths: list[float], title_count: int) -> ColumnPages:
     candidates = (evenly(0, count) for count in range(1, len(columns) + 1))
     widest, starts = next(((widest, starts) for widest, starts in candidates if titles + widest <= WIDEST_SHEET), evenly(0, max(len(columns), 1)))
     return ColumnPages(title_count, tuple(title_count + start + 1 for start in starts), titles + widest, sum(widths))
+
+
+class Reading(NamedTuple):
+    pages_wide: int
+    is_small: bool
+    is_sideways: bool
+
+    @property
+    def is_at_ease(self) -> bool:
+        return self == Reading(1, False, False)
+
+
+def reading(widths: list[float], title_count: int, is_timeline: bool) -> Reading:
+    columns = column_pages(widths, title_count)
+    return Reading(columns.count, columns.width > COMFORTABLE_SHEET, not is_timeline and columns.width > UPRIGHT_SHEET)
 
 
 def paginated(blocks: list[tuple[int, int]], heights: dict[int, float], capacity: float, repeated: float) -> Pages:

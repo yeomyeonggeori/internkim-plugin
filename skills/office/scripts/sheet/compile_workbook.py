@@ -13,6 +13,7 @@ from core.excel_limits import fitting_sheet_name
 from core.office_result import Issue
 from core.office_schema import require_valid
 from core.text_script import has_hangul
+from sheet.cell_room import column_pixels
 from sheet.declared.across import along_its_heads, declared_tables
 from sheet.declared.assumptions import Assumption, Assumptions, compiled_assumptions
 from sheet.declared.calculated_tables import Calculation
@@ -25,10 +26,11 @@ from sheet.declared.document_page import DocumentPage, DocumentReads, names_in_f
 from sheet.declared.documents import Document, declared_document
 from sheet.declared.member_order import is_calendar
 from sheet.declared.opening import INPUT_SHEETS, free_name, inputs_place, legend, opening_of, views_elsewhere
+from sheet.declared.page_plan import Reading, reading
 from sheet.declared.placed import ROWS_BETWEEN_PARTS, Placed, Spot
 from sheet.declared.places import FIRST_ROW, Place
 from sheet.declared.plots import ChartSpot, Mark, PlacedChart, Point, Series, charts_beside, placed_chart
-from sheet.declared.record_views import MOST_COLUMNS_READ_AT_ONCE, FiguresView, RecordView, shows_each_record, summary_of
+from sheet.declared.record_views import FiguresView, RecordView, shows_each_record, summary_of
 from sheet.declared.schedules import ScheduleContext
 from sheet.declared.ranked_views import RankedView, with_order_columns
 from sheet.declared.sentences import SentenceReader, sentences_of, with_flat_slots
@@ -48,7 +50,8 @@ ANSWERS = ("documents", "views", "schedules")
 DOCUMENT_SCALES = (0.92, 0.86, 0.8, 0.75)
 MOST_ROWS_ABOVE_A_CHART = 32
 MOST_TINTED_ROWS = 40
-FEW_COMPARED = (2, 3)
+FEW_COMPARED = 3
+TURNED_AWAY = ("add", "ranked", "bars")
 MOST_INPUTS_LEFT_ON_A_PAGE = 2
 
 
@@ -88,10 +91,12 @@ class Compiler:
         self.tables, self.computed_from, self.singles_behind = calculated.tables, calculated.read_columns, calculated.singles_behind
         self.names = DeclaredNames(tuple(self.tables), self.assumptions)
         self.documents = [document.with_calculated({table.name: table for table in self.tables}) for document in documents]
-        self.entries = self.declared_entries()
+        self.issues: list[Issue] = []
+        views = self.declared_views()
+        self.rate_marks = self.carried_marks(views)
+        self.entries = self.declared_entries([self.on_the_side_it_reads(entry) for entry in views])
         for table in self.listed_tables:
             table.set_working_columns_last(self.working_columns(table))
-        self.rate_marks = self.carried_marks()
         self.table_marks: dict[str, list[Mark]] = {}
         self.pages: list[DocumentPage] = []
         self.sheets: list[ViewSheet] = []
@@ -99,7 +104,6 @@ class Compiler:
         self.charts: list[PlacedChart] = []
         self.chart_blocks: list[tuple[str, str]] = []
         self.blanks: list[dict] = []
-        self.issues: list[Issue] = []
 
     def compile(self) -> None:
         self.require_known_charts([title for entry in self.entries for title in entry.titles])
@@ -127,9 +131,9 @@ class Compiler:
         orders = {view["ranked"] for view in declared if view.get("ranked")}
         return frozenset(self.calculation.tallies_in(table.name) & added_up | restated | orders) if table is not self.opening_table else frozenset()
 
-    def carried_marks(self) -> list[RateMark]:
+    def carried_marks(self, views: list[Entry]) -> list[RateMark]:
         found = {}
-        for entry in (entry for entry in self.entries if not entry.is_schedule):
+        for entry in views:
             table = self.table_for(entry.declared, entry.location)
             added = [added["name"] for added in entry.declared.get("add") or []] + [column.name for beneath in self.tables if beneath.under == table.name for column in beneath.columns]
             for index, declared in enumerate(entry.declared.get("marks") or []):
@@ -183,14 +187,13 @@ class Compiler:
         held = self.held_tables
         return [table for table in self.tables if table.stands_alone and table not in held]
 
-    def declared_entries(self) -> list[Entry]:
-        views = self.declared_views()
+    def declared_entries(self, views: list[Entry]) -> list[Entry]:
         schedules = [Entry(entry, f"declaration.schedules[{index}]", is_schedule=True) for index, entry in enumerate(self.declaration.get("schedules") or [])]
         held: set[str] = set()
         for entry in views:
             table = self.table_for(entry.declared, entry.location)
             self.require_known_members(table, entry)
-            if table.stands_alone and table.name not in held and not entry.declared.get("ranked") and (table.holds_single_figures or shows_each_record(table, entry.declared)):
+            if table.name not in held and is_the_table_itself(table, entry.declared):
                 entry.holds = table
                 held.add(table.name)
         named = {self.table_for(entry.declared, entry.location).name for entry in views}
@@ -215,14 +218,23 @@ class Compiler:
                 asked[question] = replace(asked[question], declared=told_together(asked[question].declared, view), other_titles=(*asked[question].other_titles, view["title"]))
             else:
                 asked[question] = Entry(view, location)
-        return [replace(entry, declared=self.on_its_side(entry.declared, entry.location)) for entry in asked.values()]
+        return list(asked.values())
 
-    def on_its_side(self, view: dict, location: str) -> dict:
-        table, rows = self.table_for(view, location), view.get("rows") or []
-        compares_a_few = len(rows) == 1 and table.named(rows[0]) is not None and not table.blank_rows and len(table.members(rows[0])) in FEW_COMPARED
-        if not compares_a_few or view.get("columns") or view.get("ranked") or view.get("add") or len(view.get("measures") or []) <= MOST_COLUMNS_READ_AT_ONCE:
-            return view
-        return {name: value for name, value in view.items() if name != "rows"} | {"columns": rows[0]}
+    def on_the_side_it_reads(self, entry: Entry) -> Entry:
+        table = self.table_for(entry.declared, entry.location)
+        turned = turned_view(entry.declared, table)
+        if turned is None:
+            return entry
+        as_declared = self.reading_of(entry, table)
+        if as_declared.is_at_ease:
+            return entry
+        other = replace(entry, declared=turned)
+        return other if self.reading_of(other, table) < as_declared else entry
+
+    def reading_of(self, entry: Entry, table: SourceTable) -> Reading:
+        held = replace(entry, holds=table if is_the_table_itself(table, entry.declared) else None)
+        placed = self.written_view(held, Spot(sentence_count=len(entry.declared.get("says") or []))).placed
+        return reading([column_pixels(placed.widths[column]) for column in sorted(placed.widths)], placed.label_count, runs_along_time(entry.declared, table))
 
     def parts(self) -> list[Part]:
         drawn, parts = set(), []
@@ -236,13 +248,16 @@ class Compiler:
         return tuple((f"declaration.charts[{index}]", chart) for index, chart in enumerate(self.declaration.get("charts") or []) if chart["view"] in titles)
 
     def compile_view(self, entry: Entry, spot: Spot) -> Placed:
+        return self.explained(self.written_view(entry, spot), entry)
+
+    def written_view(self, entry: Entry, spot: Spot) -> ViewContext:
         kind = PlanView if entry.declared.get("bars") else RankedView if entry.declared.get("ranked") else ViewContext if entry.holds is None else GridView if entry.holds.spread is not None else FiguresView if entry.holds.holds_single_figures and not self.is_matched_by_row(entry) else RecordView
         context = kind(self, entry.declared, entry.location, spot, has_group_row=False)
         if context.write().groups:
             context = kind(self, entry.declared, entry.location, spot, has_group_row=True)
             context.write()
         context.finish()
-        return self.explained(context, entry)
+        return context
 
     def is_matched_by_row(self, entry: Entry) -> bool:
         return entry.holds.name in self.calculation.gathering_tables and shows_each_record(entry.holds, entry.declared)
@@ -387,11 +402,36 @@ def as_a_list(view: dict, table: SourceTable) -> dict:
         return view
     first, members = table.dimensions[0], table.members(table.dimensions[0].name)
     lists_records = bool(view.get("bars") or view.get("ranked")) or len(members) == 1 < len(table.rows)
-    if not lists_records and (len(members) <= max(FEW_COMPARED[-1], len(view.get("measures") or [])) or is_calendar(members)):
+    if not lists_records and (len(members) <= max(FEW_COMPARED, len(view.get("measures") or [])) or is_calendar(members)):
         return view
     rows = list(table.identifying_dimensions) if lists_records else [first.name]
     beside = [column.name for column in takewhile(lambda column: not column.holds_numbers, table.columns) if column.name not in rows]
     return view | {"rows": rows, "measures": distinct([*beside, *([view["measure"]] if view.get("measure") else []), *(view.get("measures") or [])])}
+
+
+def is_the_table_itself(table: SourceTable, view: dict) -> bool:
+    return table.stands_alone and not view.get("ranked") and (table.holds_single_figures or shows_each_record(table, view))
+
+
+def turned_view(view: dict, table: SourceTable) -> dict | None:
+    rows, across = view.get("rows") or [], view.get("columns") or across_by_default(view, table)
+    if table.blank_rows or table.holds_single_figures or table.spread is not None or len(rows) > 1 or any(view.get(name) for name in TURNED_AWAY) or not (rows or across):
+        return None
+    if rows and across:
+        return view | {"rows": [across], "columns": rows[0]}
+    without_sides = {name: value for name, value in view.items() if name not in ("rows", "columns")}
+    return without_sides | ({"columns": rows[0]} if rows else {"rows": [across]})
+
+
+def across_by_default(view: dict, table: SourceTable) -> str | None:
+    if view.get("rows") or table.holds_single_figures or not table.dimensions:
+        return None
+    return table.dimensions[0].name
+
+
+def runs_along_time(view: dict, table: SourceTable) -> bool:
+    across = view.get("columns") or across_by_default(view, table)
+    return across is not None and table.named(across) is not None and is_calendar(table.members(across))
 
 
 def with_notes_of_the_whole(declaration: dict) -> list[dict]:
