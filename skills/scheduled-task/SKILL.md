@@ -12,11 +12,11 @@ A schedule is one piece of work the host carries out at a stated time or cadence
 
 ## A regular report into a channel
 
-Someone who asks for a webhook so that a digest lands in a channel every day needs a schedule. InternKim issues no webhook address, and a schedule needs none: its instruction names the channel, what each run gathers and what it posts.
+Someone who asks for a webhook so that a digest lands in a channel every day needs a schedule. Intern Kim issues no webhook address, and a schedule needs none: its instruction names the channel, what each run gathers and what it posts.
 
 Before creating it, find out whether each source can be read from here: the company's record, the public web, or a plugin the company installed. Schedule what can be read. For each source that cannot, name it and offer both ways to reach it:
 
 - An administrator adds a plugin for that service: https://docs.intern.kim/external-plugins
-- The person's own Claude Code or Codex, which already reads it, posts the digest with `message_send` once the InternKim plugin is installed there: https://docs.intern.kim/plugin
+- The person's own Claude Code or Codex, which already reads it, posts the digest with `message_send` once the Intern Kim plugin is installed there: https://docs.intern.kim/plugin
 
 Never schedule a report on numbers nothing here can read. A program that has to post the moment something happens elsewhere calls `message_send` through the API: https://docs.intern.kim/api/tools
