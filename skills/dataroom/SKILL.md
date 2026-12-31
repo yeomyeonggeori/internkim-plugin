@@ -75,9 +75,9 @@ rights.
 For a code-protected link, read `dataroom_links_get` for the circles the
 requester can share. Use `dataroom_link_add` with the chosen circle, label,
 lifetime and download permission. The default lifetime is three days and the
-maximum is seven days. Return `/share/links/<linkID>` on the company's web
-origin and the six digit code displayed once. The recipient enters the code and
-accepts the confidentiality notice without an account. `dataroom_link_delete`
+maximum is seven days. Give the requester the `url` it answers and the six
+digit code, which is shown once. The recipient enters the code and accepts the
+confidentiality notice without an account. `dataroom_link_delete`
 revokes an exact linkID.
 
 Every company has a public page at `/<company address>/room` on the company's
