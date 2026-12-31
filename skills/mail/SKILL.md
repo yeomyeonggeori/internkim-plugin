@@ -23,6 +23,7 @@ Use the typed mail operations directly; descriptors define exact fields and resu
 ## Send
 
 - Use `mail_message_send` only when the user supplies a recipient and message intent. Preserve the requested subject and body; do not invent addresses or attachments.
+- From a coding agent, a file on this computer is uploaded before it is attached: call `file_upload` with the file names, PUT each file's bytes to its `uploadURL` with the `headers` answered and the file's own Content-Type (`curl --fail --globoff --upload-file`), then name each answered `attachment` in `attachments`. Do not file a personal document in the data room to send it, and do not hand the sending to the company's agent for want of a way to attach.
 - Let the runtime handle approval where required. Do not claim delivery until the operation succeeds.
 
 ## Failure handling
