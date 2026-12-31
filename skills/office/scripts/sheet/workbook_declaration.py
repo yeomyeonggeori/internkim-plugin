@@ -56,7 +56,7 @@ DECLARED_VIEW = Record("view", "a summary of a table; one whose rows name every 
     Field("title", Text(non_empty=True), "without the unit", required=True),
     Field("table", Text(non_empty=True), "default the first table that has the view's columns"),
     Field("rows", ListOf(Text(non_empty=True), non_empty=True), "the dimension down the side, and any within it, such as country, city; without rows the measures go down the side, as the steps of a calculation"),
-    Field("columns", Text(non_empty=True), "the dimension across the top"),
+    Field("columns", Text(non_empty=True), "the dimension across the top, while its members fit across a page"),
     Field("measure", Text(non_empty=True), "with rows and columns: what each cell shows"),
     Field("measures", ListOf(Text(non_empty=True)), "the columns shown, typed or computed, in the order the request names them"),
     Field("totals", Boolean(), "a total row, and across columns a total column"),

@@ -141,7 +141,7 @@ class WorkbookLookTest(DeclaredWorkbookFixture):
     @unittest.skipUnless(can_render(), "needs bun, or node 18 or newer")
     def test_a_table_too_wide_for_any_page_splits_into_even_parts_that_repeat_its_first_column(self):
         columns = [{"name": "Site"}, *({"name": f"Reading {letter}", "type": "quantity"} for letter in "ABCDEFGHIJKLMNOPQRSTUVWX")]
-        table = {"name": "Readings", "columns": columns, "rows": [["North", *range(1000, 1024)]]}
+        table = {"name": "Readings", "columns": columns, "rows": [[f"Site {number}", *range(1000 + number, 1024 + number)] for number in range(26)]}
         view = {"title": "By site", "rows": ["Site"], "measures": [column["name"] for column in columns[1:]]}
         for views in ([view], []):
             with self.subTest(views=len(views)):
