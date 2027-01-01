@@ -34,7 +34,6 @@ Call the typed message operations directly; descriptors define exact fields and 
 - `channel_archive` puts a channel away with its messages and `channel_restore` brings it back; `channel_delete` erases it for good. Asked to archive, close or put away a channel, archive it. Delete only when deletion is what was asked.
 - A refusal because the requester is not an owner is the answer, not an error to work around.
 - `conversation_hide` and `conversation_reveal` change only the requester's own list of direct conversations.
-- A channel has no webhook address and no screen that issues one; say so when one is asked for. An outside program posts into a channel as a person: their own Claude Code or Codex calls `message_send` once the Intern Kim plugin is installed there (https://docs.intern.kim/plugin), and any other program calls `message_send` through the API with that person's token (https://docs.intern.kim/api/tools).
 - Notifications for one conversation are `conversation_mute` and `conversation_unmute`; whole categories of notice are the settings skill's.
 
 ## Reporting
